@@ -365,6 +365,18 @@ object MapRasterizer {
         val plan = CloudPlan(w, world.config.nations.worldWidthKm)
         val offset = plan.shadowOffsetCells
         val cloudInk = options.style.cloud
+
+        // Every pixel's thickness first, then the two blends that read it. The shadow needs the
+        // thickness at a cell other than its own, so a single pass would evaluate the noise twice
+        // per pixel — three octaves and four hashes each, which measured as most of the cost of the
+        // whole raster. One field of floats buys that back. The device does it the other way round,
+        // in one pass with the noise evaluated twice, because there it is cheaper than a second
+        // dispatch and a second buffer; the arithmetic is the same either way.
+        val thickness = FloatArray(w * h)
+        for (i in thickness.indices) {
+            thickness[i] = CloudMasses.thickness(i % w, i / w, fraction[i], plan)
+        }
+
         for (i in 0 until w * h) {
             val x = i % w
             val y = i / w
@@ -372,37 +384,23 @@ object MapRasterizer {
 
             // The mass up-sun of this pixel is the one whose shadow lands on it. The relief's light
             // comes from the north-west, so a shadow falls to the south-east and the cloud that
-            // cast it sits that far back toward the north-west.
-            val shading = shadowAt(x - offset, y - offset, w, h, fraction, plan)
+            // cast it sits that far back toward the north-west. Wrapped round the world in X and
+            // held at the edge in Y, as every other neighbourhood pass is, so a cloud sitting on
+            // the seam still throws its shadow across it.
+            var shadowX = (x - offset) % w
+            if (shadowX < 0) shadowX += w
+            val shadowY = (y - offset).coerceIn(0, h - 1)
+            val shading = thickness[shadowY * w + shadowX]
             if (shading > 0f) {
                 color = MapPalette.shade(
                     color, 1f - shading * strength * CloudMasses.SHADOW_DEPTH
                 )
             }
 
-            val covered = CloudMasses.coverage(x, y, fraction[i], plan)
+            val covered = thickness[i]
             if (covered > 0f) color = MapPalette.blend(color, cloudInk, covered * strength)
             pixels[i] = color
         }
-    }
-
-    /**
-     * The coverage at a point offset from the pixel, wrapped round the world in X and held at the
-     * edge in Y — the same reach [FloatField.sample] gives every other neighbourhood pass, so a
-     * cloud sitting on the seam still throws its shadow across it.
-     */
-    private fun shadowAt(
-        x: Int,
-        y: Int,
-        width: Int,
-        height: Int,
-        fraction: FloatArray,
-        plan: CloudPlan
-    ): Float {
-        var wrappedX = x % width
-        if (wrappedX < 0) wrappedX += width
-        val heldY = y.coerceIn(0, height - 1)
-        return CloudMasses.coverage(wrappedX, heldY, fraction[heldY * width + wrappedX], plan)
     }
 
     /**

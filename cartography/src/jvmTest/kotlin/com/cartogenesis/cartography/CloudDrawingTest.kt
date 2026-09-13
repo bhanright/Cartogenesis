@@ -10,18 +10,21 @@ import kotlin.test.assertTrue
 /**
  * Whether the drawn sky is a sky rather than a wash, and whether the map survives it.
  *
- * Three claims, and each has a control:
+ * Five claims, and each has a control:
  *
- *  - **The masses are broken.** A cloud fraction painted straight on would veil every pixel of a
- *    cloudy region by the same amount. [CloudMasses] thresholds it against a noise instead, so the
- *    region comes out part covered and part clear — and the test below measures exactly that: over
- *    country whose sky is cloudy, some pixels must be untouched and some must be strongly washed.
+ *  - **The masses are broken, and thin at their edges.** A cloud fraction painted straight on would
+ *    veil every pixel of a cloudy region by the same amount. [CloudMasses] thresholds it against a
+ *    noise and reads the depth past the threshold as the cloud's thickness, so a cloudy region comes
+ *    out part solid, part thin and part clear — which is what the first test measures, at two stated
+ *    covers, against the flat wash that fails every bar.
+ *  - **The noise closes round the cylinder**, or every export carries a seam down its left edge.
  *  - **The desert guard still holds.** F13's promise is that no desert cell reads green in any
  *    style, and a cloud is not a tint: it sits over the ground rather than changing what the ground
  *    is. So the promise is re-measured with the weather on, at the desert cells the cloud has left
- *    a gap over, which is where the ground itself is still on the page.
+ *    clear, which is where the ground itself is still on the page.
  *  - **Two styles draw nothing.** The pen has no wash and the colour-blind ramp is a measured
- *    promise; both must come out pixel-identical with the switch on.
+ *    promise; both must come out pixel-identical with the switch on, and every other style must not.
+ *  - **The season follows the view**, and the year is the mean of its two halves.
  */
 class CloudDrawingTest {
 
@@ -29,9 +32,9 @@ class CloudDrawingTest {
         /** The gallery's world, at the size these guards measure on. See [TestWorlds]. */
         val WORLD: WorldMap get() = TestWorlds.gallery
 
-        /** A pixel this far along the wash is under a mass; below a hundredth of it is a gap. */
-        const val UNDER_A_MASS = 0.5f
-        const val IN_A_GAP = 0.01f
+        /** A pixel at half thickness or more is inside a mass; below a hundredth of it is clear. */
+        const val INSIDE_A_MASS = 0.5f
+        const val CLEAR_SKY = 0.01f
 
         /**
          * The two covers the breakup is measured at, each read over a tenth-wide band of cells.
@@ -48,17 +51,19 @@ class CloudDrawingTest {
         /**
          * What each of those must come out at.
          *
-         * The bars are the drawing's own claim and the wash is the control that fails them: painted
-         * straight on, the coverage at a cell *is* its cover, so every pixel of a 0.70 sky would
-         * read 0.70 — a hundred per cent under a mass by this measure and not one gap in it — and
-         * every pixel of a 0.30 sky would read 0.30, nought per cent under a mass and, again, no
-         * gaps at all. It is the *upper* bound at 0.70 and the gap floor that the wash cannot meet,
-         * and the lower bound at 0.70 that a drawing which had lost the field would fail.
+         * The bars are the drawing's own claim and a flat wash is the control that fails every one
+         * of them. Painted straight on, the thickness at a cell *is* its cover, so every pixel of a
+         * 0.70 sky reads 0.70 — a hundred per cent of the paper inside a mass and not a scrap of
+         * clear sky in it, past [CLOUDY_THICK_MOST] and short of [CLOUDY_CLEAR_LEAST] — and every
+         * pixel of a 0.30 sky reads 0.30, which is nought per cent inside a mass but also nought
+         * per cent clear, short of [CLEARISH_CLEAR_LEAST]. The lower bound at 0.70 is the other
+         * direction: a drawing that had lost the field, or thinned it to nothing, would fail there.
          */
-        const val CLEARISH_COVERED_MOST = 0.35
-        const val CLOUDY_COVERED_LEAST = 0.55
-        const val CLOUDY_COVERED_MOST = 0.95
-        const val GAPS_LEAST = 0.03
+        const val CLEARISH_THICK_MOST = 0.05
+        const val CLEARISH_CLEAR_LEAST = 0.60
+        const val CLOUDY_THICK_LEAST = 0.25
+        const val CLOUDY_THICK_MOST = 0.75
+        const val CLOUDY_CLEAR_LEAST = 0.03
 
         /** Below this the world has no desert worth measuring and the guard would pass vacuously. */
         const val MIN_DESERT_CELLS = 500
@@ -84,23 +89,24 @@ class CloudDrawingTest {
         return cells
     }
 
-    /** How much of the paper is under a mass, and how much of it is a gap, at one cover. */
-    private class Breakup(val cells: Int, val covered: Double, val gaps: Double)
+    /** How much of the paper is inside a mass, and how much of it is clear, at one cover. */
+    private class Breakup(val cells: Int, val thick: Double, val clear: Double)
 
     private fun breakupAt(world: WorldMap, cover: Float, plan: CloudPlan): Breakup {
         val fraction = world.climate.cloudFraction.data
         var cells = 0
-        var covered = 0
-        var gaps = 0
+        var thick = 0
+        var clear = 0
         for (i in fraction.indices) {
             if (abs(fraction[i] - cover) > BAND_HALF_WIDTH) continue
             cells++
-            val coverage = CloudMasses.coverage(i % world.width, i / world.width, fraction[i], plan)
-            if (coverage >= UNDER_A_MASS) covered++
-            if (coverage <= IN_A_GAP) gaps++
+            val thickness =
+                CloudMasses.thickness(i % world.width, i / world.width, fraction[i], plan)
+            if (thickness >= INSIDE_A_MASS) thick++
+            if (thickness <= CLEAR_SKY) clear++
         }
         val denominator = cells.coerceAtLeast(1).toDouble()
-        return Breakup(cells, covered / denominator, gaps / denominator)
+        return Breakup(cells, thick / denominator, clear / denominator)
     }
 
     @Test
@@ -114,8 +120,8 @@ class CloudDrawingTest {
             val at = breakupAt(world, tenth / 10f, plan)
             if (at.cells == 0) continue
             println(
-                "CLOUDS at %.1f cover over %6d cells: %.1f%% under a mass, %.1f%% in a gap".format(
-                    tenth / 10f, at.cells, at.covered * 100, at.gaps * 100
+                "CLOUDS at %.1f cover over %6d cells: %.1f%% inside a mass, %.1f%% clear".format(
+                    tenth / 10f, at.cells, at.thick * 100, at.clear * 100
                 )
             )
         }
@@ -127,22 +133,27 @@ class CloudDrawingTest {
             "too few cells to measure: ${clearish.cells} clearish, ${cloudy.cells} cloudy"
         )
         assertTrue(
-            clearish.covered <= CLEARISH_COVERED_MOST,
-            "a $CLEARISH_SKY sky came out ${"%.1f".format(clearish.covered * 100)}% under cloud, " +
-                "past $CLEARISH_COVERED_MOST"
+            clearish.thick <= CLEARISH_THICK_MOST,
+            "a $CLEARISH_SKY sky came out ${"%.1f".format(clearish.thick * 100)}% inside a mass, " +
+                "past $CLEARISH_THICK_MOST"
         )
         assertTrue(
-            cloudy.covered >= CLOUDY_COVERED_LEAST,
-            "a $CLOUDY_SKY sky came out only ${"%.1f".format(cloudy.covered * 100)}% under cloud"
+            clearish.clear >= CLEARISH_CLEAR_LEAST,
+            "a $CLEARISH_SKY sky left only ${"%.1f".format(clearish.clear * 100)}% of the paper " +
+                "clear, which is a veil over everything rather than a mostly empty sky"
         )
         assertTrue(
-            cloudy.covered <= CLOUDY_COVERED_MOST,
-            "a $CLOUDY_SKY sky came out ${"%.1f".format(cloudy.covered * 100)}% under cloud, which " +
-                "is a wash over everything rather than masses"
+            cloudy.thick >= CLOUDY_THICK_LEAST,
+            "a $CLOUDY_SKY sky came out only ${"%.1f".format(cloudy.thick * 100)}% inside a mass"
         )
         assertTrue(
-            cloudy.gaps >= GAPS_LEAST,
-            "a $CLOUDY_SKY sky left only ${"%.1f".format(cloudy.gaps * 100)}% of the paper clear"
+            cloudy.thick <= CLOUDY_THICK_MOST,
+            "a $CLOUDY_SKY sky came out ${"%.1f".format(cloudy.thick * 100)}% inside a mass, which " +
+                "is a slab rather than a field of them"
+        )
+        assertTrue(
+            cloudy.clear >= CLOUDY_CLEAR_LEAST,
+            "a $CLOUDY_SKY sky left only ${"%.1f".format(cloudy.clear * 100)}% of the paper clear"
         )
     }
 
@@ -184,9 +195,9 @@ class CloudDrawingTest {
         // The ground is only on the page where the sky is clear, so the F13 promise is re-measured
         // there. A cloud is not a tint: it sits over the ground rather than changing what it is.
         val underAGap = desert.filter { cell ->
-            CloudMasses.coverage(
+            CloudMasses.thickness(
                 cell % world.width, cell / world.width, fraction[cell], plan
-            ) <= IN_A_GAP
+            ) <= CLEAR_SKY
         }
         assertTrue(
             underAGap.size >= MIN_GAP_CELLS,

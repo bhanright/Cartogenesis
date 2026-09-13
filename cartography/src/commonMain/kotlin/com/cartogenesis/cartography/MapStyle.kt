@@ -163,10 +163,10 @@ enum class MapStyle(
         // be one.
         climateTint = 1f,
         isobathInk = 0.18f,
-        // The strongest of the eleven, for the reason this style takes the full climate tint: it
-        // is the style that claims to be a modern atlas, and a modern atlas's nearest relative is
-        // the satellite photograph. Plain white, because daylight is.
-        cloudStrength = 0.55f,
+        // The strongest of the nine that draw any, for the reason this style takes the full climate
+        // tint: it is the style that claims to be a modern atlas, and a modern atlas's nearest
+        // relative is the satellite photograph. Plain white, because daylight is.
+        cloudStrength = 0.40f,
         cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0f,
         lineArt = false,
@@ -208,11 +208,12 @@ enum class MapStyle(
         // its whole palette is already earths, so there is less for the climate to move.
         climateTint = 0.45f,
         isobathInk = 0.12f,
-        // Light, and warm rather than white. Cloud on an old chart was laid in with thin body
-        // colour over the stain, and a pure white would be the one thing on the sheet that had
-        // never aged.
-        cloudStrength = 0.32f,
-        cloud = 0xFFFBF3E2.toInt(),
+        // Warm, but only just: white lead with the stain showing through it. The first attempt gave
+        // this style a cloud a shade off its own paper at a light strength and the mark did nothing
+        // visible at all — an aged chart's sea is already pale sand, so a pale cloud over it is no
+        // cloud. Body colour laid over a stain is lighter than the stain; that is why it was used.
+        cloudStrength = 0.35f,
+        cloud = 0xFFFFFAEC.toInt(),
         glyphMuting = 0.55f,
         lineArt = false,
         inkGain = 0f,
@@ -252,10 +253,10 @@ enum class MapStyle(
         climateTint = 0.15f,
         isobathInk = 0.10f,
         // Ink wash: the one style where leaving the paper bare *is* how cloud is drawn, so the
-        // masses take the paper's own near-white and are given a little more weight than the other
-        // light styles to make up for having no colour to contrast with.
-        cloudStrength = 0.40f,
-        cloud = 0xFFFDFCF8.toInt(),
+        // masses take a clean white — brighter than the paper, since a mist that matched the paper
+        // over a sea nearly the colour of the paper would be nothing at all.
+        cloudStrength = 0.32f,
+        cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0.70f,
         lineArt = false,
         inkGain = 0f,
@@ -295,9 +296,9 @@ enum class MapStyle(
         climateTint = 0.30f,
         isobathInk = 0.30f,
         // An Admiralty chart is a working document and its sea is already ruled with depth bands;
-        // the lightest wash of the eleven, so the weather is visible without arguing with them.
-        cloudStrength = 0.28f,
-        cloud = 0xFFFDF8EC.toInt(),
+        // the lightest wash of the nine that draw any, so the weather is visible without arguing.
+        cloudStrength = 0.30f,
+        cloud = 0xFFFFFDF4.toInt(),
         glyphMuting = 0.40f,
         lineArt = false,
         inkGain = 0f,
@@ -337,7 +338,7 @@ enum class MapStyle(
         // Moonlit: cloud lit from above by a cold sky reads blue-grey, not white, and a white one
         // over this palette would glare. Strong, because a dark ground is what a pale mass shows
         // up best against and this is the style that gains most from having weather at all.
-        cloudStrength = 0.50f,
+        cloudStrength = 0.36f,
         cloud = 0xFFBFCEDE.toInt(),
         glyphMuting = 0f,
         lineArt = false,
@@ -380,7 +381,7 @@ enum class MapStyle(
         isobathInk = 0.10f,
         // A printed classroom map is flat colour and hard edges, and the cloud is drawn in the same
         // register: present, plainly a symbol, and not pretending to be a photograph.
-        cloudStrength = 0.36f,
+        cloudStrength = 0.32f,
         cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0.2f,
         lineArt = false,
@@ -423,8 +424,8 @@ enum class MapStyle(
         isobathInk = 0.10f,
         // An illustrated map: the cloud is part of the picture rather than a reading of the data,
         // so it is laid on with a full hand and in the warm white an illustrator mixes.
-        cloudStrength = 0.48f,
-        cloud = 0xFFFDFAF2.toInt(),
+        cloudStrength = 0.35f,
+        cloud = 0xFFFFFDF6.toInt(),
         glyphMuting = 0.15f,
         lineArt = false,
         inkGain = 0f,
@@ -462,9 +463,10 @@ enum class MapStyle(
         climateTint = 0.50f,
         isobathInk = 0.12f,
         // A painted scroll's clouds are the great convention of the form — bands of unpainted
-        // ground between the peaks — so they are drawn in the paper's own light, and lightly.
-        cloudStrength = 0.34f,
-        cloud = 0xFFF6F1DC.toInt(),
+        // ground between the peaks — so they are drawn in the warmest white on the sheet, which is
+        // what unpainted ground under a jade wash actually looks like.
+        cloudStrength = 0.32f,
+        cloud = 0xFFFFFBEC.toInt(),
         glyphMuting = 0.25f,
         lineArt = false,
         inkGain = 0f,
@@ -606,9 +608,10 @@ enum class MapStyle(
         // lowlands of a dry planet are charted: the old floor, still with its terraces.
         isobathInk = 0.12f,
         // A dry world's clouds are thin and dusty rather than white — water ice hazes and the
-        // occasional dust lifting — so they take a pale ochre and are not laid on hard.
-        cloudStrength = 0.38f,
-        cloud = 0xFFEFE0CC.toInt(),
+        // occasional dust lifting — so they take a warm off-white rather than a clean one, over a
+        // sheet that has no clean white anywhere else on it.
+        cloudStrength = 0.32f,
+        cloud = 0xFFF9F0E2.toInt(),
         glyphMuting = 0.25f,
         lineArt = false,
         inkGain = 0f,

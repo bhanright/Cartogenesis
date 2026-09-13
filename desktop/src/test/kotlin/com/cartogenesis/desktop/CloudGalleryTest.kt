@@ -89,7 +89,7 @@ class CloudGalleryTest {
         plain.close()
 
         val written = dir.listFiles()?.count { it.name.endsWith(".png") } ?: 0
-        assertTrue(written >= 20, "only $written pictures were written to ${dir.absolutePath}")
+        assertTrue(written >= 28, "only $written pictures were written to ${dir.absolutePath}")
         println("F25 wrote $written pictures to ${dir.absolutePath}")
     }
 
@@ -247,14 +247,18 @@ class CloudGalleryTest {
         val STYLES = listOf(MapStyle.ATLAS, MapStyle.VELLUM)
 
         /**
-         * The two seasons, as the views that show them.
+         * The two seasons, as the views that show them, and the year on the map a reader will
+         * actually have up.
          *
-         * The rainfall view rather than the fantasy one, so the sky and the rain under it are on the
-         * same sheet: the whole claim of the field is that it is cloudy where it rains.
+         * The rainfall view for the seasons, so the sky and the rain under it are on the same sheet:
+         * the whole claim of the field is that it is cloudy where it rains. The fantasy view for the
+         * year, because that is the map the mark will usually be switched on over and the one whose
+         * readability underneath is the thing to judge.
          */
         val SEASONS = listOf(
             "summer" to MapView.SUMMER_RAINFALL,
-            "winter" to MapView.WINTER_RAINFALL
+            "winter" to MapView.WINTER_RAINFALL,
+            "annual" to MapView.FANTASY
         )
 
         val DETAILS = listOf(

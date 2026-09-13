@@ -560,7 +560,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             const float FLATTEST_SLOPE = 1e-6;
 
             /* And from CloudMasses.kt, on the same terms. */
-            const float CLOUD_EDGE_SOFTNESS = 0.125;
+            const float CLOUD_THICKNESS_SPAN = 0.42857143;
             const float CLOUD_SHADOW_DEPTH = 0.15;
             const int CLOUD_OCTAVES = 3;
             const float CLOUD_AMPLITUDE_TOTAL = 1.75;
@@ -858,10 +858,10 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 return sum / CLOUD_AMPLITUDE_TOTAL;
             }
 
-            /* CloudMasses.coverage: how much of the paper here is under cloud. */
-            float cloudCoverage(int x, int y, float fraction) {
+            /* CloudMasses.thickness: how thick the cloud over this pixel is. */
+            float cloudThickness(int x, int y, float fraction) {
                 precise float past = fraction - cloudNoise(x, y);
-                return clamp(past / CLOUD_EDGE_SOFTNESS, 0.0, 1.0);
+                return clamp(past / CLOUD_THICKNESS_SPAN, 0.0, 1.0);
             }
 
             /* Engraving.borderDot: which blocks of a boundary take ink, so the line reads dotted. */
@@ -1090,13 +1090,13 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     if (shadowX < 0) shadowX += uWidth;
                     int shadowY = clamp(y - uCloudShadow, 0, uHeight - 1);
                     int shadowCell = shadowY * uWidth + shadowX;
-                    float shading = cloudCoverage(shadowX, shadowY, cellField[shadowCell]);
+                    float shading = cloudThickness(shadowX, shadowY, cellField[shadowCell]);
                     if (shading > 0.0) {
                         precise float darkening =
                             shading * uCloudStrength * CLOUD_SHADOW_DEPTH;
                         colour = shade(colour, 1.0 - darkening);
                     }
-                    float covered = cloudCoverage(x, y, cellField[i]);
+                    float covered = cloudThickness(x, y, cellField[i]);
                     precise float wash = covered * uCloudStrength;
                     if (covered > 0.0) colour = blend(colour, uCloud, wash);
                 }

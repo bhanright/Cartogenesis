@@ -93,19 +93,20 @@ class CloudPlan(width: Int, worldWidthKm: Double) {
  * So the drawing thresholds the fraction against a noise field:
  *
  * ```
- * coverage = (cloudFraction - noise) / EDGE_SOFTNESS, clamped to 0..1
+ * thickness = (cloudFraction - noise) / THICKNESS_SPAN, clamped to 0..1
  * ```
  *
  * The noise is a value noise on a lattice at the size of a real cloud cluster ([CloudPlan]), three
- * octaves of it so the masses have edges at more than one scale, and it runs over roughly the whole
- * of 0..1 — so a cell whose sky is three-quarters covered has the noise below three quarters over
- * about three quarters of its neighbourhood, and that is how much of the paper takes cloud. The
- * relation is not exact: a sum of octaves clusters toward the middle rather than lying flat, which
- * makes a cloudy sky a little more than proportionally covered and a clear one a little less. That
- * exaggeration is welcome here — it is what keeps a desert's sky visibly empty against a coast's —
- * and it is why the claim above is "about".
+ * octaves of it so the masses have edges at more than one scale. Where the noise is above the
+ * fraction the sky is clear; where it is below, the amount by which it is below is how *thick* the
+ * cloud is there, and the wash is laid on in proportion. That second half is the part the first
+ * attempt at this got wrong. A hard threshold draws a cloud field as a slab with holes punched in
+ * it — rendered at 2048 over 718106's equatorial sea, whose cover is 0.72, the grey became the
+ * background and the eye read the *gaps* as the objects, which is the exact inverse of a
+ * photograph. A cloud is thin at its edge and dense at its core, its opacity is its optical depth,
+ * and [THICKNESS_SPAN] is how far past the threshold a mass has to be before it is solid.
  *
- * The shadow is the same coverage sampled up-sun, so the mass throws it down-sun onto the ground:
+ * The shadow is the same thickness sampled up-sun, so the mass throws it down-sun onto the ground:
  * the relief's light comes from the north-west (`ReliefShading.LAMP_EAST` and `LAMP_SOUTH` are both
  * negative), so the shadow falls to the south-east and shows as a dark rim on that side of every
  * mass. It is the one thing that makes a translucent white patch read as something floating above
@@ -117,14 +118,20 @@ class CloudPlan(width: Int, worldWidthKm: Double) {
 internal object CloudMasses {
 
     /**
-     * How wide the edge of a mass is, in fractions of cloud cover.
+     * How far past the threshold a mass has to stand before it is drawn at full opacity, in
+     * fractions of cloud cover.
      *
-     * The threshold above would otherwise be a step, and a cloud with a hard edge is a continent.
-     * An eighth is a little under a tenth of the noise's own range, which over a lattice of 200 km
-     * puts a mass's edge at roughly ten kilometres of fade — the scale at which a real cumulus field
-     * actually thins out, rather than a blur chosen to look soft.
+     * Three sevenths, which is close to three standard deviations of the noise this thresholds —
+     * measured, the three octaves come out close to normal about a half with a spread of 0.15 — so
+     * a mass is thin over most of its area and solid only where the noise is deepest. That is what
+     * a cloud field is: the eighth used here first put the whole of a 0.72 sky at full opacity and
+     * drew the ocean as a grey slab with holes in it.
+     *
+     * The figure is a drawing decision and is stated as one. What fixes it to this rather than to
+     * anything else is the render: `CloudGalleryTest` writes 718106 at 2048 with the weather on, and
+     * at an eighth the sea was gone.
      */
-    const val EDGE_SOFTNESS: Float = 0.125f
+    const val THICKNESS_SPAN: Float = 3f / 7f
 
     /**
      * How far a cloud's shadow darkens the ground under it, at full cover and full style strength.
@@ -158,15 +165,15 @@ internal object CloudMasses {
     const val OCTAVE_SEED: Int = 1_000_003
 
     /**
-     * How much of the paper at this pixel is under cloud, 0 clear to 1 solid, given the cloud
-     * fraction over the cell.
+     * How thick the cloud over this pixel is, 0 clear sky to 1 solid, given the cloud fraction over
+     * the cell.
      *
      * [fraction] is read by the caller rather than here, because the CPU walks a field and the
      * shader reads a buffer and neither should have to know how the other addresses it.
      */
-    fun coverage(x: Int, y: Int, fraction: Float, plan: CloudPlan): Float {
+    fun thickness(x: Int, y: Int, fraction: Float, plan: CloudPlan): Float {
         val broken = noise(x, y, plan)
-        return ((fraction - broken) / EDGE_SOFTNESS).coerceIn(0f, 1f)
+        return ((fraction - broken) / THICKNESS_SPAN).coerceIn(0f, 1f)
     }
 
     /**

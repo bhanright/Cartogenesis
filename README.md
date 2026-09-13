@@ -149,10 +149,11 @@ rather than over it, so it is on exports as surely as on screen. The climate sta
 of the sky over each cell is cloudy, in each season, and holds the result to ISCCP's measured zonal
 profile — cloudiest over the intertropical convergence and under the storm tracks, clearest in the
 subtropical highs and over the deserts, with a stratus deck over cold upwelling water. The drawing
-thresholds that fraction against a noise at the size of a real cloud cluster (200 km), so a sky that
-is three-quarters covered comes out as masses with clear air between them rather than as an even
-veil, and each mass throws a faint shadow south-east, down-sun from the north-west light the relief
-is raked by. The season follows the view: the summer rainfall map carries the summer's sky. Each
+thresholds that fraction against a noise at the size of a real cloud cluster (200 km) and reads the
+depth past the threshold as the cloud's thickness, so a sky that is three-quarters covered comes out
+as masses — solid at their cores, thin at their edges, with clear air between them — rather than as
+an even veil, and each mass throws a faint shadow south-east, down-sun from the north-west light the
+relief is raked by. The season follows the view: the summer rainfall map carries the summer's sky. Each
 style says how far the wash reaches its paper — strongest on Atlas, lightest on the Admiralty chart,
 and nothing at all on **Pen and ink**, which is a line drawing and has no wash, or on
 **Colour-blind**, whose colours are a measured promise.

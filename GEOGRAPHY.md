@@ -725,10 +725,10 @@ Cartogenesis builds the field per season out of what the moisture march already 
   Namibian coasts are among the cloudiest places on the ocean while the deserts a few tens of
   kilometres inland are among the clearest.
 
-Measured on seeds 7/42/1234/99 at 512 by `CloudCoverTest`: an area-weighted global mean of 0.641
+Measured on seeds 7/42/1234/99 at 512 by `CloudCoverTest`: an area-weighted global mean of 0.642
 against ISCCP's 0.67, and every ten-degree band from the equator to 70° within 0.11 of the ISCCP
-profile. A desert's sky measures 0.397 against a forest's 0.641. A constant field at ISCCP's own
-global mean fails the same guard at 20–40°, which is the shape it cannot reproduce.
+profile. A desert's sky measures 0.398 against a forest's 0.641, a ratio of 0.62. A constant field
+at ISCCP's own global mean fails the same guard at 20–40°, which is the shape it cannot reproduce.
 
 **The one place this is weak is the poles**, and the guard says so rather than pretending otherwise:
 the 70–90° bands measure 0.21–0.27 below ISCCP. Two reasons. ISCCP's polar retrieval is the

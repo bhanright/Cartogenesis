@@ -135,6 +135,41 @@ class ExportSmokeTest {
         )
     }
 
+    /**
+     * That an export carries the weather when the mark is on.
+     *
+     * The switch lives on [RenderOptions] and the clouds are drawn per pixel into the raster, so
+     * this ought to follow — but "ought to follow" is how the graticule was nearly shipped drawn on
+     * screen and absent from every export. Two PNGs at the same seed and size, one with the mark
+     * and one without, and the file with the sky in it has to be a different picture.
+     */
+    @Test
+    fun `an export carries the clouds when the mark is on`() {
+        val outputDir = File("build/exports").apply { mkdirs() }
+        val base = WorldGenConfig(seed = 42L, width = 512, height = 512)
+
+        val clear = File(outputDir, "clouds-off.png")
+        val overcast = File(outputDir, "clouds-on.png")
+        runBlocking {
+            Exporter.export(base, RenderOptions(), 1024, clear, ExportFormat.PNG)
+            Exporter.export(
+                base, RenderOptions(showClouds = true), 1024, overcast, ExportFormat.PNG
+            )
+        }
+
+        val without = decode(clear)
+        val with = decode(overcast)
+        assertEquals(without.size, with.size, "the two exports are not the same size")
+        val moved = without.indices.count { without[it] != with[it] }
+        val share = moved * 100.0 / without.size
+        println("EXPORT clouds moved %.1f%% of the exported pixels".format(share))
+        assertTrue(
+            share > 20.0,
+            "only ${"%.1f".format(share)}% of the exported pixels moved with the cloud mark on, " +
+                "so the export is not carrying the sky the screen shows"
+        )
+    }
+
     private fun decode(file: File): IntArray {
         val image = org.jetbrains.skia.Image.makeFromEncoded(file.readBytes())
         val bitmap = org.jetbrains.skia.Bitmap()

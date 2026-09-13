@@ -144,6 +144,19 @@ pixel · about 1:22 000 000 at the equator` for 2048 — the fraction quoted at 
 pixel's 96 to the inch, to two figures, and *at the equator* because on an equirectangular map
 east-west distances shrink with the cosine of the latitude and no scale bar can pretend otherwise.
 
+**Cloud cover**, a Cartography toggle beside the graticule, off by default and drawn into the raster
+rather than over it, so it is on exports as surely as on screen. The climate stage computes how much
+of the sky over each cell is cloudy, in each season, and holds the result to ISCCP's measured zonal
+profile — cloudiest over the intertropical convergence and under the storm tracks, clearest in the
+subtropical highs and over the deserts, with a stratus deck over cold upwelling water. The drawing
+thresholds that fraction against a noise at the size of a real cloud cluster (200 km), so a sky that
+is three-quarters covered comes out as masses with clear air between them rather than as an even
+veil, and each mass throws a faint shadow south-east, down-sun from the north-west light the relief
+is raked by. The season follows the view: the summer rainfall map carries the summer's sky. Each
+style says how far the wash reaches its paper — strongest on Atlas, lightest on the Admiralty chart,
+and nothing at all on **Pen and ink**, which is a line drawing and has no wash, or on
+**Colour-blind**, whose colours are a measured promise.
+
 All of it comes off one number the world already carries, `NationsConfig.worldWidthKm`: twelve
 thousand kilometres east to west, which is also where realm areas and the heightmap sidecar's cell
 size come from. The two words a chart prints — a graticule figure and the bar's distance — are

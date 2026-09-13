@@ -352,12 +352,33 @@
 
 ## Open
 
+- **The polar sky is too clear, and it is the march's evaporation that makes it so.** F25's cloud
+  field lands within 0.11 of ISCCP's zonal profile everywhere from the equator to 70 degrees and
+  0.21–0.27 below it at 70–90. The cause is upstream of the sky: `ClimateStage.marchSeaStep` scales
+  evaporation by `(seaTemperature + 10) / 40` clamped at zero, so water below −10 °C gives its air
+  nothing at all, and a circumpolar ice cap with no open water upwind of it re-moistens not at all —
+  the march's bucket over 80–90 degrees measures 0.010 of full. That is the Antarctic plateau's own
+  case and right for it; it is wrong for the Arctic Ocean, which is one of the cloudiest places on
+  Earth. The cure is an evaporation term that does not vanish over near-freezing open water (real
+  polar evaporation is small but not zero, and the air it feeds saturates at a tiny absolute
+  humidity), which moves rainfall and snow as well as cloud and therefore wants its own chunk and
+  its own renders. `CloudCoverTest` holds the two polar bands to a deliberately wide envelope and
+  says why. 2026-09-13.
+- **A cloud fraction cannot say what kind of cloud it is.** F25 draws one deck at one opacity, so a
+  towering convective tower over the ITCZ and a flat stratus sheet over the Humboldt are the same
+  white. ISCCP itself is a classification — cirrus, stratocumulus, deep convection — and `CloudCover`
+  already computes the two populations separately before overlapping them. Carrying the split as far
+  as the drawing would let the stratus deck read as a low flat sheet and the convection as something
+  with a shadowed underside, which is most of what makes a satellite picture legible. 2026-09-13.
 - **Cold currents should suppress rain-out, not only pickup.** H4 scales the moisture march's
   over-sea pickup by sea-surface temperature, which is physically right and measurably tiny
   (-0.8% on a cold coast) because the march saturates before landfall. The Atacama and the Namib
   are as much the cold sea stabilising the air as less evaporation: over a coast washed by a cold
   current, scale the release rate down (a marine inversion) so the moisture passes inland. Guard
-  on a subtropical west coast with a cold current: a coastal desert appears. 2026-09-12.
+  on a subtropical west coast with a cold current: a coastal desert appears. 2026-09-12. *F25 gave
+  the inversion its first reader — `CloudCover.stratusCover` draws a stratus deck over water four to
+  six degrees below its latitude's mean — but only the sky knows about it: the march's release rate
+  is untouched, so the coast beneath the deck is no drier than it was. 2026-09-13.*
 - **D8 holds a bearing on smooth slopes.** On a planar hillside a drawn river runs 20-35 cells in
   one of the eight grid directions before it bends (seed 59758 at 2048, (34,1095) to (68,1095),
   drops 3e-3 to 9e-3 per cell), because steepest descent on a plane always picks the same

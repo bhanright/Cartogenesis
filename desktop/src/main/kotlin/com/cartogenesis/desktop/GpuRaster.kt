@@ -77,7 +77,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             recipe.colorsB?.let { bindInts(buffers, BINDING_COLORS_B, it) }
             recipe.lakeId?.let { bindInts(buffers, BINDING_LAKE_ID, it) }
             recipe.lakeSurface?.let { bindFloats(buffers, BINDING_LAKE_SURFACE, it) }
-            recipe.shoreDistance?.let { bindFloats(buffers, BINDING_SHORE, it) }
+            // The shore field and the sky take turns at one binding: see RasterRecipe.cloudFraction
+            // for why there is no seventeenth, and RasterRecipe.of for the check that keeps the two
+            // from ever being wanted at once.
+            recipe.shoreDistance?.let { bindFloats(buffers, BINDING_CELL_FIELD, it) }
+            recipe.cloudFraction?.let { bindFloats(buffers, BINDING_CELL_FIELD, it) }
             bindInts(buffers, BINDING_BIOME_COLORS, recipe.biomeColors)
 
             // The realm field is the same array as the political view's own, so it is uploaded once
@@ -226,6 +230,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1f(uniform("uHatchStrength"), recipe.hatchStrength)
 
         setEngravingUniforms(recipe)
+        setCloudUniforms(recipe)
 
         colour("uPaper", recipe.paper)
         colour("uLake", recipe.lake)
@@ -280,6 +285,26 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1i(uniform("uBorderDuty"), EngravingPlan.BORDER_DUTY_PERCENT)
     }
 
+    /**
+     * The cloud masses' lattice and their shadow's throw, straight out of the recipe's
+     * [com.cartogenesis.cartography.CloudPlan].
+     *
+     * Not one of these is derived here, for the reason the engraving's are not: the plan is worked
+     * out once on the processor from the map's width and the world's own kilometres, and both paths
+     * read the same numbers, so the two skies cannot end up at different scales.
+     */
+    private fun setCloudUniforms(recipe: RasterRecipe) {
+        val plan = recipe.cloudPlan
+        GL43C.glUniform1f(
+            uniform("uCloudStrength"), if (plan == null) 0f else recipe.cloudStrength
+        )
+        colour("uCloud", recipe.cloud)
+        if (plan == null) return
+        GL43C.glUniform1i(uniform("uCloudLattice"), plan.latticeCells)
+        GL43C.glUniform1i(uniform("uCloudColumns"), plan.latticeColumns)
+        GL43C.glUniform1i(uniform("uCloudShadow"), plan.shadowOffsetCells)
+    }
+
     /** A packed ARGB int as the shader wants it: three channels, each an integer 0..255. */
     private fun colour(name: String, argb: Int) {
         GL43C.glUniform3f(
@@ -331,7 +356,8 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         private const val BINDING_BIOME_COLORS = 11
         private const val BINDING_LAKE_SURFACE = 12
         private const val BINDING_RAMPS = 13
-        private const val BINDING_SHORE = 14
+        /** The shore distance, or the cloud fraction. See `RasterRecipe.cloudFraction`. */
+        private const val BINDING_CELL_FIELD = 14
         private const val BINDING_OUTPUT = 15
 
         /**
@@ -368,7 +394,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             layout(std430, binding = 11) readonly buffer BiomeColors { uint biomeColors[]; };
             layout(std430, binding = 12) readonly buffer LakeSurface { float lakeSurface[]; };
             layout(std430, binding = 13) readonly buffer Ramps { uint ramps[]; };
-            layout(std430, binding = 14) readonly buffer Shore { float shoreDistance[]; };
+            // One buffer, two meanings, because a device has no seventeenth storage binding: the
+            // engraving's distance to the shore, or the sky's cloud fraction. See
+            // RasterRecipe.cloudFraction — the one style that engraves is the one style that draws
+            // no cloud, and the recipe declines any drawing that would want both.
+            layout(std430, binding = 14) readonly buffer CellField { float cellField[]; };
             layout(std430, binding = 15) writeonly buffer Output { uint pixels[]; };
 
             uniform int uWidth;
@@ -442,6 +472,15 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             uniform float uStippleRadius;
             uniform int uBorderBlock;
             uniform int uBorderDuty;
+
+            // The sky, from the recipe's CloudPlan and the style's two levers. CloudMasses.kt is
+            // the reference implementation and the four functions below are a line-for-line copy of
+            // it; GpuRasterTest is what catches the two drifting apart.
+            uniform int uCloudLattice;
+            uniform int uCloudColumns;
+            uniform int uCloudShadow;
+            uniform float uCloudStrength;
+            uniform vec3 uCloud;
 
             // offset and length of each ramp within `ramps`
             uniform ivec2 uRamp[8];
@@ -519,6 +558,14 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             const float ISOBATH_CROWDED = 4.0;
             const float ISOBATH_PLAIN_FADE = 0.5;
             const float FLATTEST_SLOPE = 1e-6;
+
+            /* And from CloudMasses.kt, on the same terms. */
+            const float CLOUD_EDGE_SOFTNESS = 0.125;
+            const float CLOUD_SHADOW_DEPTH = 0.15;
+            const int CLOUD_OCTAVES = 3;
+            const float CLOUD_AMPLITUDE_TOTAL = 1.75;
+            const int CLOUD_OCTAVE_SEED = 1000003;
+            const uint CLOUD_CORNER_SHIFT = 8u;
 
             vec3 unpack(uint c) {
                 return vec3(
@@ -760,6 +807,63 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     uStippleRadius - uAntialias, uStippleRadius + uAntialias, away);
             }
 
+            /* CloudMasses.corner: one lattice corner's value, with the column wrapped round. */
+            float cloudCorner(int column, int row, int columns, int octave) {
+                int wrapped = column % columns;
+                if (wrapped < 0) wrapped += columns;
+                return unitFrom(
+                    hashBits(wrapped, row + octave * CLOUD_OCTAVE_SEED), CLOUD_CORNER_SHIFT
+                );
+            }
+
+            /*
+             * CloudMasses.octaveAt. x and y are never negative, so int() is a floor, and the
+             * lattice is a power of two, so the division below is exact on any hardware — which is
+             * what lets the two paths agree on where a mass's edge falls rather than nearly agree.
+             * The Hermite ease is written out rather than left to smoothstep(), because a driver's
+             * smoothstep is free to be implemented any way that meets the spec.
+             */
+            float cloudOctave(int x, int y, int pitch, int columns, int octave) {
+                precise float alongX = float(x) / float(pitch);
+                precise float alongY = float(y) / float(pitch);
+                int column = int(alongX);
+                int row = int(alongY);
+                float withinX = clamp(alongX - float(column), 0.0, 1.0);
+                float withinY = clamp(alongY - float(row), 0.0, 1.0);
+                precise float acrossX = withinX * withinX * (3.0 - 2.0 * withinX);
+                precise float acrossY = withinY * withinY * (3.0 - 2.0 * withinY);
+                float topLeft = cloudCorner(column, row, columns, octave);
+                float topRight = cloudCorner(column + 1, row, columns, octave);
+                float bottomLeft = cloudCorner(column, row + 1, columns, octave);
+                float bottomRight = cloudCorner(column + 1, row + 1, columns, octave);
+                precise float top = topLeft + (topRight - topLeft) * acrossX;
+                precise float bottom = bottomLeft + (bottomRight - bottomLeft) * acrossX;
+                return top + (bottom - top) * acrossY;
+            }
+
+            /* CloudMasses.noise: three octaves of value noise on 0..1, wrapping round the world. */
+            float cloudNoise(int x, int y) {
+                int pitch = uCloudLattice;
+                int columns = uCloudColumns;
+                float amplitude = 1.0;
+                precise float sum = 0.0;
+                for (int octave = 0; octave < CLOUD_OCTAVES; octave++) {
+                    sum += amplitude * cloudOctave(x, y, pitch, columns, octave);
+                    amplitude *= 0.5;
+                    if (pitch > 1) {
+                        pitch /= 2;
+                        columns *= 2;
+                    }
+                }
+                return sum / CLOUD_AMPLITUDE_TOTAL;
+            }
+
+            /* CloudMasses.coverage: how much of the paper here is under cloud. */
+            float cloudCoverage(int x, int y, float fraction) {
+                precise float past = fraction - cloudNoise(x, y);
+                return clamp(past / CLOUD_EDGE_SOFTNESS, 0.0, 1.0);
+            }
+
             /* Engraving.borderDot: which blocks of a boundary take ink, so the line reads dotted. */
             bool borderDot(int x, int y) {
                 uint bits = hashBits(x / uBorderBlock, y / uBorderBlock);
@@ -929,12 +1033,12 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     precise float shallowness = depth * 12.0;
                     colour = blend(uLake, uLakeDeep, clamp(shallowness, 0.0, 1.0));
                     if (engraveWater) {
-                        colour = blend(colour, uCoastline, lakeWaterInk(y, shoreDistance[i]));
+                        colour = blend(colour, uCoastline, lakeWaterInk(y, cellField[i]));
                     }
                 } else {
                     colour = baseColour(x, y, i, land, relative);
                     if (engraveWater && !land) {
-                        colour = blend(colour, uCoastline, coastalWaterInk(shoreDistance[i]));
+                        colour = blend(colour, uCoastline, coastalWaterInk(cellField[i]));
                     }
                     if (uHillshade != 0 && land) {
                         if (uLineArt != 0) {
@@ -974,6 +1078,27 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                             colour = blend(colour, uBorder, 0.75);
                         }
                     }
+                }
+
+                // MapRasterizer.drawClouds: the shadow on the ground, then the mass over it. Last,
+                // after the coast and the borders, because a cloud is above everything on the
+                // ground and a line that stayed crisp through an overcast would give it away.
+                if (uCloudStrength > 0.0) {
+                    // The mass up-sun of this pixel is the one whose shadow lands on it: the
+                    // relief's light comes from the north-west, so the shadow falls south-east.
+                    int shadowX = (x - uCloudShadow) % uWidth;
+                    if (shadowX < 0) shadowX += uWidth;
+                    int shadowY = clamp(y - uCloudShadow, 0, uHeight - 1);
+                    int shadowCell = shadowY * uWidth + shadowX;
+                    float shading = cloudCoverage(shadowX, shadowY, cellField[shadowCell]);
+                    if (shading > 0.0) {
+                        precise float darkening =
+                            shading * uCloudStrength * CLOUD_SHADOW_DEPTH;
+                        colour = shade(colour, 1.0 - darkening);
+                    }
+                    float covered = cloudCoverage(x, y, cellField[i]);
+                    precise float wash = covered * uCloudStrength;
+                    if (covered > 0.0) colour = blend(colour, uCloud, wash);
                 }
 
                 uvec3 channels = uvec3(colour);

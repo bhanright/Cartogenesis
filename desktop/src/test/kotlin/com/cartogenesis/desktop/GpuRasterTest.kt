@@ -162,6 +162,79 @@ class GpuRasterTest {
         }
     }
 
+    /**
+     * The sky, on every style that draws one and on a view of each season.
+     *
+     * Its own sweep rather than another entry in the list above, because it is a whole pass with a
+     * noise field in it — three octaves of a hash, two Hermite eases and a bilinear blend a pixel —
+     * and because the pass is the first thing on either path to read the cell field at an *offset*
+     * from the pixel asking, for the shadow. A wrap that disagreed at the seam, a lattice derived
+     * twice, or an ease written one way in Kotlin and another in GLSL would all show here and
+     * nowhere else. The bars are the sweep's own: this is the same colour arithmetic as every other
+     * pass and has no reason to need more room.
+     */
+    @Test
+    fun `the cloud cover matches the cpu raster`() {
+        val found = GpuRaster.createOrNull()
+        val gpu = found.accelerator
+        if (gpu == null) {
+            println("RASTER GPU unavailable here: ${found.unavailableBecause}")
+            return
+        }
+
+        val world = WORLD
+        val weatherStyles = MapStyle.entries.filter { it.drawsWeather }
+        assertTrue(weatherStyles.isNotEmpty(), "no style draws weather, so this proves nothing")
+
+        var worstOverall = 0
+        var worstCase = ""
+        listOf(MapView.FANTASY, MapView.SUMMER_RAINFALL, MapView.WINTER_TEMPERATURE, MapView.BIOMES)
+            .forEach { view ->
+                weatherStyles.forEach { style ->
+                    val options = RenderOptions(view = view, style = style, showClouds = true)
+                    val difference = compare(world, options, gpu)
+                    if (difference.worst > worstOverall) {
+                        worstOverall = difference.worst
+                        worstCase = "${view.label} in ${style.label}"
+                    }
+                    assertTrue(
+                        difference.percentile999 <= MAX_PERCENTILE_DRIFT,
+                        "${view.label} in ${style.label} with clouds: 99.9th percentile drift " +
+                            "${difference.percentile999}, past $MAX_PERCENTILE_DRIFT — $difference"
+                    )
+                    assertTrue(
+                        difference.worst <= MAX_WORST_DRIFT,
+                        "${view.label} in ${style.label} with clouds: worst channel drift " +
+                            "${difference.worst}, past $MAX_WORST_DRIFT — $difference"
+                    )
+                }
+            }
+        println(
+            "RASTER clouds over ${weatherStyles.size} styles and 4 views: " +
+                "worst channel drift anywhere $worstOverall ($worstCase)"
+        )
+    }
+
+    /**
+     * The one drawing the device cannot describe: line art with the weather switched on.
+     *
+     * The shore field and the sky share a storage binding, so a recipe that needed both is declined
+     * and the render falls to the processor. No style asks for both today — the pen draws no
+     * clouds — so this asserts the seam rather than a picture: with the switch on, the line-art
+     * style still produces a recipe, and it is one with no cloud field in it.
+     */
+    @Test
+    fun `line art with the clouds on is described without a sky`() {
+        val recipe = assertNotNull(
+            RasterRecipe.of(
+                WORLD,
+                RenderOptions(style = MapStyle.PEN_AND_INK, showClouds = true)
+            )
+        )
+        assertTrue(recipe.cloudFraction == null, "the pen was handed a sky it cannot draw")
+        assertNotNull(recipe.shoreDistance, "the pen lost its shore field")
+    }
+
     /** The same device, the same world, twice: the export must not change between runs. */
     @Test
     fun `the same world renders identically twice`() {

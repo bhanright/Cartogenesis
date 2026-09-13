@@ -197,8 +197,29 @@ class RasterRecipe(
      * the processor and uploaded rather than recomputed on the device, for the same reason the
      * colour tables are: a distance field solved twice would put the vignette's lines a pixel apart
      * and the two pictures would no longer be the same picture.
+     *
+     * Shares a storage binding with [cloudFraction] — see that field.
      */
     val shoreDistance: FloatArray? = null,
+    /**
+     * How much of the sky over each cell is cloudy, in the season this view shows, or null where
+     * the reader has not asked for weather.
+     *
+     * This and [shoreDistance] are the two per-cell float fields that are not the recipe's main
+     * scalars, and they take turns at one storage binding, because a graphics card has no
+     * seventeenth to give: the sixteen in use are already the limit every desktop driver reports,
+     * which is why [biomeCanopy] travels as a uniform array rather than as a buffer. Taking turns
+     * costs nothing, because the one style that reads the shore field is the one style that draws
+     * no clouds — a pen has no wash — and [of] declines a recipe that would need both rather than
+     * leaving the shader to guess, which sends that render to the processor with nothing lost but
+     * the speed.
+     */
+    val cloudFraction: FloatArray? = null,
+    /** How far a full overcast is drawn toward [cloud]. See [MapStyle.cloudStrength]. */
+    val cloudStrength: Float = 0f,
+    val cloud: Int = 0,
+    /** The size of the cloud masses and the throw of their shadows. Null where none are drawn. */
+    val cloudPlan: CloudPlan? = null,
     /**
      * Which entry of [biomeColors] is ice, so the engraving can stipple it, or -1 where the biome
      * is not uploaded.
@@ -370,6 +391,15 @@ class RasterRecipe(
             val nation = if (borders) world.nations.nationId else null
             if (nation != null && nation.size != cells) return null
 
+            val drawsClouds =
+                options.showClouds && style.cloudStrength > 0f && view.takesClouds
+            val cloudFraction =
+                if (drawsClouds) MapRasterizer.cloudField(world, view) else null
+            // See RasterRecipe.cloudFraction: the shore field and the sky share one binding, so a
+            // drawing that wanted both would have to be described twice. No style asks for both
+            // today; declining is what keeps that a fact rather than an assumption.
+            if (cloudFraction != null && style.lineArt) return null
+
             return RasterRecipe(
                 width = w,
                 height = h,
@@ -419,6 +449,12 @@ class RasterRecipe(
                 engraving = if (style.lineArt) EngravingPlan(w) else null,
                 shoreDistance = if (style.lineArt) {
                     ShoreDistance.of(w, h, MapRasterizer.dryLandMask(world, showLakes))
+                } else null,
+                cloudFraction = cloudFraction,
+                cloudStrength = if (cloudFraction != null) style.cloudStrength else 0f,
+                cloud = style.cloud,
+                cloudPlan = if (cloudFraction != null) {
+                    CloudPlan(w, world.config.nations.worldWidthKm)
                 } else null,
                 iceBiome = if (biomes != null) Biome.ICE_SHEET.ordinal else -1,
                 engraveWater = engraveWater,

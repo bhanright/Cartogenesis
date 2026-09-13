@@ -244,6 +244,7 @@ class PanelKnobsTest {
         assertEquals(view.copy(showCoastline = false), Knobs.coastline.set(view, false))
         assertEquals(view.copy(showLandmarks = true), Knobs.landmarks.set(view, true))
         assertEquals(view.copy(showGraticule = true), Knobs.graticule.set(view, true))
+        assertEquals(view.copy(showClouds = true), Knobs.clouds.set(view, true))
     }
 
     /**
@@ -341,10 +342,10 @@ class PanelKnobsTest {
             }
         )
         // Cartography keeps its own marks, so the section is not left empty: whether the relief is
-        // drawn at all, which light it is drawn by, whether the coast is inked, and whether the
-        // sheet carries a graticule.
+        // drawn at all, which light it is drawn by, whether the coast is inked, whether the sheet
+        // carries a graticule, and whether there is weather over the country.
         assertEquals(
-            listOf("Relief shading", "Single-lamp relief", "Coastline", "Graticule"),
+            listOf("Relief shading", "Single-lamp relief", "Coastline", "Graticule", "Cloud cover"),
             Knobs.inSection(PanelSection.CARTOGRAPHY).map { it.label }
         )
     }

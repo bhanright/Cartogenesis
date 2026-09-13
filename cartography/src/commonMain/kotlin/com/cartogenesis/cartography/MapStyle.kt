@@ -65,6 +65,26 @@ enum class MapStyle(
      */
     internal val isobathInk: Float,
     /**
+     * How far a fully covered sky is drawn toward [cloud], or 0 for a style that draws no weather.
+     *
+     * The whole of a style's say in the cloud overlay (`RenderOptions.showClouds`), and the same
+     * kind of lever [climateTint] and [isobathInk] are: the field underneath is the same on every
+     * style, and this decides how much of it reaches the paper. Never 1 — a cloud that hid the map
+     * would be a worse map, and the point of the overlay is the weather *over* a country one can
+     * still read. The shadow scales with it too (see [CloudMasses.SHADOW_DEPTH]), so a style that
+     * washes its clouds lightly casts a light shadow and a style at 0 casts none.
+     */
+    internal val cloudStrength: Float,
+    /**
+     * The colour a full overcast takes.
+     *
+     * Not derivable from [paper], which was the first thing tried: Midnight's paper is very nearly
+     * black, and cloud drawn toward it put a dark smear over the one style that most wanted a pale
+     * one. A cloud is lit by whatever light the style is drawn under, and that is a decision per
+     * style rather than an arithmetic one.
+     */
+    internal val cloud: Int,
+    /**
      * How far the landmark markers are dragged toward the paper.
      *
      * They are the one thing on the map that is not terrain, and left alone they are a modern
@@ -143,6 +163,11 @@ enum class MapStyle(
         // be one.
         climateTint = 1f,
         isobathInk = 0.18f,
+        // The strongest of the eleven, for the reason this style takes the full climate tint: it
+        // is the style that claims to be a modern atlas, and a modern atlas's nearest relative is
+        // the satellite photograph. Plain white, because daylight is.
+        cloudStrength = 0.55f,
+        cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0f,
         lineArt = false,
         inkGain = 0f,
@@ -183,6 +208,11 @@ enum class MapStyle(
         // its whole palette is already earths, so there is less for the climate to move.
         climateTint = 0.45f,
         isobathInk = 0.12f,
+        // Light, and warm rather than white. Cloud on an old chart was laid in with thin body
+        // colour over the stain, and a pure white would be the one thing on the sheet that had
+        // never aged.
+        cloudStrength = 0.32f,
+        cloud = 0xFFFBF3E2.toInt(),
         glyphMuting = 0.55f,
         lineArt = false,
         inkGain = 0f,
@@ -221,6 +251,11 @@ enum class MapStyle(
         // is a shade of grey either way.
         climateTint = 0.15f,
         isobathInk = 0.10f,
+        // Ink wash: the one style where leaving the paper bare *is* how cloud is drawn, so the
+        // masses take the paper's own near-white and are given a little more weight than the other
+        // light styles to make up for having no colour to contrast with.
+        cloudStrength = 0.40f,
+        cloud = 0xFFFDFCF8.toInt(),
         glyphMuting = 0.70f,
         lineArt = false,
         inkGain = 0f,
@@ -259,6 +294,10 @@ enum class MapStyle(
         // chart is the one document here that is *about* the depth.
         climateTint = 0.30f,
         isobathInk = 0.30f,
+        // An Admiralty chart is a working document and its sea is already ruled with depth bands;
+        // the lightest wash of the eleven, so the weather is visible without arguing with them.
+        cloudStrength = 0.28f,
+        cloud = 0xFFFDF8EC.toInt(),
         glyphMuting = 0.40f,
         lineArt = false,
         inkGain = 0f,
@@ -295,6 +334,11 @@ enum class MapStyle(
         // — and what "paler" means here is bluer, since the paper this style prints on is dark.
         climateTint = 0.25f,
         isobathInk = 0.14f,
+        // Moonlit: cloud lit from above by a cold sky reads blue-grey, not white, and a white one
+        // over this palette would glare. Strong, because a dark ground is what a pale mass shows
+        // up best against and this is the style that gains most from having weather at all.
+        cloudStrength = 0.50f,
+        cloud = 0xFFBFCEDE.toInt(),
         glyphMuting = 0f,
         lineArt = false,
         inkGain = 0f,
@@ -334,6 +378,10 @@ enum class MapStyle(
         // a classroom map runs a third of the way up the sheet before it turns to sand.
         climateTint = 1f,
         isobathInk = 0.10f,
+        // A printed classroom map is flat colour and hard edges, and the cloud is drawn in the same
+        // register: present, plainly a symbol, and not pretending to be a photograph.
+        cloudStrength = 0.36f,
+        cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0.2f,
         lineArt = false,
         inkGain = 0f,
@@ -373,6 +421,10 @@ enum class MapStyle(
         // places on it, which is the same reason its biome wash runs higher than anyone else's.
         climateTint = 0.80f,
         isobathInk = 0.10f,
+        // An illustrated map: the cloud is part of the picture rather than a reading of the data,
+        // so it is laid on with a full hand and in the warm white an illustrator mixes.
+        cloudStrength = 0.48f,
+        cloud = 0xFFFDFAF2.toInt(),
         glyphMuting = 0.15f,
         lineArt = false,
         inkGain = 0f,
@@ -409,6 +461,10 @@ enum class MapStyle(
         // most of the way to being climate colours.
         climateTint = 0.50f,
         isobathInk = 0.12f,
+        // A painted scroll's clouds are the great convention of the form — bands of unpainted
+        // ground between the peaks — so they are drawn in the paper's own light, and lightly.
+        cloudStrength = 0.34f,
+        cloud = 0xFFF6F1DC.toInt(),
         glyphMuting = 0.25f,
         lineArt = false,
         inkGain = 0f,
@@ -467,6 +523,12 @@ enum class MapStyle(
         // the other way would turn the ocean into a net.
         climateTint = 0f,
         isobathInk = 0f,
+        // Off, and the one style where that is a fact about the medium rather than a decision about
+        // taste. This is a line drawing: everything on the sheet is either paper or ink laid down
+        // in strokes, and a translucent wash is neither. An engraver who wanted weather would draw
+        // it, as this style draws its relief, in lines — which is a chunk of its own, not a lever.
+        cloudStrength = 0f,
+        cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0.5f,
         lineArt = true,
         // Full weight at a slope of 0.40, which is the seventy-fifth percentile of this world's
@@ -543,6 +605,10 @@ enum class MapStyle(
         // On the contours of a sea that is not there any more, which is exactly how the northern
         // lowlands of a dry planet are charted: the old floor, still with its terraces.
         isobathInk = 0.12f,
+        // A dry world's clouds are thin and dusty rather than white — water ice hazes and the
+        // occasional dust lifting — so they take a pale ochre and are not laid on hard.
+        cloudStrength = 0.38f,
+        cloud = 0xFFEFE0CC.toInt(),
         glyphMuting = 0.25f,
         lineArt = false,
         inkGain = 0f,
@@ -623,6 +689,12 @@ enum class MapStyle(
         // the page something other than the colour the guard measured.
         climateTint = 0f,
         isobathInk = 0f,
+        // Off, for the same reason the other two are. This style's ramp is a measured promise —
+        // every adjacent pair at least 8.00 CIEDE2000 apart under both red-green deficiencies — and
+        // a translucent white laid over part of it would make the colour on the page something
+        // other than the colour the guard measured, at a coverage that varies from pixel to pixel.
+        cloudStrength = 0f,
+        cloud = 0xFFFFFFFF.toInt(),
         glyphMuting = 0.2f,
         lineArt = false,
         inkGain = 0f,
@@ -699,6 +771,16 @@ enum class MapStyle(
 
     /** Relief, exaggerated or softened. 1 leaves the hillshade exactly as computed. */
     internal fun relief(shade: Float): Float = 1f + (shade - 1f) * reliefStrength
+
+    /**
+     * Whether this style draws the cloud overlay at all. See [cloudStrength] for the two that do
+     * not and why.
+     *
+     * Public, as [HATCH_STRENGTH] is, because the front ends and their guards need to know which
+     * styles the Cartography mark has anything to say to, and the lever itself is the module's own
+     * business.
+     */
+    val drawsWeather: Boolean get() = cloudStrength > 0f
 
     /**
      * Whether the political and peoples views take this style's own realm set.

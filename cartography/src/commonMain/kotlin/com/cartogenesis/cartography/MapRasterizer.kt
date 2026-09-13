@@ -46,6 +46,16 @@ enum class MapView(val label: String) {
         get() = this == FANTASY || this == POLITICAL || this == CULTURES
 
     /**
+     * Whether a cloud may be drawn over this view.
+     *
+     * Every view but the normal map, which is not a picture at all: its three channels are a
+     * surface normal that another program reads as numbers, and a translucent white over part of it
+     * would be corrupt data rather than weather.
+     */
+    val takesClouds: Boolean
+        get() = this != NORMALS
+
+    /**
      * Whether this view is about a flow field rather than the land. These carry direction arrows,
      * and suppress rivers, which would otherwise be mistaken for more of the same arrows.
      */
@@ -82,7 +92,18 @@ data class RenderOptions(
      * Off by default: a graticule is what turns a picture of a world into a chart of one, and most
      * readers want the picture first. See [Graticule].
      */
-    val showGraticule: Boolean = false
+    val showGraticule: Boolean = false,
+    /**
+     * The weather over the country: soft translucent cloud masses in whichever season this view
+     * shows, with a faint shadow on the ground beneath them.
+     *
+     * Off by default, and for the same reason the graticule is: a map of a world is ordinarily
+     * wanted with the world visible. Drawn per pixel into the raster, so it is on exports as well
+     * as on screen, and a style says how far it reaches the paper through
+     * [MapStyle.cloudStrength] — which is zero for the line drawing, which has no wash, and for the
+     * colour-blind ramp, whose colours are a measured promise. See [CloudMasses].
+     */
+    val showClouds: Boolean = false
 ) {
     /** The political view is realm colour — borders are implied by it and always drawn. */
     val bordersVisible: Boolean get() = showBorders || view == MapView.POLITICAL
@@ -320,7 +341,84 @@ object MapRasterizer {
 
         if (options.showCoastline) drawCoastline(world, style, pixels)
         if (options.bordersVisible) drawBorders(world, style, plan, pixels)
+        drawClouds(world, options, pixels)
         return pixels
+    }
+
+    /**
+     * The sky over the finished drawing: a shadow on the ground, then the masses over it.
+     *
+     * Last, after the coast and the borders, because a cloud is above everything on the ground and
+     * a line that stayed crisp through an overcast would give the whole overlay away. The vector
+     * overlay a front end draws on top of the raster — the rivers, the labels, the scale bar — is
+     * *not* under the cloud, which is deliberate: those are the map's own writing rather than its
+     * country, and a legend a reader cannot make out is a worse map than one whose weather stops at
+     * the ink.
+     */
+    private fun drawClouds(world: WorldMap, options: RenderOptions, pixels: IntArray) {
+        val strength = options.style.cloudStrength
+        if (!options.showClouds || strength <= 0f || !options.view.takesClouds) return
+        val fraction = cloudField(world, options.view) ?: return
+
+        val w = world.width
+        val h = world.height
+        val plan = CloudPlan(w, world.config.nations.worldWidthKm)
+        val offset = plan.shadowOffsetCells
+        val cloudInk = options.style.cloud
+        for (i in 0 until w * h) {
+            val x = i % w
+            val y = i / w
+            var color = pixels[i]
+
+            // The mass up-sun of this pixel is the one whose shadow lands on it. The relief's light
+            // comes from the north-west, so a shadow falls to the south-east and the cloud that
+            // cast it sits that far back toward the north-west.
+            val shading = shadowAt(x - offset, y - offset, w, h, fraction, plan)
+            if (shading > 0f) {
+                color = MapPalette.shade(
+                    color, 1f - shading * strength * CloudMasses.SHADOW_DEPTH
+                )
+            }
+
+            val covered = CloudMasses.coverage(x, y, fraction[i], plan)
+            if (covered > 0f) color = MapPalette.blend(color, cloudInk, covered * strength)
+            pixels[i] = color
+        }
+    }
+
+    /**
+     * The coverage at a point offset from the pixel, wrapped round the world in X and held at the
+     * edge in Y — the same reach [FloatField.sample] gives every other neighbourhood pass, so a
+     * cloud sitting on the seam still throws its shadow across it.
+     */
+    private fun shadowAt(
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        fraction: FloatArray,
+        plan: CloudPlan
+    ): Float {
+        var wrappedX = x % width
+        if (wrappedX < 0) wrappedX += width
+        val heldY = y.coerceIn(0, height - 1)
+        return CloudMasses.coverage(wrappedX, heldY, fraction[heldY * width + wrappedX], plan)
+    }
+
+    /**
+     * Which of the climate's three cloud fields a view shows, or null where the world has none.
+     *
+     * The season follows the view, so that a reader looking at the summer rainfall sees the summer's
+     * sky over it and the two can be read against each other. Every other view shows the year.
+     */
+    internal fun cloudField(world: WorldMap, view: MapView): FloatArray? {
+        val climate = world.climate
+        val field = when (view) {
+            MapView.SUMMER_TEMPERATURE, MapView.SUMMER_RAINFALL -> climate.summerCloudFraction
+            MapView.WINTER_TEMPERATURE, MapView.WINTER_RAINFALL -> climate.winterCloudFraction
+            else -> climate.cloudFraction
+        }
+        return if (field.data.size == world.width * world.height) field.data else null
     }
 
     /**

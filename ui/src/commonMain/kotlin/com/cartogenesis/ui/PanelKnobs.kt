@@ -434,6 +434,21 @@ internal object Knobs {
         write = { options, on -> options.copy(showGraticule = on) }
     )
 
+    /**
+     * The weather over the country, in whichever season the view shows.
+     *
+     * Off by default, on the same reasoning as the graticule above: a reader who wants a picture of
+     * a world should not have to clear the sky to get one. Two styles ignore it whatever this says
+     * — the pen has no wash and the colour-blind ramp is a measured promise — which is a fact about
+     * those styles rather than something for this switch to explain.
+     */
+    val clouds = Mark(
+        section = PanelSection.CARTOGRAPHY,
+        label = "Cloud cover",
+        read = { it.showClouds },
+        write = { options, on -> options.copy(showClouds = on) }
+    )
+
     /** The atlas's own two, drawn in the Atlas pane rather than here. */
     val landmarkCount = Dial(
         section = PanelSection.ATLAS,
@@ -461,7 +476,7 @@ internal object Knobs {
         seasonalTilt, rainShadow, ice,
         rivers, lakes, dryBasins,
         realms, wilderness, borders,
-        hillshade, singleLamp, coastline, graticule,
+        hillshade, singleLamp, coastline, graticule, clouds,
         landmarkCount, landmarks
     )
 

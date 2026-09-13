@@ -90,7 +90,10 @@ val auditOnlyClasses = listOf(
     // against the raster. Nothing per-merge depends on any of it.
     "com.cartogenesis.desktop.GeneralisationRenderTest",
     // F17's before-and-after pictures: four worlds, one of them at 2048, and twenty renders.
-    "com.cartogenesis.desktop.LittoralCoastRenderTest"
+    "com.cartogenesis.desktop.LittoralCoastRenderTest",
+    // F25's sky: one 2048 world, both seasons, two styles and three details of each. A minute of
+    // generation for pictures only a person can judge, and nothing per-merge depends on them.
+    "com.cartogenesis.desktop.CloudGalleryTest"
 )
 
 /**

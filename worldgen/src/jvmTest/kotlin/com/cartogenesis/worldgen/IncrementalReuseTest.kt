@@ -277,6 +277,9 @@ class IncrementalReuseTest {
                 precipitationMm = field(world.climate.precipitationMm),
                 windDirection = world.climate.windDirection.copyOf(),
                 windMeridional = field(world.climate.windMeridional),
+                cloudFraction = field(world.climate.cloudFraction),
+                summerCloudFraction = field(world.climate.summerCloudFraction),
+                winterCloudFraction = field(world.climate.winterCloudFraction),
                 biome = world.climate.biome.copyOf()
             ),
             rivers = RiverResult(

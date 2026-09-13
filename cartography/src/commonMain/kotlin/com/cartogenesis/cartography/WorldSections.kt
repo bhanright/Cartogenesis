@@ -206,6 +206,18 @@ internal object WorldSections {
             "climate.windMeridional", SectionType.F32,
             floats = world.climate.windMeridional.data
         ),
+        Section(
+            "climate.cloudFraction", SectionType.F32,
+            floats = world.climate.cloudFraction.data
+        ),
+        Section(
+            "climate.summerCloudFraction", SectionType.F32,
+            floats = world.climate.summerCloudFraction.data
+        ),
+        Section(
+            "climate.winterCloudFraction", SectionType.F32,
+            floats = world.climate.winterCloudFraction.data
+        ),
         Section("climate.biome", SectionType.U8, raw = ByteArray(world.climate.biome.size) {
             world.climate.biome[it].ordinal.toByte()
         }),
@@ -256,7 +268,12 @@ internal object WorldSections {
             "climate.temperature", "climate.summerTemperature", "climate.winterTemperature",
             "climate.precipitation", "climate.summerPrecipitation", "climate.winterPrecipitation",
             "climate.precipitationMm",
-            "climate.windDirection", "climate.windMeridional", "climate.biome"
+            "climate.windDirection", "climate.windMeridional",
+            // Added by F25. A save written before it has no sky, so its climate stage is absent
+            // rather than partly present and is regenerated on open — the same rule E2's endorheic
+            // basins are listed under.
+            "climate.cloudFraction", "climate.summerCloudFraction", "climate.winterCloudFraction",
+            "climate.biome"
         ),
         GenerationStage.RIVERS to listOf(
             "rivers.filledElevation", "rivers.flowAccumulation", "rivers.flowTarget",
@@ -443,6 +460,9 @@ internal object WorldSections {
                 precipitationMm = field("climate.precipitationMm"),
                 windDirection = ints("climate.windDirection"),
                 windMeridional = field("climate.windMeridional"),
+                cloudFraction = field("climate.cloudFraction"),
+                summerCloudFraction = field("climate.summerCloudFraction"),
+                winterCloudFraction = field("climate.winterCloudFraction"),
                 biome = Array(cells) { i ->
                     val ordinal = biomeBytes[i].toInt() and 0xFF
                     if (ordinal !in biomes.indices) {

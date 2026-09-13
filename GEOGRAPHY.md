@@ -643,6 +643,49 @@ Verified by `OceanCurrentTest`: poleward flow arrives warm on 85% of samples, th
 ±7°C, and warm coasts out-score cold ones at matched latitude on every seed tested. With the
 coastal term removed the last of those falls to zero and tips negative.
 
+## How much of the sky is cloudy
+
+Cloud amount is one of the best-measured quantities in climatology and one of the least variable:
+ISCCP (Rossow & Schiffer 1999) puts the global mean at about **0.67**, with the zonal mean peaking
+near **0.75** over the intertropical convergence zone and again near **0.75** under the storm tracks
+at 60°, falling to about **0.50** in the subtropical highs and to about **0.30** over the great
+deserts — the clearest skies on the planet. Over ocean the mean is 0.70 and over land 0.58. Earth's
+zonal profile never leaves the span between 0.5 and 0.8, which is the opposite of what a photograph
+of clouds suggests: what makes a satellite picture read as scattered cloud is the texture at the
+scale of one cloud, not swings in the zonal mean.
+
+Cartogenesis builds the field per season out of what the moisture march already knows
+(`CloudCover`):
+
+- **The circulation belt carries the zonal profile**, because the zonal profile *is* the
+  circulation. The belt factor the march uses for the rain rate is mapped onto ISCCP's own two
+  oceanic extremes, 0.62 in the subtropical high and 0.80 under the convergence.
+- **Over water the surface supplies all the air asks for**, so an ocean cell gets the belt's full
+  cover: the air immediately above a sea is close to its own saturation, which is why every ocean on
+  Earth is cloudy.
+- **Over land the rain decides**, measured against the evaporative demand rather than in bare
+  millimetres — De Martonne's aridity index, the same one the hypsometric tints read. Four hundred
+  millimetres is a steppe at 15°C and a wet subarctic forest at −5°C, and it is the sky's business to
+  tell those apart. A rainless desert is floored at ISCCP's 0.30 rather than at zero.
+- **Cold water makes a marine stratus deck.** Water four to six degrees below its latitude's mean
+  caps the air above it with an inversion and holds a sheet of stratocumulus over it (Klein &
+  Hartmann 1993, who measure the great subtropical decks at 0.45–0.70), which is why the Peruvian and
+  Namibian coasts are among the cloudiest places on the ocean while the deserts a few tens of
+  kilometres inland are among the clearest.
+
+Measured on seeds 7/42/1234/99 at 512 by `CloudCoverTest`: an area-weighted global mean of 0.641
+against ISCCP's 0.67, and every ten-degree band from the equator to 70° within 0.11 of the ISCCP
+profile. A desert's sky measures 0.397 against a forest's 0.641. A constant field at ISCCP's own
+global mean fails the same guard at 20–40°, which is the shape it cannot reproduce.
+
+**The one place this is weak is the poles**, and the guard says so rather than pretending otherwise:
+the 70–90° bands measure 0.21–0.27 below ISCCP. Two reasons. ISCCP's polar retrieval is the
+acknowledged weak point of the dataset — telling cloud from snow by brightness and temperature is
+hard when the ground is also bright and cold — and the march gives a cold sea no evaporation at all
+below −10°C, so a circumpolar ice cap with no open water upwind re-moistens its air not at all. That
+is the Antarctic plateau's own case, which is genuinely one of the clearest places on Earth; it is
+not the Arctic Ocean's, which is one of the cloudiest.
+
 ## Temperate coasts by coldest month
 
 A5 measured that despite the current above, every one of seeds 7, 42 and 1234's 50–60° west-facing

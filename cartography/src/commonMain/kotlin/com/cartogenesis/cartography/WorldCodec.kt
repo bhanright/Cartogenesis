@@ -116,11 +116,17 @@ val SaveHeader.openStatus: String
 object WorldCodec {
 
     /**
-     * 3: the container above. 2: JSON text, seed only, still read.
+     * 4: the container above, with the climate's three cloud-cover fields (F25). 3: the same
+     * container without them. 2: JSON text, seed only, still read.
      *
      * This is finally load-bearing. Before, nothing ever looked at it.
+     *
+     * Nothing is distributed from this line yet, so a version-3 container is not shimmed: its
+     * climate stage is simply absent — the section list above says which sections a stage needs —
+     * and opening one regenerates the climate, which is exactly what a save whose world is missing
+     * a stage has always done.
      */
-    const val FORMAT_VERSION = 3
+    const val FORMAT_VERSION = 4
 
     /** What a version-2 file is. Nothing writes one any more; everything still reads one. */
     const val LEGACY_TEXT_VERSION = 2

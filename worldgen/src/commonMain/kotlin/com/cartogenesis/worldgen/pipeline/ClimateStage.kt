@@ -90,6 +90,23 @@ data class ClimateResult(
      * that live only as long as the march does.
      */
     val windMeridional: FloatField,
+    /**
+     * How much of the sky is under cloud, 0 clear to 1 overcast, in the warm and the cold season
+     * of the cell's own hemisphere and over the year.
+     *
+     * [CloudCover] computes it from what the moisture march already knows — the air's bucket
+     * against what air that cold can hold, the rain falling out of it, and the marine inversion
+     * over cold water — and holds the result to ISCCP's zonal profile. The annual field is the mean
+     * of the two seasonal ones, as [precipitation] is of its own pair, so a view that shows the
+     * year shows the year's sky.
+     *
+     * Nothing in the pipeline downstream reads these: the biomes are decided on rain and
+     * temperature, as they were. They exist for the drawing (`RenderOptions.showClouds`) and for
+     * the guard.
+     */
+    val cloudFraction: FloatField,
+    val summerCloudFraction: FloatField,
+    val winterCloudFraction: FloatField,
     val biome: Array<Biome>
 )
 
@@ -231,6 +248,12 @@ object ClimateStage {
     private const val KOPPEN_SUMMER_CONCENTRATED_MM = 32f
     private const val KOPPEN_EVEN_MM = 16f
 
+    /**
+     * Where the subtropical high sits, in degrees of latitude: the descending limb of the Hadley
+     * cell, and the latitude [latitudeBandAt]'s own dry bell is centred on.
+     */
+    private const val SUBTROPICAL_HIGH_DEGREES = 30f
+
     /** A wet-enough winter for a dry-summer coast to be Mediterranean rather than merely dry. */
     private const val MEDITERRANEAN_WINTER_FLOOR_MM = 300f
 
@@ -299,7 +322,10 @@ object ClimateStage {
         val winterTemperature: FloatField,
         val summerPrecipitationMm: FloatField,
         val winterPrecipitationMm: FloatField,
-        val wind: WindField
+        val wind: WindField,
+        /** The sky in each season, from [CloudCover]. Null when nobody asked for it. */
+        val summerCloud: FloatField?,
+        val winterCloud: FloatField?
     )
 
     /**
@@ -320,7 +346,7 @@ object ClimateStage {
         /** See `GlaciationConfig.glacialMaximumC`: the ice that carved the ground is not today's. */
         globalCoolingC: Float = config.glaciation.glacialMaximumC
     ): FloatField {
-        val fields = seasonalFields(config, sea, ocean)
+        val fields = seasonalFields(config, sea, ocean, withCloud = false)
         return SnowBalance.field(
             sea.isLand,
             fields.summerTemperature,
@@ -339,7 +365,7 @@ object ClimateStage {
         val w = config.width
         val h = config.height
 
-        val fields = seasonalFields(config, sea, ocean)
+        val fields = seasonalFields(config, sea, ocean, withCloud = true)
         val temperature = fields.temperature
         val summerTemperature = fields.summerTemperature
         val winterTemperature = fields.winterTemperature
@@ -383,6 +409,17 @@ object ClimateStage {
             precipitationMm, summerPrecipitationMm, winterPrecipitationMm, snowBalance
         )
 
+        // The year's sky is the mean of the two seasons', exactly as the year's rain is the mean of
+        // the two marches: a cell overcast for half the year and clear for the other half is under
+        // half a sky's worth of cloud on the annual map, which is what an annual mean cloud amount
+        // means.
+        val summerCloud = fields.summerCloud!!
+        val winterCloud = fields.winterCloud!!
+        val cloudFraction = FloatField(w, h)
+        for (i in 0 until w * h) {
+            cloudFraction.data[i] = (summerCloud.data[i] + winterCloud.data[i]) * 0.5f
+        }
+
         return Generated(
             result = ClimateResult(
                 temperature = temperature,
@@ -394,6 +431,9 @@ object ClimateStage {
                 precipitationMm = precipitationMm,
                 windDirection = fields.wind.zonal,
                 windMeridional = FloatField(w, h, fields.wind.meridional),
+                cloudFraction = cloudFraction,
+                summerCloudFraction = summerCloud,
+                winterCloudFraction = winterCloud,
                 biome = biome
             ),
             summerPrecipitationMm = summerPrecipitationMm,
@@ -404,7 +444,14 @@ object ClimateStage {
     private fun seasonalFields(
         config: WorldGenConfig,
         sea: SeaLevelResult,
-        ocean: OceanResult
+        ocean: OceanResult,
+        /**
+         * Whether to record the march's bucket and build [CloudCover]'s field from it. False for
+         * the provisional run the glaciation stage makes: that one is a question about snow on
+         * terrain the ice has not yet carved, and a sky drawn over a landscape that no longer
+         * exists would be worse than none.
+         */
+        withCloud: Boolean
     ): SeasonalFields {
         val w = config.width
         val h = config.height
@@ -439,13 +486,17 @@ object ClimateStage {
         // Raw march output, in the model's own units — not yet mm, not yet clamped. Kept apart
         // from the mm fields below because [MM_SCALE] is the only place that unit conversion
         // happens, and nothing else should need to know what the march's native units are.
+        val summerBands = bands(h, cfg, warm = true)
+        val winterBands = bands(h, cfg, warm = false)
+        val summerAirMoisture = if (withCloud) FloatField(w, h) else null
+        val winterAirMoisture = if (withCloud) FloatField(w, h) else null
         val summerRaw = buildPrecipitation(
             config, sea, summerTemperature, buildWind(w, h, tilt, warm = true, slant = slant),
-            ocean, bands(h, cfg, warm = true)
+            ocean, summerBands, summerAirMoisture
         )
         val winterRaw = buildPrecipitation(
             config, sea, winterTemperature, buildWind(w, h, tilt, warm = false, slant = slant),
-            ocean, bands(h, cfg, warm = false)
+            ocean, winterBands, winterAirMoisture
         )
 
         // mm/year, by the one conversion factor the whole model uses. Unclamped: this is what
@@ -460,13 +511,36 @@ object ClimateStage {
             winterPrecipitationMm.data[i] = winterRaw.data[i] * MM_SCALE
         }
 
+        // The belts the sky is read off, and the extremes of the ones this season actually
+        // produced. Taken from the rows themselves rather than from the function's own extremes at
+        // 0 and 30 degrees, because a season never reaches those: the thermal equator has migrated
+        // a tilt away, so the equator's own row sits under the belt at one tilt's distance in both
+        // halves of the year and the profile that results is flatter than the annual one. Measured,
+        // normalising against the unreachable annual extremes left the whole zonal profile inside
+        // four hundredths of a flat 0.55 — a wash, which is the one thing this field must not be.
+        val summerSkyBands = if (withCloud) skyBands(h, cfg, warm = true) else null
+        val winterSkyBands = if (withCloud) skyBands(h, cfg, warm = false) else null
+        val anomaly = if (config.ocean.enabled) ocean.anomaly else null
+
         return SeasonalFields(
             temperature = temperature,
             summerTemperature = summerTemperature,
             winterTemperature = winterTemperature,
             summerPrecipitationMm = summerPrecipitationMm,
             winterPrecipitationMm = winterPrecipitationMm,
-            wind = wind
+            wind = wind,
+            summerCloud = summerAirMoisture?.let {
+                CloudCover.field(
+                    sea.isLand, it, summerTemperature, summerPrecipitationMm, anomaly,
+                    summerSkyBands!!
+                )
+            },
+            winterCloud = winterAirMoisture?.let {
+                CloudCover.field(
+                    sea.isLand, it, winterTemperature, winterPrecipitationMm, anomaly,
+                    winterSkyBands!!
+                )
+            }
         )
     }
 
@@ -782,6 +856,23 @@ object ClimateStage {
         FloatArray(height) { y -> seasonalBand(latitudeOf(y, height), climate, warm) }
 
     /**
+     * The same belts read for the sky rather than for the rain: [bands] with the polar cell's
+     * drying term set aside. See [CloudCover.skyBelt] for why the sky leaves it out.
+     */
+    private fun skyBands(height: Int, climate: ClimateConfig, warm: Boolean): FloatArray =
+        FloatArray(height) { y ->
+            val tilt = if (climate.seasons) climate.seasonalTilt else 0f
+            val lat = abs(latitudeOf(y, height))
+            val effective = if (warm) abs(lat - tilt) else lat + tilt
+            latitudeBandAt(
+                effective,
+                climate.subtropicalDryness,
+                seasonalBandSharpness(tilt, climate.subtropicalDryness),
+                polarDryness = 0f
+            )
+        }
+
+    /**
      * The belt factor the march applies at a latitude in one season — shifted and sharpened.
      *
      * Exposed so a diagnostic can report the number that was actually applied rather than a copy
@@ -818,7 +909,7 @@ object ClimateStage {
      * which is what keeps `seasons = false` identical to the pre-seasons world down to the bit.
      */
     private fun seasonalBandSharpness(tilt: Float, dryness: Float): Float {
-        val centre = 30f
+        val centre = SUBTROPICAL_HIGH_DEGREES
         val annual = bandAnomaly(centre, dryness)
         val seasonal =
             (bandAnomaly(centre - tilt, dryness) + bandAnomaly(centre + tilt, dryness)) * 0.5f
@@ -868,7 +959,13 @@ object ClimateStage {
         temperature: FloatField,
         wind: WindField,
         ocean: OceanResult,
-        bandOfRow: FloatArray
+        bandOfRow: FloatArray,
+        /**
+         * Filled, where it is given, with the moisture each air mass was carrying as it arrived
+         * over the cell — the bucket before this cell rained out of it. [CloudCover] reads it; the
+         * march itself does not, and passing null leaves the arithmetic below untouched.
+         */
+        airMoistureOut: FloatField? = null
     ): FloatField {
         val w = config.width
         val h = config.height
@@ -886,13 +983,18 @@ object ClimateStage {
         parallelChunks(0, runStarts.size - 1) { first, last ->
             for (run in first until last) {
                 marchRun(
-                    config, sea, temperature, wind, ocean, bandOfRow, precip,
+                    config, sea, temperature, wind, ocean, bandOfRow, precip, airMoistureOut,
                     firstRow = runStarts[run], lastRow = runStarts[run + 1]
                 )
             }
         }
 
-        BoxBlur.apply(precip, radius = (config.width / 128).coerceAtLeast(1), passes = 2)
+        val radius = (config.width / 128).coerceAtLeast(1)
+        BoxBlur.apply(precip, radius = radius, passes = 2)
+        // The same blur on the same radius, so the humidity a cloud is built from and the rain
+        // beside it describe country of the same size rather than one being a cell-by-cell field
+        // laid over a smoothed one.
+        if (airMoistureOut != null) BoxBlur.apply(airMoistureOut, radius = radius, passes = 2)
         return precip
     }
 
@@ -905,6 +1007,7 @@ object ClimateStage {
         ocean: OceanResult,
         bandOfRow: FloatArray,
         precip: FloatField,
+        airMoistureOut: FloatField?,
         firstRow: Int,
         lastRow: Int
     ) {
@@ -951,6 +1054,11 @@ object ClimateStage {
                         moisture[r] = previousColumn[r] +
                             (previousColumn[neighbour] - previousColumn[r]) * blend
                     }
+
+                    // The air as it arrives over the cell, after the drift and before anything has
+                    // fallen out of it: what [CloudCover] means by the bucket's fill. Recorded on
+                    // the same lap the rain is, so the two describe the same pass of the same air.
+                    if (lap == 1 && airMoistureOut != null) airMoistureOut.data[i] = moisture[r]
 
                     if (!sea.isLand[i]) {
                         // Warm seas evaporate faster — and which seas are warm is a question
@@ -1056,11 +1164,33 @@ object ClimateStage {
         moisture += cfg.landRecoveryRate * warmth * band * (1f - moisture)
 
         // Cold air simply holds less water.
-        val coldCap = ((landTemperature + 25f) / 45f).coerceIn(0.15f, 1f)
-        moisture = moisture.coerceAtMost(coldCap)
+        moisture = moisture.coerceAtMost(moistureCapacity(landTemperature))
 
         return MarchStep(moisture, rain)
     }
+
+    /**
+     * The most moisture an air mass at [airTemperatureC] is allowed to carry, on the march's own
+     * 0..1 scale — the cold cap [marchLandStep] holds the bucket under.
+     *
+     * Cold air simply holds less water: this is Clausius-Clapeyron reduced to the straight line
+     * that fits it over the range a world's surface air actually spans, from a fifteenth of the
+     * bucket at -25 C to a full one at [SATURATED_ABOVE_C] and above, with a floor so the polar
+     * night still has a capacity rather than none.
+     *
+     * Named rather than written inline where it is used, because [CloudCover] asks a question about
+     * the same curve and needs to be able to say how its own answer differs — see
+     * [CloudCover.saturationFraction], which follows the real exponential down instead of stopping
+     * at this floor, because a floor is what a *reservoir* needs and a sky needs the curve.
+     */
+    fun moistureCapacity(airTemperatureC: Float): Float =
+        ((airTemperatureC + 25f) / 45f).coerceIn(0.15f, 1f)
+
+    /**
+     * The air temperature, in degrees Celsius, at and above which [moistureCapacity] is a full
+     * bucket — the march's own statement about where "as much water as air can carry" tops out.
+     */
+    const val SATURATED_ABOVE_C = 20f
 
     /**
      * The rainfall a given percentile of *land* receives, in the march's raw units.
@@ -1130,12 +1260,19 @@ object ClimateStage {
         lat: Float,
         subtropicalDryness: Float = 1.15f,
         /** See [seasonalBandSharpness]. One leaves every band exactly as it was. */
-        sharpness: Float = 1f
+        sharpness: Float = 1f,
+        /**
+         * How hard the polar cell's descending air suppresses the rain rate. [POLAR_DRYNESS] for
+         * every caller in this stage, so the arithmetic is what it always was; [CloudCover] asks
+         * for zero, because the polar descent dries a sky without clearing it — see
+         * [CloudCover.skyBelt].
+         */
+        polarDryness: Float = POLAR_DRYNESS
     ): Float {
         val itcz = 1.0f * bell(lat, 0f, 12f)
         val subtropicalHigh = -subtropicalDryness * bell(lat, 30f, 13f)
         val stormTrack = 0.5f * bell(lat, 55f, 15f)
-        val polarDry = -0.35f * bell(lat, 90f, 18f)
+        val polarDry = -polarDryness * bell(lat, 90f, 18f)
         // The floor does real work rather than merely guarding against nonsense: at the default
         // dryness the sum goes negative for roughly 25 to 35 degrees, so that span is clamped flat
         // and maximally arid. That is a fair description of a subtropical desert belt, but it does
@@ -1155,7 +1292,15 @@ object ClimateStage {
         1.0f * bell(lat, 0f, 12f) -
             subtropicalDryness * bell(lat, 30f, 13f) +
             0.5f * bell(lat, 55f, 15f) -
-            0.35f * bell(lat, 90f, 18f)
+            POLAR_DRYNESS * bell(lat, 90f, 18f)
+
+    /**
+     * How hard the polar cell's descent suppresses rain, as a share of an unremarkable rate.
+     *
+     * Named rather than written twice, and named because [CloudCover] needs to be able to say that
+     * it sets this one term to zero and why.
+     */
+    private const val POLAR_DRYNESS = 0.35f
 
     /**
      * Biomes from six numbers rather than two.

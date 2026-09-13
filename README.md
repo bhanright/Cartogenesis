@@ -153,8 +153,9 @@ thresholds that fraction against a noise at the size of a real cloud cluster (20
 depth past the threshold as the cloud's thickness, so a sky that is three-quarters covered comes out
 as masses — solid at their cores, thin at their edges, with clear air between them — rather than as
 an even veil, and each mass throws a faint shadow south-east, down-sun from the north-west light the
-relief is raked by. The season follows the view: the summer rainfall map carries the summer's sky. Each
-style says how far the wash reaches its paper — strongest on Atlas, lightest on the Admiralty chart,
+relief is raked by. The season follows the view: the summer rainfall map carries the summer's sky.
+Each style says how far the wash reaches its paper — strongest on **Natural**, where an empty sky is
+the one thing that would give a satellite view away as a drawing, lightest on the Admiralty chart,
 and nothing at all on **Pen and ink**, which is a line drawing and has no wash, or on
 **Colour-blind**, whose colours are a measured promise.
 

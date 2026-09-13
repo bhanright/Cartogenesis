@@ -94,7 +94,10 @@ val auditOnlyClasses = listOf(
     // F18's crops: two worlds drawn under each routing rule, one pair of them at 2048, so the
     // rivers can be compared by eye. Nothing per-merge depends on any of it.
     "com.cartogenesis.desktop.StraightRunRenderTest",
-    // F25's sky: one 2048 world, both seasons, two styles and three details of each. A minute of
+    // F23's review of the Natural style: the same two worlds at 2048 again, whole and in three
+    // details each, to be held beside the photograph the palette was sampled off.
+    "com.cartogenesis.desktop.NaturalGalleryTest",
+    // F25's sky: one 2048 world, three seasons, three styles and three details of each. A minute of
     // generation for pictures only a person can judge, and nothing per-merge depends on them.
     "com.cartogenesis.desktop.CloudGalleryTest"
 )

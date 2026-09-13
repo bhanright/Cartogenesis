@@ -30,8 +30,8 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Rect
 
 /**
- * The author's world at 2048 with the weather on, in both seasons, and three details of each,
- * written out to be looked at.
+ * The author's world at 2048 with the weather on, in three styles and three seasons, with three
+ * details of each, written out to be looked at.
  *
  * A cloud field is a claim about appearance before it is a claim about climatology, and the only
  * instrument that settles the first is a person. `CloudCoverTest` holds the zonal profile to ISCCP
@@ -39,16 +39,16 @@ import org.jetbrains.skia.Rect
  * pictures those numbers are supposed to describe, at the render's own pixels so nothing is
  * resampled between the raster and the eye.
  *
- * Three details, chosen by the world rather than by hand — the window holding the most convergence,
- * the most desert and the most storm track — so the same country comes out before and after a change
- * to the drawing.
+ * The details are chosen by the world rather than by hand — the window holding the most
+ * convergence, the most desert and the most storm track — so the same country comes out before
+ * and after a change to the drawing.
  *
  * In the audit tier: a 2048 world is most of a minute of generation before a pixel is drawn.
  */
 class CloudGalleryTest {
 
     @Test
-    fun `the author's world at 2048, both seasons, with the clouds on`() {
+    fun `the author's world at 2048, three styles and three seasons, with the clouds on`() {
         val dir = File("build/f25-crops").apply { mkdirs() }
         val world = WorldGenerationEngine.generateBlocking(WORLD)
         val windows = DETAILS.associate { it.name to densestWindow(world, it) }
@@ -89,7 +89,7 @@ class CloudGalleryTest {
         plain.close()
 
         val written = dir.listFiles()?.count { it.name.endsWith(".png") } ?: 0
-        assertTrue(written >= 28, "only $written pictures were written to ${dir.absolutePath}")
+        assertTrue(written >= 40, "only $written pictures were written to ${dir.absolutePath}")
         println("F25 wrote $written pictures to ${dir.absolutePath}")
     }
 
@@ -244,7 +244,14 @@ class CloudGalleryTest {
         const val STORM_TRACK_FROM = 45f
         const val STORM_TRACK_TO = 70f
 
-        val STYLES = listOf(MapStyle.ATLAS, MapStyle.VELLUM)
+        /**
+         * Three of the twelve: the modern atlas, the aged chart, and the satellite view.
+         *
+         * Natural is here because it is the style the weather matters most to — a picture of a
+         * planet from orbit with an empty sky is a picture of nothing that exists — and Vellum
+         * because it is the hardest case, a pale cloud over a sea already the colour of paper.
+         */
+        val STYLES = listOf(MapStyle.ATLAS, MapStyle.NATURAL, MapStyle.VELLUM)
 
         /**
          * The two seasons, as the views that show them, and the year on the map a reader will

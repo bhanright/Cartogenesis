@@ -38,6 +38,10 @@ interface IceSheetAccelerator {
      *
      * [onTheSheet] is the ice that is a *sheet*, which is not all the frozen ground: a body under
      * [IceSheet.SMALLEST_SHEET_SQUARE_KM] is an ice cap and the caller has already taken it out.
+     * It is the caller's *occupancy* mask and not its carving regime — every frozen cell of a
+     * body over that line, the ground beside a mountain range included — so nothing here has to
+     * know that the caller carves a valley differently from a plain. See the two-masks section of
+     * [GlaciationStage]'s own comment.
      * [cellSpanKm] is the side of the square with a cell's own area, and it is not a detail — the
      * the mean of the plastic curve over a cell, not its value at the cell's middle, which is the
      * whole of why the ice does not end in a cliff. See [IceSheet.profileMetres].

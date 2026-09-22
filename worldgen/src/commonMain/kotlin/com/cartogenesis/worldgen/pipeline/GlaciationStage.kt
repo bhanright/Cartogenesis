@@ -30,17 +30,32 @@ internal data class GlacialMass(
      */
     val iceDepressionMetres: Float,
     /**
-     * The sheet's own thickness at every cell, in metres, and zero off the sheet regime — the
-     * Vialov profile [IceSheet] draws, which is what the load, the surface and the outlet cuts are
-     * all measured from. An observer for the guards; the pipeline reads the *surface* instead, off
-     * the elevation field.
+     * The sheet's own thickness at every cell, in metres, and zero wherever no sheet ice stands —
+     * the Vialov profile [IceSheet] draws, which is what the load, the surface and the outlet cuts
+     * are all measured from. An observer for the guards; the pipeline reads the *surface* instead,
+     * off the elevation field.
      */
     val iceThicknessMetres: FloatArray,
     /** How far each frozen cell stands from the ice margin, in kilometres: the profile's argument. */
     val marginDistanceKm: FloatArray,
-    /** The sheet regime's own mask, so a guard can ask a question of the sheet and not of the ice. */
-    val onTheSheet: BooleanArray,
-    /** Which neighbour the ice flows to down its own surface, and -1 off the sheet. */
+    /**
+     * Where the sheet's ice stands: the occupancy mask less its nunataks, so a guard can ask where
+     * the ice is.
+     *
+     * The cap over channelled ground is in it and an exposed peak is not, which is the whole of
+     * the difference between this and [sheetCarving]. See the two-masks section of
+     * [GlaciationStage]'s own comment.
+     */
+    val sheetIce: BooleanArray,
+    /**
+     * The sheet regime's own mask: frozen ground the valley machinery was not allowed to touch,
+     * which is what the scour, the lake allowance and the outlet troughs work on.
+     *
+     * Not where the ice is — ice stands over the channelled ground beside it too. A guard asking
+     * what the scour lowered reads this one; a guard asking how big the sheet is reads [sheetIce].
+     */
+    val sheetCarving: BooleanArray,
+    /** Which neighbour the ice flows to down its own surface, and -1 where no sheet ice stands. */
     val sheetFlowReceiver: IntArray,
     /** Cells whose elevation is the top of the ice rather than the rock. */
     val iceSurfaceCells: Int,
@@ -149,6 +164,45 @@ internal data class GlacialMass(
  * low-frequency noise field pulled toward the hollows the ground already has. The result is blobs
  * of varied size and orientation, which is what glaciated shield country looks like, and there is
  * no direction in it for the grid to line up with.
+ *
+ * ### Two masks: where the ice is, and what the ice carves
+ *
+ * The regime split above says what the ice *does* to the ground. It does not say where the ice
+ * *is*, and for one release it was made to answer both questions at once, which is the defect X1a
+ * closed. The ice ended in a seven-hundred-and-fifty-metre wall across frozen, snow-gaining
+ * ground, because that ground stood beside a mountain range and so was "channelled"; and the wall
+ * ran dead straight for sixty cells, because a sliding relief window offsets a straight range by
+ * its own radius and the mask inherited the window's outline. See docs/DESIGN_LEDGER.md, X1a.
+ *
+ * So there are two masks and they answer different questions.
+ *
+ * **Occupancy** — `sheetBody` below — is where the sheet's ice stands. A cell is in it when it is
+ * frozen and the frozen body it belongs to is at least [IceSheet.SMALLEST_SHEET_SQUARE_KM], which
+ * is glaciology's own line between a sheet and a cap. Relief does not enter it at all: a valley
+ * inside Greenland is under the sheet like everything else. Over it [IceSheet] solves the plastic
+ * envelope, the thickness is the envelope less the bed and never less than nothing, and the ice
+ * surface is written into the elevation field. A cell of it whose bed stands above the envelope
+ * carries no thickness: that is a nunatak, and it takes no surface, no load and no flow, which
+ * falls out of the arithmetic rather than being drawn.
+ *
+ * **Carving** — `sheet` below — is what the *sheet regime* is allowed to work on: frozen, not
+ * channelled, and not already taken by a valley glacier. That rule is exactly what it was, because
+ * widening it would move the scour, the lake allowance and the outlet troughs, and none of those
+ * is what a wall of ice across a plateau is about.
+ *
+ * Which consumer reads which. The occupancy mask is read by the profile and the surface flow
+ * ([IceSheet.profile], [IceSheet.flowReceivers] and the [IceSheetAccelerator] pair behind them),
+ * by the write of the ice surface into the elevation field, and through the thickness array by
+ * [iceLoadDepression]. The carving mask is read by [scour], by the lake budget's denominator and
+ * by [cutOutletTroughs] — including its own test for where the ice leaves the sheet, which is
+ * where the sheet's flow enters a bed valley and is what an outlet glacier is.
+ *
+ * What the tally says. [GlacialMass.sheetCells], the lake budget and the basin counts are the
+ * carving mask's and mean what they have always meant. [GlacialMass.sheetIce] is the occupancy
+ * mask less its nunataks — the cap over channelled ground counted, the exposed peaks not — because
+ * every guard that reads it is asking where the ice is; [GlacialMass.sheetCarving] is beside it
+ * for the guards that are asking what the scour touched. [GlacialMass.iceSurfaceCells] is the
+ * count of the first.
  *
  * ### Basins are regions, not lines
  *
@@ -539,10 +593,13 @@ object GlaciationStage {
         // that profile falls. See [IceSheet] for the equation and its one constant.
         //
         // The distance is measured over the whole frozen body, because a sheet's margin is where
-        // the ice ends and not where this stage's own regime split falls; the thickness is kept
-        // only over the sheet regime, because ice confined between rock walls is a valley glacier
-        // with its own thickness ([GlaciationConfig.valleyIceThicknessMetres]) and is not a
-        // kilometre-thick plateau standing over the landscape.
+        // the ice ends and not where this stage's own regime split falls; and so, since X1a, is
+        // the thickness. A valley glacier's own thickness
+        // ([GlaciationConfig.valleyIceThicknessMetres]) is not a second surface and never was —
+        // it bounds how much rock a trough's cross-section may take, and nothing else reads it —
+        // so there is no second body of ice here to reconcile with this one. Where a trough runs
+        // under the sheet, the sheet's envelope stands over it and the trough is cut into the bed
+        // beneath.
         stopIfAsked()
         val metresPerRootKm =
             IceSheet.metresPerRootKilometre(config.isostasy.iceDensity, config.isostasy.gravity)
@@ -556,16 +613,22 @@ object GlaciationStage {
         // the profile's own argument stays inside [IceSheet.Margin]. See that class.
         val marginDistanceKm = margin.nearestMarginKm
 
-        // And which of that ice is a *sheet*. The profile is a sheet's and only a sheet's, so a
-        // frozen body smaller than [IceSheet.SMALLEST_SHEET_SQUARE_KM] is left as the frozen
-        // ground it was: no thickness, no surface, no load and no outlet. Measured on the whole
-        // frozen body rather than on the sheet regime's share of it, because what glaciology's
-        // definition is about is the mass of ice, not which part of it this stage is carving by
-        // which rule. See that constant for the render this clause was written from.
+        // And which of that ice is a *sheet*: the occupancy mask, and the one test in it. The
+        // profile is a sheet's and only a sheet's, so a frozen body smaller than
+        // [IceSheet.SMALLEST_SHEET_SQUARE_KM] is left as the frozen ground it was — no thickness,
+        // no surface, no load and no outlet — and every frozen cell of a body over that line is
+        // under the sheet, whatever the relief beside it says about how the ice there carves.
+        //
+        // Nothing about the carving regime enters here, and that is the change X1a made. Gated on
+        // `sheet` instead, the ice stopped at the channelled mask rather than at its own margin:
+        // on the reported world a wall 750 m high across frozen, snow-gaining ground, ruled
+        // straight for sixty cells because the relief window's own outline was drawing it. A
+        // valley inside Greenland is under the sheet like everything else; what the valley decides
+        // is what is carved there, not whether there is ice.
         val smallestSheetCells = IceSheet.SMALLEST_SHEET_SQUARE_KM / config.squareKilometresPerCell
         val sheetBody = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
-            if (!sheet[cell]) continue
+            if (!frozen[cell]) continue
             val body = field.id[cell]
             if (body >= 0 && field.size[body] >= smallestSheetCells) sheetBody[cell] = true
         }
@@ -717,7 +780,12 @@ object GlaciationStage {
             surfaceFlow, iceThicknessMetres, directions, isLand, relative, carved
         )
 
-        if (glacierCells == 0 && scourCells == 0 && outlets.cells == 0) return sea
+        // Nothing cut and no ice standing: the same object back, so every `===` guard downstream
+        // sees an untouched sea stage. The thickness is part of the test because occupancy no
+        // longer implies carving — a body of sheet ice over ground too smooth to channel and too
+        // small to scour still has to reach the elevation field.
+        val standsAnyIce = iceThicknessMetres.any { it > 0f }
+        if (glacierCells == 0 && scourCells == 0 && outlets.cells == 0 && !standsAnyIce) return sea
 
         var excavated = 0.0
         for (cell in 0 until cellCount) {
@@ -814,11 +882,18 @@ object GlaciationStage {
         // actually here that discount would count the same ice twice. The two together are Airy's
         // arithmetic done once: the bed sinks by 28% of the thickness and the surface stands 72%
         // of it above where the bare ground was.
+        //
+        // Over the *occupancy* mask and not the carving one: where the sheet's ice stands, the
+        // ground the air touches is its surface, and a trough carved under the ice does not make
+        // the ice stop. A cell of the body whose bed stands above the envelope has no thickness
+        // and keeps its own altitude, which is a nunatak.
         var iceSurfaceCells = 0
         val metresPerFieldUnit = config.scale.highestLandMetres
+        val sheetIce = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
-            if (!sheet[cell] || iceThicknessMetres[cell] <= 0f) continue
+            if (!sheetBody[cell] || iceThicknessMetres[cell] <= 0f) continue
             carved[cell] += iceThicknessMetres[cell] / metresPerFieldUnit
+            sheetIce[cell] = true
             iceSurfaceCells++
         }
 
@@ -827,7 +902,8 @@ object GlaciationStage {
                 iceDepressionMetres = iceDepression,
                 iceThicknessMetres = iceThicknessMetres,
                 marginDistanceKm = marginDistanceKm,
-                onTheSheet = sheet,
+                sheetIce = sheetIce,
+                sheetCarving = sheet,
                 sheetFlowReceiver = surfaceFlow,
                 iceSurfaceCells = iceSurfaceCells,
                 outlets = outlets.outlets,
@@ -2007,14 +2083,15 @@ object GlaciationStage {
      * set `((x + y) mod width, y)`, one line per column and every line exactly as long as the map
      * is tall, so there is no seam to special-case.
      *
-     * The two radii are set so the octagon is as close to a circle as an octagon gets: a regular
-     * one, whose corner stands `sec(22.5 degrees)` = 1.0824 times its flat. Solving `square +
-     * 2 * diagonal` against `(square + diagonal) * sqrt(2)` for that ratio gives
-     * [OCTAGON_SQUARE_SHARE] and [OCTAGON_DIAGONAL_OVER_SQUARE]. What is left is a window whose
-     * furthest and nearest points differ by 8.2% instead of a square's 41%, and whose longest
-     * straight facet is `2 * radius * tan(22.5 degrees)` = 0.83 of the radius rather than twice it
-     * — a fifth of what it was. It is not a circle and it is not claimed to be; the residual facet
-     * is measured on the sheet mask's own outline in `GlacialBasinShapeTest`.
+     * The two radii are set so the octagon is as close to a circle as an octagon gets: the regular
+     * one, whose eight facets are the same length and all stand the same distance from the middle.
+     * See [OCTAGON_SQUARE_SHARE] for the derivation and for the arithmetic X1a corrected there.
+     * What is left is a window whose furthest and nearest points differ by 8.2% instead of a
+     * square's 41%, and whose straight facets are `2 * radius * tan(22.5 degrees)` = 0.83 of the
+     * radius rather than twice it — a fifth of what they were. It is not a circle and it is not
+     * claimed to be; the residual facet is measured on the sheet mask's own outline in
+     * `GlacialBasinShapeTest`, and the window's footprint is drawn cell by cell in
+     * `ReliefWindowTest`.
      *
      * Each pass is a monotonic-deque sliding window, so the cost is a constant per cell rather
      * than the square of the radius. East-west wraps, north-south clamps, exactly as the rest of
@@ -2160,13 +2237,50 @@ object GlaciationStage {
      * The square's share of an octagonal window's axis radius, and the diamond's share of the
      * square's.
      *
-     * A square of radius `a` dilated by a diamond of `k` diagonal steps reaches `a + 2k` along an
-     * axis and `(a + k) * sqrt(2)` along a diagonal. A regular octagon has the second over the
-     * first at `sec(22.5 degrees)` = 1.08239, which solves to `k = 0.4421 a` and an axis radius of
-     * `1.8842 a`. See [localRelief].
+     * ### The shape
+     *
+     * The window is a square of Chebyshev radius `a` dilated by the two diagonal passes, which
+     * between them are a diamond: a step of up to `k` along each diagonal composes to
+     * `|u| + |v| <= 2k`. The Minkowski sum of the two is the octagon
+     * `|x| <= a + 2k`, `|y| <= a + 2k`, `|x| + |y| <= 2a + 2k`, so it reaches `a + 2k` along an
+     * axis and `(a + k) * sqrt(2)` along a diagonal, and its eight facets are `2a` long on the
+     * axes and `2k * sqrt(2)` on the diagonals.
+     *
+     * ### Which property the window is for, and the arithmetic X1a corrected
+     *
+     * It is for the *roundest* window four separable passes can make, because what it is used for
+     * is a sliding extremum, whose field is a plateau bounded by the window's own outline turned
+     * inside out — so every straight facet of the window becomes a straight run on the mask, and
+     * the property that matters is how little of the window is facet and how nearly its boundary
+     * keeps one distance. For an octagon of this family the three ways of asking that are one
+     * condition. Equal facets want `2a = 2k * sqrt(2)`. Facets all the same distance from the
+     * middle — the axis ones at `a + 2k`, the diagonal ones at `sqrt(2) * (a + k)` — want
+     * `a + 2k = sqrt(2) * (a + k)`. Largest inradius for the circumradius, the eight corners all
+     * standing at `sqrt((a + 2k)^2 + a^2)` whatever `k` is, wants the same equality again. All
+     * three give
+     *
+     * ```
+     * k = a / sqrt(2) = 0.70711 a,  axis radius a + 2k = (1 + sqrt(2)) a = 2.41421 a
+     * ```
+     *
+     * which is the regular octagon, 8.2% out of round (`sec(22.5 degrees)`), with every facet
+     * `2 * radius * tan(22.5 degrees)` = 0.8284 of the axis radius.
+     *
+     * I1 solved a different equation: it set the *diagonal facet's* distance over the *axis
+     * facet's* to `sec(22.5 degrees)`, which is a regular octagon's corner over its flat and not a
+     * ratio between two flats, and landed on `k = 0.4421 a` with an axis radius of `1.8842 a`.
+     * That window is 13.2% out of round, not the 8.2% its comment claimed, and its axis facets are
+     * 1.06 of the radius against the 0.83 claimed — the longest facet being 28% longer than the
+     * regular octagon's. The figures I1 quoted were the regular octagon's all along; these
+     * constants are what produces them.
+     *
+     * Both are held as ratios of the axis radius the caller asks for, so [localRelief]'s window
+     * still reaches [GlaciationConfig.reliefWindow] valley-widths along an axis and only the shape
+     * inside that reach has moved. At the 52-cell radius a 2048 grid asks for, the square radius
+     * goes from 27 cells to 21 and the diagonal from 11 to 14.
      */
-    private const val OCTAGON_SQUARE_SHARE = 1f / 1.8842f
-    private const val OCTAGON_DIAGONAL_OVER_SQUARE = 0.4421f
+    private const val OCTAGON_SQUARE_SHARE = 0.41421f
+    private const val OCTAGON_DIAGONAL_OVER_SQUARE = 0.70711f
 
     /**
      * One sliding-window extreme over [src], emitting `src.size - span + 1` values.

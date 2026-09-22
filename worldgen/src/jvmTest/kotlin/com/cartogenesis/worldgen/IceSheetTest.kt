@@ -8,6 +8,7 @@ import com.cartogenesis.worldgen.pipeline.IceSheet
 import com.cartogenesis.worldgen.pipeline.OceanStage
 import com.cartogenesis.worldgen.pipeline.SeaLevelResult
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
+import com.cartogenesis.worldgen.pipeline.SnowBalance
 import com.cartogenesis.worldgen.model.FloatField
 import kotlin.math.PI
 import kotlin.math.abs
@@ -21,13 +22,16 @@ import org.junit.Test
 /**
  * I1's guards: whether the ice is a *body* rather than a mask.
  *
- * Five questions, each about one of the things a thickness makes true and none of which could be
+ * Six questions, each about one of the things a thickness makes true and none of which could be
  * asked of a mask. Whether the sheet stands as thick as Earth's do. Whether its own altitude makes
  * its own climate, which is the whole reason Greenland's summit is cold. Whether it flows down its
  * own surface, which is the one thing that separates a sheet from a valley glacier, and whether
  * what it scours lines up with that flow. Whether it feeds outlets at all, with the depth of the
- * troughs they cut printed beside Sognefjord as a finding. And whether the sheet's own edge
- * follows the ground now that the relief window is an octagon, which is F30's finding closed.
+ * troughs they cut printed beside Sognefjord as a finding. Whether the sheet's own edge follows
+ * the ground now that the relief window is an octagon, which is F30's finding closed. And, since
+ * X1a, whether the ice *ends* where a sheet's ice can end — at its margin or against rock standing
+ * through it, and not at the edge of a mask — which is asked twice: as a census over the five
+ * worlds, and on a bed built to put the question as plainly as it can be put.
  *
  * The four worlds are `GlaciationTest`'s own, at 512, so the same ice is being measured here as
  * there rather than a set of worlds picked to suit these clauses.
@@ -42,7 +46,7 @@ class IceSheetTest {
             val mass = measured.mass
             val thickest = mass.iceThicknessMetres.max()
             val furthestKm = mass.marginDistanceKm.max()
-            val sheetCells = mass.onTheSheet.count { it }
+            val sheetCells = mass.sheetIce.count { it }
             val mean = if (sheetCells == 0) 0f else mass.iceThicknessMetres.sum() / sheetCells
             println(
                 ("I1 THICKNESS seed %d: %d sheet cells, thickest %.0f m, mean %.0f m, furthest" +
@@ -162,7 +166,7 @@ class IceSheetTest {
             val config = measured.config
             val mass = measured.mass
             val thickness = mass.iceThicknessMetres
-            val sheet = mass.onTheSheet
+            val sheet = mass.sheetIce
             val flow = mass.sheetFlowReceiver
             // The dome is the highest *surface*, which is what the ice runs down, and not the
             // thickest ice, which is wherever the bed happens to be deepest. Reading the bearing
@@ -349,10 +353,10 @@ class IceSheetTest {
         seeds.forEach { seed ->
             val measured = measure(seed)
             val config = measured.config
-            val octagon = largestSheetOutline(config, measured.mass.onTheSheet)
+            val octagon = largestSheetOutline(config, measured.mass.sheetIce)
             val square = carve(
                 config.copy(glaciation = config.glaciation.copy(reliefWindowOctagon = false))
-            ).let { largestSheetOutline(config, it.mass.onTheSheet) }
+            ).let { largestSheetOutline(config, it.mass.sheetIce) }
             println(
                 ("I1 EDGE seed %d: the largest sheet is %d cells with a run of %d along bearing" +
                     " %d, against %.1f allowed; through the square window it is %d cells with a" +
@@ -536,9 +540,261 @@ class IceSheetTest {
                     " north and south against $necksDown running east and west, over the" +
                     " ${NECK_BEARING_ALLOWANCE}x a grid with no preferred bearing allows"
             }
+
+            // And the step the clause above cannot see, which is X1a's defect: a pair where one
+            // cell carries ice and the other is bare. See [stepsFromIceToBareGround].
+            val cliffs = stepsFromIceToBareGround(measured, measured.mass.iceThicknessMetres)
+            val gated = stepsFromIceToBareGround(measured, oldGateThickness(measured))
+            println(
+                ("X1 CLIFF seed %d at %d: %d steps from ice to bare frozen ground under the" +
+                    " envelope, worst %.0f m, against ceiling %.0f m; with the ice gated on the" +
+                    " carving regime, %d steps, worst %.0f m (the control this is shown failing" +
+                    " on)")
+                    .format(
+                        seed, across, cliffs.over, cliffs.worstMetres, stepCeiling,
+                        gated.over, gated.worstMetres
+                    )
+            )
+            if (cliffs.worstMetres > stepCeiling) {
+                failures += "seed $seed at $across drops ${"%.0f".format(cliffs.worstMetres)} m" +
+                    " from the ice to bare frozen ground standing under its own surface, on" +
+                    " ${cliffs.over} pairs, over the ${"%.0f".format(stepCeiling)} m the profile" +
+                    " itself can climb across one cell"
+            }
+            if (gated.worstMetres <= stepCeiling) {
+                failures += "seed $seed at $across: gating the ice on the carving regime leaves" +
+                    " no step over ${"%.0f".format(stepCeiling)} m either, so this control is not" +
+                    " discriminating and the clause is asserting nothing"
+            }
         }
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
+
+    /**
+     * X1a's causal guard, on a bed built for it: the sheet stands over the valley inside it.
+     *
+     * The world is a plain with one straight ridge across the middle of one body of frozen ground.
+     * The relief window is a sliding extremum, so it reports relief not only on the ridge but over
+     * a band its own radius wide on either side — flat ground, a hundred kilometres from any
+     * slope, called "channelled" because a mountain is inside the window. Until X1a that band was
+     * taken out of the sheet, and the ice ended on it.
+     *
+     * The pair the clause reads is one cell inside that band and its neighbour one cell outside.
+     * Both are frozen, both stand on the same plain, both are seventeen cells from the margin, and
+     * the envelope puts three kilometres of ice over each. Nothing physical distinguishes them, so
+     * the surface across the pair may not step by more than the profile's own climb across one
+     * cell — a ceiling from the equation the sheet is drawn by, not a cliff height anyone chose.
+     *
+     * The control is the gate this replaced, and it is asserted to fail, because a clause whose
+     * control passes is measuring nothing.
+     *
+     * The ridge itself is the other half of the contract: it stands five kilometres up, through an
+     * envelope that reaches four, so it carries no ice at all. That is a nunatak, and it is what
+     * says the mask widened to the *body* and not to every frozen cell regardless of its ground.
+     */
+    @Test
+    fun `the sheet stands over the valley inside it and stops at its own margin`() {
+        val config = WorldGenConfig(seed = 1L, width = CONTROLLED_SIDE, height = CONTROLLED_SIDE)
+        val bed = controlledBed(config)
+        val balance = FloatField(
+            config.width, config.height,
+            FloatArray(config.width * config.height) { cell ->
+                if (frozenInControlledWorld(cell, config.width)) CONTROLLED_BALANCE_MM
+                else -CONTROLLED_BALANCE_MM
+            }
+        )
+        var mass: GlacialMass? = null
+        val carved = runBlocking { GlaciationStage.apply(config, bed, balance, null) { mass = it } }
+        val measured = Measured(config, bed, carved, mass!!, balance)
+        val ground = bed.relativeElevation.data
+        val metres = config.scale.highestLandMetres
+        val thickness = mass!!.iceThicknessMetres
+        val ceiling = oneCellClimbMetres(config)
+
+        val inTheWindowsShadow = CONTROLLED_MIDDLE * config.width + SHADOWED_COLUMN
+        val outsideIt = CONTROLLED_MIDDLE * config.width + OPEN_COLUMN
+        val crest = CONTROLLED_MIDDLE * config.width + RIDGE_COLUMN
+        val shadowSurface = ground[inTheWindowsShadow] * metres + thickness[inTheWindowsShadow]
+        val openSurface = ground[outsideIt] * metres + thickness[outsideIt]
+        println(
+            ("X1 SHADOW controlled world: the cell in the window's shadow carries %.0f m of ice" +
+                " and is %s the carving regime; its neighbour outside carries %.0f m; the" +
+                " surface steps %.0f m across the pair against a ceiling of %.0f m; the ridge" +
+                " crest stands %.0f m up and carries %.0f m")
+                .format(
+                    thickness[inTheWindowsShadow],
+                    if (mass!!.sheetCarving[inTheWindowsShadow]) "on" else "off",
+                    thickness[outsideIt], abs(openSurface - shadowSurface), ceiling,
+                    ground[crest] * metres, thickness[crest]
+                )
+        )
+
+        assertTrue(
+            "the controlled world's shadowed cell is on the carving regime after all, so the" +
+                " pair is not the one this clause is about",
+            !mass!!.sheetCarving[inTheWindowsShadow]
+        )
+        assertTrue(
+            "the shadowed cell carries no ice, though it is frozen ground seventeen cells inside" +
+                " one body of a sheet",
+            thickness[inTheWindowsShadow] > 0f && mass!!.sheetIce[inTheWindowsShadow]
+        )
+        assertTrue(
+            "its neighbour outside the window's shadow carries no ice either, so the pair says" +
+                " nothing about the gate",
+            thickness[outsideIt] > 0f
+        )
+        assertTrue(
+            "the surface steps ${"%.0f".format(abs(openSurface - shadowSurface))} m across two" +
+                " cells of one plain, over the ${"%.0f".format(ceiling)} m the profile can climb",
+            abs(openSurface - shadowSurface) <= ceiling
+        )
+        assertTrue(
+            "the ridge is buried, so this world cannot say whether a nunatak falls out of the" +
+                " arithmetic",
+            thickness[crest] <= 0f && !mass!!.sheetIce[crest]
+        )
+
+        // The control: the same envelope gated on the carving regime, which is what shipped before
+        // X1a. It must break the same bar, or this clause is not discriminating.
+        val gated = stepsFromIceToBareGround(measured, oldGateThickness(measured))
+        val cliffs = stepsFromIceToBareGround(measured, thickness)
+        println(
+            ("X1 SHADOW control: gated on the carving regime the world drops %.0f m from ice to" +
+                " bare frozen ground on %d pairs; ungated, %.0f m on %d")
+                .format(gated.worstMetres, gated.over, cliffs.worstMetres, cliffs.over)
+        )
+        assertTrue(
+            "the old gate leaves no step over ${"%.0f".format(ceiling)} m on the controlled" +
+                " world, so the clause is shown failing on nothing",
+            gated.worstMetres > ceiling
+        )
+        assertTrue(
+            "the sheet still falls ${"%.0f".format(cliffs.worstMetres)} m onto bare frozen" +
+                " ground under its own surface",
+            cliffs.worstMetres <= ceiling
+        )
+    }
+
+    /**
+     * A plain with one straight ridge through the middle of one square of frozen ground.
+     *
+     * The plain stands at [CONTROLLED_PLAIN_METRES] and the ridge at [CONTROLLED_RIDGE_METRES],
+     * which is over the [com.cartogenesis.worldgen.model.GlaciationConfig.valleyReliefMetres] the
+     * regime split reads and high enough to stand through the envelope the frozen square earns.
+     * The map's northern and southern edges are water, so the ground has somewhere to drain and
+     * the stage's own flow routing has a real network to walk.
+     */
+    private fun controlledBed(config: WorldGenConfig): SeaLevelResult {
+        val across = config.width
+        val down = config.height
+        val metres = config.scale.highestLandMetres
+        val isLand = BooleanArray(across * down) { it / across in WATER_ROWS until down - WATER_ROWS }
+        val ground = FloatArray(across * down) { cell ->
+            if (!isLand[cell]) -CONTROLLED_PLAIN_METRES / metres
+            else if (onTheRidge(cell, across)) CONTROLLED_RIDGE_METRES / metres
+            else CONTROLLED_PLAIN_METRES / metres
+        }
+        return SeaLevelResult(
+            shorelineHeight = 0f,
+            isLand = isLand,
+            relativeElevation = FloatField(across, down, ground),
+            landCellCount = isLand.count { it }
+        )
+    }
+
+    private fun onTheRidge(cell: Int, across: Int): Boolean {
+        val column = cell % across
+        val row = cell / across
+        return abs(column - RIDGE_COLUMN) <= RIDGE_HALF_WIDTH &&
+            row in FROZEN_FROM..FROZEN_TO
+    }
+
+    private fun frozenInControlledWorld(cell: Int, across: Int): Boolean {
+        val column = cell % across
+        val row = cell / across
+        return column in FROZEN_FROM..FROZEN_TO && row in FROZEN_FROM..FROZEN_TO
+    }
+
+    /** How far the ice falls to bare ground beside it, and on how many pairs. */
+    private class Cliffs(val over: Int, val worstMetres: Float)
+
+    /**
+     * Steps from a cell of ice down to bare *frozen* ground standing under that cell's own ice
+     * surface, which is a mask's edge and not a margin.
+     *
+     * The dome clause above compares only pairs that both carry ice, so it cannot see the defect
+     * X1a closed: the ice ended in a wall over ground that was frozen, gaining snow and well
+     * inside the body, because that ground was called channelled. This is the complement of it.
+     *
+     * Two cells are exempt and both for the same reason — they are not steps in a surface. A
+     * neighbour that is not frozen is the *margin*, where the ice is entitled to end and where the
+     * profile's own taper is what holds the edge down. And a neighbour whose bed stands at or above
+     * this cell's ice surface is a **nunatak**: the rock is through the ice there, and the drop
+     * from the ice to it is the rock's height, not a discontinuity in the ice. What is left is
+     * frozen ground lying under the ice beside it with no ice on it, which nothing physical
+     * produces.
+     *
+     * A frozen neighbour of a cell of sheet ice is always in the same body of ice, the bodies
+     * being eight-connected components of the frozen mask and this walk taking four neighbours, so
+     * no test for "the same sheet" is needed.
+     */
+    private fun stepsFromIceToBareGround(measured: Measured, thickness: FloatArray): Cliffs {
+        val config = measured.config
+        val across = config.width
+        val down = config.height
+        val metres = config.scale.highestLandMetres
+        val bed = measured.bed.relativeElevation.data
+        val balance = measured.balance
+        val ceiling = oneCellClimbMetres(config)
+        var over = 0
+        var worst = 0f
+        for (cell in 0 until across * down) {
+            if (thickness[cell] <= 0f) continue
+            val surface = bed[cell] * metres + thickness[cell]
+            val column = cell % across
+            val row = cell / across
+            val neighbours = intArrayOf(
+                row * across + (column + 1) % across,
+                row * across + (column + across - 1) % across,
+                if (row > 0) (row - 1) * across + column else -1,
+                if (row < down - 1) (row + 1) * across + column else -1
+            )
+            for (neighbour in neighbours) {
+                if (neighbour < 0 || thickness[neighbour] > 0f) continue
+                if (!measured.bed.isLand[neighbour]) continue
+                val frozen =
+                    if (balance == null) false else SnowBalance.isGlaciated(balance.data[neighbour])
+                if (!frozen) continue
+                val step = surface - bed[neighbour] * metres
+                if (step <= 0f) continue
+                if (step > ceiling) over++
+                if (step > worst) worst = step
+            }
+        }
+        return Cliffs(over, worst)
+    }
+
+    /**
+     * The thickness the sheet carried before X1a: the same envelope, gated on the carving regime.
+     *
+     * Exactly the old arithmetic and not an approximation of it. [IceSheet.profile] decides each
+     * cell on its own and is gated by a mask, and the margin field it reads is measured over the
+     * frozen ground either way, so the thickness the narrower mask gave is this one with the
+     * carving mask laid over it.
+     */
+    private fun oldGateThickness(measured: Measured): FloatArray {
+        val thickness = measured.mass.iceThicknessMetres
+        val carving = measured.mass.sheetCarving
+        return FloatArray(thickness.size) { if (carving[it]) thickness[it] else 0f }
+    }
+
+    /** The most the plastic profile can climb across one cell of this grid, in metres. */
+    private fun oneCellClimbMetres(config: WorldGenConfig): Float = IceSheet.profileMetres(
+        config.cellWidthKm.toFloat(),
+        IceSheet.metresPerRootKilometre(config.isostasy.iceDensity, config.isostasy.gravity),
+        sqrt(config.squareKilometresPerCell).toFloat()
+    )
 
     /**
      * The mean `|cos|` between the gradient of the ground the scour lowered and the flow it was
@@ -554,7 +810,7 @@ class IceSheetTest {
         val before = measured.bed.relativeElevation.data
         val after = measured.carved.relativeElevation.data
         val thickness = measured.mass.iceThicknessMetres
-        val sheet = measured.mass.onTheSheet
+        val sheet = measured.mass.sheetCarving
         val flow = measured.mass.sheetFlowReceiver
         // The surface carries the ice; the lowering is a question about the bed under it.
         val lowered = FloatArray(before.size) { before[it] - (after[it] - thickness[it] / config.scale.highestLandMetres) }
@@ -599,7 +855,13 @@ class IceSheetTest {
         val bed: SeaLevelResult,
         /** What it gave back: the bed carved, with the sheet's surface on top of it. */
         val carved: SeaLevelResult,
-        val mass: GlacialMass
+        val mass: GlacialMass,
+        /**
+         * The provisional snow balance the stage was handed, so a clause can ask which ground is
+         * frozen as well as which carries ice. The two are not the same question since X1a and the
+         * census below is exactly the difference between them.
+         */
+        val balance: FloatField?
     )
 
     private fun measure(seed: Long): Measured =
@@ -633,7 +895,7 @@ class IceSheetTest {
         val carved = runBlocking {
             GlaciationStage.apply(config, bed, balance, null) { mass = it }
         }
-        return Measured(config, bed, carved, mass!!)
+        return Measured(config, bed, carved, mass!!, balance)
     }
 
     private companion object {
@@ -747,6 +1009,50 @@ class IceSheetTest {
 
         /** The deepest of Norway's fjords, in metres: what the outlet finding is printed against. */
         const val SOGNEFJORD_METRES = 1_308f
+
+        /**
+         * X1a's controlled world: a plain, one ridge, one square of frozen ground.
+         *
+         * 512 cells across because that is the grid every other clause here reads and because the
+         * relief window is then eleven cells to the side, which is a band wide enough to put a
+         * pair of cells on either edge of. The frozen square is 61 cells to the side, 3,721 cells
+         * against the 182 a 512 grid needs for [IceSheet.SMALLEST_SHEET_SQUARE_KM], and its
+         * half-width of 700 km earns about four kilometres of ice.
+         */
+        const val CONTROLLED_SIDE = 512
+        const val FROZEN_FROM = 226
+        const val FROZEN_TO = 286
+        const val CONTROLLED_MIDDLE = 256
+
+        /** Water at the top and bottom of the map, so the ground has somewhere to drain. */
+        const val WATER_ROWS = 4
+
+        /**
+         * The ridge, and the two cells the clause reads.
+         *
+         * The window reaches eleven cells along an axis at this grid and the ridge is three cells
+         * wide, so the relief it reports runs out to twelve cells either side of the middle:
+         * [SHADOWED_COLUMN] is the last cell inside that band and [OPEN_COLUMN] the first outside
+         * it. Both stand on the plain, a hundred and fifty kilometres from the ridge, and
+         * seventeen cells inside the frozen square's eastern margin.
+         */
+        const val RIDGE_COLUMN = 256
+        const val RIDGE_HALF_WIDTH = 1
+        const val SHADOWED_COLUMN = 268
+        const val OPEN_COLUMN = 269
+
+        /**
+         * The plain, the ridge and the balance on them, in metres and in millimetres a year.
+         *
+         * The ridge stands 4,800 m over the plain, well over
+         * `GlaciationConfig.valleyReliefMetres`, and 5,000 m over the shoreline, which is above
+         * the roughly 4,200 m the envelope reaches at the square's middle — so it is a nunatak and
+         * not merely steep ground. The balance is two orders over
+         * `SnowBalance.SMALLEST_MEANINGFUL_BALANCE_MM`, so nothing here turns on a rounding.
+         */
+        const val CONTROLLED_PLAIN_METRES = 200f
+        const val CONTROLLED_RIDGE_METRES = 5_000f
+        const val CONTROLLED_BALANCE_MM = 50f
 
         /** One run of the stage per seed, shared by the five cases. */
         val measured = HashMap<Long, Measured>()

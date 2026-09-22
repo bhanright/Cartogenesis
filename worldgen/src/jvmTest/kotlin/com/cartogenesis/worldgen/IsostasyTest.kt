@@ -825,11 +825,11 @@ class IsostasyTest {
                 )
             } else null
         var thickness = FloatArray(0)
-        var onTheSheet = BooleanArray(0)
+        var sheetIce = BooleanArray(0)
         runBlocking {
             GlaciationStage.apply(config, sea, balance, null) { mass ->
                 thickness = mass.iceThicknessMetres
-                onTheSheet = mass.onTheSheet
+                sheetIce = mass.sheetIce
             }
         }
         val thickest = thickness.max()
@@ -849,13 +849,13 @@ class IsostasyTest {
             // The interior, where the sheet is at least half as thick as it gets: the margin is
             // supposed to sink less, so reading the ratio there would measure the profile rather
             // than the mantle.
-            if (onTheSheet[cell] && thickness[cell] >= thickest * INTERIOR_SHARE_OF_THICKEST) {
+            if (sheetIce[cell] && thickness[cell] >= thickest * INTERIOR_SHARE_OF_THICKEST) {
                 interiorCells++
                 if (down > deepestUnderIce) {
                     deepestUnderIce = down
                     thicknessThere = thickness[cell]
                 }
-            } else if (!onTheSheet[cell] && down > deepestMoat) {
+            } else if (!sheetIce[cell] && down > deepestMoat) {
                 deepestMoat = down
             }
         }

@@ -88,6 +88,9 @@ val auditOnlyClasses = listOf(
     "com.cartogenesis.worldgen.ColdCapReportTest",
     "com.cartogenesis.worldgen.ErosionConvergenceTest",
     "com.cartogenesis.worldgen.GlaciationAuditTest",
+    // X1a's census: the author's reported world at 2048, with the sheet's occupancy read both
+    // ways. It asserts only that it has a subject, for the reason its own comment gives.
+    "com.cartogenesis.worldgen.SheetOccupancyAuditTest",
     "com.cartogenesis.worldgen.RealmIdRangeAuditTest",
     // F30b's discriminating case: 718106 at 2048 twice, once over the potential and once over the
     // fill's staircase. Its invariants and cost run at 512 and stay in `FlatCourseTest`.

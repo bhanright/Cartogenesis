@@ -168,11 +168,10 @@ internal data class GlacialMass(
  * ### Two masks: where the ice is, and what the ice carves
  *
  * The regime split above says what the ice *does* to the ground. It does not say where the ice
- * *is*, and for one release it was made to answer both questions at once, which is the defect X1a
- * closed. The ice ended in a seven-hundred-and-fifty-metre wall across frozen, snow-gaining
- * ground, because that ground stood beside a mountain range and so was "channelled"; and the wall
- * ran dead straight for sixty cells, because a sliding relief window offsets a straight range by
- * its own radius and the mask inherited the window's outline. See docs/DESIGN_LEDGER.md, X1a.
+ * *is*, and a mask that answers both questions ends the ice in a wall across frozen, snow-gaining
+ * ground wherever that ground stands beside a mountain range and so is "channelled" — a wall ruled
+ * straight, because a sliding relief window offsets a straight range by its own radius and the
+ * mask inherits the window's outline. See docs/DESIGN_LEDGER.md, X1a, for the world it was found on.
  *
  * So there are two masks and they answer different questions.
  *
@@ -593,8 +592,8 @@ object GlaciationStage {
         // that profile falls. See [IceSheet] for the equation and its one constant.
         //
         // The distance is measured over the whole frozen body, because a sheet's margin is where
-        // the ice ends and not where this stage's own regime split falls; and so, since X1a, is
-        // the thickness. A valley glacier's own thickness
+        // the ice ends and not where this stage's own regime split falls; and so is the
+        // thickness. A valley glacier's own thickness
         // ([GlaciationConfig.valleyIceThicknessMetres]) is not a second surface and never was —
         // it bounds how much rock a trough's cross-section may take, and nothing else reads it —
         // so there is no second body of ice here to reconcile with this one. Where a trough runs
@@ -619,12 +618,11 @@ object GlaciationStage {
         // no surface, no load and no outlet — and every frozen cell of a body over that line is
         // under the sheet, whatever the relief beside it says about how the ice there carves.
         //
-        // Nothing about the carving regime enters here, and that is the change X1a made. Gated on
-        // `sheet` instead, the ice stopped at the channelled mask rather than at its own margin:
-        // on the reported world a wall 750 m high across frozen, snow-gaining ground, ruled
-        // straight for sixty cells because the relief window's own outline was drawing it. A
-        // valley inside Greenland is under the sheet like everything else; what the valley decides
-        // is what is carved there, not whether there is ice.
+        // Nothing about the carving regime enters here. Gated on `sheet` instead, the ice stops at
+        // the channelled mask rather than at its own margin, in a wall the relief window's outline
+        // draws; see the two-masks section above. A valley inside Greenland is under the sheet like
+        // everything else; what the valley decides is what is carved there, not whether there is
+        // ice.
         val smallestSheetCells = IceSheet.SMALLEST_SHEET_SQUARE_KM / config.squareKilometresPerCell
         val sheetBody = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
@@ -2085,7 +2083,7 @@ object GlaciationStage {
      *
      * The two radii are set so the octagon is as close to a circle as an octagon gets: the regular
      * one, whose eight facets are the same length and all stand the same distance from the middle.
-     * See [OCTAGON_SQUARE_SHARE] for the derivation and for the arithmetic X1a corrected there.
+     * See [OCTAGON_SQUARE_SHARE] for the derivation.
      * What is left is a window whose furthest and nearest points differ by 8.2% instead of a
      * square's 41%, and whose straight facets are `2 * radius * tan(22.5 degrees)` = 0.83 of the
      * radius rather than twice it — a fifth of what they were. It is not a circle and it is not
@@ -2246,7 +2244,7 @@ object GlaciationStage {
      * axis and `(a + k) * sqrt(2)` along a diagonal, and its eight facets are `2a` long on the
      * axes and `2k * sqrt(2)` on the diagonals.
      *
-     * ### Which property the window is for, and the arithmetic X1a corrected
+     * ### Which property the window is for
      *
      * It is for the *roundest* window four separable passes can make, because what it is used for
      * is a sliding extremum, whose field is a plateau bounded by the window's own outline turned
@@ -2266,18 +2264,14 @@ object GlaciationStage {
      * which is the regular octagon, 8.2% out of round (`sec(22.5 degrees)`), with every facet
      * `2 * radius * tan(22.5 degrees)` = 0.8284 of the axis radius.
      *
-     * I1 solved a different equation: it set the *diagonal facet's* distance over the *axis
-     * facet's* to `sec(22.5 degrees)`, which is a regular octagon's corner over its flat and not a
-     * ratio between two flats, and landed on `k = 0.4421 a` with an axis radius of `1.8842 a`.
-     * That window is 13.2% out of round, not the 8.2% its comment claimed, and its axis facets are
-     * 1.06 of the radius against the 0.83 claimed — the longest facet being 28% longer than the
-     * regular octagon's. The figures I1 quoted were the regular octagon's all along; these
-     * constants are what produces them.
+     * Setting the corner-over-flat ratio `sec(22.5 degrees)` between the two *facets'* distances
+     * instead is a different equation, and gives `k = 0.4421 a`: a window 13.2% out of round with
+     * axis facets 1.06 of the radius. `ReliefWindowTest` draws the footprint from one impulse and
+     * measures both; docs/DESIGN_LEDGER.md, X1a, has the history.
      *
      * Both are held as ratios of the axis radius the caller asks for, so [localRelief]'s window
-     * still reaches [GlaciationConfig.reliefWindow] valley-widths along an axis and only the shape
-     * inside that reach has moved. At the 52-cell radius a 2048 grid asks for, the square radius
-     * goes from 27 cells to 21 and the diagonal from 11 to 14.
+     * reaches [GlaciationConfig.reliefWindow] valley-widths along an axis whatever its shape. At
+     * the 52-cell radius a 2048 grid asks for, the square radius is 21 cells and the diagonal 14.
      */
     private const val OCTAGON_SQUARE_SHARE = 0.41421f
     private const val OCTAGON_DIAGONAL_OVER_SQUARE = 0.70711f

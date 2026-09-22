@@ -588,6 +588,22 @@ plastic profile makes of a mask speckled that way is a comb of ice walls a cell 
 hundred metres tall. Both together are what drew the ruled flank I3 was reported for. See
 `IceSheet.marginDistanceKm`, `SnowBalance.isGlaciated` and `IceSheetTest`.
 
+**Where the ice is and what the ice carves are two questions.** Ice does two different things to
+the ground it stands on: confined between rock walls it planes a U and leaves a trough, and spread
+over a province it scours broadly and leaves a low pitted shield. The generator splits those two by
+the relief of the bed, which is right. What it did wrongly for one release was let that split decide
+where ice *exists*, so the sheet ended wherever the bed became steep enough to channel a glacier —
+on the author's seed 969495 at 2048, a wall 750 m high across frozen ground gaining 5 mm of snow a
+year, with the ice ending at x = 1227 and nothing at x = 1228 though the margin lay 280 km further
+on either side of it. And it ran straight, because a sliding relief window reports relief over a
+band its own radius wide on either side of a range, so the mask it feeds carries the window's own
+outline. A valley inside Greenland is under the sheet like everything else. So the sheet's
+**occupancy** is now its frozen body — every frozen cell of a mass over the 50,000 km² that makes a
+body a sheet rather than a cap — and its thickness is the envelope less the bed, floored at nothing,
+so rock standing through the ice is a nunatak and falls out of the arithmetic. What the relief
+decides is the **carving**: which ground the scour, the lake allowance and the outlet troughs work
+on, exactly as before. See `GlaciationStage`'s two-masks section and `IceSheetTest`.
+
 Both take ice off the map, and the ice share of land — a standing finding at half Earth's since W2
 — moved *further* from Earth's 10.1% on that account: pooled over seeds 7, 42, 1234 and 99 it
 reads 4.86% where it read 5.26% before, against a control that fell from 33.45% to 32.68%. Of the

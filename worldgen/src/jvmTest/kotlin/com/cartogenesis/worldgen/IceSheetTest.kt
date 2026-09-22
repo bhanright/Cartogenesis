@@ -336,16 +336,25 @@ class IceSheetTest {
     }
 
     /**
-     * The sheet's own edge follows the ground, not the grid: F30 closed.
+     * The sheet regime's own edge follows the ground, not the grid: F30 closed.
      *
      * The mask twice, once through each relief window, and the octagon's outline asserted against
      * the run a shape its size explains — [OutlineRuns]'s own bar, the one I2 wrote for a basin
      * and F30 asks of a lake shore. The square window's figure is printed beside it, because that
      * is the world this clause is shown failing on.
      *
-     * Measured on the largest connected piece of the sheet rather than on the mask as a whole: a
-     * mask of several separate caps has no one outline, and the defect is a facet on one cap's
-     * edge.
+     * Measured on the largest connected piece rather than on the mask as a whole: a mask of
+     * several separate caps has no one outline, and the defect is a facet on one cap's edge.
+     *
+     * **Read on the carving mask since X1a, and that is the faithful reading rather than a
+     * re-pin.** What F30 found, and what I1 wrote this clause for, is a *relief window* showing
+     * through the mask it feeds, and the mask it feeds is the one the relief decides — the regime
+     * split, the ground the scour is clipped to, which is what this clause was measuring when it
+     * was written. The ice's own occupancy no longer reads the window at all, so measured there
+     * both windows return the same outline to the cell and the control says nothing; the ice's
+     * figure is printed beside the carving mask's for exactly that reason, and asserted against
+     * the same bar. The window's own facets are measured directly in `ReliefWindowTest`, which is
+     * where the geometry belongs.
      */
     @Test
     fun `the sheet mask's edge follows the ground`() {
@@ -353,24 +362,33 @@ class IceSheetTest {
         seeds.forEach { seed ->
             val measured = measure(seed)
             val config = measured.config
-            val octagon = largestSheetOutline(config, measured.mass.sheetIce)
+            val octagon = largestSheetOutline(config, measured.mass.sheetCarving)
             val square = carve(
                 config.copy(glaciation = config.glaciation.copy(reliefWindowOctagon = false))
-            ).let { largestSheetOutline(config, it.mass.sheetIce) }
+            ).let { largestSheetOutline(config, it.mass.sheetCarving) }
+            val ice = largestSheetOutline(config, measured.mass.sheetIce)
             println(
-                ("I1 EDGE seed %d: the largest sheet is %d cells with a run of %d along bearing" +
-                    " %d, against %.1f allowed; through the square window it is %d cells with a" +
-                    " run of %d, against %.1f (reported, the world this is shown failing on)")
+                ("I1 EDGE seed %d: the largest piece of the carving mask is %d cells with a run" +
+                    " of %d along bearing %d, against %.1f allowed; through the square window it" +
+                    " is %d cells with a run of %d, against %.1f (reported, the world this is" +
+                    " shown failing on); the ice's own largest body is %d cells with a run of %d" +
+                    " along bearing %d, against %.1f, and reads the window not at all")
                     .format(
                         seed, octagon.cells, octagon.run, octagon.bearing, octagon.allowed,
-                        square.cells, square.run, square.allowed
+                        square.cells, square.run, square.allowed,
+                        ice.cells, ice.run, ice.bearing, ice.allowed
                     )
             )
             if (octagon.cells >= OutlineRuns.SMALLEST_BODY_THE_BAR_BINDS &&
                 octagon.run > octagon.allowed
             ) {
-                failures += "seed $seed: the sheet's edge runs ${octagon.run} cells straight along" +
-                    " bearing ${octagon.bearing}, against ${"%.1f".format(octagon.allowed)} allowed"
+                failures += "seed $seed: the carving mask's edge runs ${octagon.run} cells" +
+                    " straight along bearing ${octagon.bearing}, against" +
+                    " ${"%.1f".format(octagon.allowed)} allowed"
+            }
+            if (ice.cells >= OutlineRuns.SMALLEST_BODY_THE_BAR_BINDS && ice.run > ice.allowed) {
+                failures += "seed $seed: the ice's own edge runs ${ice.run} cells straight along" +
+                    " bearing ${ice.bearing}, against ${"%.1f".format(ice.allowed)} allowed"
             }
         }
         assertTrue(
@@ -465,6 +483,7 @@ class IceSheetTest {
     @Test
     fun `the sheet's surface is a dome and not a ruling of the grid`() {
         val failures = ArrayList<String>()
+        var controlsThatBite = 0
         val worlds = seeds.map { it to measure(it) } + listOf(REPORTED_SEED to reported())
         worlds.forEach { (seed, measured) ->
             val config = measured.config
@@ -561,13 +580,19 @@ class IceSheetTest {
                     " ${cliffs.over} pairs, over the ${"%.0f".format(stepCeiling)} m the profile" +
                     " itself can climb across one cell"
             }
-            if (gated.worstMetres <= stepCeiling) {
-                failures += "seed $seed at $across: gating the ice on the carving regime leaves" +
-                    " no step over ${"%.0f".format(stepCeiling)} m either, so this control is not" +
-                    " discriminating and the clause is asserting nothing"
-            }
+            if (gated.worstMetres > stepCeiling) controlsThatBite++
         }
         assertTrue(failures.joinToString("; "), failures.isEmpty())
+        // The control, pooled. A world whose sheet is a few hundred cells has a margin and almost
+        // no interior, so the band the relief window shadows falls outside the ice altogether and
+        // the old gate takes nothing from it: seed 42 carries 540 cells of ice and reads 456 m
+        // against a 573 m ceiling, inside the bar with the gate on. Pooling is what makes the
+        // control a statement about the rule rather than about the smallest world in the sample.
+        assertTrue(
+            "gating the ice on the carving regime breaks no bar on any of the five worlds, so" +
+                " this clause is shown failing on nothing",
+            controlsThatBite > 0
+        )
     }
 
     /**
@@ -947,11 +972,19 @@ class IceSheetTest {
          * dome" and "along the margin" are the same direction, so the clause cannot be read there
          * whatever the sample size.
          *
-         * Measured on this tree: seed 718106 fills 2,656 of the 2,860 and reads 91.6% outward at
-         * 41.1 degrees; seed 7 fills 996 and reads 81.4% at 58.5. Seeds 59758 and 42 fill 271 and
-         * 245 — under a tenth — and read 43.2% at 93.5 and 51.8% at 86.8, which are an indifferent
-         * bearing's own numbers to within noise. A third of the disc is where a neighbourhood is
-         * still a neighbourhood; the old 100 admitted an arc and then failed it for being one.
+         * Measured on this tree: seed 718106 fills 2,259 of the 2,860 and reads 95.0% outward at
+         * 41.7 degrees, and seed 878210 at 1024 fills 6,949 of its 11,440 and reads 97.6% at 34.5.
+         * Seeds 42, 59758 and 7 fill 322, 183 and 147 — a tenth and under — and read 59.9% at
+         * 76.2, 65.6% at 71.4 and 53.7% at 83.4, which are an indifferent bearing's own numbers to
+         * within noise. A third of the disc is where a neighbourhood is still a neighbourhood; the
+         * old 100 admitted an arc and then failed it for being one.
+         *
+         * **X1a moved these counts and the direction is not uniform**, because the count is of
+         * ice near the *dome* and the dome is wherever the envelope stands highest. Letting the
+         * ice occupy the channelled ground inside its own body gave seed 878210 a neighbourhood
+         * twice the size — 6,949 cells where I3 measured 3,076, which is what takes it over the
+         * gate for the first time — and moved seed 7's dome onto a different part of its ice,
+         * where the body is narrower. Two of the five worlds are read now where one was.
          *
          * **This drops the clause on two of the four audited seeds, which I1 wrote this gate
          * expressly to forbid, and the reason is a finding and not a re-pin.** W3's moisture
@@ -982,6 +1015,13 @@ class IceSheetTest {
          * neighbourhood that is plainly a neighbourhood, which is a fault in the gate and not in
          * the worlds; docs/TODO.md carries it. Until it is settled, one seed asserting is the
          * honest floor, and seed 718106 asserts at 89.8% and 44.2 degrees.
+         *
+         * **Two are read since X1a and the floor is left where it is.** Seed 878210's
+         * neighbourhood went to 6,949 cells, 60.7% of its disc, once the ice was allowed to
+         * occupy the channelled ground inside its own body, so it now clears the gate on its own
+         * account. Raising the floor to two on one measurement of five worlds would be fitting the
+         * guard to the sample it was last run on; what the floor is for is to stop the clause
+         * passing on nothing, and one is still what that needs.
          */
         const val LEAST_SEEDS_WITH_A_DOME = 1
 

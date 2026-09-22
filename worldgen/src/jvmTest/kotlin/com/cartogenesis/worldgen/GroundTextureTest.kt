@@ -546,9 +546,17 @@ class GroundTextureTest {
          * Neither figure is anywhere near the claim's own scale: the plains would have to reach
          * the texture-off control's 104 m to be sandpaper, and the ranges are still 1.7 times the
          * plains.
+         *
+         * **Re-taken a second time, and one seed is the whole of it.** X1a let the sheet's
+         * envelope stand over channelled ground, so the ice load the flexure is handed is wider
+         * and the bed under a sheet settles a little differently. Four of the five seeds read the
+         * same figure to the metre — 101, 131, 92 and 112 — and seed 99 goes 117 to 116, which is
+         * 0.2 m on the pooled highest quarter and 0.045 m on the pooled lowest. It is the flexure
+         * under a wider load and not a planed range: the highest quarter still stands at 1.68
+         * times the lowest and at 0.56 of the texture-off control's 197 m.
          */
         const val RECORDED_LOWEST_QUARTER_TEXTURE_METRES = 65.7
-        const val RECORDED_HIGHEST_QUARTER_TEXTURE_METRES = 110.4
+        const val RECORDED_HIGHEST_QUARTER_TEXTURE_METRES = 110.2
 
         /**
          * How far from the crust's own edge a drowned continental cell may lie and still count as

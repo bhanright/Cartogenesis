@@ -1,5 +1,44 @@
 # To do
 
+- **The carving under a sheet shows through the sheet's surface, and X1a widened the ground it can
+  show on.** The elevation field a sheet leaves is the *carved* bed plus the thickness, while the
+  thickness is the envelope measured over the bed the stage was handed, so every metre the stage
+  cuts under the ice reappears as a groove in the ice surface. I3 recorded it; until X1a the sheet
+  stood only on ground the valley machinery had not touched, so the only carving under it was its
+  own scour and its outlet troughs, and now a valley trough or an outlet trough cut in channelled
+  country is under ice too. The depths are small against the surface's own scale — a trough is
+  `GlaciationConfig.deepeningMetres` 24 m and an over-deepened basin 144 m, against the 573 m the
+  profile climbs across one cell at 512 — so no guard fires on it, and `IceSheetTest`'s dome clause
+  deliberately measures `bed + thickness` rather than the finished field for exactly this reason.
+  Where it is visible is on 59758 at 2048, whose southern ice reads as a bright plate with a faint
+  straight lower edge and a faint diagonal on its right: those are the scour's own boundary showing
+  through the ice over it, and the boundary is the carving mask's, which still carries the relief
+  window's outline. Before X1a the same edges were *hard* — a cut-out polygon with a cliff round it
+  — so what the chunk did was turn a wall into a tone, not remove it. What would settle it: decide
+  whether the field under a sheet should carry the envelope outright, with the carving kept where
+  the guards read the bed, which is a question about what an elevation means under ice and not
+  about the profile. Beside it, the regime split's own boundary wants softening — a hysteresis on
+  the relief threshold, or the relief field smoothed before it is cut — since the window's facets
+  are a property of a sliding extremum and no choice of radii removes them.
+  2026-09-22, X1a.
+- **An outlet is found where the ice enters a valley, which since X1a is not where the ice ends,
+  and the troughs got shallower.** `cutOutletTroughs` accumulates the sheet's discharge over the
+  *carving* mask and calls a cell an outlet when the surface flow leaves that mask; the thickness
+  it cuts with is the thickest ice anywhere up its own flow line, accumulated over the same mask.
+  Before X1a the carving mask's edge was also the ice's edge, so the chain ran from the interior to
+  the margin; now the surface flow runs on over channelled ice while the accumulation stops at the
+  carving boundary, so less of the interior's thickness reaches the outlet. Measured on the four
+  512 worlds, the deepest outlet asks **850 m, 0.65 of Sognefjord's 1,308**, where I3 measured
+  1,255 m and 0.96; 718106 asks 850 and lands 425, 42 asks 251 and lands 126, and 7 and 59758 ask
+  nothing. The clause that asserts — that the sheet feeds outlets at all — still passes, and the
+  depth was already a printed finding. Two readings are open and this chunk chose neither: that an
+  outlet glacier *is* sheet ice funnelled into a bed valley, so the carving boundary is the right
+  place to find one and the trough belongs under ice (Jakobshavn's does); or that the discharge and
+  the delivered thickness are properties of the ice and should be accumulated over it, with the
+  outlet found where the flow leaves the *ice*. X1a kept the mask contract it was given and
+  measured the consequence. What would settle it: accumulate over the ice, find the outlet at the
+  ice's edge, and measure the deepest outlet against Sognefjord on more than four worlds — the
+  sample problem that entry already carries. 2026-09-22, X1a.
 - **The moisture march does not conserve its water, in two places.** In `ClimateStage.marchLandStep` the parcel's stock is capped to the cold cap *after* its rain for the cell has been taken, so the water the cap removes over cold ground is neither rained nor carried: it leaves the budget silently. In `marchSeaStep` the rain over open water is reported (`moisture * seaRainPerCell`) but never subtracted from the stock handed to the next cell, so the ocean reservoir approaches saturation whatever the sea rain rate is set to. Both were found by reading the code against the ledger's recycling figure, which therefore does not by itself show the budget is right. The fix is an instrumented budget first (every source, every sink, the storage change and the boundary flux summing to zero per lap), then the two corrections, then re-measuring recycling and the interior mean; it belongs to the chunk on wetter interiors, because closing the sea leak alone will move every coast. Beside it: the 1,000 km depletion length cites van der Ent and Savenije (2011) for a figure that paper gives as 500-2,000 km for tropical and mountain recycling, with 3,000-5,000 km in temperate climates and over 7,000 in deserts, so the constant's justification is misread and the transport time and the rain lifetime want testing separately. 2026-09-21.
 - **A lake fan outlives its lake, and what it leaves is a sill.** On 718106 at 2048 the deposited world holds 23,362 cells of standing water (graded) and 24,421 (ungraded) against 20,998 with no deposition at all, and the window where deposition ponds the most - `[48,400,203,650]`, found by `BayHeadDeltaAuditTest` - holds one lake of 1,038 cells the no-deposition world does not have. `DepositionLog` says its shore is ringed with lake-fan spoil, and a render of the log's mechanism over the window (looked at during T4, not kept) shows that spoil lying in a ring well outside the present shore. The reading of that picture, which is an inference and not a measurement: the rounds ponded a far larger basin there, fans were built into it, the basin's rim was cut and it drained, and the spoil laid across its floor was left standing across the hollow in the middle. A fan is stopped two pond depths short of the surface it is built toward (`HydraulicErosion`, the lake inflow branch) so that every cell it touches is still water afterwards, and that is true of the surface it was built toward and not of the one the basin drains to later; sediment sits in its own array until `settle` adds it to the terrain at the end, so the per-round breaches lower the rock under it and not it. Nothing forbids cutting it afterwards: the closing breach is blind to mechanism and `openMouths` cuts any spoil under a drawn course, so what preserved these lakes is one of their limits - the closing breach's stream power, floor and reach, or `openMouths`' discharge threshold, which a small basin's outflow does not meet - and which one is not yet measured. The graded rule has no say in any of it, which is why the two settings hold nearly the same water in that window (3,699 and 3,687); over the whole world they make fourteen and thirteen lakes the no-deposition world lacks, 5,600 and 6,100 cells, and the audit case prints, for each, the gross deposition on its shore by mechanism. The audit's water clause is therefore printed as a census and not asserted. What would answer it: find which limit preserved the lakes (a round-by-round trace of one basin's spill and floor), then either stop a fan short of the floor of the basin's outlet rather than of its surface or give the closing breach a drained basin's former discharge, and measure whole-world standing water against the no-deposition world on both authored seeds at 1024 and 2048. With it, a discriminating guard for the graded rule itself, which no per-merge test has: a controlled channel whose upstream margin leaves the ungraded rule headroom to deposit and the graded rule none, shown failing by forcing the graded branch to a zero grade. Whole-world standing water on deposited worlds has stood at or above the no-deposition figure since E6 (1.04x and 1.16x at 1024 then; 1.26x and 0.99x at 1024 and 1.11x and 1.16x at 2048 on the 3.2 tree), so this is not new, only named. 2026-09-22.
 - **The audit tier cannot be finished on the machine T3 ran it on, and the fault is the machine.**
@@ -83,7 +122,14 @@
   gives 50% and 90. A share of a disc is also not scale-free in the way it looks: the same sheet on
   the ground fills a smaller share of a disc that holds four times as many cells. What the gate
   wants is a shape test — whether the neighbourhood is round or an arc — and not a count.
-  `LEAST_SEEDS_WITH_A_DOME` went from two to one because of it. 2026-09-21, I3.
+  `LEAST_SEEDS_WITH_A_DOME` went from two to one because of it. 2026-09-21, I3. **Half of it
+  closed by X1a, and not by touching the gate:** letting the ice occupy the channelled ground
+  inside its own body took seed 878210's neighbourhood from 3,076 cells to 6,949, 60.7% of the
+  disc, so that world now clears the gate on its own account and reads 97.6% outward at 34.5
+  degrees. Two of the five worlds are read where one was. What is left of the entry is the gate
+  itself: seeds 7, 59758 and 42 fill 147, 183 and 322 cells and are still refused by a count where
+  a shape test is what the question wants, and the count is still not scale-free.
+  2026-09-22, X1a.
 - **Four worlds are not a sample for an outlet's depth.** I3 turned `IceSheetTest`'s fjord clause
   into a finding with a floor at 0.9 of Sognefjord, because the deepest outlet over the four
   audited worlds now asks 1,255 m against the 1,308 the bar is, 0.96 of it. Sognefjord is a

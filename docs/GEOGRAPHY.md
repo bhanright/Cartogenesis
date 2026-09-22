@@ -615,6 +615,13 @@ left was ice the model of the ice was manufacturing for itself. The gap to Earth
 was — a continent whose interior takes a third of Earth's rainfall has polar deserts with no snow
 to freeze, which is the moisture budget's open finding and not the cryosphere's.
 
+Separating occupancy from carving closed a little of that gap and it is the first move toward
+Earth's figure that is not a re-derivation: pooled over the same four seeds the ice share of land
+goes **4.86% to 5.45%**, against a control that goes 32.68% to 33.69%. What came back is ice the
+world was always entitled to — frozen ground gaining snow, inside a body of ice large enough to be
+a sheet, that a mask about *carving* had been taking out — and it is about a tenth of the distance
+to the 10.1%. The rest is still the moisture supply's.
+
 **Cold country is lake country — and the cold that made it is not today's.** Where the ice is, it
 takes over the valleys the water cut: a flat-floored U-shaped trough across the flow instead of a
 V, a cirque bitten out of every head, a staircase of over-deepened basins whose spacing is set by

@@ -19,17 +19,17 @@ internal object RecordedRenders {
 
     /** Every style's 512 fantasy render of `PenAndInkTest.WORLD`, hashed. */
     val STYLES_AT_512: Map<MapStyle, Int> = mapOf(
-        MapStyle.ATLAS to 2141212855,
-        MapStyle.VELLUM to 804487071,
-        MapStyle.INK_WASH to -1426946272,
-        MapStyle.NAUTICAL to -575101553,
-        MapStyle.MIDNIGHT to 1837279671,
-        MapStyle.SCHOOLROOM to 1175507130,
-        MapStyle.VERDANT to -587235458,
-        MapStyle.SCROLL to 522307765,
-        MapStyle.PEN_AND_INK to -399461838,
-        MapStyle.MARS to 1802620967,
-        MapStyle.NATURAL to -65531440,
-        MapStyle.CLEAR to 1500878709
+        MapStyle.ATLAS to 352124278,
+        MapStyle.VELLUM to -128726881,
+        MapStyle.INK_WASH to -1712372090,
+        MapStyle.NAUTICAL to -646035965,
+        MapStyle.MIDNIGHT to -47605062,
+        MapStyle.SCHOOLROOM to 505877422,
+        MapStyle.VERDANT to -1908105341,
+        MapStyle.SCROLL to 161712645,
+        MapStyle.PEN_AND_INK to -303385528,
+        MapStyle.MARS to 272099247,
+        MapStyle.NATURAL to -100269237,
+        MapStyle.CLEAR to 95764583
     )
 }

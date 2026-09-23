@@ -6,10 +6,15 @@
   cuts under the ice reappears as a groove in the ice surface. I3 recorded it; until X1a the sheet
   stood only on ground the valley machinery had not touched, so the only carving under it was its
   own scour and its outlet troughs, and now a valley trough or an outlet trough cut in channelled
-  country is under ice too. The depths are small against the surface's own scale — a trough is
-  `GlaciationConfig.deepeningMetres` 24 m and an over-deepened basin 144 m, against the 573 m the
-  profile climbs across one cell at 512 — so no guard fires on it, and `IceSheetTest`'s dome clause
-  deliberately measures `bed + thickness` rather than the finished field for exactly this reason.
+  country is under ice too. A closed hollow is now filled with ice to its brim (the lakes-on-ice
+  fix, below and in the ledger's X1a row), so what still shows is the *open* groove: a cut that
+  drains. The depths are not small against the surface's own scale. A valley trough is
+  `GlaciationConfig.deepeningMetres` 24 m and an over-deepened basin 144 m, but an outlet trough
+  landed **425 m** on 718106 at 512 in this chunk's own measurement, which is 0.74 of the 573 m the
+  profile climbs across one cell there, and the same cut at 2048, where that climb is about 287 m,
+  would be a step half as deep again as the profile allows. No guard fires on it because
+  `IceSheetTest`'s dome clause measures `bed + thickness` over the bed the stage was handed, not the
+  finished field, deliberately.
   Where it is visible is on 59758 at 2048, whose southern ice reads as a bright plate with a faint
   straight lower edge and a faint diagonal on its right: the diagonal is read as the scour's own
   boundary showing through the ice over it, the boundary being the carving mask's, which still
@@ -35,6 +40,30 @@
   cooling the provisional climate runs under (I4). What would settle it: dump the provisional
   precipitation and the cap's stock along columns 960 to 1120 over rows 1820 to 1880 and find the
   row the stock empties on and why it does not move with the column. 2026-09-22, X1a.
+- **An outlet trough is a stamped rectangle, and it is its own chunk.** The rotated rectangle with a
+  comb of ruled lines inside it on the reported world, about (1195-1235, 1637-1687) on 969495 at
+  2048 — the author's "strange square basin partially flooded" — is `cutOutletTroughs`. Diagnosed
+  by switching each carving process off in turn over that window: without the outlet troughs 902 of
+  its cells move by more than 5 m, the deepest by 382 m, and the rectangle is gone; without the
+  sheet scour the ground moves by at most 60 m and the rectangle stays; the fjords, the
+  over-deepened basins, the cirques and the valley deepening move nothing there. The world's two
+  outlets walk 33 cells between them, the deepest asking 764 m. The shape is the cutter's own. From the cell where
+  the sheet's surface flow leaves the carving mask, the trough walks down the bed's D8 network for
+  `GlaciationConfig.runOutKm` (32 cells at 2048) and stamps a straight cross-section at every step,
+  `valleyHalfWidth` at a quarter strength (13 cells either side) wide, at one depth below each
+  walked cell's own ground and to the last step at full depth. A D8 walk down a straight valley is a
+  straight line at one of eight bearings, so the stamps tile a rectangle turned to that bearing,
+  square at both ends because nothing tapers the depth in or out, and the comb is the step-to-step
+  change in the floor each stamp is cut to, one ruled line per walked cell. Before X1a the rectangle
+  started at the ice's cliff and was clipped by it, half under the ice and half beyond; now it lies
+  wholly under the ice, and until the ice surface's hollows were filled its closed hollow held a
+  673-cell lake on the ice. It is rule 13's case in every clause (a stamped primitive, a D8 bearing,
+  ruled lines), and it is not small: a trough that begins and ends as a graded valley, follows a
+  smoothed path rather than the D8 walk, and is guarded for rectangularity by the geometry guard,
+  is a change to what an outlet *is*, and belongs with the entry below on where an outlet is found.
+  Guard it with a synthetic straight valley under a sheet and a measure of the cut's
+  rectangularity (the share of its footprint inside its own minimum bounding rectangle, against a
+  natural fjord's), shown failing on today's cutter. 2026-09-22, X1a.
 - **An outlet is found where the ice enters a valley, which since X1a is not where the ice ends,
   and the troughs got shallower.** `cutOutletTroughs` accumulates the sheet's discharge over the
   *carving* mask and calls a cell an outlet when the surface flow leaves that mask; the thickness

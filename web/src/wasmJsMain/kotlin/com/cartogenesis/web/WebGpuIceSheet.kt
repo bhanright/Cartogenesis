@@ -182,10 +182,12 @@ private external fun receiverOf(result: JsHandle): JsHandle
                         let mean = (near + rootNear * rootFar + far) / (rootNear + rootFar);
                         rise = (2.0 / 3.0) * params.metresPerRootKm * mean;
                     }
-                    let from = nearest[cell];
+                    // Not named from, which WGSL reserves: a module using it does not compile,
+                    // and the caller then falls back to the processor without a word.
+                    let marginCell = nearest[cell];
                     var marginBed = 0.0;
-                    if (from >= 0) {
-                        marginBed = max(bed[u32(from)] * params.metresPerFieldUnit, 0.0);
+                    if (marginCell >= 0) {
+                        marginBed = max(bed[u32(marginCell)] * params.metresPerFieldUnit, 0.0);
                     }
                     let surface = marginBed + rise;
                     thickness[cell] = max(surface - bed[cell] * params.metresPerFieldUnit, 0.0);

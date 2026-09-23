@@ -602,7 +602,18 @@ outline. A valley inside Greenland is under the sheet like everything else. So t
 body a sheet rather than a cap — and its thickness is the envelope less the bed, floored at nothing,
 so rock standing through the ice is a nunatak and falls out of the arithmetic. What the relief
 decides is the **carving**: which ground the scour, the lake allowance and the outlet troughs work
-on, exactly as before. See `GlaciationStage`'s two-masks section and `IceSheetTest`.
+on, by the predicate the sheet regime always had — though not over the same cells, since the relief
+window that predicate reads was re-derived in the same change. See `GlaciationStage`'s two-masks
+section and `IceSheetTest`.
+
+**Ice does not keep a hollow in its own surface, and no lake stands on it.** The thickness is the
+envelope over the bed the ice found, so whatever the ice then cuts under itself — a scour basin, an
+outlet trough — would come back as a closed hollow in the ice surface, and the river stage, which
+sees only that surface, fills such a hollow with water: on 969495 at 2048, 2,630 cells of lake
+standing a kilometre up on the sheet. A sheet does not hold a hollow a few cells across over a bed
+feature; the ice flows into it. So the ice is raised to the brim of any hollow its surface is left
+with, and bare ground in the same hollow keeps its water, because a lake dammed against the ice's
+edge is what an ice-marginal lake is. `LakesOffTheIceTest` asserts it cell by cell.
 
 Both take ice off the map, and the ice share of land — a standing finding at half Earth's since W2
 — moved *further* from Earth's 10.1% on that account: pooled over seeds 7, 42, 1234 and 99 it
@@ -620,7 +631,10 @@ Earth's figure that is not a re-derivation: pooled over the same four seeds the 
 goes **4.86% to 5.45%**, against a control that goes 32.68% to 33.69%. What came back is ice the
 world was always entitled to — frozen ground gaining snow, inside a body of ice large enough to be
 a sheet, that a mask about *carving* had been taking out — and it is about a tenth of the distance
-to the 10.1%. The rest is still the moisture supply's.
+to the 10.1%. What the rest is owed to is not measured here. The moisture supply is the standing
+suspect, but the provisional climate's glacial-maximum cooling, the balance's floor and the
+smallest body the profile will draw as a sheet all decide it as well, and nothing in this chunk
+apportions the gap between them.
 
 **Cold country is lake country — and the cold that made it is not today's.** Where the ice is, it
 takes over the valleys the water cut: a flat-floored U-shaped trough across the flow instead of a

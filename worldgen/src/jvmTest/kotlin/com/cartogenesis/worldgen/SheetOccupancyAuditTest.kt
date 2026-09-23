@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.ClimateStage
+import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.GlacialMass
 import com.cartogenesis.worldgen.pipeline.GlaciationStage
 import com.cartogenesis.worldgen.pipeline.OceanStage
@@ -9,6 +10,7 @@ import com.cartogenesis.worldgen.pipeline.SeaLevelResult
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.SnowBalance
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,7 +61,14 @@ class SheetOccupancyAuditTest {
     fun `the southern sheet of 969495 at 2048, gated and ungated`() {
         val config = WorldGenConfig(seed = SEED, width = 512, height = 512)
             .atResolution(SIDE, SIDE)
+        val generationStarted = System.nanoTime()
         val world = WorldGenerationEngine.generateBlocking(config)
+        val generationSeconds = (System.nanoTime() - generationStarted) / 1e9
+        val lakeId = world.rivers.lakes.lakeId
+        val finishedField = world.sea.relativeElevation
+        val fillStarted = System.nanoTime()
+        FlowRouting.fillDepressions(config.width, config.height, world.sea.isLand, finishedField)
+        val fillSeconds = (System.nanoTime() - fillStarted) / 1e9
         val bed = SeaLevelStage.apply(world.erosion.height, config)
         val balance = ClimateStage.provisionalSnowBalance(
             config, bed, OceanStage.withoutCurrents(config, bed)
@@ -72,6 +81,34 @@ class SheetOccupancyAuditTest {
             if (tally.sheetCarving[it]) thickness[it] else 0f
         }
 
+        // The brim fill the stage runs over its ice surface, timed on the same grid against the
+        // whole generation it is part of, since it is a priority flood and has no device path.
+        println(
+            ("X1 FILL seed %d at %d: the ice surface's brim fill takes %.2f s against %.1f s for" +
+                " the whole world, %.2f%%")
+                .format(SEED, SIDE, fillSeconds, generationSeconds, 100 * fillSeconds / generationSeconds)
+        )
+        var lakeCells = 0
+        var lakeCellsOnIce = 0
+        for (cell in lakeId.indices) {
+            if (lakeId[cell] < 0) continue
+            lakeCells++
+            if (tally.iceThicknessMetres[cell] > 0f) lakeCellsOnIce++
+        }
+        println("X1 LAKES seed $SEED at $SIDE: $lakeCells lake cells, $lakeCellsOnIce on sheet ice")
+        var iceVolumeMetres = 0.0
+        for (value in tally.iceThicknessMetres) iceVolumeMetres += value
+        println(
+            ("X1 HOLLOWS seed %d at %d: %d cells of ice raised to the brim of their hollow, by" +
+                " %.0f m on average; %.3f%% of the sheet's ice, which the load does not weigh")
+                .format(
+                    SEED, SIDE, tally.hollowFilledCells,
+                    if (tally.hollowFilledCells == 0) 0.0
+                    else tally.hollowFilledMetres / tally.hollowFilledCells,
+                    100 * tally.hollowFilledMetres / iceVolumeMetres
+                )
+        )
+
         reportTheWall(config, bed, balance.data, tally)
         reportTheCensus(config, bed, balance.data, thickness, gated)
         reportTheOutline(config, thickness, gated)
@@ -83,6 +120,10 @@ class SheetOccupancyAuditTest {
                 " measure",
             tally.sheetIce.count { it } > 0
         )
+        // Except the one invariant, which is not a census: no lake stands on the ice. This world
+        // put 2,630 lake cells on it when the ice surface kept its hollows. See
+        // `LakesOffTheIceTest`.
+        assertEquals("lake cells standing on sheet ice", 0, lakeCellsOnIce)
     }
 
     /**

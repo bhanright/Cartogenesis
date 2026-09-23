@@ -89,8 +89,10 @@ val auditOnlyClasses = listOf(
     "com.cartogenesis.worldgen.ErosionConvergenceTest",
     "com.cartogenesis.worldgen.GlaciationAuditTest",
     // X1a's census: the author's reported world at 2048, with the sheet's occupancy read both
-    // ways. It asserts only that it has a subject, for the reason its own comment gives.
+    // ways, and the one invariant it asserts, that no lake stands on the ice.
     "com.cartogenesis.worldgen.SheetOccupancyAuditTest",
+    // X1a's thickness pictures: two worlds at 2048, drawn off the stage's own thickness array.
+    "com.cartogenesis.worldgen.X1ThicknessDump",
     "com.cartogenesis.worldgen.RealmIdRangeAuditTest",
     // F30b's discriminating case: 718106 at 2048 twice, once over the potential and once over the
     // fill's staircase. Its invariants and cost run at 512 and stay in `FlatCourseTest`.

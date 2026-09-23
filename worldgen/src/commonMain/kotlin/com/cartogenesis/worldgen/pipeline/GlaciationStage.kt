@@ -59,6 +59,12 @@ internal data class GlacialMass(
     val sheetFlowReceiver: IntArray,
     /** Cells whose elevation is the top of the ice rather than the rock. */
     val iceSurfaceCells: Int,
+    /**
+     * Cells of sheet ice raised to the brim of a hollow their own surface was left with, and the
+     * ice that took, in metres summed over them. See where the surface is written.
+     */
+    val hollowFilledCells: Int,
+    val hollowFilledMetres: Double,
     /** Outlet glaciers found, cells their troughs cut, and the deepest cut, in metres. */
     val outlets: Int,
     val outletCells: Int,
@@ -185,9 +191,11 @@ internal data class GlacialMass(
  * falls out of the arithmetic rather than being drawn.
  *
  * **Carving** — `sheet` below — is what the *sheet regime* is allowed to work on: frozen, not
- * channelled, and not already taken by a valley glacier. That rule is exactly what it was, because
- * widening it would move the scour, the lake allowance and the outlet troughs, and none of those
- * is what a wall of ice across a plateau is about.
+ * channelled, and not already taken by a valley glacier. The predicate is the one the sheet regime
+ * has always had, because widening it would move the scour, the lake allowance and the outlet
+ * troughs, and none of those is what a wall of ice across a plateau is about. The mask it gives is
+ * not frozen with it: `channelled` is read off [localRelief], so the window's shape decides which
+ * cells the predicate admits.
  *
  * Which consumer reads which. The occupancy mask is read by the profile and the surface flow
  * ([IceSheet.profile], [IceSheet.flowReceivers] and the [IceSheetAccelerator] pair behind them),
@@ -895,6 +903,33 @@ object GlaciationStage {
             iceSurfaceCells++
         }
 
+        // And the ice fills whatever hollow its own surface was left with. The thickness above is
+        // the envelope over the bed this stage was handed, so every metre the stage then cut under
+        // the ice — a scour basin, an outlet trough, a valley trough in channelled ground — comes
+        // back as a hollow in the surface, and a closed hollow is a basin the river stage fills
+        // with water: a lake standing on top of the ice. A sheet does not keep a closed hollow in
+        // its surface over a bed feature a few cells across; the ice flows into it. So each cell
+        // of sheet ice below the brim of the hollow it lies in is raised to that brim, and the
+        // raise is ice, added to the thickness. Bare ground in the same hollow is left where it
+        // is, so water dammed against the ice's edge is still a lake, which is physical. The brim
+        // is the river stage's own depression fill, so a cell raised to it cannot come out under
+        // water there. Not weighed by the load above, which was spent before the surface existed;
+        // the tally says how much ice that leaves unweighed, and docs/DESIGN_LEDGER.md, X1a, what
+        // it came to.
+        val brim = FlowRouting.fillDepressions(
+            cellsAcross, cellsDown, isLand, FloatField(cellsAcross, cellsDown, carved)
+        ).data
+        var hollowFilledCells = 0
+        var hollowFilledMetres = 0.0
+        for (cell in 0 until cellCount) {
+            if (!sheetIce[cell] || brim[cell] <= carved[cell]) continue
+            val raisedMetres = (brim[cell] - carved[cell]) * metresPerFieldUnit
+            iceThicknessMetres[cell] += raisedMetres
+            carved[cell] = brim[cell]
+            hollowFilledCells++
+            hollowFilledMetres += raisedMetres
+        }
+
         onBudget?.invoke(
             GlacialMass(
                 iceDepressionMetres = iceDepression,
@@ -904,6 +939,8 @@ object GlaciationStage {
                 sheetCarving = sheet,
                 sheetFlowReceiver = surfaceFlow,
                 iceSurfaceCells = iceSurfaceCells,
+                hollowFilledCells = hollowFilledCells,
+                hollowFilledMetres = hollowFilledMetres,
                 outlets = outlets.outlets,
                 outletCells = outlets.cells,
                 deepestOutletCutMetres = outlets.deepestMetres,
@@ -2086,8 +2123,8 @@ object GlaciationStage {
      * See [OCTAGON_SQUARE_SHARE] for the derivation.
      * What is left is a window whose furthest and nearest points differ by 8.2% instead of a
      * square's 41%, and whose straight facets are `2 * radius * tan(22.5 degrees)` = 0.83 of the
-     * radius rather than twice it — a fifth of what they were. It is not a circle and it is not
-     * claimed to be; the residual facet is measured on the sheet mask's own outline in
+     * radius rather than twice it — about two fifths of what they were. It is not a circle and it
+     * is not claimed to be; the residual facet is measured on the sheet mask's own outline in
      * `GlacialBasinShapeTest`, and the window's footprint is drawn cell by cell in
      * `ReliefWindowTest`.
      *

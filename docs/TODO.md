@@ -11,9 +11,10 @@
   profile climbs across one cell at 512 — so no guard fires on it, and `IceSheetTest`'s dome clause
   deliberately measures `bed + thickness` rather than the finished field for exactly this reason.
   Where it is visible is on 59758 at 2048, whose southern ice reads as a bright plate with a faint
-  straight lower edge and a faint diagonal on its right: those are the scour's own boundary showing
-  through the ice over it, and the boundary is the carving mask's, which still carries the relief
-  window's outline. Before X1a the same edges were *hard* — a cut-out polygon with a cliff round it
+  straight lower edge and a faint diagonal on its right: the diagonal is read as the scour's own
+  boundary showing through the ice over it, the boundary being the carving mask's, which still
+  carries the relief window's outline. The lower edge was not probed and may instead be the frozen
+  mask's own edge, as the straight south edge on 969495 turned out to be (the entry below). Before X1a the same edges were *hard* — a cut-out polygon with a cliff round it
   — so what the chunk did was turn a wall into a tone, not remove it. What would settle it: decide
   whether the field under a sheet should carry the envelope outright, with the carving kept where
   the guards read the bed, which is a question about what an elevation means under ice and not
@@ -21,6 +22,19 @@
   the relief threshold, or the relief field smoothed before it is cut — since the window's facets
   are a property of a sliding extremum and no choice of radii removes them.
   2026-09-22, X1a.
+- **The southern sheet on 969495 at 2048 ends on a straight row, and the row is the provisional
+  climate's.** From x = 960 to 1120 the ice ends on row 1850 or 1851 in every column. It is not the
+  occupancy gate X1a removed: the stage's frozen mask ends there, because the provisional snow
+  balance falls smoothly through the 0.01 mm a year floor (at x = 1000: 11.2, 5.8, 1.2 and 0.14 mm
+  over rows 1840 to 1851, then -0.001 from row 1852 south; at x = 1100 it crosses between rows
+  1850 and 1851), the distance to the margin reaches nothing on the same cell, and the ice thins
+  onto it as the envelope says it should. A balance that settles at a constant -0.001 is
+  accumulation going to nothing, and the provisional precipitation is zero from row 1852 south
+  along a near-constant row. The balance is not the glaciation stage's to change. The likely owners
+  are the moisture march's cold cap (the moisture-budget entry below, W5) and the glacial-maximum
+  cooling the provisional climate runs under (I4). What would settle it: dump the provisional
+  precipitation and the cap's stock along columns 960 to 1120 over rows 1820 to 1880 and find the
+  row the stock empties on and why it does not move with the column. 2026-09-22, X1a.
 - **An outlet is found where the ice enters a valley, which since X1a is not where the ice ends,
   and the troughs got shallower.** `cutOutletTroughs` accumulates the sheet's discharge over the
   *carving* mask and calls a cell an outlet when the surface flow leaves that mask; the thickness

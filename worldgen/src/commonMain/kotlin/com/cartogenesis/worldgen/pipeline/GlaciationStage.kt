@@ -882,12 +882,14 @@ object GlaciationStage {
         // thickness, and the two are solved again until the bend stops moving. See
         // `IsostasyConfig.iceLoad`, docs/DESIGN_LEDGER.md, S2 and X1a.
         //
-        // That order is what keeps a closed hollow out of the ice. The envelope over any set of
-        // datums rises away from every margin it is measured from, so it has no interior minimum;
-        // subtracting a bend from it afterwards, as the stage once did, lowered the summit by
-        // more than the envelope rises there and left closed hollows the river stage filled with
-        // lakes. And every metre the stage cut under the sheet is ice now, weighed with the rest,
-        // rather than a groove in the ice or ice the load never saw.
+        // That order keeps the load's own hollows out of the ice. The envelope over any set of
+        // datums rises away from every margin it is measured from; subtracting a bend from it
+        // afterwards, as the stage once did, lowered the summit by more than the envelope rises
+        // there and left closed hollows the river stage filled with lakes. It does not keep out
+        // the hollows the envelope's own geometry makes, where its straight-line distance runs
+        // through a ridge of bare rock or falls into an unfrozen hole inside the sheet; see
+        // docs/TODO.md. And every metre the stage cut under the sheet is ice now, weighed with the
+        // rest, rather than a groove in the ice or ice the load never saw.
         //
         // Over the *occupancy* mask and not the carving one: where the sheet's ice stands the
         // ground the air touches is its surface, and a cell of the body whose loaded bed stands

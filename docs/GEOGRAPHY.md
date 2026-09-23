@@ -606,19 +606,22 @@ on, by the predicate the sheet regime always had — though not over the same ce
 window that predicate reads was re-derived in the same change. See `GlaciationStage`'s two-masks
 section and `IceSheetTest`.
 
-**The ice's surface is its envelope, and the carving stays under it.** The thickness is the
-envelope over the bed the ice found, so if the finished surface were that thickness laid on the
-*carved* bed, whatever the ice cuts under itself — a scour basin, an outlet trough — would come back
-as a groove in the ice surface, and the river stage, which sees only that surface, fills a closed
-groove with water: on 969495 at 2048, 2,630 cells of lake standing a kilometre up on the sheet, and
-the old carving boundary drawn across the ice as a ruled line. A sheet's surface is set by its flow
-and not by a bed feature a few cells across under it. So over the sheet the surface is the envelope,
-and the cut stays in the bed beneath, filled with ice the load does not weigh. The load's own bend
-can still close a hollow near a summit, where the envelope is flattest, and there the ice is raised
-onto a ramp toward the spill at the least slope an ice surface keeps, a ten-thousandth, rather than
-to a dead-level brim that would read as a salt pan. Bare ground keeps its water, because a lake dammed
-against the ice's edge is what an ice-marginal lake is. `LakesOffTheIceTest` asserts that no lake
-cell carries sheet ice.
+**The ice and its load are solved together, and the carving is ice.** The ice holds its bed
+down and its surface is where the plastic condition puts it over whatever the ground has become, so
+the two cannot be decided one after the other. The envelope is solved over the carved bed with the
+load's bend in it — the margins it rises from pressed down with it — the thickness is that surface
+less that ground, the load is that thickness, and the pair is solved again until the bend moves by
+less than a metre: three to six rounds on the audited worlds. Every metre the stage cut under the
+sheet is therefore ice, weighed like the rest, and the old carving boundary no longer draws a line
+across the ice. What this does *not* do is keep every closed hollow out of the surface. On the six
+audited worlds at 512, 4 to 230 cells of ice a world still lie more than a metre under a closed
+brim, up to 649 m, and seeds 99, 718106 and 59758 put 25, 119 and 12 lake cells on the ice (on the
+reported world at 2048, 1,550). Probed on seeds 99 and 7, most of those hollows are ice whose
+governing margin lies across a ridge of bare frozen rock standing above it — the envelope measures
+straight lines, not paths through the ice — and the rest, the deepest among them, are pits around an
+unfrozen hole inside the sheet, which the envelope treats as a margin. Both are the envelope's
+geometry and not the load's; see docs/TODO.md. Bare ground keeps its water, because a lake dammed
+against the ice's edge is what an ice-marginal lake is.
 
 Both take ice off the map, and the ice share of land — a standing finding at half Earth's since W2
 — moved *further* from Earth's 10.1% on that account: pooled over seeds 7, 42, 1234 and 99 it

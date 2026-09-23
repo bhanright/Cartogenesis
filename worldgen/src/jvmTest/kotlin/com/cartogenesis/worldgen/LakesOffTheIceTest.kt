@@ -20,9 +20,10 @@ import org.junit.Test
  * laid on the carved bed and then lowered by the ice's own load, everything the stage cut under
  * the ice came back as a groove in its surface and the load's bend closed hollows near every
  * summit, and the river stage, which sees only the surface, filled the closed ones with water: a
- * lake a kilometre up on top of an ice sheet. The ice and its load are now solved together, and
- * an envelope solved over whatever datums the load leaves rises away from every margin it is
- * measured from, so it has no interior minimum. See docs/DESIGN_LEDGER.md, X1a.
+ * lake a kilometre up on top of an ice sheet. The ice and its load are now solved together, which
+ * takes the load's own hollows out. It does not take out the ones the envelope's geometry makes —
+ * a straight-line distance through a ridge of bare rock, an unfrozen hole inside the sheet treated
+ * as a margin — and this clause fails on them; see docs/TODO.md and docs/DESIGN_LEDGER.md, X1a.
  *
  * Two invariants, both cell by cell, on the six audited worlds. A lake cell carries no sheet ice:
  * on the old surface seeds 99 and 718106 put 94 and 301 lake cells on it, and this clause fails

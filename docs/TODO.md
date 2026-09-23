@@ -1,10 +1,12 @@
 # To do
 
 - **The carving under a sheet showed through the sheet's surface; closed under the ice by X1a, and
-  what is left is where the ice ends.** X1a's second reading made the surface over sheet ice the
-  envelope, with the cut kept in the bed under it and filled with ice (see GEOGRAPHY.md), so what
-  follows is the history and the part still open: a trough that runs on past the ice's edge, where
-  the cut is bare ground again. The entry as first written: The elevation field a sheet leaves is the *carved* bed plus the thickness, while the
+  what is left is where the ice ends.** *Current:* since X1a's third reading the ice and its load are
+  solved together over the carved bed, so the cut under the sheet is ice and is weighed (see
+  GEOGRAPHY.md); the second reading's version, the envelope kept over the incoming bed with the cut
+  filled by ice the load never saw, is superseded, and so is its ramp. Still open: a trough that runs
+  on past the ice's edge, where the cut is bare ground again. *Superseded, kept as the history:* the
+  entry as first written: The elevation field a sheet leaves is the *carved* bed plus the thickness, while the
   thickness is the envelope measured over the bed the stage was handed, so every metre the stage
   cuts under the ice reappears as a groove in the ice surface. I3 recorded it; until X1a the sheet
   stood only on ground the valley machinery had not touched, so the only carving under it was its
@@ -42,17 +44,34 @@
   are the moisture march's cold cap (the moisture-budget entry below, W5) and the glacial-maximum
   cooling the provisional climate runs under (I4). What would settle it: dump the provisional
   precipitation and the cap's stock along columns 960 to 1120 over rows 1820 to 1880 and find the
-  row the stock empties on and why it does not move with the column. 2026-09-22, X1a.
-- **The ice surface's least slope is an order of magnitude, not a measurement.**
-  `GlaciationStage.ICE_SURFACE_LEAST_SLOPE` is 1e-4, a floor on the sheet's surface slope that the
-  stage raises the ice onto where the load's bend would close a hollow near a summit; without it
-  seeds 99 and 718106 at 512 put 15 and 187 lake cells on the ice, and a dead-level fill in its
-  place leaves a 915-cell plate on 718106 at 1024, six times the Uyuni area the slab guard allows.
-  The figure is stated as the order of the flattest large ice surfaces (the East Antarctic summit
-  domes, the ice over Lake Vostok) from memory, and wants a cited measurement of the surface slope
-  over Dome A, Dome C or Vostok beside it. The root is the order of operations: the envelope is
-  solved over the unloaded bed and the bend is taken off afterwards, so the surface follows 28% of
-  every bed hollow under thick ice, where a flowing sheet would not. 2026-09-23, X1a.
+  row the stock empties on and why it does not move with the column. A lead beside it, not probed:
+  59758's southern ice at 2048 ends in a straight lower edge on the same row, about 1850, so it is
+  very likely the same latitude-locked frozen-mask edge; the row is about 72.8 degrees south if rows
+  run evenly from pole to pole. 2026-09-22, X1a.
+- **The ice surface still holds closed hollows, and two causes are measured; neither is the load.**
+  X1a's third reading solved the ice and its load together, which took the load's own hollows out
+  (the dead-level plate on 718106 at 1024 went from 915 cells to 48), but `LakesOffTheIceTest` and
+  the occupancy audit still fail: on the six audited worlds at 512, 4, 13, 77, 93, 230 and 91 cells
+  of ice lie more than a metre under a closed brim, up to 649 m, and seeds 99, 718106 and 59758 put
+  25, 119 and 12 lake cells on the ice; on 969495 at 2048, 3,807 cells and 1,550 lake cells. Probed
+  on seeds 99 and 7, 38 of the 47 hollows are ice whose governing margin lies across bare frozen rock
+  standing above it, by up to 1,206 m: the envelope's distance is a straight line and runs through
+  the nunatak ridge (the entry on the envelope's straight lines, below, which is no longer the safe
+  direction it was left as). The other 9 have nothing higher on the line; the deepest of them, 649 m
+  and 46 cells on seed 99 at (481, 42), is ringed wholly by ice and governed by a margin one cell off,
+  an unfrozen hole inside the sheet that the envelope treats as a margin and falls into. What would
+  settle it: a geodesic envelope through the ice (the marching solve that entry names), with bare
+  frozen rock above the surface as an obstacle rather than a path, and a rule for holes in the frozen
+  body enclosed by a sheet (ice flows over a small unfrozen patch; a large dry valley stays bare).
+  The ramp tried before this reading is not the answer and was removed: its eight-way steps drew
+  octagonal facets (rule 13) and its 1e-4 slope had no physical source. 2026-09-23, X1a.
+- **The ice and its load cost a sixth of a 2048 generation.** The coupled solve runs a margin
+  flood, the envelope and the flexure's transform once a round, three to six rounds; on 969495 at
+  2048 the rounds took 13.6 s against 85.7 s for the world, 15.9%. The envelope runs behind
+  `IceSheetAccelerator`, but the margin's jump flood and the flexure do not, so this is over the
+  rule's 1% with no device path. Two savings are plain: the margin's geometric flood does not depend
+  on the bed and is re-run every round for nothing, and the rounds could start from Airy's closed
+  form rather than from no bend at all. 2026-09-23, X1a.
 - **The browser's ice sheet never ran on the device, and nothing would have said so.** The WGSL
   module in `WebGpuIceSheet` named a local `from`, which WGSL reserves, so the module failed to
   compile on every device since I1 and the caller returned null, which the stage reads as "no
@@ -87,7 +106,10 @@
   is a change to what an outlet *is*, and belongs with the entry below on where an outlet is found.
   Guard it with a synthetic straight valley under a sheet and a measure of the cut's
   rectangularity (the share of its footprint inside its own minimum bounding rectangle, against a
-  natural fjord's), shown failing on today's cutter. 2026-09-22, X1a.
+  natural fjord's), shown failing on today's cutter. Covering it with ice did not fix it: on the
+  reported world this rectangle now lies wholly under the sheet and so is not on the map, but the
+  cutter is unchanged, and wherever an outlet's run-out carries past the ice's edge the same stamped
+  rectangle and comb are bare ground. 2026-09-22, X1a.
 - **An outlet is found where the ice enters a valley, which since X1a is not where the ice ends,
   and the troughs got shallower.** `cutOutletTroughs` accumulates the sheet's discharge over the
   *carving* mask and calls a cell an outlet when the surface flow leaves that mask; the thickness
@@ -170,7 +192,11 @@
   safe direction and is why it was left; the honest quantity is the geodesic through the ice, and
   the tool for it is a marching solve rather than a jump flood, whose whole point is that it
   measures to a real cell and not along a path. Worth doing before any claim is made about how
-  thick a sheet with a ragged coast stands. 2026-09-21, I3.
+  thick a sheet with a ragged coast stands. 2026-09-21, I3. **No longer the safe direction (X1a,
+  2026-09-23):** a straight line that runs through a ridge of bare frozen rock governs the ice behind
+  the ridge from a margin it cannot flow to, so the ice sits below its own rock rim in a closed
+  hollow, and the river stage puts a lake on it. That is 38 of the 47 hollows probed on seeds 99 and
+  7; see the entry on the hollows above.
 - **A balance of nothing still decides a biome and a permafrost zone.** I3 gave the frozen mask a
   floor at the arithmetic's own precision, `SnowBalance.SMALLEST_MEANINGFUL_BALANCE_MM`, and the
   biome classification reads the same predicate. What is not settled is the ground *between* that

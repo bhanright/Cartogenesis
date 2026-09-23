@@ -2,7 +2,6 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.ClimateStage
-import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.GlacialMass
 import com.cartogenesis.worldgen.pipeline.GlaciationStage
 import com.cartogenesis.worldgen.pipeline.OceanStage
@@ -55,6 +54,9 @@ class SheetOccupancyAuditTest {
         const val UNRECONCILED_ROW = 1700
         const val REPORTED_FROM = 1205
         const val REPORTED_TO = 1232
+
+        /** How far under its brim a cell of ice lies to count as a hollow; see `LakesOffTheIceTest`. */
+        const val HOLLOW_METRES = 1f
     }
 
     @Test
@@ -65,10 +67,7 @@ class SheetOccupancyAuditTest {
         val world = WorldGenerationEngine.generateBlocking(config)
         val generationSeconds = (System.nanoTime() - generationStarted) / 1e9
         val lakeId = world.rivers.lakes.lakeId
-        val finishedField = world.sea.relativeElevation
-        val fillStarted = System.nanoTime()
-        FlowRouting.fillDepressions(config.width, config.height, world.sea.isLand, finishedField)
-        val fillSeconds = (System.nanoTime() - fillStarted) / 1e9
+        val finished = world.sea
         val bed = SeaLevelStage.apply(world.erosion.height, config)
         val balance = ClimateStage.provisionalSnowBalance(
             config, bed, OceanStage.withoutCurrents(config, bed)
@@ -81,14 +80,18 @@ class SheetOccupancyAuditTest {
             if (tally.sheetCarving[it]) thickness[it] else 0f
         }
 
-        // One whole-grid priority flood, timed on the same grid against the whole generation it
-        // is part of. The stage's least-slope raise is one such flood with a different step and
-        // is private to it, so this is its cost measured on the same work, and it has no device
-        // path, like every other flood in the pipeline.
+        // The ice and its load solved together: how many rounds it took, how far the last one still
+        // moved the bend, and what the rounds cost against the whole world they are part of. The
+        // stage times its own rounds, so this is their cost and not a stand-in for it.
         println(
-            ("X1 FILL seed %d at %d: a whole-grid priority flood, the work of the ice surface's" +
-                " least-slope raise, takes %.2f s against %.1f s for the whole world, %.2f%%")
-                .format(SEED, SIDE, fillSeconds, generationSeconds, 100 * fillSeconds / generationSeconds)
+            ("X1 LOAD seed %d at %d: the ice and its load took %d rounds, the last moving the bend" +
+                " %.2f m, the deepest bend %.0f m; the rounds took %.2f s against %.1f s for the" +
+                " whole world, %.2f%%")
+                .format(
+                    SEED, SIDE, tally.loadRounds, tally.loadResidualMetres,
+                    tally.iceDepressionMetres, tally.loadSeconds, generationSeconds,
+                    100 * tally.loadSeconds / generationSeconds
+                )
         )
         var lakeCells = 0
         var lakeCellsOnIce = 0
@@ -97,25 +100,13 @@ class SheetOccupancyAuditTest {
             lakeCells++
             if (tally.iceThicknessMetres[cell] > 0f) lakeCellsOnIce++
         }
-        println("X1 LAKES seed $SEED at $SIDE: $lakeCells lake cells, $lakeCellsOnIce on sheet ice")
-        var envelopeMetres = 0.0
-        var overCarvingMetres = 0.0
-        var overCarvingCells = 0
-        for (cell in tally.iceThicknessMetres.indices) {
-            envelopeMetres += tally.iceThicknessMetres[cell]
-            if (tally.iceOverCarvingMetres[cell] <= 0f) continue
-            overCarvingCells++
-            overCarvingMetres += tally.iceOverCarvingMetres[cell]
-        }
+        val hollows = closedIceHollows(config, finished, tally.sheetIce, HOLLOW_METRES)
         println(
-            ("X1 OVER THE CARVING seed %d at %d: %d cells of ice fill a cut under the sheet," +
-                " %.0f m deep on average, %.3f%% of the sheet's ice and not weighed by the load;" +
-                " %d of them are hollows the envelope left, raised to their brim")
+            ("X1 LAKES seed %d at %d: %d lake cells, %d on sheet ice; %d cells of ice more than" +
+                " %.0f m under a closed brim, the deepest %.2f m")
                 .format(
-                    SEED, SIDE, overCarvingCells,
-                    if (overCarvingCells == 0) 0.0 else overCarvingMetres / overCarvingCells,
-                    100 * overCarvingMetres / (envelopeMetres + overCarvingMetres),
-                    tally.hollowFilledCells
+                    SEED, SIDE, lakeCells, lakeCellsOnIce, hollows.cells, HOLLOW_METRES,
+                    hollows.deepestMetres
                 )
         )
 
@@ -130,10 +121,12 @@ class SheetOccupancyAuditTest {
                 " measure",
             tally.sheetIce.count { it } > 0
         )
-        // Except the one invariant, which is not a census: no lake stands on the ice. This world
-        // put 2,630 lake cells on it when the ice surface kept its hollows. See
+        // Except the two invariants, which are not a census: no lake stands on the ice, and the
+        // ice holds no closed hollow for one to stand in. This world put 2,630 lake cells on the
+        // ice when the surface was the envelope lowered by its load afterwards. See
         // `LakesOffTheIceTest`.
         assertEquals("lake cells standing on sheet ice", 0, lakeCellsOnIce)
+        assertEquals("cells of ice in a closed hollow", 0, hollows.cells)
     }
 
     /**

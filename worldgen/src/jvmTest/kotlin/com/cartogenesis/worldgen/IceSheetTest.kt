@@ -492,13 +492,10 @@ class IceSheetTest {
             val down = config.height
             val metres = config.scale.highestLandMetres
             val thickness = measured.mass.iceThicknessMetres
-            // The dome itself, in metres: the ground the profile was measured over plus the ice
-            // standing on it. Not the finished elevation field, which carries the stage's own
-            // carving under the ice as well, and a trough cut into one cell of a bed is not a
-            // step in the surface of the ice over it. That the carving shows through the ice at
-            // all is a separate finding; see docs/TODO.md.
-            val bed = measured.bed.relativeElevation.data
-            val surface = FloatArray(bed.size) { bed[it] * metres + thickness[it] }
+            // The dome itself, in metres: the ground the profile was solved over plus the ice
+            // standing on it, which is the finished surface wherever there is ice.
+            val ground = measured.groundUnderIceMetres
+            val surface = FloatArray(ground.size) { ground[it] + thickness[it] }
             val stepCeiling = IceSheet.profileMetres(
                 config.cellWidthKm.toFloat(),
                 IceSheet.metresPerRootKilometre(config.isostasy.iceDensity, config.isostasy.gravity),
@@ -632,16 +629,15 @@ class IceSheetTest {
         var mass: GlacialMass? = null
         val carved = runBlocking { GlaciationStage.apply(config, bed, balance, null) { mass = it } }
         val measured = Measured(config, bed, carved, mass!!, balance)
-        val ground = bed.relativeElevation.data
-        val metres = config.scale.highestLandMetres
+        val ground = measured.groundUnderIceMetres
         val thickness = mass!!.iceThicknessMetres
         val ceiling = oneCellClimbMetres(config)
 
         val inTheWindowsShadow = CONTROLLED_MIDDLE * config.width + SHADOWED_COLUMN
         val outsideIt = CONTROLLED_MIDDLE * config.width + OPEN_COLUMN
         val crest = CONTROLLED_MIDDLE * config.width + RIDGE_COLUMN
-        val shadowSurface = ground[inTheWindowsShadow] * metres + thickness[inTheWindowsShadow]
-        val openSurface = ground[outsideIt] * metres + thickness[outsideIt]
+        val shadowSurface = ground[inTheWindowsShadow] + thickness[inTheWindowsShadow]
+        val openSurface = ground[outsideIt] + thickness[outsideIt]
         println(
             ("X1 SHADOW controlled world: the cell in the window's shadow carries %.0f m of ice" +
                 " and is %s the carving regime; its neighbour outside carries %.0f m; the" +
@@ -651,7 +647,7 @@ class IceSheetTest {
                     thickness[inTheWindowsShadow],
                     if (mass!!.sheetCarving[inTheWindowsShadow]) "on" else "off",
                     thickness[outsideIt], abs(openSurface - shadowSurface), ceiling,
-                    ground[crest] * metres, thickness[crest]
+                    ground[crest], thickness[crest]
                 )
         )
 
@@ -792,15 +788,14 @@ class IceSheetTest {
         val config = measured.config
         val across = config.width
         val down = config.height
-        val metres = config.scale.highestLandMetres
-        val bed = measured.bed.relativeElevation.data
+        val ground = measured.groundUnderIceMetres
         val balance = measured.balance
         val ceiling = oneCellClimbMetres(config)
         var over = 0
         var worst = 0f
         for (cell in 0 until across * down) {
             if (thickness[cell] <= 0f) continue
-            val surface = bed[cell] * metres + thickness[cell]
+            val surface = ground[cell] + thickness[cell]
             val column = cell % across
             val row = cell / across
             val neighbours = intArrayOf(
@@ -815,7 +810,7 @@ class IceSheetTest {
                 val frozen =
                     if (balance == null) false else SnowBalance.isGlaciated(balance.data[neighbour])
                 if (!frozen) continue
-                val step = surface - bed[neighbour] * metres
+                val step = surface - ground[neighbour]
                 if (step <= 0f) continue
                 if (step > ceiling) over++
                 if (step > worst) worst = step
@@ -911,7 +906,20 @@ class IceSheetTest {
          * census below is exactly the difference between them.
          */
         val balance: FloatField?
-    )
+    ) {
+        /**
+         * The ground the stage's thickness stands on, in metres: the finished field less the ice,
+         * which is the bed carved and pressed down by the ice's own load. Not [bed], which is the
+         * ground before any of that; the thickness is solved over the loaded ground, so the
+         * surface a clause rebuilds from it has to be rebuilt on the same ground.
+         */
+        val groundUnderIceMetres: FloatArray by lazy {
+            val metres = config.scale.highestLandMetres
+            FloatArray(carved.relativeElevation.data.size) {
+                carved.relativeElevation.data[it] * metres - mass.iceThicknessMetres[it]
+            }
+        }
+    }
 
     private fun measure(seed: Long): Measured =
         measured.getOrPut(seed) { carve(WorldGenConfig(seed = seed, width = 512, height = 512)) }

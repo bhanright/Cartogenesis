@@ -60,14 +60,19 @@ object BoxBlur {
      * by at most [DOUBLE_HALF_ULP] of the largest partial sum. A partial sum holds at most one
      * window of values plus the drift itself, so divided by the window it is at most the line's
      * largest magnitude over `1 - operations * DOUBLE_HALF_ULP`. The normalisation multiplies by a
-     * rounded reciprocal and rounds the product, two more roundings of the average. A worst case
-     * throughout, and so a bound rather than an estimate.
+     * rounded reciprocal and rounds the product, two more roundings of the average, which scale it
+     * by at most `(1 + DOUBLE_HALF_ULP)^2`. A worst case throughout, and so a bound rather than an
+     * estimate.
+     *
+     * The two roundings' allowance is `(1 + u)^2 - 1 = 2u + u^2` and is written out that way.
+     * Formed as `(1 + u) * (1 + u) - 1` in doubles it is exactly zero: `1 + 2^-53` is a tie
+     * between one and the next double up, and a tie rounds to even, which is one.
      */
     fun slidingAverageShareOfLargest(radius: Int, lineCells: Int): Double {
         val operations = 2.0 * radius + 1.0 + 2.0 * lineCells
         val sumDrift = operations * DOUBLE_HALF_ULP / (1.0 - operations * DOUBLE_HALF_ULP)
-        val normalisation = (1.0 + DOUBLE_HALF_ULP) * (1.0 + DOUBLE_HALF_ULP)
-        return sumDrift * normalisation + (normalisation - 1.0)
+        val normalisationExcess = 2.0 * DOUBLE_HALF_ULP + DOUBLE_HALF_ULP * DOUBLE_HALF_ULP
+        return sumDrift + sumDrift * normalisationExcess + normalisationExcess
     }
 
     /**

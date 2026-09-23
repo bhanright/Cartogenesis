@@ -794,9 +794,11 @@ class IsostasyTest {
      * has stopped being broad, and reads the ratio at the cell that sank furthest rather than
      * pooling, because a sheet's margin is genuinely meant to sink less than its middle.
      *
-     * The thickness is `IceSheet`'s Vialov profile, read off the stage's own tally, and it cancels
-     * out of the comparison: both worlds carry the ice on the map, since the surface write is not
-     * an isostasy setting, so the difference between them is the bed's and the bed's only.
+     * The thickness is `IceSheet`'s Vialov profile, read off the stage's own tally for each world.
+     * It does not cancel out of the comparison: the ice and its load are solved together, so where
+     * the bed goes down the ice thickens to fill it and its surface stays where the plastic
+     * condition puts it. So the clause reads each world's *bed* — its field less its own ice — and
+     * the difference between the two beds is the bend.
      *
      * I1 restated this clause. S2's version asserted that the ground under the middle of a cap did
      * *not* move, because with only a mask on the map the bend had to be withheld in proportion to
@@ -814,9 +816,9 @@ class IsostasyTest {
         )
         val config = world.config
         val scale = config.scale
-        // The profile, off the stage's own tally, run on the same ground the engine ran it on.
-        // The mask is struck on the provisional climate, which neither world's isostasy setting
-        // can reach, so one array describes both.
+        // The profile, off the stage's own tally, run on the same ground the engine ran it on, once
+        // for each world. The mask is struck on the provisional climate, which neither world's
+        // isostasy setting can reach, so it is the same in both; the thickness is not.
         val sea = SeaLevelStage.apply(world.erosion.height, config)
         val balance =
             if (config.climate.snowBalance) {
@@ -826,10 +828,14 @@ class IsostasyTest {
             } else null
         var thickness = FloatArray(0)
         var sheetIce = BooleanArray(0)
+        var thicknessWithout = FloatArray(0)
         runBlocking {
             GlaciationStage.apply(config, sea, balance, null) { mass ->
                 thickness = mass.iceThicknessMetres
                 sheetIce = mass.sheetIce
+            }
+            GlaciationStage.apply(without.config, sea, balance, null) { mass ->
+                thicknessWithout = mass.iceThicknessMetres
             }
         }
         val thickest = thickness.max()
@@ -842,8 +848,10 @@ class IsostasyTest {
         var moved = 0
         for (cell in world.sea.relativeElevation.data.indices) {
             if (!world.sea.isLand[cell] || !without.sea.isLand[cell]) continue
-            val here = scale.metresAboveShoreline(world.sea.relativeElevation.data[cell])
-            val there = scale.metresAboveShoreline(without.sea.relativeElevation.data[cell])
+            val here = scale.metresAboveShoreline(world.sea.relativeElevation.data[cell]) -
+                thickness[cell]
+            val there = scale.metresAboveShoreline(without.sea.relativeElevation.data[cell]) -
+                thicknessWithout[cell]
             val down = (there - here).toDouble()
             if (down > 1.0) moved++
             // The interior, where the sheet is at least half as thick as it gets: the margin is

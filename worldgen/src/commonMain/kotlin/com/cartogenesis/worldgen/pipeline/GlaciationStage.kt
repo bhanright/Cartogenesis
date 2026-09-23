@@ -9,6 +9,7 @@ import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldScale
 import com.cartogenesis.worldgen.noise.PerlinNoise
 import kotlin.math.sqrt
+import kotlin.time.TimeSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -31,10 +32,12 @@ internal data class GlacialMass(
      */
     val iceDepressionMetres: Float,
     /**
-     * The sheet's own thickness at every cell, in metres, and zero wherever no sheet ice stands —
-     * the Vialov profile [IceSheet] draws, which is what the load, the surface and the outlet cuts
-     * are all measured from. An observer for the guards; the pipeline reads the *surface* instead,
-     * off the elevation field.
+     * The sheet's own thickness at every cell, in metres, and zero wherever no sheet ice stands:
+     * the Vialov envelope over the margins as the load has pressed them down, less the carved bed
+     * as the load has pressed it down. So it is all the ice between the surface and the rock,
+     * including what fills the ground the stage cut under the sheet, and it is what the load
+     * weighs. An observer for the guards; the pipeline reads the *surface* instead, off the
+     * elevation field, and the field less this is the bed.
      */
     val iceThicknessMetres: FloatArray,
     /** How far each frozen cell stands from the ice margin, in kilometres: the profile's argument. */
@@ -56,25 +59,23 @@ internal data class GlacialMass(
      * what the scour lowered reads this one; a guard asking how big the sheet is reads [sheetIce].
      */
     val sheetCarving: BooleanArray,
-    /** Which neighbour the ice flows to down its own surface, and -1 where no sheet ice stands. */
+    /**
+     * Which neighbour the ice flows to down its own finished surface, and -1 where no sheet ice
+     * stands. The carving followed the first solve's flow, over the unloaded bed; this is the
+     * surface's once the load has been weighed, which differs from it only where the bend moved
+     * which margin governs a cell.
+     */
     val sheetFlowReceiver: IntArray,
     /** Cells whose elevation is the top of the ice rather than the rock. */
     val iceSurfaceCells: Int,
     /**
-     * The ice filling what the stage cut under the sheet, in metres, at every cell, and zero
-     * wherever nothing was cut under standing ice.
-     *
-     * [iceThicknessMetres] is the envelope over the bed the stage was handed, and it is what the
-     * load weighs; this is the rest of the ice between the surface and the *carved* bed. A guard
-     * that subtracts the ice to read the bed subtracts both. See where the surface is written.
+     * How many rounds the ice and its own load took to agree, and by how much the last round still
+     * moved the bend, in metres. See [MAX_LOAD_ROUNDS] and [LOAD_RESIDUAL_METRES].
      */
-    val iceOverCarvingMetres: FloatArray,
-    /**
-     * Of [iceOverCarvingMetres], the cells raised out of a hollow the load's bend left in the
-     * envelope, onto the least slope an ice surface holds, which the carving alone does not
-     * account for.
-     */
-    val hollowFilledCells: Int,
+    val loadRounds: Int,
+    val loadResidualMetres: Float,
+    /** How long those rounds took, in seconds, so the audit can set it against a generation. */
+    val loadSeconds: Double,
     /** Outlet glaciers found, cells their troughs cut, and the deepest cut, in metres. */
     val outlets: Int,
     val outletCells: Int,
@@ -210,7 +211,7 @@ internal data class GlacialMass(
  * Which consumer reads which. The occupancy mask is read by the profile and the surface flow
  * ([IceSheet.profile], [IceSheet.flowReceivers] and the [IceSheetAccelerator] pair behind them),
  * by the write of the ice surface into the elevation field, and through the thickness array by
- * [iceLoadDepression]. The carving mask is read by [scour], by the lake budget's denominator and
+ * [iceLoadBendMetres]. The carving mask is read by [scour], by the lake budget's denominator and
  * by [cutOutletTroughs] — including its own test for where the ice leaves the sheet, which is
  * where the sheet's flow enters a bed valley and is what an outlet glacier is.
  *
@@ -872,94 +873,106 @@ object GlaciationStage {
             }
         }
 
-        // And the weight of it. Ice standing on the crust holds the crust down, which is why
-        // Greenland's bed lies below sea level under three kilometres of ice and why Scandinavia,
-        // which lost its own sheet ten thousand years ago, is still coming back up at a centimetre
-        // a year. The load is handed to the same flexure the hydraulic rounds use; what the map
-        // shows of the rebound is the ground the *former* ice has already let go, since only the
-        // ice that is still here is weighed. See `IsostasyConfig.iceLoad` and docs/DESIGN_LEDGER.md, S2.
-        // What the stage cut under standing sheet ice, taken before the load bends the field, so
-        // it is the cut and nothing of the bend. See where the surface is written.
-        val iceOverCarvingMetres = FloatArray(cellCount)
+        // And the weight of it, and the surface the ice finishes with, which cannot be decided
+        // apart. Ice standing on the crust holds the crust down, which is why Greenland's bed lies
+        // below sea level under three kilometres of ice; and the ice's surface is where the plastic
+        // condition puts it over whatever the ground has become, which is the carved bed pressed
+        // down, with the margins it rises from pressed down with it. So the envelope is solved over
+        // the loaded ground, the thickness is its surface less that ground, the load is that
+        // thickness, and the two are solved again until the bend stops moving. See
+        // `IsostasyConfig.iceLoad`, docs/DESIGN_LEDGER.md, S2 and X1a.
+        //
+        // That order is what keeps a closed hollow out of the ice. The envelope over any set of
+        // datums rises away from every margin it is measured from, so it has no interior minimum;
+        // subtracting a bend from it afterwards, as the stage once did, lowered the summit by
+        // more than the envelope rises there and left closed hollows the river stage filled with
+        // lakes. And every metre the stage cut under the sheet is ice now, weighed with the rest,
+        // rather than a groove in the ice or ice the load never saw.
+        //
+        // Over the *occupancy* mask and not the carving one: where the sheet's ice stands the
+        // ground the air touches is its surface, and a cell of the body whose loaded bed stands
+        // above the envelope carries nothing, which is a nunatak.
+        stopIfAsked()
         val metresPerFieldUnit = config.scale.highestLandMetres
-        for (cell in 0 until cellCount) {
-            if (!sheetBody[cell] || iceThicknessMetres[cell] <= 0f) continue
-            val cutMetres = (relative[cell] - carved[cell]) * metresPerFieldUnit
-            if (cutMetres > 0f) iceOverCarvingMetres[cell] = cutMetres
+        val rowScale = config.cellHeightInCellWidths.toFloat()
+        val weighsTheIce = config.isostasy.enabled && config.isostasy.flexure &&
+            config.isostasy.iceLoad && standsAnyIce
+        val loadStarted = TimeSource.Monotonic.markNow()
+        suspend fun envelopeOver(ground: FloatArray): IceSheetAccelerator.Sheet {
+            val loadedMargin = IceSheet.marginDistanceKm(
+                config, frozen, ground, metresPerFieldUnit, metresPerRootKm, cellSpanKm
+            )
+            accelerator?.sheet(
+                cellsAcross, cellsDown, loadedMargin.distanceKm, loadedMargin.nearestCell, ground,
+                sheetBody, metresPerRootKm, metresPerFieldUnit, rowScale, cellSpanKm
+            )?.let { return it }
+            val thickness = IceSheet.profile(
+                loadedMargin, ground, sheetBody, metresPerRootKm, metresPerFieldUnit, cellSpanKm
+            )
+            return IceSheetAccelerator.Sheet(
+                thickness,
+                IceSheet.flowReceivers(
+                    cellsAcross, cellsDown, ground, thickness, sheetBody, metresPerFieldUnit,
+                    rowScale
+                )
+            )
         }
+        val fade = if (weighsTheIce) loadFade(config, frozen) else null
+        var bendMetres = FloatArray(cellCount)
+        var loadedGround = carved.copyOf()
+        var finished = if (standsAnyIce) envelopeOver(loadedGround) else null
+        var loadRounds = 0
+        var loadResidual = 0f
+        if (weighsTheIce && finished != null && fade != null) {
+            while (true) {
+                stopIfAsked()
+                val nextBend = iceLoadBendMetres(config, frozen, finished!!.thicknessMetres, fade)
+                loadResidual = 0f
+                for (cell in 0 until cellCount) {
+                    val moved = kotlin.math.abs(nextBend[cell] - bendMetres[cell])
+                    if (moved > loadResidual) loadResidual = moved
+                }
+                bendMetres = nextBend
+                loadRounds++
+                loadedGround = FloatArray(cellCount) { cell ->
+                    carved[cell] - bendAsFieldShare(config, isLand[cell], bendMetres[cell])
+                }
+                finished = envelopeOver(loadedGround)
+                if (loadResidual <= LOAD_RESIDUAL_METRES || loadRounds >= MAX_LOAD_ROUNDS) break
+            }
+        }
+        val loadSeconds = loadStarted.elapsedNow().inWholeMicroseconds / 1e6
+        var iceDepression = 0f
+        for (bend in bendMetres) if (bend > iceDepression) iceDepression = bend
 
-        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, iceThicknessMetres)
-
-        // And the ice itself, last of all: the surface the rest of the pipeline reads is the top
-        // of the sheet, not the rock under it.
-        //
-        // This is the whole of I1's climate claim and it needed no change to the climate. The
-        // elevation field is what `ClimateStage` reads an altitude off, what the renderer shades
-        // and what the Elevation view draws; where a sheet stands, the ground the air touches is
-        // its surface. Put the thickness on and the existing lapse rate makes the dome colder than
-        // its bed by [IceSheet.surfaceCoolingC] without being told that ice exists — which is the
-        // test that this is the right place for it. Greenland's summit is cold because it is three
-        // kilometres up.
-        //
-        // It goes on *after* the load, and the load is now applied in full rather than the share
-        // of it the surface used to be given. Before the thickness existed the bend had to be
-        // discounted by the ice's own profile, because a bed pressed down half a kilometre and
-        // then filled with the ice that pressed it has a surface that has not moved; with the ice
-        // actually here that discount would count the same ice twice. The two together are Airy's
-        // arithmetic done once: the bed sinks by 28% of the thickness and the surface stands 72%
-        // of it above where the bare ground was.
-        //
-        // Over the *occupancy* mask and not the carving one: where the sheet's ice stands, the
-        // ground the air touches is its surface, and a trough carved under the ice does not make
-        // the ice stop. A cell of the body whose bed stands above the envelope has no thickness
-        // and keeps its own altitude, which is a nunatak.
-        //
-        // And the ice fills what the stage cut under it. The thickness is the envelope over the
-        // bed this stage was handed, so without this every metre cut under the sheet — a scour
-        // basin, an outlet trough, a valley trough in channelled ground — would come back as a
-        // groove in the ice surface, and a closed groove is a basin the river stage fills with
-        // water: a lake standing on top of the ice. A sheet's surface is set by its flow and not
-        // by a bed feature a few cells across under it, so over the sheet the surface is the
-        // envelope and the cut stays in the bed beneath, filled with ice. That ice is held apart
-        // from the thickness, because the thickness is what the load weighed and what the guards
-        // read the envelope by; the load does not weigh it.
+        // The surface, last of all: the rest of the pipeline reads the top of the sheet, not the
+        // rock under it. This is the whole of I1's climate claim and it needed no change to the
+        // climate: the elevation field is what `ClimateStage` reads an altitude off, so the dome
+        // is colder than its bed by [IceSheet.surfaceCoolingC] without being told that ice exists.
+        val finalThickness = finished?.thicknessMetres ?: FloatArray(cellCount)
+        val finalFlow = finished?.flowReceiver ?: IntArray(cellCount) { -1 }
         var iceSurfaceCells = 0
         val sheetIce = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
-            if (!sheetBody[cell] || iceThicknessMetres[cell] <= 0f) continue
-            val standingMetres = iceThicknessMetres[cell] + iceOverCarvingMetres[cell]
-            carved[cell] += standingMetres / metresPerFieldUnit
+            carved[cell] = loadedGround[cell]
+            if (!sheetBody[cell] || finalThickness[cell] <= 0f) continue
+            carved[cell] += finalThickness[cell] / metresPerFieldUnit
             sheetIce[cell] = true
             iceSurfaceCells++
-        }
-
-        // What the envelope still leaves closed after that is the load's: the bend under the
-        // thickest ice can outrun the envelope's own rise, most of all near a dome's summit where
-        // the envelope is flattest, and a closed hollow there is one more lake on the ice. So the
-        // ice is raised out of it onto a ramp toward the hollow's spill at the least slope an ice
-        // surface holds, rather than to a dead-level brim, which would be a plate as flat as a
-        // salt pan. Bare ground in the same hollow keeps its water: a lake dammed against the
-        // ice's edge is what an ice-marginal lake is.
-        val raised = raiseIceOntoTheLeastSlope(config, isLand, sheetIce, carved)
-        var hollowFilledCells = 0
-        for (cell in 0 until cellCount) {
-            if (raised[cell] <= carved[cell]) continue
-            iceOverCarvingMetres[cell] += (raised[cell] - carved[cell]) * metresPerFieldUnit
-            carved[cell] = raised[cell]
-            hollowFilledCells++
         }
 
         onBudget?.invoke(
             GlacialMass(
                 iceDepressionMetres = iceDepression,
-                iceThicknessMetres = iceThicknessMetres,
+                iceThicknessMetres = finalThickness,
                 marginDistanceKm = marginDistanceKm,
                 sheetIce = sheetIce,
                 sheetCarving = sheet,
-                sheetFlowReceiver = surfaceFlow,
+                sheetFlowReceiver = finalFlow,
                 iceSurfaceCells = iceSurfaceCells,
-                iceOverCarvingMetres = iceOverCarvingMetres,
-                hollowFilledCells = hollowFilledCells,
+                loadRounds = loadRounds,
+                loadResidualMetres = loadResidual,
+                loadSeconds = loadSeconds,
                 outlets = outlets.outlets,
                 outletCells = outlets.cells,
                 deepestOutletCutMetres = outlets.deepestMetres,
@@ -992,133 +1005,29 @@ object GlaciationStage {
     }
 
     /**
-     * The surface [surface] would have if every cell of [sheetIce] had to stand at least
-     * [ICE_SURFACE_LEAST_SLOPE] above the neighbour it drains to, in the field's own units; every
-     * other cell is returned as it was.
+     * The bend the ice at [iceThicknessMetres] presses into the crust, in metres downward at every
+     * cell, referred to the ground the ice is nowhere near and faded out by [fade].
      *
-     * A priority flood from the sea and the map's top and bottom rows, as
-     * [FlowRouting.fillDepressions] is, with one change: a step onto sheet ice has to rise by the
-     * slope times the ground walked, where the fill's own step is a float's width. Ice already
-     * rising that fast keeps its height, so what this touches is a closed hollow in the ice and
-     * ice flatter than the least slope, and nothing else. Every cell of ice it returns has a
-     * neighbour lower than itself on the way to the sea, so the river stage's fill leaves it
-     * where it is and no lake can stand on it. Bare ground is raised only in the flood's own
-     * bookkeeping and never in what the caller keeps.
+     * The thickness is [IceSheet]'s: the plastic envelope less the loaded bed, solved together with
+     * this bend rather than before it. The consequence the guard reads is
+     * Airy's: a sheet deep enough for the plate to have flattened out under it depresses its bed
+     * by `iceDensity / mantleDensity` of its own thickness, 917 over 3,300, which is 28%.
+     *
+     * The filter carries no zero-frequency term, so its answer sums to nothing over the whole map
+     * — which means a sheet pressing its own bed down half a kilometre would lift every cell of
+     * the far hemisphere by ten or twenty metres to pay for it, an artefact of where the datum was
+     * put rather than anything the mantle does. Subtracting the mean over the ice-free ground puts
+     * it back: the far field reads nothing, the moat around the sheet reads what it should, and
+     * the bed under the sheet reads the difference.
      */
-    private fun raiseIceOntoTheLeastSlope(
-        config: WorldGenConfig,
-        isLand: BooleanArray,
-        sheetIce: BooleanArray,
-        surface: FloatArray
-    ): FloatArray {
-        val cellsAcross = config.width
-        val cellsDown = config.height
-        val flood = surface.copyOf()
-        val visited = BooleanArray(flood.size)
-        val heap = LongMinHeap(cellsAcross * 4)
-        for (cell in visited.indices) if (!isLand[cell]) visited[cell] = true
-        for (row in 0 until cellsDown) {
-            for (column in 0 until cellsAcross) {
-                val cell = row * cellsAcross + column
-                if (!isLand[cell]) {
-                    var touchesLand = false
-                    FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) {
-                        if (isLand[it]) touchesLand = true
-                    }
-                    if (touchesLand) heap.push(FlowRouting.encode(flood[cell], cell))
-                } else if (row == 0 || row == cellsDown - 1) {
-                    visited[cell] = true
-                    heap.push(FlowRouting.encode(flood[cell], cell))
-                }
-            }
-        }
-        val acrossKm = config.cellWidthKm.toFloat()
-        val downKm = config.cellHeightKm.toFloat()
-        val diagonalKm = sqrt(acrossKm * acrossKm + downKm * downKm)
-        val risePerKm =
-            ICE_SURFACE_LEAST_SLOPE * WorldScale.METRES_PER_KM / config.scale.highestLandMetres
-        while (!heap.isEmpty()) {
-            val cell = FlowRouting.decodeIndex(heap.pop())
-            val here = flood[cell]
-            val column = cell % cellsAcross
-            val row = cell / cellsAcross
-            for (rowStep in -1..1) {
-                val neighbourRow = row + rowStep
-                if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
-                for (columnStep in -1..1) {
-                    if (rowStep == 0 && columnStep == 0) continue
-                    val neighbourColumn = (column + columnStep + cellsAcross) % cellsAcross
-                    val neighbour = neighbourRow * cellsAcross + neighbourColumn
-                    if (visited[neighbour]) continue
-                    visited[neighbour] = true
-                    val least = if (sheetIce[neighbour]) {
-                        val walkedKm = when {
-                            rowStep == 0 -> acrossKm
-                            columnStep == 0 -> downKm
-                            else -> diagonalKm
-                        }
-                        here + walkedKm * risePerKm
-                    } else {
-                        here + FlowRouting.FLAT_GRADIENT_STEP
-                    }
-                    if (flood[neighbour] < least) flood[neighbour] = least
-                    heap.push(FlowRouting.encode(flood[neighbour], neighbour))
-                }
-            }
-        }
-        return FloatArray(flood.size) { if (sheetIce[it]) flood[it] else surface[it] }
-    }
-
-    /**
-     * The least slope a sheet's surface is left with where the envelope and the load between them
-     * would leave it flatter, as a fall in metres per metre walked.
-     *
-     * A ten-thousandth, which is the order of the flattest large ice surfaces known: the summit
-     * domes of the East Antarctic plateau and the ice over Lake Vostok fall of the order of a
-     * tenth of a metre per kilometre. It is a floor on the ice's slope and not a slope anything is
-     * given; ice that already falls faster keeps its height. The figure is an order of magnitude
-     * and wants a measured source; see docs/TODO.md.
-     */
-    private const val ICE_SURFACE_LEAST_SLOPE = 1e-4f
-
-    /**
-     * Presses the crust down under the ice standing on it, in place, and reports the deepest bend.
-     *
-     * The thickness is [IceSheet]'s: the plastic profile, `sqrt` of the distance from the margin,
-     * with the basal shear stress Cuffey and Paterson measure. Until I1 it was a flat two
-     * thousand metres ramped to nothing over four hundred kilometres of margin, both of them
-     * settings — the crudest thing that could be true of a sheet, and deliberately so, because S2
-     * had no profile to read. It has one now, so the two settings are gone and the load is the ice
-     * that is actually standing there. The consequence
-     * the guard reads is Airy's: a sheet deep enough for the plate to have flattened out under it
-     * depresses its bed by `iceDensity / mantleDensity` of its own thickness, 917 over 3,300,
-     * which is 28%.
-     *
-     * The bend is spent on the shoreline-relative field this stage is already rewriting, since
-     * that is what the rest of the pipeline reads and the erosion stage's own height field is two
-     * stages upstream and must not be touched. It goes on water as well as land: a sheet grounded
-     * below the waterline depresses the floor under it exactly as one on land does.
-     *
-     * All of the bend reaches the field, where before it was discounted by the ice's own profile.
-     * That discount existed because the ice was not on the map: a bed pressed down and then filled
-     * with the ice that pressed it has a surface that has not moved, and with only a mask to work
-     * from the only way to say so was to withhold the bend. The caller now adds the thickness
-     * itself, so withholding it too would sink the same sheet twice.
-     */
-    private fun iceLoadDepression(
+    private fun iceLoadBendMetres(
         config: WorldGenConfig,
         frozen: BooleanArray,
-        isLand: BooleanArray,
-        carved: FloatArray,
-        iceThicknessMetres: FloatArray
-    ): Float {
+        iceThicknessMetres: FloatArray,
+        fade: FloatArray
+    ): FloatArray {
         val isostasy = config.isostasy
-        if (!isostasy.enabled || !isostasy.flexure || !isostasy.iceLoad) return 0f
-        val cellsAcross = config.width
-        val cellsDown = config.height
-        val cellCount = cellsAcross * cellsDown
-        if (frozen.none { it }) return 0f
-
+        val cellCount = config.width * config.height
         val load = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!frozen[cell]) continue
@@ -1126,17 +1035,7 @@ object GlaciationStage {
                 iceThicknessMetres[cell], isostasy.iceDensity, isostasy.gravity
             )
         }
-
         Isostasy.Flexure(config).deflectionMetres(load, load)
-
-        // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
-        // load that covers a few per cent of a planet. The filter carries no zero-frequency term,
-        // so its answer sums to nothing over the whole map — which means a sheet pressing its own
-        // bed down half a kilometre lifts every cell of the far hemisphere by ten or twenty metres
-        // to pay for it, and that is an artefact of where the datum was put rather than anything
-        // the mantle does. Subtracting the mean over the ice-free ground puts it back: the far
-        // field reads nothing, the moat around the sheet reads what it should, and the bed under
-        // the sheet reads the difference.
         var awayFromIce = 0.0
         var awayCells = 0
         for (cell in 0 until cellCount) {
@@ -1145,13 +1044,23 @@ object GlaciationStage {
             awayCells++
         }
         val farField = if (awayCells == 0) 0f else (awayFromIce / awayCells).toFloat()
+        for (cell in 0 until cellCount) load[cell] = (load[cell] - farField) * fade[cell]
+        return load
+    }
 
-        // And faded out over the distance a plate actually carries a load, which is a few flexural
-        // parameters. Beyond that the answer this filter gives is not the plate's: a transform on a
-        // grid that wraps has no far field to lose the load into, so what should die away over two
-        // hundred kilometres instead spreads over the whole map as a metre or two of tilt. The
-        // taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the number —
-        // and leaves the ground beyond it exactly where the ice found it.
+    /**
+     * How much of the bend each cell keeps, from one on the ice to nothing a few flexural
+     * parameters off it.
+     *
+     * Beyond that reach the answer the filter gives is not the plate's: a transform on a grid that
+     * wraps has no far field to lose the load into, so what should die away over two hundred
+     * kilometres instead spreads over the whole map as a metre or two of tilt. The taper puts the
+     * boundary where the physics puts it — `Isostasy.Flexure` has the number — and leaves the
+     * ground beyond it exactly where the ice found it. It depends on the frozen ground alone, so
+     * it is taken once and not once a round.
+     */
+    private fun loadFade(config: WorldGenConfig, frozen: BooleanArray): FloatArray {
+        val cellCount = config.width * config.height
         val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
         val nearestIce = IntArray(cellCount) { -1 }
         for (cell in 0 until cellCount) {
@@ -1159,50 +1068,48 @@ object GlaciationStage {
             distanceToIce[cell] = 0f
             nearestIce[cell] = cell
         }
-        JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
+        JumpFloodDistance.run(config.width, config.height, distanceToIce, nearestIce)
         val reachCells = (
             FLEXURAL_PARAMETERS_OF_REACH * Isostasy.Flexure(config).flexuralParameterMetres /
                 (config.cellWidthKm * 1_000.0)
             ).toFloat().coerceAtLeast(1f)
-        for (cell in 0 until cellCount) {
-            val fade = (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f)
-            load[cell] = (load[cell] - farField) * fade
-        }
-
-        // The bend is a change in altitude, and the field this stage works in is piecewise: a land
-        // cell is measured against the land's half of the ruler and a water cell against the sea's,
-        // so each converts through its own.
-        //
-        // All of it reaches the field, which is the change I1 makes here. Until the ice had a
-        // thickness this field was the only surface there was, so the bend under a cap had to be
-        // withheld in proportion to the ice standing on it: a bed pressed down and then filled
-        // with the ice that pressed it has a surface that has not moved, and a mask cannot say so
-        // any other way. What was measured then still holds — spending the whole bend on the
-        // surface with no ice on the map dropped the ice share of land from 8.0% to 6.2% and
-        // raised the lake share from 2.6% to 3.6%, because a bed was being read as a surface. The
-        // repair is to put the ice on the map rather than to hide the bend, and the caller now
-        // does: the bed goes down by all of this and the surface comes back up by the thickness.
-        val scale = config.scale
-        var deepest = 0f
-        for (cell in 0 until cellCount) {
-            val bend = load[cell]
-            if (bend > deepest) deepest = bend
-            val surfaceBend = bend
-            // Sub-metre bends are dropped, and not for speed. A flexure is a filter over the whole
-            // grid, so its answer is non-zero in every cell of the map however far from the ice it
-            // is — and "this cell was touched by the glaciation stage" is a question three guards
-            // ask by comparing the field before and after. A bend of a few centimetres a thousand
-            // kilometres from the nearest sheet is not a landform and must not read as one: without
-            // this floor `SnowBalanceTest` counts every land cell on the map as carved.
-            if (surfaceBend > -MIN_MEANINGFUL_BEND_METRES &&
-                surfaceBend < MIN_MEANINGFUL_BEND_METRES
-            ) continue
-            carved[cell] -=
-                if (isLand[cell]) scale.reliefShareOfMetres(surfaceBend)
-                else scale.depthShareOfMetres(surfaceBend)
-        }
-        return deepest
+        return FloatArray(cellCount) { (1f - distanceToIce[it] / reachCells).coerceIn(0f, 1f) }
     }
+
+    /**
+     * A bend of [bendMetres] as a share of the field at a cell, which is piecewise: a land cell is
+     * measured against the land's half of the ruler and a water cell against the sea's.
+     *
+     * Sub-metre bends are dropped, and not for speed. A flexure is a filter over the whole grid,
+     * so its answer is non-zero in every cell of the map however far from the ice it is — and
+     * "this cell was touched by the glaciation stage" is a question three guards ask by comparing
+     * the field before and after. A bend of a few centimetres a thousand kilometres from the
+     * nearest sheet is not a landform and must not read as one: without this floor
+     * `SnowBalanceTest` counts every land cell on the map as carved.
+     */
+    private fun bendAsFieldShare(config: WorldGenConfig, isLand: Boolean, bendMetres: Float): Float {
+        if (bendMetres > -MIN_MEANINGFUL_BEND_METRES && bendMetres < MIN_MEANINGFUL_BEND_METRES) {
+            return 0f
+        }
+        return if (isLand) config.scale.reliefShareOfMetres(bendMetres)
+        else config.scale.depthShareOfMetres(bendMetres)
+    }
+
+    /**
+     * The most rounds the ice and its load are solved together, and the bend below which a round
+     * is taken to have changed nothing, in metres.
+     *
+     * The bend a round adds is what the last round's added thickness weighs, so each round moves
+     * the bend by at most `iceDensity / mantleDensity`, 0.28, of what the one before moved it, and
+     * less wherever the plate holds a narrow load up. From the first round's bend of at most about
+     * 1,500 m under the thickest ice on the audited worlds, a metre is `log(1 / 1500) / log(0.28)`
+     * = 5.7 rounds away; the ceiling is twice that, so that a round in which the envelope changes
+     * which margin governs a cell has room to settle. A metre is the field's own floor: a bend
+     * under [MIN_MEANINGFUL_BEND_METRES] never reaches it. The rounds each world takes are
+     * reported by the audit; see docs/DESIGN_LEDGER.md, X1a.
+     */
+    private const val MAX_LOAD_ROUNDS = 12
+    private const val LOAD_RESIDUAL_METRES = 1f
 
     /** What the outlet troughs did, for the tally. */
     private class OutletTally(val outlets: Int, val cells: Int, val deepestMetres: Float)
@@ -3082,7 +2989,7 @@ object GlaciationStage {
 
     /**
      * The smallest bend of the crust under an ice load that is worth writing into the terrain, in
-     * metres. See [iceLoadDepression].
+     * metres. See [iceLoadBendMetres].
      */
     private const val MIN_MEANINGFUL_BEND_METRES = 1f
 
@@ -3092,7 +2999,7 @@ object GlaciationStage {
      * Three, which is where a plate's answer to a load has fallen to a few per cent of its peak:
      * the first zero crossing of the flexure of a line load is at three quarters of a flexural
      * parameter and the forebulge at one, and by three there is nothing left to draw. See
-     * [iceLoadDepression].
+     * [iceLoadBendMetres].
      */
     private const val FLEXURAL_PARAMETERS_OF_REACH = 3.0
 

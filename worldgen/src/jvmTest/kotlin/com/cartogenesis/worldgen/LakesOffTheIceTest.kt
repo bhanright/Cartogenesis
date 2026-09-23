@@ -2,9 +2,11 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.ClimateStage
+import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.GlacialMass
 import com.cartogenesis.worldgen.pipeline.GlaciationStage
 import com.cartogenesis.worldgen.pipeline.OceanStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelResult
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -12,41 +14,58 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * No lake stands on a sheet's ice.
+ * No lake stands on a sheet's ice, and the ice's surface has no closed hollow for one to stand in.
  *
- * The elevation field carries the top of the sheet, and the sheet's thickness is measured over the
- * bed the glaciation stage was handed, so if the surface were laid on the carved bed, everything
- * the stage cuts under the ice would come back as a hollow in the ice surface. The river stage sees
- * only that surface and fills a closed hollow in it with water, which puts a lake a kilometre up on
- * top of an ice sheet. See docs/DESIGN_LEDGER.md, X1a.
+ * The elevation field carries the top of the sheet. When that top was the envelope's thickness
+ * laid on the carved bed and then lowered by the ice's own load, everything the stage cut under
+ * the ice came back as a groove in its surface and the load's bend closed hollows near every
+ * summit, and the river stage, which sees only the surface, filled the closed ones with water: a
+ * lake a kilometre up on top of an ice sheet. The ice and its load are now solved together, and
+ * an envelope solved over whatever datums the load leaves rises away from every margin it is
+ * measured from, so it has no interior minimum. See docs/DESIGN_LEDGER.md, X1a.
  *
- * An invariant rather than a figure: a lake cell carries no sheet ice, counted cell by cell. The
- * two worlds are the ones at this grid that had lakes on the ice, 94 cells on seed 99 and 301 on
- * 718106 when the ice surface kept its hollows; the reported world at 2048 had 2,630 and is read
- * in `SheetOccupancyAuditTest`. Shown failing on the stage with the ice's fill switched off. Water dammed against the ice's edge on bare ground is a lake and
- * is allowed, since that is what an ice-marginal lake is.
+ * Two invariants, both cell by cell, on the six audited worlds. A lake cell carries no sheet ice:
+ * on the old surface seeds 99 and 718106 put 94 and 301 lake cells on it, and this clause fails
+ * there. And no cell of sheet ice lies more than [CLOSED_HOLLOW_METRES] under the brim of the
+ * hollow it stands in. Water dammed against the ice's edge on bare ground is a lake and is
+ * allowed, since that is what an ice-marginal lake is.
  */
 class LakesOffTheIceTest {
 
+    private companion object {
+        val AUDITED_SEEDS = listOf(7L, 42L, 1234L, 99L, 718106L, 59758L)
+
+        /**
+         * How far under its brim a cell of ice may lie before it counts as a closed hollow, in
+         * metres. The depression fill steps a flat by a float's width a cell, a few millimetres
+         * here, and a metre is the floor the stage's own bend is written to; a hollow shallower
+         * than that is the fill's arithmetic and not a basin.
+         */
+        const val CLOSED_HOLLOW_METRES = 1f
+    }
+
     @Test
-    fun `no lake cell carries sheet ice`() {
+    fun `no lake cell carries sheet ice and the ice holds no closed hollow`() {
         val failures = ArrayList<String>()
         var worldsWithIce = 0
-        listOf(99L, 718106L).forEach { seed ->
+        AUDITED_SEEDS.forEach { seed ->
             val config = WorldGenConfig(seed = seed, width = 512, height = 512)
             val lakeId: IntArray
-            val thickness: FloatArray
+            val finished: SeaLevelResult
+            val mass: GlacialMass
             run {
                 val world = WorldGenerationEngine.generateBlocking(config)
                 lakeId = world.rivers.lakes.lakeId
+                finished = world.sea
                 val bed = SeaLevelStage.apply(world.erosion.height, config)
                 val balance = ClimateStage.provisionalSnowBalance(
                     config, bed, OceanStage.withoutCurrents(config, bed)
                 )
-                var mass: GlacialMass? = null
-                runBlocking { GlaciationStage.apply(config, bed, balance, null) { mass = it } }
-                thickness = mass!!.iceThicknessMetres
+                var tally: GlacialMass? = null
+                runBlocking { GlaciationStage.apply(config, bed, balance, null) { tally = it } }
+                mass = tally!!
             }
+            val thickness = mass.iceThicknessMetres
             var lakeCells = 0
             var onTheIce = 0
             var iceCells = 0
@@ -56,17 +75,55 @@ class LakesOffTheIceTest {
                 lakeCells++
                 if (thickness[cell] > 0f) onTheIce++
             }
+            val hollows = closedIceHollows(config, finished, mass.sheetIce, CLOSED_HOLLOW_METRES)
             if (iceCells > 0) worldsWithIce++
             println(
-                "X1 LAKES seed $seed at 512: $lakeCells lake cells, $onTheIce of them on sheet" +
-                    " ice; $iceCells cells carry sheet ice"
+                ("X1 LAKES seed %d at 512: %d lake cells, %d of them on sheet ice; %d cells carry" +
+                    " sheet ice, %d of them more than %.0f m under a closed brim, the deepest" +
+                    " %.2f m; the ice and its load took %d rounds, the last moving the bend %.2f m")
+                    .format(
+                        seed, lakeCells, onTheIce, iceCells, hollows.cells, CLOSED_HOLLOW_METRES,
+                        hollows.deepestMetres, mass.loadRounds, mass.loadResidualMetres
+                    )
             )
             if (onTheIce > 0) failures += "seed $seed puts $onTheIce lake cells on sheet ice"
+            if (hollows.cells > 0) {
+                failures += "seed $seed leaves ${hollows.cells} cells of ice in a closed hollow," +
+                    " the deepest ${"%.1f".format(hollows.deepestMetres)} m under its brim"
+            }
         }
         assertTrue(
-            "neither world carries sheet ice, so this clause is asserting nothing",
+            "none of the worlds carries sheet ice, so this clause is asserting nothing",
             worldsWithIce > 0
         )
-        assertEquals("lakes stand on the ice: ${failures.joinToString("; ")}", 0, failures.size)
+        assertEquals("the ice holds water: ${failures.joinToString("; ")}", 0, failures.size)
     }
+}
+
+/** How many cells of ice lie in a closed hollow deeper than a threshold, and the deepest. */
+internal class IceHollows(val cells: Int, val deepestMetres: Float)
+
+/**
+ * The cells of [sheetIce] whose finished surface lies more than [thresholdMetres] under the brim
+ * of the hollow they stand in, by the river stage's own depression fill over the whole map.
+ */
+internal fun closedIceHollows(
+    config: WorldGenConfig,
+    finished: SeaLevelResult,
+    sheetIce: BooleanArray,
+    thresholdMetres: Float
+): IceHollows {
+    val filled = FlowRouting.fillDepressions(
+        config.width, config.height, finished.isLand, finished.relativeElevation
+    ).data
+    val metres = config.scale.highestLandMetres
+    var cells = 0
+    var deepest = 0f
+    for (cell in sheetIce.indices) {
+        if (!sheetIce[cell]) continue
+        val underMetres = (filled[cell] - finished.relativeElevation.data[cell]) * metres
+        if (underMetres > deepest) deepest = underMetres
+        if (underMetres > thresholdMetres) cells++
+    }
+    return IceHollows(cells, deepest)
 }

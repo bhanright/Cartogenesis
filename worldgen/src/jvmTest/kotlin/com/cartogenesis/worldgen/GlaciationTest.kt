@@ -812,7 +812,11 @@ internal fun sheetThicknessMetres(config: WorldGenConfig, world: WorldMap): Floa
     var thickness = FloatArray(config.width * config.height)
     runBlocking {
         GlaciationStage.apply(config, sea, balance, null) { mass ->
-            thickness = mass.iceThicknessMetres
+            // The envelope and the ice filling what was cut under it: all the ice between the
+            // surface and the carved bed, so what is left is the bed the carving made.
+            thickness = FloatArray(mass.iceThicknessMetres.size) {
+                mass.iceThicknessMetres[it] + mass.iceOverCarvingMetres[it]
+            }
         }
     }
     return thickness

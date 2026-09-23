@@ -16,8 +16,9 @@ import org.junit.Test
  * X1a's ice as the stage computes it: the sheet's thickness array drawn as grey, with the lakes the
  * river stage decided laid over it, on the reported world and on 59758, both at 2048.
  *
- * A harness and not a guard, in the audit tier by name. It draws [GlacialMass.iceThicknessMetres]
- * and nothing derived from it. The elevation a world ends with less the same world without
+ * A harness and not a guard, in the audit tier by name. It draws the stage's own ice arrays,
+ * [GlacialMass.iceThicknessMetres] and [GlacialMass.iceOverCarvingMetres] summed, which is all the
+ * ice between the surface and the carved bed, and nothing derived from the elevation. The elevation a world ends with less the same world without
  * glaciation is *not* the thickness: it also carries every metre the stage carved, the ice load's
  * depression and whatever the later stages deposited, and a grey drawn from it shows the carving
  * as missing ice. The thickness is only reachable inside this module, which is why the picture is
@@ -84,7 +85,10 @@ class X1ThicknessDump {
             runBlocking { GlaciationStage.apply(config, bed, balance, null) { mass = it } }
             tally = mass!!
         }
-        val thickness = tally.iceThicknessMetres
+        // All the ice standing on the carved bed: the envelope and what fills the cut under it.
+        val thickness = FloatArray(tally.iceThicknessMetres.size) {
+            tally.iceThicknessMetres[it] + tally.iceOverCarvingMetres[it]
+        }
         var carrying = 0
         var thickest = 0f
         var total = 0.0

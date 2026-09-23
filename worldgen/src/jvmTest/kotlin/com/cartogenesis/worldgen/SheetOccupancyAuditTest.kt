@@ -81,11 +81,13 @@ class SheetOccupancyAuditTest {
             if (tally.sheetCarving[it]) thickness[it] else 0f
         }
 
-        // The brim fill the stage runs over its ice surface, timed on the same grid against the
-        // whole generation it is part of, since it is a priority flood and has no device path.
+        // One whole-grid priority flood, timed on the same grid against the whole generation it
+        // is part of. The stage's least-slope raise is one such flood with a different step and
+        // is private to it, so this is its cost measured on the same work, and it has no device
+        // path, like every other flood in the pipeline.
         println(
-            ("X1 FILL seed %d at %d: the ice surface's brim fill takes %.2f s against %.1f s for" +
-                " the whole world, %.2f%%")
+            ("X1 FILL seed %d at %d: a whole-grid priority flood, the work of the ice surface's" +
+                " least-slope raise, takes %.2f s against %.1f s for the whole world, %.2f%%")
                 .format(SEED, SIDE, fillSeconds, generationSeconds, 100 * fillSeconds / generationSeconds)
         )
         var lakeCells = 0
@@ -96,16 +98,24 @@ class SheetOccupancyAuditTest {
             if (tally.iceThicknessMetres[cell] > 0f) lakeCellsOnIce++
         }
         println("X1 LAKES seed $SEED at $SIDE: $lakeCells lake cells, $lakeCellsOnIce on sheet ice")
-        var iceVolumeMetres = 0.0
-        for (value in tally.iceThicknessMetres) iceVolumeMetres += value
+        var envelopeMetres = 0.0
+        var overCarvingMetres = 0.0
+        var overCarvingCells = 0
+        for (cell in tally.iceThicknessMetres.indices) {
+            envelopeMetres += tally.iceThicknessMetres[cell]
+            if (tally.iceOverCarvingMetres[cell] <= 0f) continue
+            overCarvingCells++
+            overCarvingMetres += tally.iceOverCarvingMetres[cell]
+        }
         println(
-            ("X1 HOLLOWS seed %d at %d: %d cells of ice raised to the brim of their hollow, by" +
-                " %.0f m on average; %.3f%% of the sheet's ice, which the load does not weigh")
+            ("X1 OVER THE CARVING seed %d at %d: %d cells of ice fill a cut under the sheet," +
+                " %.0f m deep on average, %.3f%% of the sheet's ice and not weighed by the load;" +
+                " %d of them are hollows the envelope left, raised to their brim")
                 .format(
-                    SEED, SIDE, tally.hollowFilledCells,
-                    if (tally.hollowFilledCells == 0) 0.0
-                    else tally.hollowFilledMetres / tally.hollowFilledCells,
-                    100 * tally.hollowFilledMetres / iceVolumeMetres
+                    SEED, SIDE, overCarvingCells,
+                    if (overCarvingCells == 0) 0.0 else overCarvingMetres / overCarvingCells,
+                    100 * overCarvingMetres / (envelopeMetres + overCarvingMetres),
+                    tally.hollowFilledCells
                 )
         )
 

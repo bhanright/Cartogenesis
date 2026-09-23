@@ -1,7 +1,10 @@
 # To do
 
-- **The carving under a sheet shows through the sheet's surface, and X1a widened the ground it can
-  show on.** The elevation field a sheet leaves is the *carved* bed plus the thickness, while the
+- **The carving under a sheet showed through the sheet's surface; closed under the ice by X1a, and
+  what is left is where the ice ends.** X1a's second reading made the surface over sheet ice the
+  envelope, with the cut kept in the bed under it and filled with ice (see GEOGRAPHY.md), so what
+  follows is the history and the part still open: a trough that runs on past the ice's edge, where
+  the cut is bare ground again. The entry as first written: The elevation field a sheet leaves is the *carved* bed plus the thickness, while the
   thickness is the envelope measured over the bed the stage was handed, so every metre the stage
   cuts under the ice reappears as a groove in the ice surface. I3 recorded it; until X1a the sheet
   stood only on ground the valley machinery had not touched, so the only carving under it was its
@@ -40,6 +43,27 @@
   cooling the provisional climate runs under (I4). What would settle it: dump the provisional
   precipitation and the cap's stock along columns 960 to 1120 over rows 1820 to 1880 and find the
   row the stock empties on and why it does not move with the column. 2026-09-22, X1a.
+- **The ice surface's least slope is an order of magnitude, not a measurement.**
+  `GlaciationStage.ICE_SURFACE_LEAST_SLOPE` is 1e-4, a floor on the sheet's surface slope that the
+  stage raises the ice onto where the load's bend would close a hollow near a summit; without it
+  seeds 99 and 718106 at 512 put 15 and 187 lake cells on the ice, and a dead-level fill in its
+  place leaves a 915-cell plate on 718106 at 1024, six times the Uyuni area the slab guard allows.
+  The figure is stated as the order of the flattest large ice surfaces (the East Antarctic summit
+  domes, the ice over Lake Vostok) from memory, and wants a cited measurement of the surface slope
+  over Dome A, Dome C or Vostok beside it. The root is the order of operations: the envelope is
+  solved over the unloaded bed and the bend is taken off afterwards, so the surface follows 28% of
+  every bed hollow under thick ice, where a flowing sheet would not. 2026-09-23, X1a.
+- **The browser's ice sheet never ran on the device, and nothing would have said so.** The WGSL
+  module in `WebGpuIceSheet` named a local `from`, which WGSL reserves, so the module failed to
+  compile on every device since I1 and the caller returned null, which the stage reads as "no
+  accelerator" and answers on the processor. Found by X1a compiling the module in a WebGPU browser
+  by hand (an NVIDIA Ampere adapter) and renamed; after the rename the device's thickness is at
+  worst 0.0020 m from the processor's over 41,275 sheet cells and 4 receivers differ (0.0097%), on
+  the same synthetic fixture `GpuIceSheetTest` uses. The `?selftest` route checks erosion only, so
+  a broken ice or ocean shader in the browser is silent. What would settle it: add the ice sheet
+  (and the ocean's solve, which has the same exposure) to `runSelfTest` against the processor's
+  answer, and make a module that fails to compile report its compilation message rather than
+  return null. 2026-09-22, X1a.
 - **An outlet trough is a stamped rectangle, and it is its own chunk.** The rotated rectangle with a
   comb of ruled lines inside it on the reported world, about (1195-1235, 1637-1687) on 969495 at
   2048 — the author's "strange square basin partially flooded" — is `cutOutletTroughs`. Diagnosed

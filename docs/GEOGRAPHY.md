@@ -606,14 +606,19 @@ on, by the predicate the sheet regime always had — though not over the same ce
 window that predicate reads was re-derived in the same change. See `GlaciationStage`'s two-masks
 section and `IceSheetTest`.
 
-**Ice does not keep a hollow in its own surface, and no lake stands on it.** The thickness is the
-envelope over the bed the ice found, so whatever the ice then cuts under itself — a scour basin, an
-outlet trough — would come back as a closed hollow in the ice surface, and the river stage, which
-sees only that surface, fills such a hollow with water: on 969495 at 2048, 2,630 cells of lake
-standing a kilometre up on the sheet. A sheet does not hold a hollow a few cells across over a bed
-feature; the ice flows into it. So the ice is raised to the brim of any hollow its surface is left
-with, and bare ground in the same hollow keeps its water, because a lake dammed against the ice's
-edge is what an ice-marginal lake is. `LakesOffTheIceTest` asserts it cell by cell.
+**The ice's surface is its envelope, and the carving stays under it.** The thickness is the
+envelope over the bed the ice found, so if the finished surface were that thickness laid on the
+*carved* bed, whatever the ice cuts under itself — a scour basin, an outlet trough — would come back
+as a groove in the ice surface, and the river stage, which sees only that surface, fills a closed
+groove with water: on 969495 at 2048, 2,630 cells of lake standing a kilometre up on the sheet, and
+the old carving boundary drawn across the ice as a ruled line. A sheet's surface is set by its flow
+and not by a bed feature a few cells across under it. So over the sheet the surface is the envelope,
+and the cut stays in the bed beneath, filled with ice the load does not weigh. The load's own bend
+can still close a hollow near a summit, where the envelope is flattest, and there the ice is raised
+onto a ramp toward the spill at the least slope an ice surface keeps, a ten-thousandth, rather than
+to a dead-level brim that would read as a salt pan. Bare ground keeps its water, because a lake dammed
+against the ice's edge is what an ice-marginal lake is. `LakesOffTheIceTest` asserts that no lake
+cell carries sheet ice.
 
 Both take ice off the map, and the ice share of land — a standing finding at half Earth's since W2
 — moved *further* from Earth's 10.1% on that account: pooled over seeds 7, 42, 1234 and 99 it

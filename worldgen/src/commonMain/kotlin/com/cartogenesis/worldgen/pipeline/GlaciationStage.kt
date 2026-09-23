@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.GlaciationConfig
 import com.cartogenesis.worldgen.model.IsostasyConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldScale
 import com.cartogenesis.worldgen.noise.PerlinNoise
 import kotlin.math.sqrt
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,11 +61,20 @@ internal data class GlacialMass(
     /** Cells whose elevation is the top of the ice rather than the rock. */
     val iceSurfaceCells: Int,
     /**
-     * Cells of sheet ice raised to the brim of a hollow their own surface was left with, and the
-     * ice that took, in metres summed over them. See where the surface is written.
+     * The ice filling what the stage cut under the sheet, in metres, at every cell, and zero
+     * wherever nothing was cut under standing ice.
+     *
+     * [iceThicknessMetres] is the envelope over the bed the stage was handed, and it is what the
+     * load weighs; this is the rest of the ice between the surface and the *carved* bed. A guard
+     * that subtracts the ice to read the bed subtracts both. See where the surface is written.
+     */
+    val iceOverCarvingMetres: FloatArray,
+    /**
+     * Of [iceOverCarvingMetres], the cells raised out of a hollow the load's bend left in the
+     * envelope, onto the least slope an ice surface holds, which the carving alone does not
+     * account for.
      */
     val hollowFilledCells: Int,
-    val hollowFilledMetres: Double,
     /** Outlet glaciers found, cells their troughs cut, and the deepest cut, in metres. */
     val outlets: Int,
     val outletCells: Int,
@@ -868,6 +878,16 @@ object GlaciationStage {
         // a year. The load is handed to the same flexure the hydraulic rounds use; what the map
         // shows of the rebound is the ground the *former* ice has already let go, since only the
         // ice that is still here is weighed. See `IsostasyConfig.iceLoad` and docs/DESIGN_LEDGER.md, S2.
+        // What the stage cut under standing sheet ice, taken before the load bends the field, so
+        // it is the cut and nothing of the bend. See where the surface is written.
+        val iceOverCarvingMetres = FloatArray(cellCount)
+        val metresPerFieldUnit = config.scale.highestLandMetres
+        for (cell in 0 until cellCount) {
+            if (!sheetBody[cell] || iceThicknessMetres[cell] <= 0f) continue
+            val cutMetres = (relative[cell] - carved[cell]) * metresPerFieldUnit
+            if (cutMetres > 0f) iceOverCarvingMetres[cell] = cutMetres
+        }
+
         val iceDepression = iceLoadDepression(config, frozen, isLand, carved, iceThicknessMetres)
 
         // And the ice itself, last of all: the surface the rest of the pipeline reads is the top
@@ -893,41 +913,40 @@ object GlaciationStage {
         // ground the air touches is its surface, and a trough carved under the ice does not make
         // the ice stop. A cell of the body whose bed stands above the envelope has no thickness
         // and keeps its own altitude, which is a nunatak.
+        //
+        // And the ice fills what the stage cut under it. The thickness is the envelope over the
+        // bed this stage was handed, so without this every metre cut under the sheet — a scour
+        // basin, an outlet trough, a valley trough in channelled ground — would come back as a
+        // groove in the ice surface, and a closed groove is a basin the river stage fills with
+        // water: a lake standing on top of the ice. A sheet's surface is set by its flow and not
+        // by a bed feature a few cells across under it, so over the sheet the surface is the
+        // envelope and the cut stays in the bed beneath, filled with ice. That ice is held apart
+        // from the thickness, because the thickness is what the load weighed and what the guards
+        // read the envelope by; the load does not weigh it.
         var iceSurfaceCells = 0
-        val metresPerFieldUnit = config.scale.highestLandMetres
         val sheetIce = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!sheetBody[cell] || iceThicknessMetres[cell] <= 0f) continue
-            carved[cell] += iceThicknessMetres[cell] / metresPerFieldUnit
+            val standingMetres = iceThicknessMetres[cell] + iceOverCarvingMetres[cell]
+            carved[cell] += standingMetres / metresPerFieldUnit
             sheetIce[cell] = true
             iceSurfaceCells++
         }
 
-        // And the ice fills whatever hollow its own surface was left with. The thickness above is
-        // the envelope over the bed this stage was handed, so every metre the stage then cut under
-        // the ice — a scour basin, an outlet trough, a valley trough in channelled ground — comes
-        // back as a hollow in the surface, and a closed hollow is a basin the river stage fills
-        // with water: a lake standing on top of the ice. A sheet does not keep a closed hollow in
-        // its surface over a bed feature a few cells across; the ice flows into it. So each cell
-        // of sheet ice below the brim of the hollow it lies in is raised to that brim, and the
-        // raise is ice, added to the thickness. Bare ground in the same hollow is left where it
-        // is, so water dammed against the ice's edge is still a lake, which is physical. The brim
-        // is the river stage's own depression fill, so a cell raised to it cannot come out under
-        // water there. Not weighed by the load above, which was spent before the surface existed;
-        // the tally says how much ice that leaves unweighed, and docs/DESIGN_LEDGER.md, X1a, what
-        // it came to.
-        val brim = FlowRouting.fillDepressions(
-            cellsAcross, cellsDown, isLand, FloatField(cellsAcross, cellsDown, carved)
-        ).data
+        // What the envelope still leaves closed after that is the load's: the bend under the
+        // thickest ice can outrun the envelope's own rise, most of all near a dome's summit where
+        // the envelope is flattest, and a closed hollow there is one more lake on the ice. So the
+        // ice is raised out of it onto a ramp toward the hollow's spill at the least slope an ice
+        // surface holds, rather than to a dead-level brim, which would be a plate as flat as a
+        // salt pan. Bare ground in the same hollow keeps its water: a lake dammed against the
+        // ice's edge is what an ice-marginal lake is.
+        val raised = raiseIceOntoTheLeastSlope(config, isLand, sheetIce, carved)
         var hollowFilledCells = 0
-        var hollowFilledMetres = 0.0
         for (cell in 0 until cellCount) {
-            if (!sheetIce[cell] || brim[cell] <= carved[cell]) continue
-            val raisedMetres = (brim[cell] - carved[cell]) * metresPerFieldUnit
-            iceThicknessMetres[cell] += raisedMetres
-            carved[cell] = brim[cell]
+            if (raised[cell] <= carved[cell]) continue
+            iceOverCarvingMetres[cell] += (raised[cell] - carved[cell]) * metresPerFieldUnit
+            carved[cell] = raised[cell]
             hollowFilledCells++
-            hollowFilledMetres += raisedMetres
         }
 
         onBudget?.invoke(
@@ -939,8 +958,8 @@ object GlaciationStage {
                 sheetCarving = sheet,
                 sheetFlowReceiver = surfaceFlow,
                 iceSurfaceCells = iceSurfaceCells,
+                iceOverCarvingMetres = iceOverCarvingMetres,
                 hollowFilledCells = hollowFilledCells,
-                hollowFilledMetres = hollowFilledMetres,
                 outlets = outlets.outlets,
                 outletCells = outlets.cells,
                 deepestOutletCutMetres = outlets.deepestMetres,
@@ -971,6 +990,96 @@ object GlaciationStage {
 
         return sea.copy(relativeElevation = FloatField(cellsAcross, cellsDown, carved))
     }
+
+    /**
+     * The surface [surface] would have if every cell of [sheetIce] had to stand at least
+     * [ICE_SURFACE_LEAST_SLOPE] above the neighbour it drains to, in the field's own units; every
+     * other cell is returned as it was.
+     *
+     * A priority flood from the sea and the map's top and bottom rows, as
+     * [FlowRouting.fillDepressions] is, with one change: a step onto sheet ice has to rise by the
+     * slope times the ground walked, where the fill's own step is a float's width. Ice already
+     * rising that fast keeps its height, so what this touches is a closed hollow in the ice and
+     * ice flatter than the least slope, and nothing else. Every cell of ice it returns has a
+     * neighbour lower than itself on the way to the sea, so the river stage's fill leaves it
+     * where it is and no lake can stand on it. Bare ground is raised only in the flood's own
+     * bookkeeping and never in what the caller keeps.
+     */
+    private fun raiseIceOntoTheLeastSlope(
+        config: WorldGenConfig,
+        isLand: BooleanArray,
+        sheetIce: BooleanArray,
+        surface: FloatArray
+    ): FloatArray {
+        val cellsAcross = config.width
+        val cellsDown = config.height
+        val flood = surface.copyOf()
+        val visited = BooleanArray(flood.size)
+        val heap = LongMinHeap(cellsAcross * 4)
+        for (cell in visited.indices) if (!isLand[cell]) visited[cell] = true
+        for (row in 0 until cellsDown) {
+            for (column in 0 until cellsAcross) {
+                val cell = row * cellsAcross + column
+                if (!isLand[cell]) {
+                    var touchesLand = false
+                    FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) {
+                        if (isLand[it]) touchesLand = true
+                    }
+                    if (touchesLand) heap.push(FlowRouting.encode(flood[cell], cell))
+                } else if (row == 0 || row == cellsDown - 1) {
+                    visited[cell] = true
+                    heap.push(FlowRouting.encode(flood[cell], cell))
+                }
+            }
+        }
+        val acrossKm = config.cellWidthKm.toFloat()
+        val downKm = config.cellHeightKm.toFloat()
+        val diagonalKm = sqrt(acrossKm * acrossKm + downKm * downKm)
+        val risePerKm =
+            ICE_SURFACE_LEAST_SLOPE * WorldScale.METRES_PER_KM / config.scale.highestLandMetres
+        while (!heap.isEmpty()) {
+            val cell = FlowRouting.decodeIndex(heap.pop())
+            val here = flood[cell]
+            val column = cell % cellsAcross
+            val row = cell / cellsAcross
+            for (rowStep in -1..1) {
+                val neighbourRow = row + rowStep
+                if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
+                for (columnStep in -1..1) {
+                    if (rowStep == 0 && columnStep == 0) continue
+                    val neighbourColumn = (column + columnStep + cellsAcross) % cellsAcross
+                    val neighbour = neighbourRow * cellsAcross + neighbourColumn
+                    if (visited[neighbour]) continue
+                    visited[neighbour] = true
+                    val least = if (sheetIce[neighbour]) {
+                        val walkedKm = when {
+                            rowStep == 0 -> acrossKm
+                            columnStep == 0 -> downKm
+                            else -> diagonalKm
+                        }
+                        here + walkedKm * risePerKm
+                    } else {
+                        here + FlowRouting.FLAT_GRADIENT_STEP
+                    }
+                    if (flood[neighbour] < least) flood[neighbour] = least
+                    heap.push(FlowRouting.encode(flood[neighbour], neighbour))
+                }
+            }
+        }
+        return FloatArray(flood.size) { if (sheetIce[it]) flood[it] else surface[it] }
+    }
+
+    /**
+     * The least slope a sheet's surface is left with where the envelope and the load between them
+     * would leave it flatter, as a fall in metres per metre walked.
+     *
+     * A ten-thousandth, which is the order of the flattest large ice surfaces known: the summit
+     * domes of the East Antarctic plateau and the ice over Lake Vostok fall of the order of a
+     * tenth of a metre per kilometre. It is a floor on the ice's slope and not a slope anything is
+     * given; ice that already falls faster keeps its height. The figure is an order of magnitude
+     * and wants a measured source; see docs/TODO.md.
+     */
+    private const val ICE_SURFACE_LEAST_SLOPE = 1e-4f
 
     /**
      * Presses the crust down under the ice standing on it, in place, and reports the deepest bend.

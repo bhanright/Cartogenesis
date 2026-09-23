@@ -204,7 +204,11 @@ private external fun receiverOf(result: JsHandle): JsHandle
                     let y = i32(gid.y);
                     if (x >= i32(params.width) || y >= i32(params.height)) { return; }
                     let cell = u32(y) * params.width + u32(x);
-                    if (onTheSheet[cell] == 0u) { receiver[cell] = -1; return; }
+                    // A nunatak carries no ice and so sends none: IceSheet.flowReceivers.
+                    if (onTheSheet[cell] == 0u || thickness[cell] <= 0.0) {
+                        receiver[cell] = -1;
+                        return;
+                    }
 
                     let across = i32(params.width);
                     let here = surfaceAt(cell);

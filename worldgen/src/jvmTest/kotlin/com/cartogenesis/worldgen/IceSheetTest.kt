@@ -16,6 +16,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sqrt
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -678,6 +679,29 @@ class IceSheetTest {
             "the ridge is buried, so this world cannot say whether a nunatak falls out of the" +
                 " arithmetic",
             thickness[crest] <= 0f && !mass!!.sheetIce[crest]
+        )
+        // And a nunatak takes no flow. The ridge's flank cells stand in the sheet's body with a
+        // plain of ice two kilometres below them, so a receiver gated on the body alone gives
+        // each of them one; the contract is that bare rock sends no ice anywhere.
+        var nunatakCells = 0
+        var nunataksWithAReceiver = 0
+        for (cell in thickness.indices) {
+            if (!frozenInControlledWorld(cell, config.width) || thickness[cell] > 0f) continue
+            if (!bed.isLand[cell]) continue
+            nunatakCells++
+            if (mass!!.sheetFlowReceiver[cell] >= 0) nunataksWithAReceiver++
+        }
+        println(
+            "X1 SHADOW controlled world: $nunatakCells cells of the body carry no ice," +
+                " $nunataksWithAReceiver of them with a flow receiver"
+        )
+        assertTrue(
+            "the controlled world has no nunatak, so it cannot say whether bare rock takes flow",
+            nunatakCells > 0
+        )
+        assertEquals(
+            "cells of bare rock inside the sheet's body are given a flow receiver",
+            0, nunataksWithAReceiver
         )
 
         // The control: the same envelope gated on the carving regime, which is what shipped before

@@ -411,7 +411,12 @@ object IceSheet {
 
     /**
      * Which neighbour the ice at each cell flows to: the steepest descent of the ice *surface*,
-     * and -1 where there is no sheet or no lower neighbour.
+     * and -1 where there is no sheet, no ice or no lower neighbour.
+     *
+     * No ice is the nunatak: a cell of the sheet's body whose bed stands through the envelope
+     * carries no thickness, and bare rock has no ice to send anywhere, however far its flank
+     * falls to the ice beside it. Gated on the thickness and not only on the mask, because the
+     * mask is the whole frozen body and the contract is that a nunatak takes no flow.
      *
      * The surface is `bed + thickness` in the elevation field's own units, so [metresPerFieldUnit]
      * is what turns the profile's metres into them. Steepest descent is measured per unit of
@@ -438,7 +443,7 @@ object IceSheet {
         }
         val receiver = IntArray(cellCount) { -1 }
         for (cell in 0 until cellCount) {
-            if (!onTheSheet[cell]) continue
+            if (!onTheSheet[cell] || thicknessMetres[cell] <= 0f) continue
             receiver[cell] = steepestDescent(
                 cellsAcross, cellsDown, cell, surface, cellHeightInCellWidths
             )

@@ -246,7 +246,11 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                 int y = int(gl_GlobalInvocationID.y);
                 if (x >= uWidth || y >= uHeight) return;
                 int cell = y * uWidth + x;
-                if (onTheSheet[cell] == 0u) { receiver[cell] = -1; return; }
+                // A nunatak carries no ice and so sends none: `IceSheet.flowReceivers`.
+                if (onTheSheet[cell] == 0u || thickness[cell] <= 0.0) {
+                    receiver[cell] = -1;
+                    return;
+                }
 
                 float here = surfaceAt(cell);
                 int best = -1;

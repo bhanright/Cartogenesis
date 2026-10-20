@@ -84,7 +84,7 @@ object SeaLevelStage {
     internal const val SHELF_DEPTH_AT_COAST_METRES = -30f
 
     /** TH1 prototype: where the rise's line starts below the shelf break's foot, metres. */
-    private const val RISE_TOP_METRES = 2_730.0
+    private const val RISE_TOP_METRES = 2_300.0
 
     /**
      * The most passes [drainDrownedBasins] makes over the drowned basins' outlets.
@@ -356,8 +356,8 @@ object SeaLevelStage {
             val shelfLabel = IntArray(cellCount) { -1 }
             for (cell in 0 until cellCount) if (isLand[cell] || onShelf[cell]) { fromShelf[cell] = 0f; shelfLabel[cell] = cell }
             JumpFloodDistance.run(cellsAcross, cellsDown, fromShelf, shelfLabel, config.cellHeightInCellWidths)
-            val slopeMetresPerKm = 69.9
-            val riseMetresPerKm = 5.0
+            val slopeMetresPerKm = 43.7
+            val riseMetresPerKm = 8.0
             for (cell in 0 until cellCount) {
                 if (isLand[cell]) continue
                 val wedgeMetres = if (onShelf[cell]) {

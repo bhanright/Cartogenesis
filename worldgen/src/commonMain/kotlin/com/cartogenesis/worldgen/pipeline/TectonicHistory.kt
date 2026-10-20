@@ -45,7 +45,7 @@ internal object TectonicHistory {
     /** When the supercontinent began to break up, Myr ago (Pangea: about 200). */
     private const val BREAKUP_MYR_AGO = 200.0
     /** The rifting events after the first, Myr ago: Gondwana's, the South Atlantic's, the Tasman's. */
-    private val LATER_RIFTS_MYR_AGO = doubleArrayOf(155.0, 115.0, 75.0)
+    private val LATER_RIFTS_MYR_AGO = doubleArrayOf(150.0, 100.0)
     /** Planet radius in km for velocities. */
     private const val CONTINENTAL_THICKNESS_KM = 41f
     private const val CRATON_THICKNESS_KM = 41f
@@ -175,7 +175,6 @@ internal object TectonicHistory {
         // A power of two, nearest the cell asked for: the grid is a WorldGenConfig grid for the lattices.
         val cols = run { var p = 64; while (p * 2 <= scale.worldWidthKm / HISTORY_CELL_KM * 1.414) p *= 2; p }
         val grid = Grid(cols, cols / 2, scale.worldWidthKm / cols)
-        val random = Random(config.seed * 2654435761L + 17)
         val n = grid.n
 
         // Target continental crust, as a share of map cells, as `drawPlates` reads it.
@@ -183,6 +182,47 @@ internal object TectonicHistory {
         val dryShare = (1f - config.tectonics.continentalCrustSubmergedShare).coerceIn(0.05f, 1f)
         val targetShare = (landShare / dryShare).coerceIn(0.05f, 0.95f)
 
+        // The crust's area is not conserved by the history (collisions stack it, arcs add it), so
+        // the supercontinent's area is found by running the history twice: once at the target, and
+        // once scaled by what the first run lost or gained, so the present crust meets the target.
+        // The crust's area is not conserved by the history (collisions stack it, arcs add it), and
+        // the history is chaotic in its starting area, so a correction does not converge. The
+        // prototype runs three starting areas and keeps the one whose present crust lands nearest
+        // the target; the build balances crust production against loss instead.
+        var sim: Simulated? = null
+        var bestMiss = Float.MAX_VALUE
+        var firstShare = 0f
+        for (factor in floatArrayOf(0.84f, 0.93f, 1.02f)) {
+            val candidate = simulate(config, grid, radiusKm, targetShare, (targetShare * factor).coerceIn(0.05f, 0.9f))
+            val share = candidate.state.continental.count { it }.toFloat() / n
+            if (factor == 0.93f) firstShare = share
+            val miss = abs(share - targetShare)
+            if (miss < bestMiss) { bestMiss = miss; sim = candidate }
+        }
+        val chosen = sim!!
+        val state = chosen.state
+        val plates = chosen.plates
+        val presentThickening = chosen.presentThickening
+        val cratonTotal = chosen.cratonCount
+        run {
+            val live = state.plate.distinct().size
+            val cont = state.continental.count { it }
+            println("TH1-history plates=${plates.size} live=$live continentalCells=$cont of ${state.continental.size} firstShare=$firstShare target=$targetShare historyMs=${startedNanos.elapsedNow().inWholeMilliseconds}")
+        }
+        // ---- onto the map grid ------------------------------------------------------------------
+        val mapStarted = kotlin.time.TimeSource.Monotonic.markNow()
+        return toMap(config, grid, state, plates, presentThickening, radiusKm, cratonTotal).also {
+            println("TH1-history toMapMs=${mapStarted.elapsedNow().inWholeMilliseconds}")
+        }
+    }
+
+    private class Simulated(val state: State, val plates: ArrayList<HPlate>, val presentThickening: FloatArray, val cratonCount: Int)
+
+    private fun simulate(config: WorldGenConfig, grid: Grid, radiusKm: Double, targetShare: Float, superShare: Float): Simulated {
+        val scale = config.scale
+        val cols = grid.cols
+        val n = grid.n
+        val random = Random(config.seed * 2654435761L + 17)
         var state = State(n)
         var next = State(n)
         val plates = ArrayList<HPlate>()
@@ -191,7 +231,6 @@ internal object TectonicHistory {
         val center = randomUnit(random, maxAbsLat = 35.0)
         val cratonCount = 14
         val microCount = 3
-        val superShare = targetShare * 0.93f
         // Craton seeds: rejection-sampled inside a cap holding about the target area.
         val capCos = 1.0 - 2.0 * superShare * 1.15
         val seeds = ArrayList<DoubleArray>()
@@ -429,16 +468,7 @@ internal object TectonicHistory {
             state.copyInto(next)
         }
 
-        run {
-            val live = state.plate.distinct().size
-            val cont = state.continental.count { it }
-            println("TH1-history plates=${plates.size} live=$live continentalCells=$cont of ${state.continental.size} historyMs=${startedNanos.elapsedNow().inWholeMilliseconds}")
-        }
-        // ---- onto the map grid ------------------------------------------------------------------
-        val mapStarted = kotlin.time.TimeSource.Monotonic.markNow()
-        return toMap(config, grid, state, plates, presentThickening, radiusKm, seeds.size).also {
-            println("TH1-history toMapMs=${mapStarted.elapsedNow().inWholeMilliseconds}")
-        }
+        return Simulated(state, plates, presentThickening, seeds.size)
     }
 
     // ---------------------------------------------------------------------------------- pieces
@@ -701,7 +731,7 @@ internal object TectonicHistory {
         val cols = grid.cols
         val totalContinent = state.continental.count { it }.toDouble()
         val plateIds = state.plate.indices.filter { state.continental[it] }.map { state.plate[it] }.distinct().sorted()
-        val minShare = when (event) { 0 -> 0.0; 1 -> 0.30; 2 -> 0.22; else -> 0.18 }
+        val minShare = when (event) { 0 -> 0.0; 1 -> 0.33; else -> 0.25 }
         for (p in plateIds) {
             val cells = state.plate.indices.filter { state.plate[it] == p && state.continental[it] }
             if (cells.size < totalContinent * minShare || cells.size < 40) continue
@@ -811,7 +841,7 @@ internal object TectonicHistory {
         val a = hash01(seed xor 0x7A157, key) * 2 - 1
         val b = hash01(seed xor 0x7A158, key) * 2 - 1
         val c = hash01(seed xor 0x7A159, key) * 2 - 1
-        return doubleArrayOf(0.35 * a, 0.35 * b, 0.35 * c)
+        return doubleArrayOf(0.2 * a, 0.2 * b, 0.2 * c)
     }
 
     private fun centroid(grid: Grid, state: State, plate: Int): DoubleArray {
@@ -860,7 +890,7 @@ internal object TectonicHistory {
             if (continent < 20) continue
             val c = centroid(grid, state, p)
             val pole = norm(cross(center, c))
-            val speed = 18.0 / radiusKm
+            val speed = 32.0 / radiusKm
             val old = plates[p].omega()
             plates[p].setOmega(doubleArrayOf(old[0] + speed * pole[0], old[1] + speed * pole[1], old[2] + speed * pole[2]))
         }
@@ -872,29 +902,83 @@ internal object TectonicHistory {
      * motions apart, so a new ridge opens (a ridge jump, a microplate).
      */
     private fun splitToCount(grid: Grid, state: State, plates: ArrayList<HPlate>, target: Int, seed: Long, radiusKm: Double, myrAgo: Double) {
-        repeat(4) {
-            val cells = IntArray(plates.size); val continent = IntArray(plates.size)
-            for (i in 0 until grid.n) { val p = state.plate[i]; if (p >= 0) { cells[p]++; if (state.continental[i]) continent[p]++ } }
+        repeat(6) {
+            val cells = IntArray(plates.size)
+            for (i in 0 until grid.n) { val p = state.plate[i]; if (p >= 0) cells[p]++ }
             val live = cells.count { it > 0 }
-            if (live >= target) return
-            var big = -1
-            for (p in plates.indices) if (continent[p] < 0.03 * cells[p] && (big < 0 || cells[p] > cells[big])) big = p
-            if (big < 0 || cells[big] < 400) return
+            var big = 0
+            for (p in plates.indices) if (cells[p] > cells[big]) big = p
+            // Earth's largest plate, the Pacific, is a fifth of the surface (Bird 2003); a plate
+            // past a quarter, or a planet short of plates, is split.
+            if (live >= target && cells[big] < MAX_PLATE_SHARE * grid.n) return
+            if (cells[big] < 400) return
             val members = (0 until grid.n).filter { state.plate[it] == big }
-            val a = members[(hash01(seed, big.toLong()) * members.size).toInt().coerceIn(0, members.size - 1)]
-            fun farthest(from: Int): Int {
-                val f = doubleArrayOf(grid.x[from], grid.y[from], grid.z[from])
-                return members.maxByOrNull { angle(f, doubleArrayOf(grid.x[it], grid.y[it], grid.z[it])) }!!
+            // The plate's continents as separate pieces: a plate that welded several of them is
+            // split along the ocean between them, which is where the next ocean opens.
+            val piece = IntArray(grid.n) { -1 }
+            val pieceSize = ArrayList<Int>()
+            for (start in members) {
+                if (!state.continental[start] || piece[start] >= 0) continue
+                val id = pieceSize.size; var size = 0
+                val stack = ArrayList<Int>(); stack.add(start); piece[start] = id
+                while (stack.isNotEmpty()) {
+                    val c = stack.removeAt(stack.size - 1); size++
+                    val r = c / grid.cols; val col = c % grid.cols
+                    for (o in intArrayOf(r * grid.cols + (col + 1) % grid.cols, r * grid.cols + (col + grid.cols - 1) % grid.cols,
+                        if (r > 0) c - grid.cols else -1, if (r + 1 < grid.rows) c + grid.cols else -1)) {
+                        if (o >= 0 && piece[o] < 0 && state.plate[o] == big && state.continental[o]) { piece[o] = id; stack.add(o) }
+                    }
+                }
+                pieceSize.add(size)
             }
-            val b = farthest(a); val c = farthest(b)
-            val pb = doubleArrayOf(grid.x[b], grid.y[b], grid.z[b]); val pc = doubleArrayOf(grid.x[c], grid.y[c], grid.z[c])
+            val bigPieces = pieceSize.indices.filter { pieceSize[it] >= 0.02 * members.size }
+            if (bigPieces.size < 2 && pieceSize.sum() > 0.3 * state.continental.count { it }) {
+                // One welded continent holding the plate together: it rifts again along its sutures,
+                // the youngest weakness it has (Wilson's reopening).
+                val before = plates.size
+                rift(grid, state, plates, myrAgo, 1, seed, radiusKm, 0f)
+                if (plates.size > before) return@repeat
+            }
             val newId = plates.size
-            plates.add(HPlate(newId, 0.0, 0.0, 1.0, 0.0))
-            val warp = PerlinNoise(seed * 31 + big)
-            for (i in members) {
-                val q = doubleArrayOf(grid.x[i], grid.y[i], grid.z[i])
-                val w = 0.25 * warp.fbm((grid.x[i] * 3).toFloat() + 50f, (grid.y[i] * 3 + grid.z[i] * 2).toFloat() + 50f, 3, 1 shl 20, 1 shl 20)
-                if (angle(q, pc) + w < angle(q, pb)) state.plate[i] = newId
+            val pb: DoubleArray; val pc: DoubleArray
+            if (bigPieces.size >= 2) {
+                fun centroidOf(id: Int): DoubleArray {
+                    var x = 0.0; var y = 0.0; var z = 0.0
+                    for (i in members) if (piece[i] == id) { x += grid.x[i]; y += grid.y[i]; z += grid.z[i] }
+                    return norm(doubleArrayOf(x, y, z))
+                }
+                val centroids = bigPieces.associateWith { centroidOf(it) }
+                val first = bigPieces.maxByOrNull { pieceSize[it] }!!
+                val second = bigPieces.maxByOrNull { angle(centroids.getValue(first), centroids.getValue(it)) }!!
+                pb = centroids.getValue(first); pc = centroids.getValue(second)
+                val group = IntArray(pieceSize.size) { id ->
+                    val c = if (id in centroids) centroids.getValue(id) else null
+                    if (c != null && angle(c, pc) < angle(c, pb)) 1 else 0
+                }
+                // Every cell of the plate goes with its nearest continent's group.
+                val dist = FloatArray(grid.n) { JumpFloodDistance.INFINITE }
+                val label = IntArray(grid.n) { -1 }
+                for (i in members) if (piece[i] >= 0 && pieceSize[piece[i]] >= 0.02 * members.size) { dist[i] = 0f; label[i] = group[piece[i]] }
+                JumpFloodDistance.run(grid.cols, grid.rows, dist, label, 1.0)
+                plates.add(HPlate(newId, 0.0, 0.0, 1.0, 0.0))
+                for (i in members) if (label[i] == 1) state.plate[i] = newId
+            } else {
+                val a = members[(hash01(seed, big.toLong()) * members.size).toInt().coerceIn(0, members.size - 1)]
+                fun farthest(from: Int): Int {
+                    val f = doubleArrayOf(grid.x[from], grid.y[from], grid.z[from])
+                    return members.maxByOrNull { angle(f, doubleArrayOf(grid.x[it], grid.y[it], grid.z[it])) }!!
+                }
+                val b = farthest(a); val c = farthest(b)
+                pb = doubleArrayOf(grid.x[b], grid.y[b], grid.z[b]); pc = doubleArrayOf(grid.x[c], grid.y[c], grid.z[c])
+                plates.add(HPlate(newId, 0.0, 0.0, 1.0, 0.0))
+                val warp = PerlinNoise(seed * 31 + big)
+                for (i in members) {
+                    // A continent is not cut by this split: its cells keep their plate.
+                    if (state.continental[i]) continue
+                    val q = doubleArrayOf(grid.x[i], grid.y[i], grid.z[i])
+                    val w = 0.25 * warp.fbm((grid.x[i] * 3).toFloat() + 50f, (grid.y[i] * 3 + grid.z[i] * 2).toFloat() + 50f, 3, 1 shl 20, 1 shl 20)
+                    if (angle(q, pc) + w < angle(q, pb)) state.plate[i] = newId
+                }
             }
             val old = plates[big].omega()
             val speed = 20.0 / radiusKm
@@ -903,6 +987,9 @@ internal object TectonicHistory {
             plates[newId].setOmega(doubleArrayOf(old[0] + speed * poleC[0], old[1] + speed * poleC[1], old[2] + speed * poleC[2]))
         }
     }
+
+    /** The largest share of the planet one plate may hold before it splits: a quarter. */
+    private const val MAX_PLATE_SHARE = 0.25
 
     /**
      * How strongly each stretch of a margin is coupled, 0..1, piecewise by segments a few hundred
@@ -921,7 +1008,11 @@ internal object TectonicHistory {
             sx[k] = r * cos(t); sy[k] = r * sin(t); sz[k] = z
             // Most segments ordinary, a few strongly coupled (flat slabs), a few decoupled.
             val u = hash01(seed xor 0x5E7, k.toLong())
-            value[k] = (u * u * (3 - 2 * u)).toFloat()
+            value[k] = when {
+                u < 0.25 -> 0.12f      // decoupled: a steep, retreating slab
+                u < 0.80 -> 0.55f      // ordinary
+                else -> 1.0f           // flat slab: shortening carried far inland
+            }
         }
         val out = FloatArray(grid.n)
         val bandWidth = 1.2 * spacingKm / radiusKm
@@ -940,7 +1031,7 @@ internal object TectonicHistory {
             }
         }
         val field = FloatField(grid.cols, grid.rows, out)
-        GaussianBlur.apply(field, 0.8, 0.8)
+        GaussianBlur.apply(field, 0.45, 0.45)
         return field.data
     }
 
@@ -981,7 +1072,7 @@ internal object TectonicHistory {
         GaussianBlur.apply(share, 0.9, 0.9)
         val thickField = FloatField(hc, hr, FloatArray(grid.n) { if (state.continental[it]) state.thick[it] else CONTINENTAL_THICKNESS_KM })
         // Ocean floor's thickness does not enter: the mixture carries the oceanic column.
-        GaussianBlur.apply(thickField, 0.8, 0.8)
+        GaussianBlur.apply(thickField, 0.55, 0.55)
         val oceanAge = FloatField(hc, hr, FloatArray(grid.n) { if (state.continental[it]) 0f else state.bornMyrAgo[it] })
         // The steps' isochrons and the advection's nearest-cell aliasing, smoothed over a cell.
         GaussianBlur.apply(oceanAge, 1.0, 1.0)
@@ -1047,10 +1138,10 @@ internal object TectonicHistory {
                 // thick crust; their crests break where the along-strike noise sags.
                 val youth = exp(-ageMyr / 120.0).toFloat()
                 val excess = ((thick - CONTINENTAL_THICKNESS_KM) / 18f).coerceIn(0f, 1.5f)
-                val ridges = oriented(ridgeNoise, eastKm, southKm, theta, 520.0, 95.0, 3, worldKm)
+                val ridges = oriented(ridgeNoise, eastKm, southKm, theta, 480.0, 85.0, 3, worldKm)
                 val segments = 0.5f + 0.5f * oriented(ridgeNoise, eastKm + 7_000.0, southKm, theta, 900.0, 900.0, 2, worldKm)
-                beltRelief[cell] = (1400.0 * youth * excess * strength.coerceAtLeast(0.3f) * ridges +
-                    900.0 * youth * excess * (segments - 0.5f)).toFloat()
+                beltRelief[cell] = (1800.0 * youth * excess * strength.coerceAtLeast(0.3f) * ridges +
+                    1400.0 * youth * excess * (segments - 0.5f)).toFloat()
             }
         }
 
@@ -1156,11 +1247,33 @@ internal object TectonicHistory {
             // The sediment a margin has had time and supply to lay down, metres: a few kilometres on an
             // old, fed passive margin, a few hundred on an active one whose trench takes the rest.
             val riftAgeMyr = sample(riftAge.data, column, row).toDouble()
-            val passiveFill = 2_400.0 * sqrt((riftAgeMyr / 100.0).coerceIn(0.15, 2.0)) * supply
-            sedimentFill[cell] = (350.0 * supply * activeShare + passiveFill * (1 - activeShare)).toFloat()
+            val passiveFill = 1_300.0 * sqrt((riftAgeMyr / 100.0).coerceIn(0.15, 2.0)) * supply
+            sedimentFill[cell] = (300.0 * supply * activeShare + passiveFill * (1 - activeShare)).toFloat().coerceAtMost(3_000f)
+        }
+
+        // Rock erodibility, a factor in the erosion config's tenfold band of bedrock K: weak along
+        // sutures and terrane edges (fractured, faulted), high in young belts (arc volcanics,
+        // fold-belt sediments), low on old cratons.
+        val weak = FloatField(hc, hr)
+        for (i in 0 until grid.n) {
+            if (!state.continental[i]) continue
+            val r = i / hc; val c = i % hc
+            val nbs = intArrayOf(r * hc + (c + 1) % hc, r * hc + (c + hc - 1) % hc, if (r > 0) i - hc else -1, if (r + 1 < hr) i + hc else -1)
+            if (nbs.any { it >= 0 && state.continental[it] && state.terrane[it] != state.terrane[i] }) weak.data[i] = 1f
+        }
+        GaussianBlur.apply(weak, 0.6, 0.6)
+        val rockErodibility = FloatArray(cells)
+        for (row in 0 until height) for (column in 0 until width) {
+            val cell = row * width + column
+            val ageMyr = crustAge[cell] * 900f
+            val youth = exp(-ageMyr / 80.0).toFloat()
+            val cratonic = if (ageMyr >= 899f) 1f else 0f
+            val weakness = sample(weak.data, column, row).coerceIn(0f, 1f)
+            rockErodibility[cell] = (1f + 1.5f * youth + 2.0f * weakness) * (1f - 0.55f * cratonic)
         }
 
         TectonicHistoryProbe.last = TectonicHistoryProbe.Extra().also { extra ->
+            extra.floats["rockErodibility"] = rockErodibility
             extra.floats["historyThicknessKm"] = FloatArray(cells) { extraThickness[it] + CONTINENTAL_THICKNESS_KM }
             extra.floats["orogenyMyrAgo"] = FloatArray(cells) { crustAge[it] * 900f }
             extra.floats["strikeRadians"] = strikeAngleOut

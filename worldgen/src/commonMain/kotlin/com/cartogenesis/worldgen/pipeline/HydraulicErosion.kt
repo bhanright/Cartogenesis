@@ -885,6 +885,15 @@ internal object HydraulicErosion {
             } else {
                 erodibility.fill(1f)
             }
+            // TH1 prototype: the rock's own erodibility from the history, as a factor with a mean of
+            // one over the land, so the clock's calibration stands and only the contrast moves.
+            val rock = if (config.tectonics.crustFromHistory) TectonicHistoryProbe.last?.floats?.get("rockErodibility") else null
+            if (rock != null && rock.size == erodibility.size) {
+                var sum = 0.0; var count = 0
+                for (cell in rock.indices) if (sea.isLand[cell]) { sum += rock[cell]; count++ }
+                val mean = if (count > 0) (sum / count).toFloat() else 1f
+                for (cell in rock.indices) erodibility[cell] *= rock[cell] / mean
+            }
             weightSums?.let { reportRoutedWeight(it, "round $round", runoff, sea.isLand) }
 
             val filled = FlowRouting.fillDepressions(

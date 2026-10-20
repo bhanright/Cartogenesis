@@ -380,7 +380,8 @@ object PlateStage {
         val tectonics = config.tectonics
         val cellWidths = BeltCellWidths.of(config)
 
-        val drawn = drawPlates(config)
+        val fromHistory = if (tectonics.crustFromHistory) TectonicHistory.run(config) else null
+        val drawn = if (fromHistory != null) DrawnPlates(fromHistory.plates, fromHistory.plateId) else drawPlates(config)
         val plates = drawn.plates
 
         // The history: [TectonicsConfig.historyEpochs] configurations of the same plates, stamped
@@ -401,7 +402,18 @@ object PlateStage {
         // Where the present epoch's sea floor is being made, for [seafloorAgeMyr].
         var presentRidgeCells: List<Int> = emptyList()
 
-        for (epoch in 0 until epochs) {
+        if (fromHistory != null) {
+            plateId = fromHistory.plateId
+            presentDistanceCells = fromHistory.boundaryDistanceCells
+            nearestBoundaryType = fromHistory.nearestBoundaryType
+            nearestBoundaryClass = fromHistory.nearestBoundaryClass
+            for (cell in uplift.data.indices) {
+                uplift.data[cell] = fromHistory.beltReliefMetres[cell] / tectonics.beltReliefMetres
+                crustAge.data[cell] = fromHistory.crustAge[cell]
+                upliftRate.data[cell] = fromHistory.upliftMmPerYear[cell]
+            }
+        }
+        for (epoch in 0 until (if (fromHistory != null) 0 else epochs)) {
             val epochsAgo = epochs - 1 - epoch
             val present = epochsAgo == 0
 
@@ -481,12 +493,16 @@ object PlateStage {
         // cosmetic: the band it makes is a continental margin, crust thinned on its way out to the
         // ocean floor, and it is what [Isostasy.Columns] turns into a shelf, a slope and a rise.
         val continentalShare = FloatField(cellsAcross, cellsDown)
-        for (cell in continentalShare.data.indices) {
-            continentalShare.data[cell] =
-                if (plates[plateId[cell]].type == PlateType.CONTINENTAL) 1f else 0f
+        if (fromHistory != null) {
+            fromHistory.continentalShare.copyInto(continentalShare.data)
+        } else {
+            for (cell in continentalShare.data.indices) {
+                continentalShare.data[cell] =
+                    if (plates[plateId[cell]].type == PlateType.CONTINENTAL) 1f else 0f
+            }
+            blurAcrossTheMargin(config, continentalShare)
+            roughenMargins(config, continentalShare)
         }
-        blurAcrossTheMargin(config, continentalShare)
-        roughenMargins(config, continentalShare)
 
         stampHotspotChains(config, plates, plateId, uplift)
 
@@ -504,7 +520,8 @@ object PlateStage {
 
         // How old the sea floor is under each cell, which is what decides how deep it lies. See
         // [seafloorAgeOf].
-        val seafloor = seafloorAgeOf(config, columns, continentalShare, presentRidgeCells)
+        val seafloor = if (fromHistory != null) SeafloorAge(fromHistory.seafloorAgeMyr, 0.0, 0)
+            else seafloorAgeOf(config, columns, continentalShare, presentRidgeCells)
         val seafloorAgeMyr = seafloor.ageMyr
 
         // The base noise as a standard score: zero mean, unit deviation. The settings above are
@@ -576,7 +593,8 @@ object PlateStage {
                     // Where the crust floats: its own thickness plus the cratonic profile, which
                     // tilts a continent up in the middle without moving the average column.
                     val thickeningKm =
-                        cratonThickeningKm * (interiorShare[cell] - meanInteriorShare)
+                        if (fromHistory != null) fromHistory.extraThicknessKm[cell]
+                        else cratonThickeningKm * (interiorShare[cell] - meanInteriorShare)
                     datumMetres[cell] =
                         if (isostatic) {
                             columns.altitudeMetres(share, seafloorAgeMyr[cell], thickeningKm)
@@ -586,7 +604,7 @@ object PlateStage {
                     // How hard the present epoch worked here, which is what makes an orogen
                     // rougher than the plain it stands on and leaves the foreland alone.
                     val orogenShare =
-                        (uplift.data[cell] / crustAgeReference).coerceIn(0f, 1f)
+                        ((if (fromHistory != null) abs(uplift.data[cell]) else uplift.data[cell]) / crustAgeReference).coerceIn(0f, 1f)
                     // Flat in the middle of a continent and loud at its rim: see
                     // `TectonicsConfig.cratonReliefStandardDeviationMetres`.
                     val crustReliefMetres =

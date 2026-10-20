@@ -1358,7 +1358,12 @@ data class TectonicsConfig(
      * Off is the platform as the noise left it, the control `HypsometryTest` is shown against.
      * See docs/DESIGN_LEDGER.md, H1.
      */
-    val basinFill: Boolean = true
+    val basinFill: Boolean = true,
+    /**
+     * TH1 prototype: whether the continental crust comes from a simulated history (a supercontinent
+     * that rifts, drifts, subducts and collides) rather than from whole Voronoi plates. Off is main.
+     */
+    val crustFromHistory: Boolean = false
 ) {
     /**
      * How far a plate travels between one epoch and the next, in kilometers: [plateSpeedMmPerYear]

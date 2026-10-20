@@ -83,6 +83,9 @@ object SeaLevelStage {
      */
     internal const val SHELF_DEPTH_AT_COAST_METRES = -30f
 
+    /** TH1 prototype: where the rise's line starts below the shelf break's foot, metres. */
+    private const val RISE_TOP_METRES = 2_730.0
+
     /**
      * The most passes [drainDrownedBasins] makes over the drowned basins' outlets.
      *
@@ -308,6 +311,73 @@ object SeaLevelStage {
         val shelfDepthAtCoast = config.scale.depthShareOfMetres(SHELF_DEPTH_AT_COAST_METRES)
         val withShelf = FloatField(cellsAcross, cellsDown)
         beforeShelf.relativeElevation.data.copyInto(withShelf.data)
+
+        val historyFill = if (config.tectonics.crustFromHistory)
+            TectonicHistoryProbe.last?.floats?.get("sedimentFillMetres") else null
+        if (historyFill != null && historyFill.size == cellCount) {
+            // TH1 prototype: the margin's sediment wedge. Sediment fills the basement the history
+            // left (stretched crust sinking seaward) up to the shelf, as far out as the basement
+            // stays within the fill the margin's age and supply allow; the shelf's width is where
+            // that runs out, so it is wide on an old, well-fed passive margin and a cell or less on
+            // an active one. Seaward of the break the wedge's front falls at Earth's four degrees,
+            // and its toe spreads as a rise at one in two hundred over the ocean floor.
+            val metresPerUnit = config.scale.deepestOceanMetres
+            val naturalDepth = FloatArray(cellCount) { -beforeShelf.relativeElevation.data[it] * metresPerUnit }
+            // The shelf: water cells joined to the coast through basement no deeper than the fill.
+            val onShelf = BooleanArray(cellCount)
+            val queue = IntArray(cellCount); var head = 0; var tail = 0
+            for (cell in 0 until cellCount) {
+                if (isLand[cell]) continue
+                val landCell = nearestLandCell[cell]
+                if (landCell < 0 || distanceToLand[cell] * config.cellWidthKm > config.cellWidthKm * 1.5) continue
+                if (naturalDepth[cell] <= historyFill[landCell]) { onShelf[cell] = true; queue[tail++] = cell }
+            }
+            val maxShelfKm = 900.0
+            while (head < tail) {
+                val cell = queue[head++]
+                val column = cell % cellsAcross; val row = cell / cellsAcross
+                for (step in 0 until 4) {
+                    val nc = when (step) { 0 -> (column + 1) % cellsAcross; 1 -> (column + cellsAcross - 1) % cellsAcross; else -> column }
+                    val nr = when (step) { 2 -> row - 1; 3 -> row + 1; else -> row }
+                    if (nr < 0 || nr >= cellsDown) continue
+                    val o = nr * cellsAcross + nc
+                    if (isLand[o] || onShelf[o]) continue
+                    val landCell = nearestLandCell[o]
+                    if (landCell < 0 || distanceToLand[o] * config.cellWidthKm > maxShelfKm) continue
+                    if (naturalDepth[o] <= historyFill[landCell]) { onShelf[o] = true; queue[tail++] = o }
+                }
+            }
+            // Distance to the shelf's outer edge, for the shelf's own gentle fall and the slope.
+            val toEdge = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+            val edgeLabel = IntArray(cellCount) { -1 }
+            for (cell in 0 until cellCount) if (!isLand[cell] && !onShelf[cell]) { toEdge[cell] = 0f; edgeLabel[cell] = cell }
+            JumpFloodDistance.run(cellsAcross, cellsDown, toEdge, edgeLabel, config.cellHeightInCellWidths)
+            val fromShelf = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+            val shelfLabel = IntArray(cellCount) { -1 }
+            for (cell in 0 until cellCount) if (isLand[cell] || onShelf[cell]) { fromShelf[cell] = 0f; shelfLabel[cell] = cell }
+            JumpFloodDistance.run(cellsAcross, cellsDown, fromShelf, shelfLabel, config.cellHeightInCellWidths)
+            val slopeMetresPerKm = 69.9
+            val riseMetresPerKm = 5.0
+            for (cell in 0 until cellCount) {
+                if (isLand[cell]) continue
+                val wedgeMetres = if (onShelf[cell]) {
+                    val inKm = distanceToLand[cell] * config.cellWidthKm
+                    val outKm = toEdge[cell] * config.cellWidthKm
+                    val across = (inKm / (inKm + outKm).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+                    -SHELF_DEPTH_AT_COAST_METRES + across * (seaConfig.shelfDepthMetres + SHELF_DEPTH_AT_COAST_METRES)
+                } else {
+                    // Half a cell is where the break stands between a shelf cell and this one.
+                    val beyondKm = ((fromShelf[cell] - 0.5) * config.cellWidthKm).coerceAtLeast(0.0)
+                    val slope = seaConfig.shelfDepthMetres + slopeMetresPerKm * beyondKm
+                    val rise = RISE_TOP_METRES + riseMetresPerKm * beyondKm
+                    minOf(slope, rise)
+                }
+                val wedgeSurface = -config.scale.depthShareOfMetres(wedgeMetres.toFloat())
+                val naturalFloor = beforeShelf.relativeElevation.data[cell]
+                withShelf.data[cell] = if (wedgeSurface > naturalFloor) wedgeSurface else naturalFloor
+            }
+            return beforeShelf.copy(relativeElevation = withShelf)
+        }
 
         for (cell in 0 until cellCount) {
             if (isLand[cell]) continue

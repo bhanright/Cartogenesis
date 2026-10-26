@@ -86,7 +86,7 @@ class WorldDiskCacheTest {
         val cachedBefore = ReachableState.digestsByBranch(cached)
         // One setting moved in each section a late stage reads, and one that every stage reads.
         val variants = listOf(
-            smallConfig.copy(seaLevel = 0.55f),
+            smallConfig.copy(oceanWaterInEarthOceans = 0.9f),
             smallConfig.copy(climate = smallConfig.climate.copy(pressureWinds = false)),
             smallConfig.copy(rivers = smallConfig.rivers.copy(coverRaisesChannelHead = false)),
             smallConfig.copy(lakes = smallConfig.lakes.copy(evaporationScale = 0.5f)),

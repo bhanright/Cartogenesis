@@ -77,10 +77,10 @@ class ClimateFedErosionMeasurementTest {
             val atTheMiddle = weightsOver(config, halfway)
             val atTheEnd = weightsOver(config, carved)
             val topLand =
-                SeaLevelStage.percentileCut(weathered, config.seaLevel, config.scale).isLand
+                SeaLevelStage.percentileCut(weathered, SeaLevelStage.oceanShareHolding(weathered, config), config.scale).isLand
             val middleLand =
-                SeaLevelStage.percentileCut(halfway, config.seaLevel, config.scale).isLand
-            val endLand = SeaLevelStage.percentileCut(carved, config.seaLevel, config.scale).isLand
+                SeaLevelStage.percentileCut(halfway, SeaLevelStage.oceanShareHolding(halfway, config), config.scale).isLand
+            val endLand = SeaLevelStage.percentileCut(carved, SeaLevelStage.oceanShareHolding(carved, config), config.scale).isLand
             val shared = BooleanArray(topLand.size) {
                 topLand[it] && middleLand[it] && endLand[it]
             }
@@ -98,9 +98,9 @@ class ClimateFedErosionMeasurementTest {
 
     /** The weights a round over [terrain] would route with: rainfall over its own land mean. */
     private fun weightsOver(config: WorldGenConfig, terrain: FloatField): FloatArray {
-        val cut = SeaLevelStage.percentileCut(terrain, config.seaLevel, config.scale)
+        val cut = SeaLevelStage.percentileCut(terrain, SeaLevelStage.oceanShareHolding(terrain, config), config.scale)
         val rainfall =
-            HydraulicErosion.provisionalWeather(config, terrain, config.seaLevel).rainfallMm
+            HydraulicErosion.provisionalWeather(config, terrain, SeaLevelStage.oceanShareHolding(terrain, config)).rainfallMm
         var summed = 0.0
         for (cell in rainfall.indices) if (cut.isLand[cell]) summed += rainfall[cell].toDouble()
         val mean = (summed / cut.landCellCount).toFloat()
@@ -134,7 +134,7 @@ class ClimateFedErosionMeasurementTest {
         val plates = PlateStage.generate(config, TerrainStage.generate(config))
         val uplift = plates.height
         val weathered = thermalSweepBlocking(config, uplift, skipSettled = true).height
-        val cut = SeaLevelStage.percentileCut(weathered, config.seaLevel, config.scale)
+        val cut = SeaLevelStage.percentileCut(weathered, SeaLevelStage.oceanShareHolding(weathered, config), config.scale)
 
         val still =
             ClimateStage.generateWithSeasonalMm(config, cut, OceanStage.withoutCurrents(config, cut))
@@ -180,7 +180,7 @@ class ClimateFedErosionMeasurementTest {
             val weathered = thermalSweepBlocking(config, uplift, skipSettled = true).height
 
             val pathMs = measureTimeMillis {
-                HydraulicErosion.provisionalWeather(config, weathered, config.seaLevel)
+                HydraulicErosion.provisionalWeather(config, weathered, SeaLevelStage.oceanShareHolding(weathered, config))
             }
             val worldMs = measureTimeMillis { WorldGenerationEngine.generateBlocking(config) }
             println(

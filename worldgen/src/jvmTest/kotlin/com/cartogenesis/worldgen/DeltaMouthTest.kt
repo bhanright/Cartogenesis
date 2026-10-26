@@ -86,11 +86,11 @@ class DeltaMouthTest : BorrowsSharedWorlds() {
                 config.copy(erosion = config.erosion.copy(deposition = false))
             )
 
-            val reach = HydraulicErosion.Rates(config).deltaReachCells
+            val reach = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE).deltaReachCells
             val cap = (2 * reach + 1) * (2 * reach + 1)
-            val was = Delta(before, bare, config.seaLevel, cap, lobeOf(config, deltaLobe = false, before))
-            val now = Delta(after, bare, config.seaLevel, cap, lobeOf(config, deltaLobe = true, after))
-            val floor = Delta(bare, bare, config.seaLevel, cap, BooleanArray(0)).inPocket
+            val was = Delta(before, bare, after.erosion.provisionalOceanShare, cap, lobeOf(config, deltaLobe = false, before))
+            val now = Delta(after, bare, after.erosion.provisionalOceanShare, cap, lobeOf(config, deltaLobe = true, after))
+            val floor = Delta(bare, bare, after.erosion.provisionalOceanShare, cap, BooleanArray(0)).inPocket
             controlStranded += was.stranded
             controlPockets += if (was.inPocket > floor) 1 else 0
             // 0.05 until H5, which moved every coastline on the map: the lowstand cuts the lower

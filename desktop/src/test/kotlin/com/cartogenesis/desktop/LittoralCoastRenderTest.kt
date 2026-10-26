@@ -52,7 +52,7 @@ class LittoralCoastRenderTest {
     @Test
     fun `718106 at 2048, before and after the grading`() {
         val dir = File("build/f17-crops").apply { mkdirs() }
-        val base = WorldGenConfig(seed = 718106L, width = 512, height = 512, seaLevel = 0.62f)
+        val base = SiteImagery.withTheSea(WorldGenConfig(seed = 718106L, width = 512, height = 512))
         val config = base
             .copy(
                 tectonics = base.tectonics.withPlateCount(14, base.scale),

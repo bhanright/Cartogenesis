@@ -79,7 +79,7 @@ internal object BugReport {
         val seed: Long,
         val cellsAcross: Int,
         val cellsDown: Int,
-        val oceanShareOfWorld: Float,
+        val oceanWaterInEarthOceans: Float,
         val acceleration: String,
         val changedSettings: List<String>
     ) {
@@ -87,8 +87,8 @@ internal object BugReport {
         /** The grid the world was generated at, as the cartouche writes it. */
         val resolution: String get() = "$cellsAcross × $cellsDown"
 
-        /** Ocean coverage as the panel shows it, which is a whole percentage. */
-        val ocean: String get() = "${(oceanShareOfWorld * 100).roundToInt()}%"
+        /** The ocean's water as the panel shows it, in Earth's oceans to two places. */
+        val ocean: String get() = Knobs.oceanWater.show(oceanWaterInEarthOceans)
 
         /**
          * The whole report, which is what goes on the clipboard.
@@ -104,7 +104,7 @@ internal object BugReport {
                 appendLine("World: $world")
                 appendLine("Seed: $seed")
                 appendLine("Generation resolution: $resolution")
-                appendLine("Ocean coverage: $ocean")
+                appendLine("Ocean water: $ocean")
                 appendLine("Graphics acceleration: $acceleration")
                 appendLine("Settings changed from their defaults: ${settingsLine(changedSettings)}")
                 appendLine()
@@ -180,7 +180,7 @@ internal object BugReport {
         seed = config.seed,
         cellsAcross = config.width,
         cellsDown = config.height,
-        oceanShareOfWorld = config.seaLevel,
+        oceanWaterInEarthOceans = config.oceanWaterInEarthOceans,
         acceleration = acceleration,
         changedSettings = changedFromDefaults(config, options)
     )

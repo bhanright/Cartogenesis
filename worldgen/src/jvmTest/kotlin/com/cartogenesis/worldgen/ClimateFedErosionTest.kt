@@ -63,7 +63,7 @@ class ClimateFedErosionTest {
     private class Ground(val config: WorldGenConfig) {
         val plates = PlateStage.generate(config, TerrainStage.generate(config))
         val weathered = thermalSweepBlocking(config, plates.height, skipSettled = true).height
-        val cut = SeaLevelStage.percentileCut(weathered, config.seaLevel, config.scale)
+        val cut = SeaLevelStage.percentileCut(weathered, SeaLevelStage.oceanShareHolding(weathered, config), config.scale)
 
         /** The march the rounds themselves run, re-taken here so the guard reads the same rain. */
         val climate =
@@ -71,7 +71,7 @@ class ClimateFedErosionTest {
                 config, cut, OceanStage.withoutCurrents(config, cut)
             ).result
 
-        private val weather = HydraulicErosion.provisionalWeather(config, weathered, config.seaLevel)
+        private val weather = HydraulicErosion.provisionalWeather(config, weathered, SeaLevelStage.oceanShareHolding(weathered, config))
 
         /**
          * The weights the first round routes with: the march's rainfall over its own mean across
@@ -88,9 +88,9 @@ class ClimateFedErosionTest {
 
         /** The weights a round over [terrain] would route with: rainfall over its own land mean. */
         fun weightsOver(terrain: FloatField): FloatArray {
-            val over = SeaLevelStage.percentileCut(terrain, config.seaLevel, config.scale)
+            val over = SeaLevelStage.percentileCut(terrain, SeaLevelStage.oceanShareHolding(terrain, config), config.scale)
             val rainfall =
-                HydraulicErosion.provisionalWeather(config, terrain, config.seaLevel).rainfallMm
+                HydraulicErosion.provisionalWeather(config, terrain, SeaLevelStage.oceanShareHolding(terrain, config)).rainfallMm
             var summed = 0.0
             for (cell in rainfall.indices) if (over.isLand[cell]) summed += rainfall[cell].toDouble()
             val mean = (summed / over.landCellCount).toFloat()
@@ -142,8 +142,8 @@ class ClimateFedErosionTest {
             )
         )
 
-        val bareCut = SeaLevelStage.percentileCut(bare, once.seaLevel, once.scale)
-        private val bareWeather = HydraulicErosion.provisionalWeather(once, bare, once.seaLevel)
+        val bareCut = SeaLevelStage.percentileCut(bare, SeaLevelStage.oceanShareHolding(bare, once), once.scale)
+        private val bareWeather = HydraulicErosion.provisionalWeather(once, bare, SeaLevelStage.oceanShareHolding(bare, once))
 
         /**
          * The march over that same terrain, for the wind that tells a windward flank from a
@@ -762,7 +762,7 @@ class ClimateFedErosionTest {
         belt: Belt,
         weights: FloatArray
     ): Pair<Double, Double> {
-        val cut = SeaLevelStage.percentileCut(terrain, config.seaLevel, config.scale)
+        val cut = SeaLevelStage.percentileCut(terrain, SeaLevelStage.oceanShareHolding(terrain, config), config.scale)
         val filled = FlowRouting.fillDepressions(
             config.width, config.height, cut.isLand, cut.relativeElevation
         )

@@ -188,7 +188,7 @@ class StyleGalleryTest {
             small.sea.isLand[it]
         }
 
-        val base = WorldGenConfig(seed = 718106L, width = 512, height = 512, seaLevel = 0.62f)
+        val base = SiteImagery.withTheSea(WorldGenConfig(seed = 718106L, width = 512, height = 512))
         val large = SharedWorlds.world(
             base.copy(
                 tectonics = base.tectonics.withPlateCount(14, base.scale),

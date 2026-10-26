@@ -172,7 +172,7 @@ class SharedWorldsGuardTest {
     fun `a variant goes before a plain world, however recently it was lent`() {
         val roomForTwo = 2 * ReachableState.arrayBytes(original) + 1
         val lender = WorldLender({ ReachableState.deepCopy(original) }, roomForTwo, Int.MAX_VALUE)
-        val variant = config.copy(seaLevel = 0.5f)
+        val variant = config.copy(oceanWaterInEarthOceans = 0.8f)
         val nextPlain = config.copy(seed = 43L)
         borrow(lender, "First", config)
         borrow(lender, "First", variant)

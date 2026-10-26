@@ -18,8 +18,41 @@ data class ErosionResult(
      * card ran at all reads this rather than timing the two against each other on a shared
      * machine. Not saved: it is a fact about one run, not about the world.
      */
-    val sweptOnDevice: Boolean = false
+    val sweptOnDevice: Boolean = false,
+    /**
+     * Where the hydraulic rounds' sediment left the land, in metres of rock as if piled on the one
+     * cell it arrived at, summed over the rounds; null where no rounds ran. [seaDeliveryMetres] is
+     * what reached the sea at each river's mouth and went past its delta, [lakeDeliveryMetres] what
+     * each lake's fans kept at its inflow. The sea stage spends both over the ages of the margins
+     * and the basins that received them ([SedimentFill]).
+     */
+    val seaDeliveryMetres: FloatField? = null,
+    val lakeDeliveryMetres: FloatField? = null,
+    /**
+     * The share of the planet's surface the rounds' provisional sea covered, 0..1: the planet's
+     * water held on the ground the plate stage made ([SeaLevelStage.oceanShareHolding]).
+     */
+    val provisionalOceanShare: Float = 0f
 )
+
+/**
+ * Where the hydraulic rounds' sediment left the land, one entry per cell, row-major, in metres of
+ * rock as if piled on that cell, summed over the rounds: [intoSeaMetres] at the sea cell a river
+ * reached, what its delta did not keep, and [intoLakesMetres] at the cell a river entered standing
+ * water, what the lake's fan kept.
+ */
+class SedimentDelivery(cells: Int) {
+    val intoSeaMetres = FloatArray(cells)
+    val intoLakesMetres = FloatArray(cells)
+
+    internal fun intoTheSea(cell: Int, metres: Double) {
+        intoSeaMetres[cell] += metres.toFloat()
+    }
+
+    internal fun intoALake(cell: Int, metres: Double) {
+        intoLakesMetres[cell] += metres.toFloat()
+    }
+}
 
 /**
  * What the plate stage hands the erosion beside the ground: [upliftRateMmPerYear], how fast the rock
@@ -154,7 +187,13 @@ object ErosionStage {
         /** See the public [apply]. */
         moistureAccelerator: MoistureAccelerator? = null,
         /** See `HydraulicErosion.apply`: what the belts' replay did. */
-        onReplay: ((BeltReplay) -> Unit)? = null
+        onReplay: ((BeltReplay) -> Unit)? = null,
+        /**
+         * The provisional sea's share of the surface, for a synthetic grid whose coast is laid at a
+         * share rather than by a planet's water; null, which the pipeline always passes, holds the
+         * planet's water on the ground ([SeaLevelStage.oceanShareHolding]).
+         */
+        provisionalOceanShare: Float? = null
     ): ErosionResult {
         if (!config.erosion.enabled) return ErosionResult(height)
 
@@ -171,14 +210,24 @@ object ErosionStage {
         val sweepsPerRound =
             (sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)
 
+        // The provisional sea the rounds grade to: the planet's water held on the ground they start
+        // from, as a share of its surface that each round keeps while the land wears. The water
+        // stands on the ground the history left before the margins have their sediment, which is
+        // why it is provisional; the sea stage holds the same water on the finished ground.
+        val provisionalShare = provisionalOceanShare ?: SeaLevelStage.oceanShareHolding(weathered.height, config)
+        val delivery = SedimentDelivery(config.width * config.height)
+        val eroded = HydraulicErosion.apply(
+            config, weathered.height, provisionalShare, tectonics, onRound, log,
+            receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, delivery
+        ) { field ->
+            thermalErosion(config, field, accelerator, sweepsPerRound).height
+        }
         return ErosionResult(
-            HydraulicErosion.apply(
-                config, weathered.height, config.seaLevel, tectonics, onRound, log,
-                receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay
-            ) { field ->
-                thermalErosion(config, field, accelerator, sweepsPerRound).height
-            },
-            sweptOnDevice = weathered.sweptOnDevice
+            eroded,
+            sweptOnDevice = weathered.sweptOnDevice,
+            seaDeliveryMetres = FloatField(config.width, config.height, delivery.intoSeaMetres),
+            lakeDeliveryMetres = FloatField(config.width, config.height, delivery.intoLakesMetres),
+            provisionalOceanShare = provisionalShare
         )
     }
 

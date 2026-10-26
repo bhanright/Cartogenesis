@@ -267,7 +267,7 @@ class ClimateReliefGalleryTest {
          * is the same seed the cartouche is written against, on the generator's own defaults.
          */
         val WORLDS: List<Pair<String, WorldGenConfig>> = listOf(
-            "718106" to WorldGenConfig(seed = 718106L, width = 512, height = 512, seaLevel = 0.62f)
+            "718106" to SiteImagery.withTheSea(WorldGenConfig(seed = 718106L, width = 512, height = 512))
                 .let { base ->
                     base.copy(
                         tectonics = base.tectonics.withPlateCount(14, base.scale),

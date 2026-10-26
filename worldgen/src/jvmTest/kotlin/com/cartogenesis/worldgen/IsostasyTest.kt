@@ -189,8 +189,8 @@ class IsostasyTest : BorrowsSharedWorlds() {
         fun standsAt(ageMyr: Float) = columns.altitudeMetres(1f, 0f, extraKm, columns.stretchedThermalBuoyancyMetres(thicknessKm, ageMyr))
         val cooled = columns.altitudeMetres(1f, 0f, extraKm, 0f)
         val young = standsAt(0f)
-        val tau = isostasy.seafloorFlatteningTimeMyr
-        val plateSubsidence = isostasy.seafloorAbyssalAsymptoteMetres - isostasy.seafloorRidgeDepthMetres
+        val tau = isostasy.plateThermalTimeMyr
+        val plateSubsidence = isostasy.plateCoolingSubsidenceMetres
         val mckenzie = 8.0 / (PI * PI) * plateSubsidence * beta / PI * sin(PI / beta)
         println(
             "ISOSTASY stretched by %.1f: %.0f m new, %.0f m at %.1f Myr, %.0f m cooled; McKenzie's thermal subsidence %.0f m"
@@ -376,7 +376,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
             println(
                 ("ISOSTASY coverage seed %-6d crust puts %.3f of the world above the datum, the" +
                     " slider asks %.3f, the cut lands %+.0f m from it").format(
-                    seed, isostatic, 1f - world.config.seaLevel, residual
+                    seed, isostatic, 1f - SeaLevelStage.oceanShareOfSurface(world.sea), residual
                 )
             )
         }
@@ -406,7 +406,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
                 SharedWorlds.world(
                     base.copy(
                         tectonics = base.tectonics.copy(
-                            continentalCrustSubmergedShare = CONTROL_SUBMERGED_SHARE
+                            continentalCrustShareOfSurface = (1.0 - EARTH_OCEAN_SHARE.toDouble()) / (1.0 - CONTROL_SUBMERGED_SHARE.toDouble())
                         )
                     )
                 )
@@ -592,7 +592,6 @@ class IsostasyTest : BorrowsSharedWorlds() {
         val rounds = BELT_ROUNDS
         val base = WorldGenConfig(seed = 4242L, width = 128, height = 128)
         val config = base.copy(
-            seaLevel = 0.5f,
             // A small world and a short round, because the relation being tested is about one
             // channel and this map's own are the wrong size for it. Steady-state relief is
             // `(U / K) / sqrt(A)` along a channel, and on a 12,000 km world a mid-belt catchment
@@ -642,7 +641,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
             for (column in 0 until cellsAcross) uplift.data[row * cellsAcross + column] = upliftMmPerYear
         }
 
-        val eroded = erodeBlocking(config, ground, tectonics = ErosionTectonics(uplift))
+        val eroded = erodeBlocking(config, ground, tectonics = ErosionTectonics(uplift), provisionalOceanShare = HALF_UNDER_WATER)
         val upliftedMetres =
             upliftMmPerYear.toDouble() * scale.yearsPerHydraulicRound * rounds / 1_000.0
 
@@ -1147,6 +1146,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
          * crust, so the control is that conversion set wrong and nothing else.
          */
         const val CONTROL_SUBMERGED_SHARE = 0.7f
+
+        /** The synthetic belt's plain is half under its provisional sea, as it was laid out. */
+        const val HALF_UNDER_WATER = 0.5f
 
 
         /**

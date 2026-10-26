@@ -724,7 +724,7 @@ class DebugMapDump {
 
         listOf(59758L, 718106L).forEach { seed ->
             val world = WorldGenerationEngine.generateBlocking(
-                WorldGenConfig.forRows(seed, 512).copy(seaLevel = 0.62f)
+                WorldGenConfig.forRows(seed, 512).let { SiteSea.of(it) }
                     .atResolution(2048, 1024)
             )
             val lakes = world.rivers.lakes

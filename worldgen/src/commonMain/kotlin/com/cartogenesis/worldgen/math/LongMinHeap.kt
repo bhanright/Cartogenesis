@@ -33,6 +33,9 @@ class LongMinHeap(initialCapacity: Int = DEFAULT_CAPACITY) {
         }
     }
 
+    /** The smallest entry, left in place; only defined while [size] is above zero. */
+    fun peek(): Long = entries[0]
+
     /** Removes and returns the smallest entry. */
     fun pop(): Long {
         val smallest = entries[0]

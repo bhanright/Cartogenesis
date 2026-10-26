@@ -42,7 +42,7 @@ class BayHeadDeltaTest {
     private val seeds = listOf(718106L, 59758L)
 
     private fun config(seed: Long, size: Int): WorldGenConfig {
-        val base = WorldGenConfig.forRows(seed, 512).copy(seaLevel = 0.62f)
+        val base = WorldGenConfig.forRows(seed, 512).let { SiteSea.of(it) }
         val authored = base.copy(
             tectonics = base.tectonics.withPlateCount(14, base.scale),
             nations = base.nations.copy(nationCount = 12)

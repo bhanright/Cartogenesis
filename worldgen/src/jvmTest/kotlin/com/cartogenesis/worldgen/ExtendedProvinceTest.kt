@@ -78,7 +78,7 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         val backArcHeat = PlateStage.backArcHeatMetres(config, CrustMap.read(config, TectonicHistory.run(config)), plates.continentalShare.data, columns)
         // The waterline the world's sea share puts on the plate stage's own ground: the hot back-arcs
         // stand the continents' upper part higher, and the cut climbs with them.
-        val waterlineMeters = config.scale.altitudeAtField(SeaLevelStage.percentileCut(plates.height, config.seaLevel, config.scale).shorelineHeight)
+        val waterlineMeters = config.scale.altitudeAtField(SeaLevelStage.levelCut(plates.height, config).shorelineHeight)
         val province = provinceOf(world)
         var cells = 0
         var dry = 0
@@ -333,10 +333,11 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
 
     private fun siteConfig(): WorldGenConfig {
         val base = WorldGenConfig(seed = SITE_SEED, width = 512, height = 512).atResolution(2 * SITE_ROWS, SITE_ROWS)
-        return base.copy(
-            seaLevel = SITE_SEA_LEVEL,
-            tectonics = base.tectonics.withPlateCount(SITE_PLATES, base.scale),
-            nations = base.nations.copy(nationCount = SITE_NATIONS)
+        return SiteSea.of(
+            base.copy(
+                tectonics = base.tectonics.withPlateCount(SITE_PLATES, base.scale),
+                nations = base.nations.copy(nationCount = SITE_NATIONS)
+            )
         )
     }
 
@@ -396,7 +397,6 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
     companion object {
         const val SITE_SEED = 718106L
         const val SITE_ROWS = 1024
-        const val SITE_SEA_LEVEL = 0.62f
         const val SITE_PLATES = 14
         const val SITE_NATIONS = 12
 

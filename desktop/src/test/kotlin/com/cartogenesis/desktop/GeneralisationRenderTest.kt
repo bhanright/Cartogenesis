@@ -70,11 +70,8 @@ class GeneralisationRenderTest {
 
     /** The author's two worlds, on the settings he generates with. */
     private val worlds = listOf(
-        "718106" to WorldGenConfig(
-            seed = SiteImagery.SEED,
-            width = COLUMNS,
-            height = ROWS,
-            seaLevel = SiteImagery.SEA_LEVEL
+        "718106" to SiteImagery.withTheSea(
+            WorldGenConfig(seed = SiteImagery.SEED, width = COLUMNS, height = ROWS)
         ).let { base ->
             base.copy(
                 tectonics = base.tectonics.withPlateCount(SiteImagery.PLATES, base.scale),

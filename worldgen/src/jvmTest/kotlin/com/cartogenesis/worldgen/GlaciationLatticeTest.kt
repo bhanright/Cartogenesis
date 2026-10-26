@@ -50,7 +50,7 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
      *
      * Measured, before the regime split and after, on seed 718106:
      *
-     * | | 512 at sea 0.50 | 1024 at sea 0.70 |
+     * | | 512 at 0.6 of Earth's water | 1024 at sea 0.70 |
      * |---|---|---|
      * | flat cold cells | 9036 | 52317 |
      * | cut to trough depth | 23.3% -> 3.3% | 36.8% -> 2.9% |
@@ -84,12 +84,12 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
         // defect got through review there — and the low sea level is the flat-lowland case.
         val results = LinkedHashMap<String, IceWork>()
         listOf(
-            Triple(1024, 0.70f, "1024 at sea 0.70, the desktop default"),
-            Triple(512, 0.70f, "512 at sea 0.70"),
-            Triple(512, 0.50f, "512 at sea 0.50")
+            Triple(1024, 1.0f, "1024 at Earth's water, the desktop default"),
+            Triple(512, 1.0f, "512 at Earth's water"),
+            Triple(512, 0.6f, "512 at 0.6 of Earth's water")
         ).forEach { (size, level, label) ->
             val config = WorldGenConfig.forRows(718106L, 512)
-                .copy(seaLevel = level)
+                .copy(oceanWaterInEarthOceans = level)
                 .atResolution(2 * size, size)
                 // Same reason as [GlaciationCombTest]'s: the resolution contract below is a
                 // comparison of lake share of land at two grids, and E1's notch drains basins
@@ -134,7 +134,7 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
         // Recorded at C1b, whose snow makes the sheets larger and thicker (seed 718106's flat cold
         // country cut 36 to 45% deep at C1b; docs/DESIGN_LEDGER.md, C1b; docs/TODO.md, "The ice
         // after C1b").
-        KnownFailures.expect("C1b: the thicker sheets cut a trough's depth into the flat frozen country", "on 1024 at sea 0.70, the desktop default the ice cut a trough's depth into 23.1%; on 512 at sea 0.70 the ice cut a trough's depth into 22.6%; on 512 at sea 0.50 the ice cut a trough's depth into 42.5%") {
+        KnownFailures.expect("C1b: the thicker sheets cut a trough's depth into the flat frozen country", "on 1024 at Earth's water, the desktop default the ice cut a trough's depth into 23.1%; on 512 at Earth's water the ice cut a trough's depth into 22.6%; on 512 at 0.6 of Earth's water the ice cut a trough's depth into 42.5%") {
             if (grooved.isNotEmpty()) {
                 throw RecordedViolation(
                     grooved.joinToString("; ") + ": flat ground is under a sheet, and a sheet does not drive" +
@@ -153,8 +153,8 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
         // the same world with more detail in it, so the water covers roughly the same share of the
         // land. Before the regime split that share went 1.4% -> 3.8% from 512 to 1024, a factor of
         // 2.8; after it, 1.5% -> 1.9%.
-        val fine = results.getValue("1024 at sea 0.70, the desktop default").lakeShareOfLand
-        val coarse = results.getValue("512 at sea 0.70").lakeShareOfLand
+        val fine = results.getValue("1024 at Earth's water, the desktop default").lakeShareOfLand
+        val coarse = results.getValue("512 at Earth's water").lakeShareOfLand
         assertTrue("no water to compare across resolutions", coarse > 0.002f && fine > 0.002f)
         val growth = fine / coarse
         // The ice's *own* contribution at the two grids, per unit of map rather than per cell: the
@@ -163,8 +163,8 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
         // is a handful of cells at 512 and one basin landing or not moves it by a tenth, but it is
         // the quantity the sentence in the assertion below is actually about, and it is the one
         // that shows the contract is being kept: 9 cells at 512 against 45 at 1024 is 1.25.
-        val coarseWork = results.getValue("512 at sea 0.70")
-        val fineWork = results.getValue("1024 at sea 0.70, the desktop default")
+        val coarseWork = results.getValue("512 at Earth's water")
+        val fineWork = results.getValue("1024 at Earth's water, the desktop default")
         val coarseAdded = coarseWork.addedWater
         val fineAdded = fineWork.addedWater
         // The same share with the ice's own water taken out of it: the standing water the drainage

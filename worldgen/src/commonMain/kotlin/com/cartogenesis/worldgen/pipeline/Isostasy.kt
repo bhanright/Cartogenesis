@@ -53,9 +53,8 @@ internal object Isostasy {
      *
      * `buoyancy` is the air-equivalent height a column gains from being hot rather than from being
      * thick. Continental crust gets none; oceanic crust gets whatever amount puts a column of its
-     * own age at the depth Parsons and Sclater's curve says floor of that age lies at — 2,823 m
-     * of buoyancy at a spreading ridge, falling as the root of the age to 266 m on the oldest
-     * floor there is. See [IsostasyConfig.seafloorRidgeDepthMetres].
+     * own age at the depth the ocean's depth-age curve says floor of that age lies at, falling from
+     * a spreading ridge to the oldest floor there is. See [IsostasyConfig.seafloorRidgeDepthMetres].
      *
      * Reading the depth-age curve backwards through Airy rather than writing it onto the map is
      * what keeps a continental margin a mixture: a cell halfway across one carries a column
@@ -80,26 +79,28 @@ internal object Isostasy {
         val datum: Float = isostasy.continentalFreeboardMetres * mantleDensity - continentalBuoyantMass
 
         /**
-         * How deep Parsons and Sclater put sea floor of [ageMyr] millions of years, in metres and
-         * so negative.
+         * How deep the ocean's basement lies under sea floor of [ageMyr] millions of years, in
+         * metres and so negative: Crosby and McKenzie's global curve
+         * ([IsostasyConfig.seafloorRidgeDepthMetres]).
          *
-         * The root branch below the flattening age, their exponential above it. The two agree to
-         * within a few tens of metres where they meet, which is the fit's own business and not
-         * something this blends over.
+         * The shallowest of the curve's three branches, which is where they meet: the root under 75
+         * Myr, the slope with its oscillation to 160, the settled depth beyond. Taken by age at the
+         * branches' own ages the curve steps by tens of metres there, and a step in depth at an age
+         * draws a contour along an isochron; the shallowest of them is continuous by construction
+         * and differs from the formula only within a few million years of each join.
          */
         fun seafloorDepthMetres(ageMyr: Float): Float {
             val age = ageMyr.coerceAtLeast(0f)
             val root = isostasy.seafloorRidgeDepthMetres +
                 isostasy.seafloorSubsidenceMetresPerRootMyr * sqrt(age)
-            val flattened = isostasy.seafloorAbyssalAsymptoteMetres -
-                isostasy.seafloorFlatteningRangeMetres * exp(-age / isostasy.seafloorFlatteningTimeMyr)
-            // Whichever is shallower, which is where the two branches actually meet. Parsons and
-            // Sclater fitted them to different halves of their data and quote a crossover "near 70
-            // Myr"; evaluated, their root runs a little above their exponential from about 50 Myr
-            // on, so switching at a declared age would step the floor up by three hundred metres
-            // and make it younger the deeper it got. The shallower of two curves that both rise
-            // with age rises with age, and it is continuous by construction.
-            return -(if (root < flattened) root else flattened)
+            val old = isostasy.seafloorOldFloorInterceptMetres + isostasy.seafloorOldFloorMetresPerMyr * age -
+                isostasy.seafloorOscillationMetres *
+                sin((age - isostasy.seafloorOscillationOnsetMyr) / isostasy.seafloorOscillationMyrPerRadian)
+            // Not gated by age: on young floor the old branch stands a kilometre or more below the
+            // root, its sine adding depth there, so the shallowest of the three is the root until
+            // the two cross at 73 Myr.
+            val settled = isostasy.seafloorAbyssalAsymptoteMetres
+            return -minOf(root, old, settled)
         }
 
         /**
@@ -121,12 +122,23 @@ internal object Isostasy {
          * The heat in sea floor of [ageMyr], as the air-equivalent metres of buoyancy it is worth.
          *
          * Solved rather than declared: it is whatever makes an oceanic column of that age float at
-         * [seafloorDepthMetres]. At the ridge it comes to 2,823 m and on the oldest floor to 266 m,
-         * which is the same statement as the curve it was read out of.
+         * [seafloorDepthMetres], which is the same statement as the curve it was read out of.
          */
         fun oceanicThermalBuoyancyMetres(ageMyr: Float): Float =
             (seafloorDepthMetres(ageMyr) * (mantleDensity - waterDensity) - datum -
                 oceanicBuoyantMass) / mantleDensity
+
+        /**
+         * How far the pelagic sediment on ocean floor [ageMyr] million years old at
+         * [latitudeDegrees] lifts the sea floor above its basement, in metres: Straume and others'
+         * thickness ([MarineSediment.pelagicThicknessMetres]) compacted as the abyss's sediment
+         * compacts and floated on the mantle. Added to the oceanic part of a column, since
+         * [seafloorDepthMetres] is the basement's depth and the water stands over the sediment.
+         */
+        fun pelagicSedimentRiseMetres(ageMyr: Float, latitudeDegrees: Double): Float =
+            MarineSediment.surfaceRiseMetres(
+                MarineSediment.pelagicThicknessMetres(ageMyr, latitudeDegrees), MarineSediment.Domain.ABYSS, isostasy
+            ).toFloat()
 
         /**
          * The heat still in continental lithosphere stretched [riftAgeMyr] million years ago, as the
@@ -140,19 +152,18 @@ internal object Isostasy {
          * time constant and `E0 = 4 a rho_m alpha T1 / (pi^2 (rho_m - rho_w))`. The same plate
          * cooling under a ridge sinks the ocean floor from its ridge depth to its abyssal asymptote,
          * `rho_m alpha T1 a / (2 (rho_m - rho_w))`, so `E0` is `8 / pi^2` of Parsons and Sclater's
-         * 3,900 m and `tau` is their 62.8 Myr: the margin's heat is read off the same plate as the
-         * ocean's, and a margin that has cooled for good stands where the crust's thinning alone puts
-         * it, as [altitudeMetres]'s Airy column did before this term. Beta is the standard column's
+         * plate's 3,900 m and `tau` is its 62.8 Myr, as McKenzie took them
+         * ([IsostasyConfig.plateThermalTimeMyr]), and a margin that has cooled for good stands where
+         * the crust's thinning alone puts it, as [altitudeMetres]'s Airy column did before this term. Beta is the standard column's
          * thickness over the crust's, at least one. Zero where the crust was never stretched.
          */
         fun stretchedThermalBuoyancyMetres(thicknessKm: Float, riftAgeMyr: Float): Float {
             if (riftAgeMyr < 0f || thicknessKm <= 0f) return 0f
             val beta = (isostasy.continentalCrustThicknessKm / thicknessKm).coerceAtLeast(1f)
             if (beta <= 1f) return 0f
-            val plateSubsidenceMetres = isostasy.seafloorAbyssalAsymptoteMetres - isostasy.seafloorRidgeDepthMetres
-            val initialWaterLoadedMetres = MCKENZIE_THERMAL_SHARE_OF_PLATE * plateSubsidenceMetres
+            val initialWaterLoadedMetres = MCKENZIE_THERMAL_SHARE_OF_PLATE * isostasy.plateCoolingSubsidenceMetres
             val remaining = (beta / PI.toFloat()) * sin(PI.toFloat() / beta) *
-                exp(-riftAgeMyr / isostasy.seafloorFlatteningTimeMyr)
+                exp(-riftAgeMyr / isostasy.plateThermalTimeMyr)
             return initialWaterLoadedMetres * remaining * (mantleDensity - waterDensity) / mantleDensity
         }
 
@@ -188,12 +199,12 @@ internal object Isostasy {
 
         /**
          * The back-arc's cooling time constant, Myr: the ocean floor's plate time constant
-         * ([IsostasyConfig.seafloorFlatteningTimeMyr], Parsons and Sclater's 62.8 Myr for a plate
+         * ([IsostasyConfig.plateThermalTimeMyr], Parsons and Sclater's 62.8 Myr for a plate
          * of [OCEAN_PLATE_THICKNESS_KM]) times the square of [CRATON_LITHOSPHERE_THICKNESS_KM] over
          * it, the diffusion time of the thicker plate at the same diffusivity.
          */
         val backArcCoolingTimeMyr: Float =
-            isostasy.seafloorFlatteningTimeMyr * (CRATON_LITHOSPHERE_THICKNESS_KM / OCEAN_PLATE_THICKNESS_KM).let { it * it }
+            isostasy.plateThermalTimeMyr * (CRATON_LITHOSPHERE_THICKNESS_KM / OCEAN_PLATE_THICKNESS_KM).let { it * it }
 
         /**
          * The altitude a column floats at, for a cell that is [continentalShare] continental crust
@@ -236,10 +247,11 @@ internal object Isostasy {
          * reach if the heat ran all the way out of it.
          *
          * Reported rather than used, and it is the check on the whole scheme: -6,604 m, against
-         * Parsons and Sclater's cold asymptote of -6,400 measured on Earth's oldest floor. The two
-         * agree to within 3% (8% while the datum was Earth's mean land elevation, before H1), which
-         * is as close as two independent readings of the same physics come, and it is why the
-         * thermal buoyancy above is a measurement rather than a free parameter.
+         * the -6,400 Parsons and Sclater's plate sinks to as its heat runs out
+         * ([IsostasyConfig.plateCoolingSubsidenceMetres] below their 2,500 m ridge). The two agree
+         * to within 3% (8% while the datum was Earth's mean land elevation, before H1), which is as
+         * close as two independent readings of the same physics come, and it is why the thermal
+         * buoyancy above is a measurement rather than a free parameter.
          */
         val coldOceanicFloorMetres: Float
             get() = (datum + oceanicBuoyantMass) / (mantleDensity - waterDensity)

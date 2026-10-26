@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
  * What the reader has told the application to do by default, and where that is kept.
  *
  * The distinction that matters here, and the one the settings dialog is written around, is between
- * a **setting of a world** and a **setting of the application**. Ocean coverage, plate count and
+ * a **setting of a world** and a **setting of the application**. Ocean water, plate count and
  * seasonal tilt are settings of a world: they belong to the map on screen, they travel in the save
  * file, and they live in the panel. Nothing in this file is one of those. These are preferences —
  * which chrome the window wears, whether to reach for the graphics card without being asked —

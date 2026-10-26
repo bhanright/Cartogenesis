@@ -616,6 +616,7 @@ object PlateStage {
         val beltMetres = FloatArray(cellsAcross * cellsDown)
         parallelChunks(0, cellsDown) { startRow, endRow ->
             for (row in startRow until endRow) {
+                val latitudeDegrees = ClimateStage.latitudeOf(row, cellsDown).toDouble()
                 for (column in 0 until cellsAcross) {
                     val cell = row * cellsAcross + column
                     val share = continentalShare.data[cell]
@@ -630,7 +631,7 @@ object PlateStage {
                             columns.altitudeMetres(
                                 share, seafloorAgeMyr[cell], thickeningKm,
                                 maxOf(columns.stretchedThermalBuoyancyMetres(crust.thicknessKm[cell], crust.riftAgeMyr[cell]), backArcHeat[cell])
-                            )
+                            ) + (1f - share) * columns.pelagicSedimentRiseMetres(seafloorAgeMyr[cell], latitudeDegrees)
                         } else {
                             0f
                         }

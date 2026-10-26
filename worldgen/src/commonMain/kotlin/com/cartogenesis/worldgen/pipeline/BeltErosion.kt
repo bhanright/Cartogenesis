@@ -196,7 +196,7 @@ internal object BeltErosion {
         frontier.sort()
         val swept = (belt.toList() + frontier).toIntArray()
 
-        val rates = HydraulicErosion.Rates(config)
+        val rates = HydraulicErosion.Rates(config, provisionalSeaLevel)
         val steps = GroundSteps(config.cellHeightInCellWidths)
         val pondDepthField = HydraulicErosion.POND_DEPTH_METRES / metersPerFieldUnit
         val sweepsPerRound = (ErosionStage.sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)

@@ -179,8 +179,8 @@ class UnitsTest : BorrowsSharedWorlds() {
         val taller = stock.copy(
             scale = stock.scale.copy(highestLandMetres = stock.scale.highestLandMetres * 2f)
         )
-        val here = HydraulicErosion.Rates(stock).relativeIncisionCoefficient.toDouble()
-        val there = HydraulicErosion.Rates(taller).relativeIncisionCoefficient.toDouble()
+        val here = HydraulicErosion.Rates(stock, EARTH_OCEAN_SHARE).relativeIncisionCoefficient.toDouble()
+        val there = HydraulicErosion.Rates(taller, EARTH_OCEAN_SHARE).relativeIncisionCoefficient.toDouble()
         println("UNITS control relativeIncisionCoefficient %.6g, %.6g at twice the ceiling".format(here, there))
         assertEquals(
             "the stream-power coefficient moved when only the land's ceiling did, so it is reading" +
@@ -264,7 +264,7 @@ class UnitsTest : BorrowsSharedWorlds() {
     }
 
     private fun landReliefConstants(config: WorldGenConfig): Map<String, Float> {
-        val rates = HydraulicErosion.Rates(config)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
         val carving = GlaciationStage.Carving(config)
         val scale = config.scale
         return linkedMapOf(
@@ -293,7 +293,7 @@ class UnitsTest : BorrowsSharedWorlds() {
     }
 
     private fun fieldConstants(config: WorldGenConfig): Map<String, Float> {
-        val rates = HydraulicErosion.Rates(config)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
         return linkedMapOf(
             "sea.lowstand" to config.scale.fieldShareOfMetres(config.sea.lowstandMetres),
             "erosion.shelfBreak" to rates.shelfBreak,
@@ -302,7 +302,7 @@ class UnitsTest : BorrowsSharedWorlds() {
     }
 
     private fun reaches(config: WorldGenConfig): Map<String, Float> {
-        val rates = HydraulicErosion.Rates(config)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
         val carving = GlaciationStage.Carving(config)
         return linkedMapOf(
             "erosion.deltaReach" to rates.deltaReachCells.toFloat(),

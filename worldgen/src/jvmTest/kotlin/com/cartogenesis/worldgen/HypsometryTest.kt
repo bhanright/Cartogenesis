@@ -94,7 +94,7 @@ class HypsometryTest : BorrowsSharedWorlds() {
             WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS).let {
                 it.copy(
                     tectonics = it.tectonics.copy(
-                        continentalCrustSubmergedShare = SUBMERGED_SHARE_BEFORE_H1,
+                        continentalCrustShareOfSurface = (1.0 - EARTH_OCEAN_SHARE.toDouble()) / (1.0 - SUBMERGED_SHARE_BEFORE_H1.toDouble()),
                         basinFill = false
                     ),
                     isostasy = it.isostasy.copy(continentalFreeboardMetres = FREEBOARD_BEFORE_H1_METRES)

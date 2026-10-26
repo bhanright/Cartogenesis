@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.pipeline.BeltReplay
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
 import java.util.Locale
 import kotlin.math.abs
@@ -90,7 +91,7 @@ class BeltReplayTest {
         val tectonics = ErosionTectonics.of(plates)
         return BeltErosion.replay(
             config, plates.height.data.copyOf(), tectonics.window!!, plates.upliftRateMmPerYear.data, FloatArray(cells) { RAIN_MM },
-            FloatArray(cells), plates.rockErodibility.data, config.seaLevel, shieldCut = false
+            FloatArray(cells), plates.rockErodibility.data, SeaLevelStage.oceanShareHolding(plates.height, config), shieldCut = false
         )
     }
 

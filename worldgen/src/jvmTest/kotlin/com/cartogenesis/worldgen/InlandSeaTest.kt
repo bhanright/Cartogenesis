@@ -140,7 +140,7 @@ class InlandSeaTest {
     private fun worlds(): List<Pair<String, WorldGenConfig>> {
         val rows = SharedWorlds.DETAIL_ROWS
         val site = WorldGenConfig(seed = SITE_SEED, width = 512, height = 512).atResolution(2 * rows, rows).let { base ->
-            base.copy(seaLevel = SITE_SEA_LEVEL, tectonics = base.tectonics.withPlateCount(SITE_PLATES, base.scale), nations = base.nations.copy(nationCount = SITE_NATIONS))
+            SiteSea.of(base.copy(tectonics = base.tectonics.withPlateCount(SITE_PLATES, base.scale), nations = base.nations.copy(nationCount = SITE_NATIONS)))
         }
         return (SharedWorlds.STANDARD_SEEDS + ASSEMBLED_SEEDS).map { "seed $it" to WorldGenConfig.forRows(it, rows) } + ("site world" to site)
     }
@@ -179,7 +179,6 @@ class InlandSeaTest {
         val ASSEMBLED_SEEDS = listOf(8L, 22L)
 
         const val SITE_SEED = 718106L
-        const val SITE_SEA_LEVEL = 0.62f
         const val SITE_PLATES = 14
         const val SITE_NATIONS = 12
     }

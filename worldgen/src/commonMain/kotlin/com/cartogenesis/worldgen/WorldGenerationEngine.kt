@@ -89,8 +89,8 @@ object WorldGenerationEngine {
      * config section the stage *reads* is unchanged.
      *
      * That second half is the easy one to get wrong, and three stages had it wrong: erosion reads
-     * `seaLevel`, ocean reads `climate`, and rivers read `lakes`, while each was guarded on its
-     * own section alone. If you add a stage, or make an existing one read a new section, add it
+     * the water's setting, ocean reads `climate`, and rivers read `lakes`, while each was guarded
+     * on its own section alone. If you add a stage, or make an existing one read a new section, add it
      * here too - `IncrementalReuseTest` compares reuse against a fresh generation for a change to
      * every section in turn and will catch you.
      *
@@ -183,11 +183,9 @@ object WorldGenerationEngine {
                 it.terrain === terrain &&
                     it.config.tectonics == config.tectonics &&
                     // Isostasy is what turns a crust into an altitude, so this stage's output is
-                    // in its units; and since S2 the ocean-coverage slider chooses how much of the
-                    // world is drawn as continental crust, which is a tectonics question decided
-                    // two stages before the sea level stage runs.
+                    // in its units. How much of the world is continental crust is a tectonics
+                    // setting since TH1-3, and the water is not read here at all.
                     it.config.isostasy == config.isostasy &&
-                    it.config.seaLevel == config.seaLevel &&
                     // Every altitude the stage writes is read off the world's own ruler.
                     it.config.scale == config.scale
             }
@@ -217,7 +215,7 @@ object WorldGenerationEngine {
                     // Hydraulic erosion routes water against a provisional shoreline, so where the
                     // sea sits changes what gets carved. Guarding on `erosion` alone reused a
                     // stale height field whenever sea level moved.
-                    it.config.seaLevel == config.seaLevel &&
+                    it.config.oceanWaterInEarthOceans == config.oceanWaterInEarthOceans &&
                     // And the shoreline the rounds grade to is not today's, it is the stand the
                     // sea was at while they were cutting. That one field of the sea section is
                     // named rather than the whole of it on purpose — the shelf remap and the
@@ -252,7 +250,7 @@ object WorldGenerationEngine {
         val sea = reusable
             ?.takeIf {
                 it.erosion === erosion &&
-                    it.config.seaLevel == config.seaLevel &&
+                    it.config.oceanWaterInEarthOceans == config.oceanWaterInEarthOceans &&
                     // The post-cut outlet pass and the ice both route water; see the
                     // erosion guard above.
                     it.config.facetRouting == config.facetRouting &&

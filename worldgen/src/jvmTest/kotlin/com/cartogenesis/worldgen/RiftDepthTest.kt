@@ -1,10 +1,12 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.TectonicsConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
 import com.cartogenesis.worldgen.pipeline.PlateStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
 import kotlin.test.Test
 
@@ -53,7 +55,7 @@ class RiftDepthTest {
     private val seeds = listOf(7L, 42L, 1234L, 718106L, 59758L)
 
     private fun config(seed: Long, size: Int = 512): WorldGenConfig {
-        val base = WorldGenConfig.forRows(seed, 512).copy(seaLevel = 0.62f)
+        val base = WorldGenConfig.forRows(seed, 512).let { SiteSea.of(it) }
         val authored = base.copy(
             tectonics = base.tectonics.withPlateCount(14, base.scale),
             nations = base.nations.copy(nationCount = 12)
@@ -160,7 +162,7 @@ class RiftDepthTest {
         // The land's relief on this field: the sea-level percentile to the highest ground.
         val sorted = height.copyOf()
         sorted.sort()
-        val cut = sorted[(sorted.size * config.seaLevel).toInt().coerceIn(0, sorted.size - 1)]
+        val cut = sorted[(sorted.size * SeaLevelStage.oceanShareHolding(FloatField(config.width, config.height, height), config)).toInt().coerceIn(0, sorted.size - 1)]
         val relief = (sorted.last() - cut).coerceAtLeast(1e-6f)
 
         val widths = PlateStage.BeltCellWidths.of(config)

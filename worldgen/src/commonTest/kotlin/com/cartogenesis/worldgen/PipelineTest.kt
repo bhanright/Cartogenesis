@@ -4,6 +4,7 @@ import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.ClimateStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -64,16 +65,26 @@ class PipelineTest {
         )
     }
 
+    /**
+     * The water's setting moves the coast the right way, and the ocean the finished world draws
+     * holds the water the setting asks for.
+     *
+     * Holds, and not exactly: the cut holds it to the last float, and the passes after it only ever
+     * turn a drowned valley or a graded shore into land, or let the ice carve a trough, which moves
+     * the water the ocean draws by [OCEAN_VOLUME_TOLERANCE] at most.
+     */
     @Test
-    fun `sea level slider controls the land fraction`() = runTest(timeout = 10.minutes) {
-        val low = WorldGenerationEngine.generate(config().copy(seaLevel = 0.3f))
-        val high = WorldGenerationEngine.generate(config().copy(seaLevel = 0.8f))
+    fun `the water's setting moves the coast, and the ocean holds that water`() = runTest(timeout = 10.minutes) {
+        val dry = WorldGenerationEngine.generate(config().copy(oceanWaterInEarthOceans = 0.5f))
+        val wet = WorldGenerationEngine.generate(config().copy(oceanWaterInEarthOceans = 1.5f))
         assertTrue(
-            low.landFraction() > high.landFraction(),
-            "higher sea level must leave less land (${low.landFraction()} vs ${high.landFraction()})"
+            dry.landFraction() > wet.landFraction(),
+            "more water must leave less land (${dry.landFraction()} vs ${wet.landFraction()})"
         )
-        assertEquals(0.7f, low.landFraction(), 0.02f)
-        assertEquals(0.2f, high.landFraction(), 0.02f)
+        for (world in listOf(dry, wet)) {
+            val held = SeaLevelStage.oceanVolumeKm3(world.sea, world.config) / world.config.oceanWaterKm3
+            assertEquals(1.0, held, OCEAN_VOLUME_TOLERANCE, "the ocean holds $held of the water asked for")
+        }
     }
 
     /**
@@ -432,20 +443,25 @@ class PipelineTest {
     }
 
     @Test
-    fun `changing only sea level reuses the terrain and recomputes the plates and the sea`() = runTest(timeout = 10.minutes) {
+    fun `changing only the water reuses the terrain and the plates and recomputes the erosion and the sea`() = runTest(timeout = 10.minutes) {
         val base = WorldGenerationEngine.generate(config())
-        val adjusted = WorldGenerationEngine.generate(config().copy(seaLevel = 0.5f), previous = base)
+        val adjusted = WorldGenerationEngine.generate(config().copy(oceanWaterInEarthOceans = 0.8f), previous = base)
         assertTrue(base.terrain === adjusted.terrain, "terrain should be reused")
-        // The plates are *not* reused any more, and that is the contract rather than a slip. Since
-        // S2 the ocean-coverage slider chooses how much of the world the plate stage draws as
-        // continental crust — that is what makes the coverage a fact about the crust rather than
-        // about where a histogram was cut — so moving it moves the tectonics. The terrain above is
-        // still reused, which is the half of this promise that survives: the noise the world is
-        // built on does not know where the water is.
+        // The plates are reused again since TH1-3: the crust's share is the planet's own setting
+        // and the water no longer decides it, so moving the water moves the rounds' provisional sea
+        // and the sea's stand, not the tectonics.
         assertTrue(
-            base.plates !== adjusted.plates,
-            "the plates were reused, so the ocean-coverage slider is not reaching the crust"
+            base.plates === adjusted.plates,
+            "the plates were recomputed, so the water's setting is still reaching the crust"
         )
+        assertTrue(base.erosion !== adjusted.erosion, "the rounds must grade to the new water's sea")
         assertTrue(base.sea !== adjusted.sea, "sea level must be recomputed")
     }
 }
+
+/**
+ * How far the water the finished ocean holds may stand from the water asked for, as a share of it:
+ * the passes after the cut turn drowned valleys and graded shores into land and the ice carves
+ * troughs, each a few cells' worth. Measured in TH1-3 (docs/DESIGN_LEDGER.md, TH1-3).
+ */
+private const val OCEAN_VOLUME_TOLERANCE = 0.02

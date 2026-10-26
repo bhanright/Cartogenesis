@@ -359,12 +359,13 @@ internal object TectonicHistory {
             return (low.toDouble() / slabNoiseRanks.size).toFloat()
         }
 
-        /** The share of the sphere that is continental crust for the sea to cover what the settings ask. */
-        private fun targetContinentalShare(): Double {
-            val landShare = (1.0 - config.seaLevel).coerceIn(0.0, 1.0)
-            val dryShare = (1.0 - tectonics.continentalCrustSubmergedShare).coerceIn(0.05, 1.0)
-            return (landShare / dryShare).coerceIn(0.02, 0.9)
-        }
+        /**
+         * The share of the sphere the history begins with as continental crust: the planet's own
+         * figure ([com.cartogenesis.worldgen.model.TectonicsConfig.continentalCrustShareOfSurface]), not the water's, held inside the
+         * span the assembly can lay out and still leave an ocean to open.
+         */
+        private fun targetContinentalShare(): Double =
+            tectonics.continentalCrustShareOfSurface.coerceIn(MIN_CONTINENTAL_SHARE, MAX_CONTINENTAL_SHARE)
 
         /**
          * The supercontinent, assembled from blocks: continents gathered from the cycle before, each
@@ -2996,7 +2997,7 @@ internal object TectonicHistory {
                     // not drawn along it to slice a ribbon off the continent it bounds.
                     (kind == OrogenyKind.RIFT.ordinal || kind == OrogenyKind.BACK_ARC_EXTENSION.ordinal) &&
                         !samples.riftMyrAgo[sample].isNaN() -> {
-                        val cooled = 1.0 - exp(-(samples.riftMyrAgo[sample] - stepAgoEnd).coerceAtLeast(0.0) / isostasy.seafloorFlatteningTimeMyr)
+                        val cooled = 1.0 - exp(-(samples.riftMyrAgo[sample] - stepAgoEnd).coerceAtLeast(0.0) / isostasy.plateThermalTimeMyr)
                         WEAK_ZONE_HARDNESS + (1.0 - WEAK_ZONE_HARDNESS) * cooled
                     }
                     else -> WEAK_ZONE_HARDNESS
@@ -3577,6 +3578,14 @@ internal object TectonicHistory {
     /** The strike tensor's six components, and the length it is smoothed over: a belt's width, three of its e-folds. */
     private const val STRIKE_COMPONENTS = 6
     private const val STRIKE_SMOOTHING_KM = 3.0 * BELT_EFOLD_KM
+
+    /**
+     * The span of crust shares the history lays out, as shares of the sphere: the bounds the sea-share
+     * reading held it to before TH1-3. Below a fiftieth there is not a block's worth of crust to
+     * assemble, and above nine tenths no ocean is left to open.
+     */
+    private const val MIN_CONTINENTAL_SHARE = 0.02
+    private const val MAX_CONTINENTAL_SHARE = 0.9
 
     /** What share of the continental crust starts as microcontinents in the ocean, and how many on an Earth. */
     private const val MICROCONTINENT_SHARE_OF_CRUST = 0.03

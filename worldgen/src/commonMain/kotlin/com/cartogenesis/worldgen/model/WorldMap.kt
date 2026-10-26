@@ -76,8 +76,8 @@ data class WorldMap(
 
     /**
      * Land as a share of the planet's surface, water included — not as a share of anything else:
-     * by area on the sphere, each cell weighing the cosine of its row's latitude, as the ocean
-     * coverage it answers to is ([WorldGenConfig.seaLevel]).
+     * by area on the sphere, each cell weighing the cosine of its row's latitude, as the ocean's
+     * share is reckoned ([com.cartogenesis.worldgen.pipeline.SeaLevelStage.oceanShareOfSurface]).
      */
     fun landFraction(): Float {
         var land = 0.0

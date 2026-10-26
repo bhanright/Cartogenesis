@@ -58,7 +58,7 @@ class DeltaOutlineTest {
      * against the cell.
      */
     private fun config(seed: Long, size: Int = 512): WorldGenConfig {
-        val base = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS).copy(seaLevel = 0.62f)
+        val base = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS).let { SiteSea.of(it) }
         val authored = base.copy(
             tectonics = base.tectonics.withPlateCount(14, base.scale),
             nations = base.nations.copy(nationCount = 12)
@@ -70,15 +70,16 @@ class DeltaOutlineTest {
         val seed = config.seed
         val w = config.width
         val h = config.height
-        val reach = HydraulicErosion.Rates(config).deltaReachCells
+        val reach = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE).deltaReachCells
         val log = DepositionLog(w * h)
         val height: FloatField
         val isLand: BooleanArray
 
         init {
             val plates = PlateStage.generate(config, TerrainStage.generate(config))
-            height = erodeBlockingLoggingDeposition(config, plates.height, ErosionTectonics.of(plates), log).height
-            isLand = SeaLevelStage.percentileCut(height, config.seaLevel, config.scale).isLand
+            val eroded = erodeBlockingLoggingDeposition(config, plates.height, ErosionTectonics.of(plates), log)
+            height = eroded.height
+            isLand = SeaLevelStage.percentileCut(height, eroded.provisionalOceanShare, config.scale).isLand
         }
 
         fun mask(mechanism: Byte) = BooleanArray(w * h) { log.mechanism[it] == mechanism }

@@ -200,7 +200,7 @@ internal object HydraulicErosion {
      * range: each is a length in kilometres, a depth in metres or a rate in years, and what the
      * grid does to it is arithmetic.
      */
-    internal class Rates(config: WorldGenConfig) {
+    internal class Rates(config: WorldGenConfig, oceanShareOfSurface: Float) {
 
         private val scale = config.scale
         private val erosion = config.erosion
@@ -219,11 +219,12 @@ internal object HydraulicErosion {
          * `K * years * sqrt(landArea) / worldWidth * highestLandMetres / reliefSpanMetres`.
          * Everything but the share and the rise is constant over a generation, and this is it.
          *
-         * The land's area is the configured share of the world rather than the round's own count
-         * of land cells. Sea level is a percentile, so that share *is* the land's area by
-         * construction; taking the count instead would make the coefficient wobble a percent from
-         * round to round as the lowstand moved the shoreline, which is a property of the sea's
-         * history and not of the rock.
+         * The land's area is the share of the world the provisional sea leaves dry
+         * ([oceanShareOfSurface], the planet's water held on the ground the rounds start from)
+         * rather than the round's own count of land cells: the rounds hold that share, so it *is*
+         * the land's area by construction, and taking the count instead would make the coefficient
+         * wobble a percent from round to round as the lowstand moved the shoreline, which is a
+         * property of the sea's history and not of the rock.
          *
          * The ratio of the two rulers was taken to cancel from S2's second pass until Fix 3, and
          * the round was labelled 2.67 times shorter to keep the cut; see
@@ -231,7 +232,7 @@ internal object HydraulicErosion {
          * the ratio back in the coefficient, which is the same float it was.
          */
         val incisionCoefficient: Float = run {
-            val landAreaKm2 = (1.0 - config.seaLevel.toDouble().coerceIn(0.0, 1.0)) * scale.worldAreaKm2
+            val landAreaKm2 = (1.0 - oceanShareOfSurface.toDouble().coerceIn(0.0, 1.0)) * scale.worldAreaKm2
             val perYear = erosion.bedrockErodibilityPerYear.toDouble() * scale.yearsPerHydraulicRound
             val geometry = sqrt(landAreaKm2) / scale.worldWidthKm
             val landRulerOverFieldRuler = scale.highestLandMetres.toDouble() / scale.reliefSpanMetres.toDouble()
@@ -569,9 +570,10 @@ internal object HydraulicErosion {
     }
 
     /**
-     * @param provisionalSeaLevel the fraction of the world that will end up under water. Erosion
-     *   runs before the sea level is chosen, but water needs somewhere to go, so it works to the
-     *   level the sea *will* take.
+     * @param provisionalSeaLevel the share of the planet's surface the provisional sea covers, by
+     *   area. Erosion runs before the sea level is chosen, but water needs somewhere to go, so it
+     *   works to the share the planet's water covers on the ground it starts from
+     *   ([SeaLevelStage.oceanShareHolding]).
      * @param onRound handed the mass budget for each round as it closes. Diagnostics only; nothing
      *   here reads it back, so it cannot affect the world.
      * @param log filled in with which mechanism laid sediment on which cell, if a caller wants to
@@ -623,13 +625,15 @@ internal object HydraulicErosion {
         moistureAccelerator: MoistureAccelerator? = null,
         /** Handed what the belts' replay did ([BeltErosion]), for the guards and the probes. Diagnostics only. */
         onReplay: ((BeltReplay) -> Unit)? = null,
+        /** Written with where the rounds' sediment left the land: into the sea and into lakes; see [SedimentDelivery]. */
+        delivery: SedimentDelivery? = null,
         relax: suspend (FloatField) -> FloatField
     ): FloatField {
         val erosion = config.erosion
         val upliftRateMmPerYear = tectonics?.upliftRateMmPerYear
         val rockErodibility = tectonics?.rockErodibility?.data
         if (erosion.hydraulicRounds <= 0 || erosion.bedrockErodibilityPerYear <= 0f) return height
-        val rates = Rates(config)
+        val rates = Rates(config, provisionalSeaLevel)
 
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -727,6 +731,12 @@ internal object HydraulicErosion {
             else FloatArray(0)
         val loadDensity = config.isostasy.continentalCrustDensity
         val gravity = config.isostasy.gravity
+        // What the rivers have carried off the land and into the sea, in the height field's units
+        // on the cell where each reached it: the plate carries it there. Left out, the land's
+        // unloading had no load anywhere to balance it, and a filter that keeps the world's mean
+        // altitude sank the whole ocean floor by the continents' rebound, 230 to 330 m over the
+        // history's worlds (docs/DESIGN_LEDGER.md, TH1-3).
+        val offshoreLoad = if (flexure != null) FloatArray(cellsAcross * cellsDown) else FloatArray(0)
 
         val carryingSediment = erosion.deposition
         val reachCells = rates.deltaReachCells.coerceAtLeast(0)
@@ -870,7 +880,8 @@ internal object HydraulicErosion {
                         (surface[cell] - reference[cell]) * metresPerFieldUnit +
                             deflectionMetres[cell] -
                             (if (uplifted.isEmpty()) 0f else uplifted[cell]) +
-                            (if (sediment.isEmpty()) 0f else sediment[cell] * metresPerFieldUnit)
+                            (if (sediment.isEmpty()) 0f else sediment[cell] * metresPerFieldUnit) +
+                            offshoreLoad[cell] * metresPerFieldUnit
                     loadPascals[cell] = columnChangeMetres * loadDensity * gravity
                 }
                 flexure.deflectionMetres(loadPascals, loadPascals)
@@ -1271,6 +1282,8 @@ internal object HydraulicErosion {
                         }
                         deposited += laid
                         lost += carried - laid
+                        if (offshoreLoad.isNotEmpty()) offshoreLoad[receiver] += (carried - laid).toFloat()
+                        delivery?.intoTheSea(receiver, (carried - laid) * metresPerFieldUnit)
                     }
 
                     !ponded && ground[receiver] - relative[receiver] > rates.pondDepth -> {
@@ -1351,6 +1364,7 @@ internal object HydraulicErosion {
                         }
                         deposited += laid
                         load[receiver] += carried - laid
+                        delivery?.intoALake(receiver, laid * metresPerFieldUnit)
                     }
 
                     else -> load[receiver] += carried

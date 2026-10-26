@@ -29,8 +29,8 @@ import kotlin.test.assertTrue
  */
 class DepositionTest : BorrowsSharedWorlds() {
 
-    /** The sea-level percentile every world here is generated at, and measured at. */
-    private val seaLevel = WorldGenConfig().seaLevel
+    /** The sea's share a world's rounds held, which its land is measured at. */
+    private fun seaShareOf(world: WorldMap): Float = world.erosion.provisionalOceanShare
 
     /**
      * There is no pinned land count here any more. Until C5 the world with deposition off was
@@ -338,12 +338,12 @@ class DepositionTest : BorrowsSharedWorlds() {
      * much of it there is.
      */
     private fun gainedLand(world: WorldMap, before: WorldMap): BooleanArray {
-        val now = exactLandMask(world.erosion.height.data)
-        val then = exactLandMask(before.erosion.height.data)
+        val now = exactLandMask(world.erosion.height.data, seaShareOf(world))
+        val then = exactLandMask(before.erosion.height.data, seaShareOf(world))
         return BooleanArray(now.size) { now[it] && !then[it] }
     }
 
-    private fun exactLandMask(height: FloatArray): BooleanArray {
+    private fun exactLandMask(height: FloatArray, seaLevel: Float): BooleanArray {
         val sorted = height.copyOf()
         sorted.sort()
         val threshold = sorted[(sorted.size * seaLevel).toInt().coerceIn(0, sorted.size - 1)]

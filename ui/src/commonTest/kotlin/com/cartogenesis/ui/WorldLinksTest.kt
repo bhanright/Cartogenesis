@@ -42,7 +42,7 @@ class WorldLinksTest {
     /** Every keyed knob away from its default, the style and the view too, at 2048. */
     private fun everythingChanged(): Pair<WorldGenConfig, RenderOptions> {
         var config = Knobs.atResolution(WorldGenConfig(seed = 718106L), 2048)
-        config = Knobs.oceanCoverage.set(config, 0.4137f)
+        config = Knobs.oceanWater.set(config, 0.4137f)
         config = Knobs.plates.set(config, 23)
         config = Knobs.erosionStrength.set(config, 1.337e-6f)
         config = Knobs.seasonalTiltDegrees.set(config, 3.25f)
@@ -153,12 +153,12 @@ class WorldLinksTest {
         assertTrue(opened.generates)
 
         // A switch is 1 or 0, a size is one the panel offers, a view is one the map has.
-        val more = read("${base}?seed=3#$format&ice=yes&size=1000&view=satellite&ocean=0.5")
+        val more = read("${base}?seed=3#$format&ice=yes&size=1000&view=satellite&water=0.5")
         val moreNotice = assertNotNull(more.notice)
         listOf("ice=yes", "size=1000", "view=satellite").forEach {
             assertTrue(it in moreNotice, "the line does not name $it: $moreNotice")
         }
-        assertEquals(0.5f, Knobs.oceanCoverage.read(more.config))
+        assertEquals(0.5f, Knobs.oceanWater.read(more.config))
     }
 
     @Test

@@ -72,9 +72,9 @@ class StraightRunRenderTest {
         )
 
     private fun siteWorld(side: Int, byFacet: Boolean): WorldMap {
-        val base = WorldGenConfig(
-            seed = SiteImagery.SEED, width = 512, height = 512, seaLevel = SiteImagery.SEA_LEVEL
-        )
+        val base = SiteImagery.withTheSea(WorldGenConfig(
+            seed = SiteImagery.SEED, width = 512, height = 512
+        ))
         return WorldGenerationEngine.generateBlocking(
             base.copy(
                 tectonics = base.tectonics.withPlateCount(SiteImagery.PLATES, base.scale),
@@ -169,9 +169,9 @@ class StraightRunRenderTest {
 
     private fun worldWithSill(seed: Long, side: Int, cutTheSill: Boolean): WorldMap {
         val base = if (seed == SiteImagery.SEED) {
-            WorldGenConfig(
-                seed = seed, width = 512, height = 512, seaLevel = SiteImagery.SEA_LEVEL
-            ).let {
+            SiteImagery.withTheSea(WorldGenConfig(
+                seed = seed, width = 512, height = 512
+            )).let {
                 it.copy(
                     tectonics = it.tectonics.withPlateCount(SiteImagery.PLATES, it.scale),
                     nations = it.nations.copy(nationCount = SiteImagery.REALMS)

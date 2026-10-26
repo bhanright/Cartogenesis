@@ -1205,6 +1205,7 @@ private fun Application(
         SettingsPanel(
             config = config,
             options = options,
+            world = world,
             busy = busy,
             platform = platform,
             sections = sections,
@@ -1933,7 +1934,7 @@ private fun PanelHeader(
     // `RenderOptions` — which `PanelKnobsTest` holds to, so the options handed in here are never
     // read and the writer is never called.
     headerKnobs.forEach { knob ->
-        KnobControl(knob, config, RenderOptions(), busy, platform, onConfig) {}
+        KnobControl(knob, config, RenderOptions(), busy, platform, onConfig, onOptions = {})
     }
 
     // Export, which would otherwise want a 200 dp column of its own on the far side of the map.
@@ -1979,6 +1980,8 @@ private fun PanelHeader(
 private fun SettingsPanel(
     config: WorldGenConfig,
     options: RenderOptions,
+    /** The world on screen, whose outcomes the dials report under themselves; null before one is made. */
+    world: WorldMap?,
     busy: Boolean,
     platform: Platform,
     sections: SectionState,
@@ -1992,7 +1995,7 @@ private fun SettingsPanel(
             onToggle = { sections.toggle(section) }
         ) {
             Arrangements.knobsIn(section, platform).forEach { knob ->
-                KnobControl(knob, config, options, busy, platform, onConfig, onOptions)
+                KnobControl(knob, config, options, busy, platform, onConfig, onOptions, world)
             }
         }
     }
@@ -2053,7 +2056,8 @@ private fun KnobControl(
     busy: Boolean,
     platform: Platform,
     onConfig: (WorldGenConfig) -> Unit,
-    onOptions: (RenderOptions) -> Unit
+    onOptions: (RenderOptions) -> Unit,
+    world: WorldMap? = null
 ) {
     when (knob) {
         is Dial -> {
@@ -2065,6 +2069,14 @@ private fun KnobControl(
                     valueRange = knob.range,
                     enabled = !busy
                 )
+                val outcome = world?.let { knob.outcome?.invoke(it) }
+                if (outcome != null) {
+                    Text(
+                        outcome,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

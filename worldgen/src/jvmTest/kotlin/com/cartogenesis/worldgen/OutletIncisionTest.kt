@@ -282,7 +282,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
     @Test
     fun `the notch lowers the lip of a basin whose margin shelves`() {
         val config = WorldGenConfig(seed = 7L, width = SHELF_GRID, height = SHELF_GRID)
-        val rates = HydraulicErosion.Rates(config)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
         val metresPerUnit = config.scale.highestLandMetres
         val isLand = BooleanArray(SHELF_GRID * SHELF_GRID) { it % SHELF_GRID >= SHELF_SEA_COLUMNS }
         val landCells = isLand.count { it }.toFloat()

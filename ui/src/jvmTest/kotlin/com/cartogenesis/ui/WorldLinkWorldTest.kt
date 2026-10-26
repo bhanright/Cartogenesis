@@ -74,7 +74,7 @@ class WorldLinkWorldTest {
     /** Several knobs away from their defaults, so the link has something to carry. */
     private fun changed(start: WorldGenConfig): WorldGenConfig {
         var config = start
-        config = Knobs.oceanCoverage.set(config, 0.48f)
+        config = Knobs.oceanWater.set(config, 0.48f)
         config = Knobs.plates.set(config, 9)
         config = Knobs.seasonalTiltDegrees.set(config, 21.5f)
         config = Knobs.rainShadow.set(config, 3.3f)

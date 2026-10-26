@@ -26,9 +26,13 @@ internal object CrustMeasures {
     /** Where the measures read a line: equatorward of this latitude, degrees. */
     const val MAX_LINE_LATITUDE = 60.0
 
-    /** The land the sea's percentile cut leaves on the plate stage's height: the land before erosion. */
+    /**
+     * The land Earth's sea share leaves on the plate stage's height: the land before erosion, drawn
+     * at [EARTH_OCEAN_SHARE] of the surface whatever water the world holds, so the configuration
+     * these measures read is the crust's layout and not where the water stands on it.
+     */
     fun landBeforeErosion(config: WorldGenConfig, plates: PlateResult): BooleanArray =
-        SeaLevelStage.percentileCut(plates.height, config.seaLevel, config.scale).isLand
+        SeaLevelStage.percentileCut(plates.height, EARTH_OCEAN_SHARE, config.scale).isLand
 
     fun latitudeDegrees(config: WorldGenConfig, row: Int): Double = 90.0 - (row + 0.5) * 180.0 / config.height
 

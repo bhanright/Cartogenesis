@@ -105,7 +105,7 @@ class IncrementalReuseTest {
             "climateFeed" to base.copy(erosion = base.erosion.copy(climateFeed = false)),
             "facetRouting" to base.copy(facetRouting = false),
             "flatPotential" to base.copy(flatPotential = false),
-            "seaLevel" to base.copy(seaLevel = base.seaLevel - 0.04f),
+            "oceanWaterInEarthOceans" to base.copy(oceanWaterInEarthOceans = base.oceanWaterInEarthOceans - 0.06f),
             "sea" to base.copy(sea = base.sea.copy(shelfDepthMetres = base.sea.shelfDepthMetres + 500f)),
             // H5: the lowstand is the one field of the sea section that reaches *back* into
             // erosion, since it is the base level the hydraulic rounds grade to. The sea stage's

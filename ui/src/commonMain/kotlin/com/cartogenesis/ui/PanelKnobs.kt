@@ -10,6 +10,8 @@ import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import kotlin.math.roundToInt
 
 /**
@@ -43,7 +45,7 @@ internal enum class PanelSection(val title: String) {
      * It holds the two things that are not settings of the world — which world (the seed and the
      * name) and how finely it is computed — and the one setting that is not about the world
      * either: where the work runs. The graphics-acceleration switch does not belong in [WORLD],
-     * under Ocean coverage, where it reads as something to do with the sea. It decides which
+     * under Ocean water, where it reads as something to do with the sea. It decides which
      * processor erodes the terrain, which is a fact about this machine, and it belongs with the
      * resolution it is the other half of.
      */
@@ -128,7 +130,13 @@ internal class Dial(
     val range: ClosedFloatingPointRange<Float>,
     val show: (Float) -> String,
     val read: (WorldGenConfig) -> Float,
-    private val write: (WorldGenConfig, Float) -> WorldGenConfig
+    private val write: (WorldGenConfig, Float) -> WorldGenConfig,
+    /**
+     * What the setting came to on the world on screen, drawn under the slider, or null for a dial
+     * whose value is its own outcome. A setting whose effect depends on the ground it acts on says
+     * what it did there, so the reader sees the result beside the cause.
+     */
+    val outcome: ((WorldMap) -> String)? = null
 ) : Knob() {
     fun set(config: WorldGenConfig, value: Float): WorldGenConfig =
         write(config, value.coerceIn(range.start, range.endInclusive))
@@ -262,21 +270,37 @@ internal object Knobs {
         return config.width == asked.width && config.height == asked.height
     }
 
-    val oceanCoverage = Dial(
+    /**
+     * How much water the planet has, in Earth's oceans, and what share of the world on screen it
+     * covers.
+     *
+     * The share is the outcome and not the setting: the same water stands lower on a world whose
+     * continents are gathered, its sea floor older and deeper, and floods more of one whose
+     * continents are scattered (`WorldGenConfig.oceanWaterInEarthOceans`). A quarter of Earth's water
+     * leaves the ocean on the deep floor alone; twice Earth's floods the continents' platforms.
+     */
+    val oceanWater = Dial(
         section = PanelSection.WORLD,
-        label = "Ocean coverage",
-        range = 0.05f..0.95f,
-        show = { "${(it * 100).roundToInt()}%" },
-        read = { it.seaLevel },
-        write = { config, coverage -> config.copy(seaLevel = coverage) }
+        label = "Ocean water",
+        range = 0.25f..2f,
+        show = { "${hundredths(it)} × Earth's" },
+        read = { it.oceanWaterInEarthOceans },
+        write = { config, water -> config.copy(oceanWaterInEarthOceans = water) },
+        outcome = { world -> "the ocean covers ${(SeaLevelStage.oceanShareOfSurface(world.sea) * 100).roundToInt()}% of this world" }
     )
+
+    /** [value] to two decimal places, `1.00`, without a platform's number formatting. */
+    private fun hundredths(value: Float): String {
+        val whole = (value * 100).roundToInt()
+        return "${whole / 100}.${(whole % 100).toString().padStart(2, '0')}"
+    }
 
     /**
      * Where erosion runs. In the header, directly under the working resolution, which is the other
      * half of the same question: how finely the world is computed, and by what.
      *
      * Not beside the export buttons, which would imply it is something about the picture, and not
-     * in World, where it would fall under Ocean coverage and read as if it applied to the sea. It
+     * in World, where it would fall under Ocean water and read as if it applied to the sea. It
      * is not a setting of the world at all — the world is the same world either way — it is a fact
      * about this machine, and on a large one it is most of the difference between a minute and a
      * quarter of an hour.
@@ -553,7 +577,7 @@ internal object Knobs {
     /** Every knob there is, panel and atlas alike, in the order they are drawn. */
     val all: List<Knob> = listOf(
         graphicsAcceleration,
-        oceanCoverage,
+        oceanWater,
         plates, erosionStrength,
         seasonalTiltDegrees, rainShadow, ice,
         rivers, lakes, dryBasins,

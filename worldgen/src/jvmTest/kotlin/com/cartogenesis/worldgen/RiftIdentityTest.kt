@@ -324,7 +324,7 @@ class RiftIdentityTest {
     private fun corridorShares(config: WorldGenConfig): Map<Int, Pair<Double, Double>> {
         val plates = PlateStage.generate(config, TerrainStage.generate(config))
         val report = PlateStage.presentRiftSegments(config)
-        val shoreline = SeaLevelStage.percentileCut(plates.height, config.seaLevel, config.scale).shorelineHeight
+        val shoreline = SeaLevelStage.levelCut(plates.height, config).shorelineHeight
         val cellsAcross = config.width
         val cellsDown = config.height
         val rift = BoundaryClass.CONTINENTAL_RIFT.ordinal

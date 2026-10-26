@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
  * composition. That is the point of declaring the panel as data: a knob that is dropped from the
  * panel disappears from this test's subject as well, so the coverage check below names the config
  * fields explicitly and asserts that some knob in the list writes each of them. Deleting the
- * "Ocean coverage" slider from the panel fails `every setting the old panel could reach is still
+ * "Ocean water" slider from the panel fails `every setting the old panel could reach is still
  * settable`; changing what it writes fails `each knob writes its own field and nothing else`.
  */
 class PanelKnobsTest {
@@ -62,7 +62,7 @@ class PanelKnobsTest {
             listOf("Graphics acceleration"),
             Knobs.inSection(PanelSection.HEADER).map { it.label }
         )
-        assertEquals(listOf("Ocean coverage"), Knobs.inSection(PanelSection.WORLD).map { it.label })
+        assertEquals(listOf("Ocean water"), Knobs.inSection(PanelSection.WORLD).map { it.label })
         // The header draws its knobs through the same renderer the sections use, and hands it no
         // usable `RenderOptions`, so nothing filed there may be a Mark.
         assertTrue(Knobs.inSection(PanelSection.HEADER).none { it is Mark || it is Gauge })
@@ -118,7 +118,7 @@ class PanelKnobsTest {
      * the field, for the failure message.
      */
     private val oldPanelCouldSet: List<Pair<String, WorldGenConfig>> = listOf(
-        "seaLevel" to base.copy(seaLevel = 0.4f),
+        "oceanWaterInEarthOceans" to base.copy(oceanWaterInEarthOceans = 0.4f),
         "tectonics.meanPlateAreaKm2" to
             base.copy(tectonics = base.tectonics.copy(meanPlateAreaKm2 = base.scale.sphereAreaKm2 / 21)),
         "nations.nationCount" to base.copy(nations = base.nations.copy(nationCount = 3)),
@@ -228,7 +228,7 @@ class PanelKnobsTest {
      */
     @Test
     fun `each knob writes its own field and nothing else`() {
-        assertEquals(base.copy(seaLevel = 0.31f), Knobs.oceanCoverage.set(base, 0.31f))
+        assertEquals(base.copy(oceanWaterInEarthOceans = 0.31f), Knobs.oceanWater.set(base, 0.31f))
         assertEquals(
             base.copy(erosion = base.erosion.copy(acceleration = Acceleration.GPU)),
             Knobs.graphicsAcceleration.set(base, true)

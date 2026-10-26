@@ -63,12 +63,30 @@ object SiteImagery {
      * The world the page's figures are cut from, chosen for its range, its coast and its climates:
      * a long ice-capped plateau range with lakes in its ice, a dry plateau on one side of it and
      * forested slopes on the other, a bay, and a cold south where the winds and the currents turn
-     * both ways. Its settings are the ones below: 62% ocean, fourteen plates, twelve realms asked
-     * for. (The generator settles on fourteen; the number in the panel is a target that coastlines
-     * and watersheds are allowed to overrule.)
+     * both ways. Its settings are the ones below: the sea and crust of [withTheSea], fourteen
+     * plates, twelve realms asked for. (The generator settles on fourteen; the number in the panel
+     * is a target that coastlines and watersheds are allowed to overrule.)
      */
     const val SEED = 42L
-    const val SEA_LEVEL = 0.62f
+
+    /**
+     * The page's water, in Earth's oceans, and its continental crust, as a share of the surface.
+     *
+     * The page asked for 62% ocean until TH1-3, and the history drew the crust from that share,
+     * 0.38 over the 0.71 of a crust that stands above the sea. The water is a volume since then and
+     * the crust the planet's own figure, so the page keeps the crust it drew and holds the water
+     * that stands at about 62% on it; whether it keeps that or Earth's water is the maintainer's
+     * choice, and the figures are not drawn again until it is made (docs/DESIGN_LEDGER.md, TH1-3).
+     */
+    const val OCEAN_WATER_IN_EARTH_OCEANS = 0.86f
+    val CRUST_SHARE_OF_SURFACE: Double = (1.0 - 0.62f.toDouble()) / (1.0 - 0.29f.toDouble())
+
+    /** [config] with the page's water and crust and nothing else changed. */
+    fun withTheSea(config: WorldGenConfig): WorldGenConfig =
+        config.copy(
+            oceanWaterInEarthOceans = OCEAN_WATER_IN_EARTH_OCEANS,
+            tectonics = config.tectonics.copy(continentalCrustShareOfSurface = CRUST_SHARE_OF_SURFACE)
+        )
     const val PLATES = 14
     const val REALMS = 12
 
@@ -654,7 +672,7 @@ object SiteImagery {
 
     /** The settings [generate] runs: [SEED] at [GRID_ROWS] rows with the page's sea, plates and realms. */
     fun config(): WorldGenConfig {
-        val base = WorldGenConfig(seed = SEED, seaLevel = SEA_LEVEL)
+        val base = withTheSea(WorldGenConfig(seed = SEED))
         return base.copy(
             tectonics = base.tectonics.withPlateCount(PLATES, base.scale),
             nations = base.nations.copy(nationCount = REALMS)

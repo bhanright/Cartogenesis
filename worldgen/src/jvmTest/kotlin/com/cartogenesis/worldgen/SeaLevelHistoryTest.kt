@@ -233,11 +233,10 @@ class SeaLevelHistoryTest : BorrowsSharedWorlds() {
             }
             println(
                 ("SEA HISTORY seed %d: %d pockets of %d cells and %d mouths in them became land, " +
-                    "%d inland seas of %d cells left as sea; land fraction %.5f -> %.5f against " +
-                    "the %.5f the slider asks for").format(
+                    "%d inland seas of %d cells left as sea; land fraction %.5f -> %.5f").format(
                     seed, loose.pockets, loose.pocketCells, loose.pocketMouths,
                     closed.inlandSeas, closed.inlandSeaCells,
-                    loose.landFraction, closed.landFraction, 1f - base.seaLevel
+                    loose.landFraction, closed.landFraction
                 )
             )
         }
@@ -285,19 +284,19 @@ class SeaLevelHistoryTest : BorrowsSharedWorlds() {
                 )
             }
         }
-        // The promise the sea-level slider makes, at the two ends `PipelineTest` asks about and at
-        // the author's own setting in between.
-        listOf(0.3f, 0.62f, 0.8f).forEach { level ->
+        // The water's setting, at the two ends `PipelineTest` asks about and at Earth's in between:
+        // the land each leaves with the enclosure rule and the lowstand off and on.
+        listOf(0.5f, 1.0f, 1.5f).forEach { water ->
             listOf(128, 512).forEach { size ->
                 val base = WorldGenConfig.forRows(42L, size)
-                    .copy(seaLevel = level)
+                    .copy(oceanWaterInEarthOceans = water)
                 val off = SharedWorlds.world(
                     base.copy(sea = base.sea.copy(enclosedSeaIsLand = false, lowstandMetres = 0f))
                 )
                 val on = SharedWorlds.world(base)
                 println(
-                    "SEA HISTORY PROMISE seaLevel %.2f at %d: land %.5f -> %.5f (wanted %.5f)"
-                        .format(level, size, off.landFraction(), on.landFraction(), 1f - level)
+                    "SEA HISTORY PROMISE water %.2f of Earth's at %d: land %.5f -> %.5f"
+                        .format(water, size, off.landFraction(), on.landFraction())
                 )
             }
         }

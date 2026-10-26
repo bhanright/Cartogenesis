@@ -56,7 +56,7 @@ class RealmIdRangeTest : BorrowsSharedWorlds() {
  * of being duplicated.
  */
 internal fun authorsConfig(seed: Long): WorldGenConfig {
-    val base = WorldGenConfig.forRows(seed, SharedWorlds.COARSE_ROWS).copy(seaLevel = 0.62f)
+    val base = WorldGenConfig.forRows(seed, SharedWorlds.COARSE_ROWS).let { SiteSea.of(it) }
     return base.copy(
         tectonics = base.tectonics.withPlateCount(14, base.scale),
         nations = base.nations.copy(nationCount = 12)

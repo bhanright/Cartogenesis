@@ -164,8 +164,8 @@ class ErosionUnitsTest {
         val cellsAcross = 128
         val base = WorldGenConfig(seed = 7L, width = cellsAcross, height = cellsAcross)
         val landColumns = cellsAcross / 4
+        val oceanShare = 1f - landColumns.toFloat() / cellsAcross
         val config = base.copy(
-            seaLevel = 1f - landColumns.toFloat() / cellsAcross,
             erosion = base.erosion.copy(
                 hydraulicRounds = 1,
                 climateFeed = false,
@@ -193,7 +193,7 @@ class ErosionUnitsTest {
         // exactly, so the land is the plane and a cell or so of deep water; what the law is held
         // to is the catchment as the stage defines it, the configured land's area over the land's
         // count of cells, which is the plane's own cell to a part in four thousand.
-        val landCells = SeaLevelStage.percentileCut(ground, config.seaLevel, scale).landCellCount
+        val landCells = SeaLevelStage.percentileCut(ground, oceanShare, scale).landCellCount
         assertTrue(
             landCells - landColumns * config.height in 0..SEA_CELLS_READ_AS_LAND,
             "the sea-level cut did not put the shoreline at the plane's foot: $landCells land cells"
@@ -213,11 +213,11 @@ class ErosionUnitsTest {
             ) = Unit
         }
         runBlocking {
-            HydraulicErosion.apply(config, ground.copy(), config.seaLevel, incisionWatch = watch) { it }
+            HydraulicErosion.apply(config, ground.copy(), oceanShare, incisionWatch = watch) { it }
         }
 
         val crest = firstLandColumn + landColumns - 1
-        val landAreaKm2 = (1.0 - config.seaLevel.toDouble()) * scale.worldAreaKm2
+        val landAreaKm2 = (1.0 - oceanShare.toDouble()) * scale.worldAreaKm2
         val cellAreaSquareMetres = landAreaKm2 / landCells * METRES_PER_KM * METRES_PER_KM
         val slope = SLOPE_METRES_PER_KM / METRES_PER_KM
         val years = scale.yearsPerHydraulicRound

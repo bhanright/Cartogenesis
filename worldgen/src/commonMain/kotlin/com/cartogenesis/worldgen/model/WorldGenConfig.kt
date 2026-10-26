@@ -441,55 +441,26 @@ data class TectonicsConfig(
      */
     val meanPlateAreaKm2: Double = WorldScale.EARTH_SURFACE_KM2 / EARTH_PLATE_COUNT,
     /**
-     * How much of the continental crust stands under water, as a share of its area — which is what
-     * turns the ocean-coverage slider into the share of the planet the tectonic history draws as
-     * continental crust.
+     * How much of the planet's surface the tectonic history draws as continental crust, 0..1 — what
+     * its rifts stretch and its collisions shorten by a few percent over its course
+     * (docs/DESIGN_LEDGER.md, TH1-1).
      *
-     * Continental crust is not the same thing as land. Earth's continental crust covers 41.2% of
-     * the surface and its land 29.2% (Cogley, *Continental margins and the extent and number of
-     * the continents*, Rev. Geophys. 22, 1984), so 29% of the continents are drowned — the shelves,
-     * the banks and the shallow seas. The tectonic history reads it backwards: to put
-     * `1 - seaLevel` of the world above water it draws `(1 - seaLevel) / (1 - this)` of it as the
-     * continental crust it begins with, which its rifts stretch and its collisions shorten by a few
-     * percent over its course (docs/DESIGN_LEDGER.md, TH1-1).
+     * Earth's 0.4085: its land, 29% of the surface, over the share of its continental crust that
+     * stands above the sea, 71% (Cogley, *Continental margins and the extent and number of the
+     * continents*, Rev. Geophys. 22, 1984: continental crust 41.2% of the surface, land 29.2%), the
+     * same 41% ETOPO5 gives to the ground above its 2,000 m isobath (40.3%). Written as that ratio
+     * of the two figures so the history draws, to the last bit, the crust it drew while the ratio
+     * was read off the sea-share setting.
      *
-     * That is the whole of what the ocean-coverage slider does to the tectonics: the continents
-     * lie inside plates, so the share asked for is an area of crust and not a count of plates.
-     *
-     * **Earth's, and not the history's.** On the history's crust the share under the isostatic
-     * datum reads 0.36 on the mean of the calibration seeds 2001 to 2030 at 256 rows (0.25 on a
-     * world still assembled, 0.46 on the most rifted), because its rifted margins stand where
-     * McKenzie's stretching puts their bare crust, below the shelves that sediment builds on Earth's,
-     * and the platform still drowns its own share of the crust that was never stretched. Drawing
-     * the crust for 0.36 lands the sea-level cut on the datum, but on 0.45 of the planet where
-     * Earth's crust covers 0.41, and the extra crust, drowned, parts the land: half the ensemble's
-     * worlds read as highly dispersed. The share stays Earth's, and the cut stands a few hundred
-     * metres under the datum on a much-rifted world, until the margins carry their sediment
-     * (docs/DESIGN_LEDGER.md, TH1-1b; docs/TODO.md).
-     *
-     * **Earth's own 0.29.** Where the sea stands on a continent is what this decides: the cut
-     * drowns this share of the crust, so the land is the crust above its own 29th percentile, and
-     * that is the whole of the land's hypsometry. Earth's continental platform — its land under
-     * 2 km and its shelves to 500 m, on the six ice-free continents of NOAA's ETOPO5 — stands at a
-     * mean of 374 m about the sea with a spread of 503 m; with this share the Earth-sized planet's
-     * reads 373 to 391 m and 500 to 506 m on seeds 42 and 7 at 512 rows, and its land under 500 m
-     * is 46 to 55% against Earth's 54%. See docs/DESIGN_LEDGER.md, H1.
-     *
-     * It was 0.20 from S2 to H1, a figure the model was measured to drown at the isostatic datum on
-     * the 12,000 km planet, so the cut would land there; S2 recorded that at 0.29 the cut climbed
-     * 131 to 323 m and drowned the busiest band of a small planet's platform. The Earth-sized
-     * planet's continents are three times as wide against the same margins, so the crust drowns
-     * about an eighth of itself at the datum — 12.5% on seed 42 — and at 0.20 the cut still stood
-     * 250 to 450 m above the datum, where the platform's hump put half the land between 500 m and
-     * 2 km. No one model figure lands the cut on the datum anyway, since a world's crust ends the
-     * history a few percent larger or smaller than it began, so the share is Earth's and the datum
-     * is where Earth's platform floats ([IsostasyConfig.continentalFreeboardMetres]).
-     *
-     * S2's first pass measured 0.12 here and recorded that taking it cost the coastline everything:
-     * the shoreline then sat on the margin's own slope, where the ground falls hundreds of metres a
-     * cell. Earth's share puts it on the platform instead, which is where Earth's coasts are.
+     * **A planetary figure, not the water's.** Continental crust is the rock the mantle has
+     * differentiated and the crust's own buoyancy holds at its thickness, so its area is how much
+     * of it there is; the ocean's water is what the planet outgassed and kept. Neither sets the
+     * other. Until TH1-3 the sea's share was the setting and this was derived from it, as the share
+     * over 0.71, so the site's figures at 0.62 drew 0.53 of their planet as crust; the setting is
+     * now how much water there is ([WorldGenConfig.oceanWaterInEarthOceans]), and the sea's share is
+     * what that water covers on this crust.
      */
-    val continentalCrustSubmergedShare: Float = 0.29f,
+    val continentalCrustShareOfSurface: Double = EARTH_CONTINENTAL_CRUST_SHARE_OF_SURFACE,
     /**
      * What one unit of every belt height below is worth, in metres.
      *
@@ -546,7 +517,7 @@ data class TectonicsConfig(
      * Measured, it is worth about +0.02 on the coastline's box-counting dimension and a little
      * more drowned margin, which is honest rather than impressive: what decides that measurement
      * is where the shoreline sits relative to the crust, not how the crust's own edge wanders.
-     * See [continentalCrustSubmergedShare].
+     * See [continentalCrustShareOfSurface].
      */
     val marginRoughness: Float = 0.35f,
     /**
@@ -584,7 +555,8 @@ data class TectonicsConfig(
      * spread on it everywhere puts a fifth of itself under water wherever the noise happens to dip,
      * interior included, which is the flooded continent the author named in S2's third pass; with
      * the spread falling to [cratonReliefStandardDeviationMetres] inland more of it drowns at the
-     * rim, which is where Earth's does. [continentalCrustSubmergedShare] is how much drowns.
+     * rim, which is where Earth's does. How much drowns is where the planet's water stands
+     * ([WorldGenConfig.oceanWaterInEarthOceans]).
      *
      * Checked against Earth at H1: the Earth-sized planet's platform — the crust's land under 2 km
      * and its water to 500 m, belts left out — spreads by 500 to 506 m about the sea on seeds 42 and
@@ -1297,6 +1269,22 @@ data class TectonicsConfig(
         copy(meanPlateAreaKm2 = scale.sphereAreaKm2 / count.coerceAtLeast(MIN_PLATES))
 
     companion object {
+        /**
+         * Earth's ocean's share of its surface and the share of its continental crust under the
+         * sea (Cogley 1984: land 29.2% of the surface, crust 41.2%), as the single-precision figures
+         * the history read before TH1-3.
+         */
+        private const val EARTH_OCEAN_SHARE_OF_SURFACE = 0.71f
+        private const val EARTH_DROWNED_SHARE_OF_CRUST = 0.29f
+
+        /**
+         * Earth's continental crust as a share of its surface: its land over the share of its crust
+         * above the sea, the same double the history drew before TH1-3. See
+         * [continentalCrustShareOfSurface].
+         */
+        val EARTH_CONTINENTAL_CRUST_SHARE_OF_SURFACE: Double =
+            (1.0 - EARTH_OCEAN_SHARE_OF_SURFACE.toDouble()) / (1.0 - EARTH_DROWNED_SHARE_OF_CRUST.toDouble())
+
         /** Earth's plates: seven major and about eight minor. See [meanPlateAreaKm2]. */
         const val EARTH_PLATE_COUNT = 15
 
@@ -1374,7 +1362,9 @@ data class IsostasyConfig(
      * the six ice-free continents' land under 2 km and their shelves to 500 m, 374 m in NOAA's
      * ETOPO5 read by continent in 500 m bands at their midpoints. That is the ground a standard
      * column stands for, the crust away from its orogens, and it is what the column floats at once
-     * the sea has drowned [TectonicsConfig.continentalCrustSubmergedShare] of it.
+     * the sea has drowned Earth's 29% of the crust. The datum is a reference and not the sea: the
+     * sea stands where the planet's water fills the basins ([WorldGenConfig.oceanWaterInEarthOceans]),
+     * and on an Earth-like world holding Earth's water that is near this datum.
      *
      * It was Earth's mean land elevation, 840 m (Cogley 1984), from S2 to H1. That figure is the
      * mean of everything standing above the sea, the orogens and Antarctica's ice included, and
@@ -1386,41 +1376,69 @@ data class IsostasyConfig(
      */
     val continentalFreeboardMetres: Float = 374f,
     /**
-     * How deep the sea floor lies at a spreading ridge, and how much deeper it sinks per root of
-     * a million years — the depth-age curve the whole ocean's shape now comes from.
+     * How deep the ocean's basement lies at a spreading ridge, and how much deeper it sinks per
+     * root of a million years — the young branch of the depth-age curve the ocean's shape comes
+     * from.
      *
-     * Ocean floor is made hot at a ridge and sinks as it cools, and it sinks as the square root of
-     * its age, because that is how far heat diffuses out of a half-space in a given time. Parsons
-     * and Sclater (*An analysis of the variation of ocean floor bathymetry and heat flow with
-     * age*, JGR 82, 1977) fitted `d = 2,500 + 350*sqrt(t)` metres to the North Pacific and North
-     * Atlantic for floor younger than about 70 Myr, and found the older floor flattening out
-     * rather than going on down the root — `d = 6,400 - 3,200*exp(-t / 62.8)` — which Stein and
-     * Stein (*A model for the global variation in oceanic depth and heat flow with lithospheric
-     * age*, Nature 359, 1992) confirmed on a global compilation and explained as the base of the
-     * plate reaching a fixed temperature. Both branches are here and they are Parsons and
-     * Sclater's own figures.
+     * Ocean floor is made hot at a ridge and sinks as it cools, as the square root of its age while
+     * it is young, because that is how far heat diffuses out of a half-space in a given time, and
+     * more slowly once the base of the plate holds its temperature. The curve is Crosby and
+     * McKenzie's (2009) global fit to the basement depth of normal ocean floor, as Straume and
+     * others give it (*GlobSed: updated total sediment thickness in the world's oceans*, G3 20,
+     * 2019, their equation 1): `d = 2,652 + 324 sqrt(t)` under 75 Myr, then
+     * `5,028 + 5.26 t - 250 sin((t - 75) / 30)` to 160 Myr, and 5,750 m beyond. Müller and others
+     * (*Age, spreading rates, and spreading asymmetry of the world's ocean crust*, G3 9, 2008) find
+     * this plate model and Stein and Stein's GDH-1 fitting the world's sediment-unloaded basement
+     * alike, to a mean of 18 m, with what is left over on hotspot swells and plateaus.
      *
-     * What it buys is the difference between an ocean and a flat polygon. A ridge stands at 2.5 km
-     * and eighty-million-year floor lies at 5.6, so the deep sea now has three kilometres of its
-     * own structure laid out in a smooth curve away from every spreading boundary — where before
-     * S2's second pass it was one level per plate with a thousand metres of noise on it, and the
-     * plate partition showed straight through the bathymetry.
+     * It was Parsons and Sclater's 1977 fit to the North Pacific and North Atlantic until TH1-3,
+     * `2,500 + 350 sqrt(t)` and `6,400 - 3,200 exp(-t / 62.8)`, whose old branch stands 300 to
+     * 500 m below the world's basement past 100 Myr: on the history's worlds it put 7 to 18% of the
+     * ocean deeper than 6 km against Earth's 0.7% (docs/DESIGN_LEDGER.md, TH1-3).
+     *
+     * This is the basement. The sediment the ocean floor carries is laid on it by
+     * [Isostasy.Columns.pelagicSedimentRiseMetres], as Straume and others do to predict the
+     * present bathymetry from the two.
      *
      * Read through Airy's equation rather than written onto the map: [Isostasy.Columns] turns the
      * depth this curve asks for into the thermal buoyancy a column of that age must have, so a
      * continental margin still blends between the two crusts by mixture rather than by a
      * special case. See [continentalFreeboardMetres] for the datum the whole thing hangs from.
      */
-    val seafloorRidgeDepthMetres: Float = 2_500f,
-    val seafloorSubsidenceMetresPerRootMyr: Float = 350f,
+    val seafloorRidgeDepthMetres: Float = 2_652f,
+    val seafloorSubsidenceMetresPerRootMyr: Float = 324f,
     /**
-     * The depth the old floor approaches, in metres, and the two constants of the exponential that
-     * takes it there: `6,400 - 3,200 * exp(-t / 62.8)`, Parsons and Sclater's own fit to the floor
-     * older than about seventy million years. See [seafloorRidgeDepthMetres].
+     * The old branch of the depth-age curve ([seafloorRidgeDepthMetres]): its intercept and slope,
+     * in metres and metres per million years; the oscillation about it, its amplitude in metres,
+     * the age it starts at and its time per radian in millions of years, which is Crosby's small-
+     * scale convection setting in under old plate; and the depth the oldest floor holds, past
+     * [seafloorSettledAgeMyr].
+     *
+     * The three branches are joined by taking the shallowest of them, which is where they meet:
+     * the formula as written steps by 35 m at 75 Myr and 43 m at 160, and a step in depth at an
+     * age is a contour drawn along an isochron.
      */
-    val seafloorAbyssalAsymptoteMetres: Float = 6_400f,
-    val seafloorFlatteningRangeMetres: Float = 3_200f,
-    val seafloorFlatteningTimeMyr: Float = 62.8f,
+    val seafloorOldFloorInterceptMetres: Float = 5_028f,
+    val seafloorOldFloorMetresPerMyr: Float = 5.26f,
+    val seafloorOscillationMetres: Float = 250f,
+    val seafloorOscillationOnsetMyr: Float = 75f,
+    val seafloorOscillationMyrPerRadian: Float = 30f,
+    val seafloorAbyssalAsymptoteMetres: Float = 5_750f,
+    val seafloorSettledAgeMyr: Float = 160f,
+    /**
+     * The oceanic plate's thermal time constant, in millions of years, and how far the plate sinks
+     * from a ridge as it cools all the way, in metres: Parsons and Sclater's 125 km plate (*An
+     * analysis of the variation of ocean floor bathymetry and heat flow with age*, JGR 82, 1977),
+     * 62.8 Myr, and 6,400 less 2,500 m.
+     *
+     * Read by what cools on the same plate as the ocean floor rather than by the floor's own depth:
+     * McKenzie's thermal subsidence of a stretched margin, whose `E0` is `8 / pi^2` of the plate's
+     * whole subsidence and whose `tau` is its time constant (*Some remarks on the development of
+     * sedimentary basins*, EPSL 40, 1978, table 1: 62.8 Myr and 3.2 km), a back-arc cooling toward a
+     * craton, and a rift's strength coming back ([Isostasy.Columns.stretchedThermalBuoyancyMetres]).
+     */
+    val plateThermalTimeMyr: Float = 62.8f,
+    val plateCoolingSubsidenceMetres: Float = 3_900f,
     /**
      * The oldest sea floor a world may carry, in millions of years.
      *
@@ -3266,25 +3284,26 @@ data class WorldGenConfig(
      */
     val flatPotential: Boolean = true,
     /**
-     * Fraction of the world covered by ocean, 0..1: of the planet's surface by area, each map cell
-     * weighing the cosine of its latitude, and not of the map's cells, which count a polar sea many
-     * times over (since TH1-1b; `SeaLevelStage.percentileCut`).
+     * How much water the planet has, in Earth's oceans: 1 is Earth's 1.3324e9 km³ (Charette and
+     * Smith, *The volume of Earth's ocean*, Oceanography 23(2), 2010), as a depth over the planet's
+     * whole surface, so that a planet of another size holding 1 has Earth's ocean depth on the mean
+     * ([oceanWaterKm3]).
      *
-     * Read twice since S2, and the two readings are the point of the chunk. The plate stage builds
-     * the tectonic history's supercontinent from `(1 - this) / (1 - TectonicsConfig.continentalCrustSubmergedShare)`
-     * of the world as continental crust, so the share of the map that stands above the waterline is
-     * a consequence of what the crust is rather than of where a histogram was cut; and the
-     * sea-level stage still cuts at the percentile this asks for, which is a statement about how
-     * much water the planet has and is the one thing isostasy cannot supply. How far apart the two
-     * answers land — the coverage the crust alone would give against the coverage asked for — is
-     * what `IsostasyTest` measures and what the shoreline residual in `UnitsTest` reads.
+     * The sea stands where its basins, and whatever continental crust is joined to them below that
+     * level, hold this water (`SeaLevelStage.levelHolding`), so the share of the surface the ocean
+     * covers is an outcome and not a setting. Earth's own stands at 71% today and stood lower in its
+     * history while its continents were gathered, because a supercontinent's sea floor is older and
+     * deeper and holds the same water lower: Pangea stood at a lowstand and the dispersal after it
+     * flooded the continents in the Cretaceous. The share each world comes to is reported to the
+     * user (`SeaLevelStage.oceanShareOfSurface`).
      *
-     * 0.71, Earth's: its land is 29.2% of the surface (Cogley, *Continental margins and the extent
-     * and number of the continents*, Rev. Geophys. 22, 1984), so its continental crust is 41% of it.
-     * It was 0.62 until TH1-1, a third more land than Earth's, which crowded the continents into
-     * collisions (docs/DESIGN_LEDGER.md, TH1-1). The site's figures ask for 0.62 by name.
+     * It was the ocean's share of the surface until TH1-3 (0.71 by default, 0.62 on the site's
+     * figures), and a share held fixed drowned an assembled world's interiors to keep it: such a
+     * world has a third of Earth's margin per area of crust, so the 29% of its crust the share
+     * drowned was full-thickness interior under a few hundred metres of water rather than thinned
+     * margin (docs/DESIGN_LEDGER.md, TH1-1c and TH1-3).
      */
-    val seaLevel: Float = 0.71f,
+    val oceanWaterInEarthOceans: Float = 1f,
     val sea: SeaConfig = SeaConfig(),
     val glaciation: GlaciationConfig = GlaciationConfig(),
     val climate: ClimateConfig = ClimateConfig(),
@@ -3319,6 +3338,14 @@ data class WorldGenConfig(
 
     /** How much ground one cell of this grid stands for, in square kilometres. */
     val squareKilometresPerCell: Double get() = scale.squareKilometresPerCell(width, height)
+
+    /**
+     * The planet's ocean water, km³: [oceanWaterInEarthOceans] of Earth's, held as a depth over the
+     * planet's surface, so that it scales with the square of the planet's radius and a planet of
+     * any size holding 1 has Earth's water per square kilometre.
+     */
+    val oceanWaterKm3: Double
+        get() = oceanWaterInEarthOceans.toDouble() * EARTH_OCEAN_KM3 * scale.sphereAreaKm2 / EARTH_SPHERE_KM2
 
     /** [kilometres] on the ground as a count of cells of this grid. */
     fun cellsFor(kilometres: Double): Float = scale.cellsAcrossFor(kilometres, width)
@@ -3364,6 +3391,19 @@ data class WorldGenConfig(
 
     companion object {
         fun isPowerOfTwo(n: Int): Boolean = n > 0 && (n and (n - 1)) == 0
+
+        /**
+         * Earth's ocean, km³: Charette and Smith's 1.3324e9 (*The volume of Earth's ocean*,
+         * Oceanography 23(2), 2010, table 1), 361.84 million km² at a mean depth of 3,682.2 m.
+         */
+        const val EARTH_OCEAN_KM3 = 1.3324e9
+
+        /**
+         * The surface Earth's ocean is spread over in [oceanWaterKm3], km²: the sphere this generator
+         * makes of Earth ([WorldScale.EARTH_EQUATOR_KM] round), so that the default world holds
+         * exactly Earth's ocean.
+         */
+        val EARTH_SPHERE_KM2: Double = WorldScale.EARTH_EQUATOR_KM * WorldScale.EARTH_EQUATOR_KM / kotlin.math.PI
 
         /**
          * A world of [rows] rows and twice as many columns, whose cells are square on the ground:

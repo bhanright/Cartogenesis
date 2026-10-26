@@ -116,7 +116,7 @@ object WorldLinks {
      * card" became "Graphics acceleration") and a link written before a rewording must still open.
      */
     internal val KEYED: List<Pair<String, Knob>> = listOf(
-        "ocean" to Knobs.oceanCoverage,
+        "water" to Knobs.oceanWater,
         "plates" to Knobs.plates,
         "erosion" to Knobs.erosionStrength,
         "tilt" to Knobs.seasonalTiltDegrees,

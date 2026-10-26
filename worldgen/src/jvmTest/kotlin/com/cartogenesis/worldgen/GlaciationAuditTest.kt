@@ -181,7 +181,7 @@ class GlaciationAuditTest {
 
     /** Seed 718106 exactly as the desktop app is set up when the author generates it. */
     private fun authorConfig(size: Int): WorldGenConfig {
-        val base = WorldGenConfig.forRows(718106L, 512).copy(seaLevel = 0.62f)
+        val base = WorldGenConfig.forRows(718106L, 512).let { SiteSea.of(it) }
         return base.copy(
             tectonics = base.tectonics.withPlateCount(14, base.scale),
             nations = base.nations.copy(nationCount = 12)

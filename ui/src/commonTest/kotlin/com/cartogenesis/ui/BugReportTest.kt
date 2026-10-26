@@ -68,7 +68,7 @@ class BugReportTest {
             "World: Ashenmoor",
             "Seed: 718106",
             "Generation resolution: 2048 × 1024",
-            "Ocean coverage: 71%",
+            "Ocean water: 1.00 × Earth's",
             "Graphics acceleration: On, a fake graphics card"
         ).forEach { line ->
             assertTrue(line in text, "the report does not say \"$line\":\n$text")
@@ -117,7 +117,7 @@ class BugReportTest {
         assertEquals("2048 × 1024", fields["resolution"])
         assertEquals("Desktop", fields["platform"])
         assertEquals("3.0.1", fields["version"])
-        assertEquals("71%", fields["ocean"])
+        assertEquals("1.00 × Earth's", fields["ocean"])
         assertEquals("Plates 18; Seasonal tilt 25°; Ice sheets and glaciers off", fields["knobs"])
         assertTrue(
             fields.getValue("title").contains("718106"),
@@ -186,7 +186,7 @@ class BugReportTest {
             seed = report.seed,
             cellsAcross = report.cellsAcross,
             cellsDown = report.cellsDown,
-            oceanShareOfWorld = report.oceanShareOfWorld,
+            oceanWaterInEarthOceans = report.oceanWaterInEarthOceans,
             acceleration = report.acceleration,
             changedSettings = List(400) { "A setting nobody has, number $it" }
         )

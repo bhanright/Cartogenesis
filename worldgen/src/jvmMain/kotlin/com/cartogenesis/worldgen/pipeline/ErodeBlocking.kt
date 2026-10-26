@@ -27,8 +27,13 @@ fun erodeBlocking(
     config: WorldGenConfig,
     height: FloatField,
     accelerator: ErosionAccelerator? = null,
-    tectonics: ErosionTectonics? = null
-): ErosionResult = runBlocking { ErosionStage.apply(config, height, tectonics, accelerator) }
+    tectonics: ErosionTectonics? = null,
+    /** A synthetic grid's sea share; null holds the planet's water, as the pipeline does. */
+    provisionalOceanShare: Float? = null
+): ErosionResult = runBlocking {
+    if (provisionalOceanShare == null) ErosionStage.apply(config, height, tectonics, accelerator)
+    else ErosionStage.apply(config, height, tectonics, accelerator, onRound = null, provisionalOceanShare = provisionalOceanShare)
+}
 
 /**
  * The thermal sweeps alone, with the activity-tile skip switchable — the control

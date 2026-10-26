@@ -100,12 +100,15 @@ class CrustMapGeometryTest {
      * one place of the crust and its first row one ring: the clause is about the map pass's own
      * seams. On a lattice lying at another turn a coast may cross the pole's small cap, and every
      * cell of the first row then stands across it from the cell half the map away, a coast and not
-     * a seam (docs/DESIGN_LEDGER.md, TH1-2c).
+     * a seam (docs/DESIGN_LEDGER.md, TH1-2c). A coast can pass by the pole on the lattice as drawn
+     * too, as seed 7's south pole does since TH1-1c's splits, so the step across a pole is held to
+     * the ground's own there, read at the lattice point nearest each cell, plus the largest row step.
      */
     @Test
     fun `the map has no seam at its wrap or its poles`() {
         val config = WorldGenConfig.forRows(SharedWorlds.STANDARD_SEEDS.first(), SharedWorlds.DETAIL_ROWS)
-        val crust = CrustMap.read(config, TectonicHistory.run(config, latticeOrientation = AS_DRAWN))
+        val history = TectonicHistory.run(config, latticeOrientation = AS_DRAWN)
+        val crust = CrustMap.read(config, history)
         val share = crust.continentalShare
         val width = config.width
         val height = config.height
@@ -135,10 +138,26 @@ class CrustMapGeometryTest {
             return sum / (width / 2)
         }
         val rowSteps = (0 until height - 1).map { rowStep(it) }
+        // The crust a coast running by the pole puts on either side of it: the same row read at
+        // the lattice point nearest each cell's center, with no map pass at all. Across the pole the
+        // map may step by that much, which is the ground's, and by no more than its largest row step
+        // besides (docs/DESIGN_LEDGER.md, TH1-1c).
+        fun latticeAcrossPole(row: Int): Double {
+            val latitude = PI / 2 - (row + 0.5) / height * PI
+            fun continental(column: Int): Double {
+                val longitude = (column + 0.5) / width * 2 * PI
+                val point = history.sphere.nearest(cos(latitude) * cos(longitude), cos(latitude) * sin(longitude), sin(latitude))
+                return if (history.continental[point]) 1.0 else 0.0
+            }
+            var sum = 0.0
+            for (column in 0 until width / 2) sum += abs(continental(column) - continental(column + width / 2))
+            return sum / (width / 2)
+        }
         for (row in listOf(0, height - 1)) {
             val pole = acrossPole(row)
-            println("SEAM across the pole at row %d: %.4f; the row pairs' largest %.4f".format(Locale.ROOT, row, pole, rowSteps.max()))
-            assertTrue("the crust steps by $pole across the pole at row $row", pole <= rowSteps.max())
+            val ground = latticeAcrossPole(row)
+            println("SEAM across the pole at row %d: %.4f; the ground's own %.4f, the row pairs' largest %.4f".format(Locale.ROOT, row, pole, ground, rowSteps.max()))
+            assertTrue("the crust steps by $pole across the pole at row $row", pole <= ground + rowSteps.max())
         }
     }
 

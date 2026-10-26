@@ -1,15 +1,37 @@
 # To do
 
-- **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
-  failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
-  clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)
-  graded to 10,160 to 10,168 m over a base of 10,082.7 m, 77 to 85 m above it (the list stops at its cap of
-  20 entries); `ReceiverClampTest` finds 2,085, 2,143 and 1,956 channel cells below the cell they drain
-  into over the twelve rounds on seeds 718106, 42 and 7 at 256 rows, against none before. Both began at
-  TH1-2b's commit 88f81118, which holds the relief finer than a cell above its channel, and TH1-2c's
-  square-root law grew them. The next chunk changes every world and is re-recorded anyway, so it should
-  fix the ordering first: the cell's graded level and the channel's must be read from the same surface.
-  2026-10-26, TH1-2c.
+- **The continental cratons' relief is three times Earth's shields' (TH1-1c, measured; a decision
+  with the sea's cut below).** `TectonicsConfig.cratonReliefStandardDeviationMetres` (550 m, set
+  above Earth's shields at S2 to carry the epeirogenic swells and keep the ice) leaves the history's
+  craton interiors, more than 400 km from the crust's edge and never heated or stretched, with a
+  standard deviation of 467 to 582 m over each world (seeds 7, 8, 22, 42 and 718106 at 512 rows),
+  where ETOPO5 averaged onto the same grid gives 46 to 332 m over nine shields and platforms (median
+  161: the Canadian 161, Fennoscandia 207, the Russian Platform 53, West Siberia 46, the West
+  African craton 117, Yilgarn-Pilbara 134, Guiana-Amazonia 192, Dharwar 209, Kalahari-Congo 332);
+  in the 200 to 1,000 km band 136 to 243 m against 37 to 169 m. The column under them is uniform
+  (41 km, its own spread 5 to 31 m), so the whole spread is the noise. It is what floods a craton's
+  dips into enclosed seas studded with its highs as islets, and much of what stands the dispersed
+  worlds' land high: at 171 m, Earth's shields' median, seed 7's land falls from a mean of 797 m to
+  686 (Earth's ice-free 675) and its 1 to 2 km share from 0.249 to 0.212. But on the assembled
+  worlds at the slider's share it floods their flatter interiors more broadly (the shallow interior
+  water on seed 8 from 0.117 of the crust to 0.170), so it is held for the sea's cut (the next
+  entry). 2026-10-26, TH1-1c.
+- **The sea's cut holds the land at the slider's share whatever the cycle's phase (TH1-1c,
+  measured; a decision for the maintainer).** The slider asks for the ocean's share of the planet,
+  and the history's crust is sized for Earth's 0.29 of it drowned
+  (`TectonicsConfig.continentalCrustSubmergedShare`). Earth drowns that share mostly at its
+  margins (0.70 of its drowned crust within 300 km of the 2,000 m isobath, ETOPO5 at 512 rows); a
+  dispersed world does too (seeds 7 and 42 on the TH1 merge: 0.62 and 0.66), but an assembled one
+  has a third of the margin for its area and drowns its interior (seeds 8 and 22: 0.23 and 0.32;
+  the site's world 0.27). Earth's own supercontinent stood at a low sea and its highstands came in
+  dispersal (Heine, Yeo and Müller 2015, figure 3, read with the Cretaceous's broad seas). Read by
+  volume instead, the water Earth has (1.34e9 km3 on ETOPO5 at 512 rows, 0.711 of the sphere)
+  would leave seeds 8 and 22 at a sea share of 0.62 and 0.66 with their shallow interior water at
+  0.004 to 0.033 of the crust, and seed 7 at 0.67; but every world's ocean at 71% holds 8 to 15%
+  more water than Earth's (1.44e9 to 1.54e9 km3), its floor deeper on the mean, so a volume cut
+  wants the ocean's depth checked first. Whether the slider should stand for Earth's water rather
+  than its ocean's area is the decision; with it, the cratons' relief can come down to Earth's
+  (the entry above). 2026-10-26, TH1-1c.
 - **The cover clause's realised share sits 8% past its tolerance at a meter's rate (TH1-2c, recorded;
   float noise, not a bias).** `ClimateFedErosionTest`, "cover on the ground holds the incision back":
   on seed 7 one cell at a law's rate of 1.07 m (the floor is 1 m) reads the realised share 1.08e-3 off
@@ -27,7 +49,24 @@
   not in a dryland, and the pooled coast reads a box-counting dimension of 0.798 (it was 0.787 when
   recorded; Earth's 1.25). The humid country's channel is the one to check first, together with the
   ordering finding above: whether the relief held above a channel since TH1-2b is what lifts the
-  humid country's density is not yet measured. 2026-10-26, TH1-2c.
+  humid country's density is not yet measured. 2026-10-26, TH1-2c. **TH1-1c, checked:** with the
+  erosion's ordering fixed (no channel graded under its receiver) seed 42's humid country carries
+  0.91 of the semi-arid country's channel and the pooled four 0.97, but seeds 7 and 1234 now read
+  1.07 and 1.02: the clause's signature moves for the re-record. The worlds changed with the
+  splits too, so the fix's own share is not separated. 2026-10-26, TH1-1c.
+- **The land between 1 and 2 km stands just over the spread of Earth's continents (TH1-1c,
+  recorded).** `MountainRangesTest` holds the standard worlds' land to ETOPO5's ice-free figures
+  within the standard deviation of Earth's six continents' own (mean 673 +- 226 m, 1 to 2 km 0.147
+  +- 0.080, above 2 km 0.058 +- 0.043). TH1-1c's worlds read 843 m, 0.231 and 0.088: the 1 to 2 km
+  band 0.004 over (the TH1 merge 0.226, a hair inside). The back-arcs' heat (the entry above) and
+  the cratons' relief (three times Earth's shields') both lift it. 2026-10-26, TH1-1c.
+- **Two rift-identity clauses read the new seed 42 (TH1-1c, recorded).** `RiftIdentityTest`: at
+  1,024 rows one of seed 42's 16 half-grabens is a stretch one cell long, which the walk reads as no
+  length at all (under the 21 km bar); and the case that cuts a gap out of a rift to watch the
+  other stretches keep their half-grabens finds the cut leaving one stretch more than its geometry
+  expects ([6, 5] against [5, 4]), the rift having moved with the history's splits. A walk that
+  gives a one-cell stretch its cell's width, and a case that picks its rift by geometry rather than
+  by seed, would settle both. 2026-10-26, TH1-1c.
 - **A lake fan is laid as a strand one cell thick, doubling back at its end (TH1-2c, recorded under
   the geometry guard as `LAKE_FAN_STRANDS`; the next erosion chunk).** `GeometryGuardTest`, seed 99 at
   512 rows, "lake fans" under the creases detector: 7.04 against a bar of 6.15, a 173 degree turn at
@@ -99,6 +138,12 @@
   its trench), 0.308 against 0.324 over fifteen seeds with seeds moving both ways. What would settle
   it is a split that opens only where the plate is pulled apart across it, a back-arc only where its
   upper plate retreats (Heuret and Lallemand 2005). 2026-10-25, TH1-2c.
+  **TH1-1c, built and not settled.** A split now opens where the plate's forces pull it apart along
+  a line drawn through ground equally strong everywhere, its course guided by weak ground only
+  within a rifted margin's width of that line; a continent opens only where the cut opens across
+  it, and a cut in a back-arc only behind a plate retreating from its trench
+  (`TectonicHistory.splitForForces`). The standard four read 0.303 of straight runs (the merge
+  0.285, Earth 0.146): the worlds are new, and the straight share did not fall. 2026-10-26, TH1-1c.
 - **The ranges stood a third of their crust's height after the rounds; held at TH1-2b, with what
   is left (TH1-2, recorded; TH1-2b, found and fixed in part).** TH1-2 read 79.5 km of range above
   1,500 m per million km² of land against Earth's 197. Two causes. Earth's figure counted the ice
@@ -154,7 +199,21 @@
   against the datum: the datum is Earth's platform, a quarter of it hot, and taking that quarter's
   heat off every column moved the land's mean by 5 m, the percentile cut following it; what moves
   the land is how much of the crust the history leaves hot.
-  2026-10-25, TH1-2c.
+  2026-10-25, TH1-2c. **TH1-1c, measured and recorded; not the trench's length on the mean.** The
+  history now records its trenches step by step (`TrenchRecord`). The trench under continental
+  upper plates averages 23,600 to 38,600 km over the histories of the standard four (pooled about
+  29,900; the site's world 17,500, assembled seeds 8 and 22 24,600 and 24,100), against Earth's
+  20,000 to 23,500 in Heuret and Lallemand's oceanic subduction zones and 34,800 at most with every
+  zone Bird counts that they left out (`TectonicHistoryTest`): not twice Earth's. The heat-weighted
+  share is 0.38 to 0.49 on the standard four and 0.18 to 0.23 on the site's and the assembled worlds
+  (Earth's mobile belts nearly a quarter), and most of it is the last 25 Myr's marks (0.24 to 0.35
+  of the continents on the standard four, where Earth's live continental back-arcs, 22,000 km of
+  trench by a 620 km band, cover about 0.07). The trenches keep their places (0.85 to 0.93 of a
+  step's continental trench points stood at a trench the step before); what grows is the present
+  trench on dispersing worlds (seed 99's from 17,700 km 80 Myr ago to 59,000 now), with 12 to 20%
+  of the marks laid behind intra-oceanic arcs on a continent's plate. Why the dispersing worlds'
+  continents meet more trench toward the present is not found; `TectonicHistoryTest` records the
+  share against a bar of three eighths. 2026-10-26, TH1-1c.
 - **The Andean ranges stand on the hot back-arc's plateau, less dissected than Earth's (TH1-2c,
   recorded).** With the heat the Andean stratum is held for the first time, 18 ranges over 39,410 km
   on the standard worlds, mean crest 2,816 m: crest zone low 0.083 and width CV 0.172 against the
@@ -162,23 +221,6 @@
   and 2.08 massifs per 1,000 km inside Earth's (`MountainRangesTest`). The heat is a smooth field 75 km
   wide, and the ranges stand on it as on a plateau the rounds have not cut into valleys; Earth's
   Andes are cut by its wet north's and glaciated south's rivers. 2026-10-25, TH1-2c.
-- **Water the ocean cannot reach stands at the sea's level when it is larger than the Caspian
-  (TH1-2c, measured).** The islet field in TH1-2b's site world was not the extended province: it lay
-  on a 2.6-billion-year craton, an enclosed body of 5.3 million km2 whose floor stood 38 m under the
-  sea's level on the median and whose sill, a notch the rounds cut through an old collision belt,
-  stood 65 m over it. Larger than the Caspian, the sea-level stage keeps such water as sea (H5), and
-  the craton's own relief, as rough as Earth's drowned platforms' (20 m within five cells against
-  Hudson Bay's 18 and the Baltic's 24), came through as 75 islets, 14.2 per million km2, where Earth's
-  drowned platforms carry at most the Baltic's 8.4 (`ExtendedProvinceTest`); at its own spill level
-  the body would have held 16. TH1-2c's site world is another world (the lattice's turn) and its
-  inland bodies read 3.4 to 6.1, but it holds 16 million km2 of such enclosed seas where TH1-2b's
-  held 9, its cold cratons standing lowest under the hot back-arcs' rims; and the same pattern now
-  shows on the standard worlds at 1,024 rows, which the clause does not read: seed 7 has an enclosed
-  sea of 2.67 million km2 with 55 islets (20.6 per million km2) and seed 1066 one of 1.91 with 17
-  (8.9), where TH1-2b's seeds 7 and 42 had none over 0.2 million km2 and 1066 one at 3.2. Whether
-  water the ocean cannot reach should stand at its own level whatever its size, and what then
-  becomes of H5's reasons for the cap, is the question; the cold interiors standing under the cut
-  is the other half. 2026-10-25, TH1-2c.
 - **The site world's oldest extended crust lies under the ocean its columns stand above (TH1-2c,
   recorded).** On the world the lattice's turn now draws for seed 718106 at the site's settings, the
   extended province is 0.886 land against the 0.947 its columns predict on the stage's own heat

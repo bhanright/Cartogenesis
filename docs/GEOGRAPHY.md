@@ -1038,13 +1038,16 @@ potential, as far as each half's rain and the root zone's store (FAO-56's total 
 ground its rain had left dry. `GroundReturnEarthTest` holds these figures; docs/DESIGN_LEDGER.md,
 W2d, has the measurements.
 
-**An inland sea is left as sea.** The enclosure rule above stops at the largest lake Earth has,
-0.073% of the surface: a body of unreachable water larger than that is a piece of the sea walled off
-by a sliver of ground, and calling it land invents a landform Earth has no example of — it would
-also turn a flooded rift's gulfs into lakes and take `RiftSegmentationTest`'s chain apart. So one to
-five such inland seas survive on each of the standard seeds, holding 767 to 8386 cells at 512, and
-they are drawn as ocean rather than as the Caspians they might be. The bodies below the cap are
-converted, and since H5b their outlets are cut like everyone else's, so a converted saucer no longer
+**Water the ocean cannot reach stands at its own level, whatever its size.** From H5 to TH1-1c the
+enclosure rule above stopped at the largest lake Earth has, 0.073% of the surface, and a larger
+body of unreachable water was drawn as sea at the ocean's level. On the tectonic history's worlds
+those bodies were the cratons' relief dips drowned under the cut, millions of square kilometers on
+the site's world and the assembled ones, studded with the cratons' highs as islets, where Earth's
+one such body, the Caspian, stands at its own level as a lake. Every unreachable body now becomes
+land at its own height, and the cut rises until the ocean alone covers the slider's share, so the
+water the slider asks for stands where the ocean reaches, as Earth's epicontinental seas do
+(`SeaLevelStage.oceanAtTheSlidersShare`; docs/DESIGN_LEDGER.md, TH1-1c). The converted bodies have
+their outlets cut like everyone else's, so a converted saucer no longer
 floods far wider than itself: `OutletIncisionTest` and `OutletResolutionTest` still measure the
 drowned basins apart from the ones the in-round notch owns. H5b held both to the same bar; W1 put
 the drowned half back over it and it is a reported figure again, because the glacial mask is now

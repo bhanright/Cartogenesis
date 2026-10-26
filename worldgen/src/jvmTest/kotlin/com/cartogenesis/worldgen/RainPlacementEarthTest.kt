@@ -11,6 +11,7 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /**
  * Where the land's rain falls, against Earth's, pooled over the standard seeds and summed by area
@@ -259,11 +260,10 @@ class RainPlacementEarthTest : BorrowsSharedWorlds() {
         val ratio = (figures.highRain / figures.highArea) / (figures.lowRain / figures.lowArea)
         println("EARTH land within %.0f degrees: the land over %.0f m rains %.2f of what the land under %.0f m rains; Earth %.2f"
             .format(HEIGHT_BAND_DEGREES, HIGHLAND_FLOOR_M, ratio, LOWLAND_TOP_M, EARTH_HIGHLAND_OVER_LOWLAND))
-        // Recorded at TH1-2c, whose high tropical ground rains 1.01 times the lowland's, a hair over
-        // the bar of 1.0 (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: high tropical ground rains no less than the lowland on the history's worlds", "1.01") {
-            if (ratio >= 1.0) throw RecordedViolation("high tropical ground rains %.2f times the lowland's".format(ratio), "%.2f".format(ratio))
-        }
+        // Recorded at TH1-2c, whose high tropical ground rained 1.01 times the lowland's, a hair over
+        // the bar of 1.0; armed at TH1-1c, whose worlds read 0.81 (docs/DESIGN_LEDGER.md, TH1-2c and
+        // TH1-1c).
+        assertTrue(ratio < 1.0, "high tropical ground rains %.2f times the lowland's".format(ratio))
     }
 
     @Test

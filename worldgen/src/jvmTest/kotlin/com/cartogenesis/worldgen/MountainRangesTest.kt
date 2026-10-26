@@ -178,9 +178,9 @@ class MountainRangesTest : BorrowsSharedWorlds() {
         if (kotlin.math.abs(middle - EARTH_ICE_FREE_LAND_ONE_TO_TWO_KM) > EARTH_CONTINENT_ONE_TO_TWO_SPREAD) complaints.add("1-2 km %.3f".format(Locale.ROOT, middle))
         if (kotlin.math.abs(high - EARTH_ICE_FREE_LAND_ABOVE_TWO_KM) > EARTH_CONTINENT_ABOVE_TWO_SPREAD) complaints.add("above 2 km %.3f".format(Locale.ROOT, high))
         // Recorded at TH1-1c: the 1 to 2 km band stands just over the spread of Earth's continents
-        // (0.231 against 0.227 at most; the TH1 merge 0.226), the back-arcs' heat and the cratons'
+        // (0.230 against 0.227 at most; the TH1 merge 0.226), the back-arcs' heat and the cratons'
         // relief both lifting it (docs/TODO.md).
-        KnownFailures.expect(HYPSOMETRY_FINDING, "1-2 km 0.231") {
+        KnownFailures.expect(HYPSOMETRY_FINDING, "1-2 km 0.230") {
             if (complaints.isNotEmpty()) {
                 throw RecordedViolation("the land does not stand at Earth's ice-free altitudes: $complaints", complaints.joinToString("; "))
             }

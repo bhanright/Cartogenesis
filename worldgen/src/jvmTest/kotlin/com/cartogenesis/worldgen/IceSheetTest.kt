@@ -73,7 +73,7 @@ class IceSheetTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, TH1-1). Armed at TH1-1b, whose worlds pass it, the thickest sheet
         // 4,655 m on seed 59758 (docs/DESIGN_LEDGER.md, TH1-1b). Recorded again at TH1-2c, on whose
         // ground seed 59758's sheet stands 4,929 m, 153 m past it (docs/DESIGN_LEDGER.md, TH1-2c;
-        // docs/TODO.md). Armed at TH1-1c, whose worlds pass it, the thickest sheet 4,540 m on seed 42
+        // docs/TODO.md). Armed at TH1-1c, whose worlds pass it, the thickest sheet 4,280 m on seed 59758
         // (docs/DESIGN_LEDGER.md, TH1-1c).
         assertTrue(
             "the sheets are outside the envelope Earth's two sit in: " + failures.joinToString("; "),
@@ -85,8 +85,8 @@ class IceSheetTest : BorrowsSharedWorlds() {
         // there is the opposite miss). See docs/DESIGN_LEDGER.md, Fix 2 and C1b. Recorded at TH1-2,
         // whose site world 718106 carries a sheet again, 1,642 m thick over 509 km
         // (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Moved at TH1-1c, on whose worlds the site
-        // world's sheet stands 1,631 m thick over 490 km.
-        KnownFailures.expect("TH1-2: the site world's sheet stands thinner than Greenland's divide", "seed 718106 at 1631 m over 490 km") {
+        // world's sheet stands 1,654 m thick over 525 km.
+        KnownFailures.expect("TH1-2: the site world's sheet stands thinner than Greenland's divide", "seed 718106 at 1654 m over 525 km") {
             if (thin.isNotEmpty()) {
                 throw RecordedViolation(
                     "sheets whose middles stand $CONTINENTAL_MARGIN_KM km or more from their margins are thinner " +

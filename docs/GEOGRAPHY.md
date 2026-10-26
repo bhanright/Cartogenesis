@@ -651,7 +651,10 @@ sill is why a lake on a plateau lasts and one behind a ridge does not. Measured 
 world, seed 718106 at 512: the fill over the largest basin's floor falls from 0.239 of the land's
 relief to 0.010 across the twelve rounds, where with `outletIncision` off it ends at 0.240, exactly
 where it started. What the map keeps is bounded by a figure with a meaning — no world has a lake
-larger than the Caspian's 0.073% share of its surface, where two seeds in four did before.
+larger than the Caspian's 0.073% share of its surface, where two seeds in four did before. That is
+read on `OutletIncisionTest`'s worlds at 512 rows; since water the ocean cannot reach stands at its
+own level (TH1-1c), the site's world at 1,024 rows fills its central basin into a lake of 794,000
+km², 0.16% of its surface (docs/TODO.md).
 
 **And the outflow's gradient is measured to the water it empties into.** The walk that measures an
 outlet channel's fall stops on the last cell of land, one step short of the water below it. Where

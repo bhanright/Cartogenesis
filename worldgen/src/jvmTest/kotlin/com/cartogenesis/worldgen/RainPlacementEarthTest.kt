@@ -261,7 +261,7 @@ class RainPlacementEarthTest : BorrowsSharedWorlds() {
         println("EARTH land within %.0f degrees: the land over %.0f m rains %.2f of what the land under %.0f m rains; Earth %.2f"
             .format(HEIGHT_BAND_DEGREES, HIGHLAND_FLOOR_M, ratio, LOWLAND_TOP_M, EARTH_HIGHLAND_OVER_LOWLAND))
         // Recorded at TH1-2c, whose high tropical ground rained 1.01 times the lowland's, a hair over
-        // the bar of 1.0; armed at TH1-1c, whose worlds read 0.81 (docs/DESIGN_LEDGER.md, TH1-2c and
+        // the bar of 1.0; armed at TH1-1c, whose worlds read 0.79 (docs/DESIGN_LEDGER.md, TH1-2c and
         // TH1-1c).
         assertTrue(ratio < 1.0, "high tropical ground rains %.2f times the lowland's".format(ratio))
     }

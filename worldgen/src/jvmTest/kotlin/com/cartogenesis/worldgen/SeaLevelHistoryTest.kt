@@ -179,9 +179,9 @@ class SeaLevelHistoryTest : BorrowsSharedWorlds() {
         // Armed at TH1-1, whose worlds passed it; recorded at TH1-1b, whose seed 1234's lowstand drowns
         // no valleys and pools the three at 1.12x (docs/DESIGN_LEDGER.md, TH1-1b; docs/TODO.md).
         // Armed again at TH1-2c, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2c). Recorded at
-        // TH1-1c, whose worlds pool the three at 1.36x (1.38, 1.19 and 1.51), the worlds new with the
+        // TH1-1c, whose worlds pool the three at 1.49x (1.33, 1.20 and 1.94), the worlds new with the
         // history's splits and the cut found for the ocean's share (docs/TODO.md).
-        KnownFailures.expect("TH1-1c: the lowstand leaves fewer drowned valleys than the bar on the new worlds", "1.36x") {
+        KnownFailures.expect("TH1-1c: the lowstand leaves fewer drowned valleys than the bar on the new worlds", "1.49x") {
             if (pooledEstuaries.size != seeds.size || meanGain < estuaryGain) {
                 throw RecordedViolation(
                     "pooled over ${pooledEstuaries.size} seeds the lowstand leaves ${meanGain}x the estuary mouths, not the ${estuaryGain}x a drowned valley owes",

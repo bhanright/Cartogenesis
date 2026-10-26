@@ -1,9 +1,11 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.PitStage
+import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.RoundMass
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
@@ -119,7 +121,7 @@ class ReceiverClampTest {
                 // raise deep enough to draw as water. It cannot be zero and should not be — a lake
                 // in a tectonic bowl is a channel cell below its receiver by definition — so this
                 // is reported and the by-construction claim is asserted on the census above.
-                val ponded = pondedChannelCells(config, eroded.height)
+                val ponded = pondedChannelCells(config, eroded.height, plates)
                 // What the rule costs the budget, reported rather than asserted.
                 println(
                     "CLAMP seed $seed clamp=$clamp: $ponded channel cells drawn under water; " +
@@ -170,19 +172,20 @@ class ReceiverClampTest {
     /**
      * Channel cells the river stage's fill would draw as standing water.
      *
-     * Cut, routed and filled exactly as the sea-level and river stages do it, since that is the
-     * surface the reader is shown. Reported rather than asserted: a river running into a lake in a
+     * Cut, routed and filled exactly as the sea-level and river stages do it, over the rivers'
+     * channels ([ChannelFrame.routingSea]), since that is the surface the reader is shown. Reported rather than asserted: a river running into a lake in a
      * tectonic bowl puts channel cells under water for a reason that is not a defect, and this
      * figure counts those too. What it is good for is the comparison between the clamped world and
      * the unclamped one on the same seed.
      */
     private fun pondedChannelCells(
         config: WorldGenConfig,
-        height: com.cartogenesis.worldgen.model.FloatField
+        height: com.cartogenesis.worldgen.model.FloatField,
+        plates: PlateResult
     ): Int {
         val w = config.width
         val h = config.height
-        val sea = SeaLevelStage.apply(height, config)
+        val sea = ChannelFrame.routingSea(config, SeaLevelStage.apply(height, config), plates)
         if (sea.landCellCount == 0) return 0
         val filled = FlowRouting.fillDepressions(w, h, sea.isLand, sea.relativeElevation)
         val flow =

@@ -1,5 +1,8 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.model.FloatField
+import com.cartogenesis.worldgen.model.WorldGenConfig
+
 /**
  * The rivers' own surface: the ground less the relief its channels run under, finer than a cell
  * ([UnresolvedRelief]). The erosion's rounds route, fill, notch, cut and walk their spoil on it,
@@ -97,4 +100,24 @@ internal class ChannelFrame(
         FloatArray(surface.size) { cell ->
             if (isLand[cell] && reliefOf[cell] > 0f) surface[cell] - reliefAt(cell, surface[cell], shorelineHeight) else surface[cell]
         }
+
+    companion object {
+        /**
+         * [sea] with each land cell's shoreline-relative height lowered from its ground to its
+         * channel, by the relief [plates]' history leaves finer than a cell ([UnresolvedRelief])
+         * and no lower than the shoreline: the surface the finished world's rivers and lakes are
+         * routed over, as the erosion's rounds routed theirs. Routed over the ground instead, a
+         * plain draining through a gorge in a range is a pit under the range's mean, which the
+         * river stage's fill would draw as a lake (docs/DESIGN_LEDGER.md, TH1-1c).
+         */
+        fun routingSea(config: WorldGenConfig, sea: SeaLevelResult, plates: PlateResult): SeaLevelResult {
+            val reliefMeters = UnresolvedRelief.meters(config, plates.orogenicExcessKm.data, plates.rockErodibility.data)
+            val ground = sea.relativeElevation.data
+            val channels = FloatArray(ground.size) { cell ->
+                val drop = if (sea.isLand[cell]) minOf(config.scale.reliefShareOfMetres(reliefMeters[cell]), ground[cell]) else 0f
+                if (drop > 0f) ground[cell] - drop else ground[cell]
+            }
+            return sea.copy(relativeElevation = FloatField(sea.relativeElevation.width, sea.relativeElevation.height, channels))
+        }
+    }
 }

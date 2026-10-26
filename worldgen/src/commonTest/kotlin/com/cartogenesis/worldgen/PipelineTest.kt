@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.Biome
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.ClimateStage
 import kotlin.math.abs
 import kotlin.test.assertEquals
@@ -156,7 +157,9 @@ class PipelineTest {
         val config = config()
         val world = WorldGenerationEngine.generate(config)
         val filled = world.rivers.filledElevation
-        val ground = world.sea.relativeElevation
+        // The surface the river stage filled: the channels, the ground less its relief finer than
+        // a cell (`ChannelFrame.routingSea`).
+        val ground = ChannelFrame.routingSea(config, world.sea, world.plates).relativeElevation
         val target = world.rivers.flowTarget
         val lakes = world.rivers.lakes
         var stranded = 0

@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.PartialWorld
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.ClimateStage
 import com.cartogenesis.worldgen.pipeline.CultureStage
 import com.cartogenesis.worldgen.pipeline.DepositionLog
@@ -358,7 +359,9 @@ object WorldGenerationEngine {
                     it.config.lakes == config.lakes
             }
             ?.rivers
-            ?: RiverStage.generate(config, sea, climate)
+            // Routed over the rivers' channels, the ground less its relief finer than a cell, as the
+            // erosion routed them; see `ChannelFrame.routingSea`.
+            ?: RiverStage.generate(config, ChannelFrame.routingSea(config, sea, plates), climate)
 
         report(GenerationStage.NATIONS)
         val nations = reusable

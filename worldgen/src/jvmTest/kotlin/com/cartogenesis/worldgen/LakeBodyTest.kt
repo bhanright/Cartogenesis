@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.LakeResult
 import com.cartogenesis.worldgen.pipeline.RiverStage
@@ -119,7 +120,7 @@ class LakeBodyTest : BorrowsSharedWorlds() {
         SharedWorlds.STANDARD_SEEDS.forEach { seed ->
             val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS)
             val world = SharedWorlds.world(config)
-            val solved = RiverStage.solvedBasins(config, world.sea, world.climate)
+            val solved = RiverStage.solvedBasins(config, ChannelFrame.routingSea(config, world.sea, world.plates), world.climate)
             val rain = solved.runoffMm
             val reaching = FlowRouting.accumulate(
                 world.width, world.height, world.sea.isLand, world.rivers.filledElevation,

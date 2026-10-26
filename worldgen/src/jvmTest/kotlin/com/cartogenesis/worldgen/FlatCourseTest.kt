@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.FlatRouting
 import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
@@ -225,10 +226,10 @@ internal object FlatCourse {
             .atResolution(2 * side, side)
             .copy(flatPotential = overPotential)
 
-    /** Cells the fill raised, by any amount at all: where the routing surface is not the ground. */
+    /** Cells the fill raised, by any amount at all: where the routing surface is not the channels it filled. */
     fun raisedGround(world: WorldMap): BooleanArray {
         val filled = world.rivers.filledElevation.data
-        val ground = world.relativeElevation.data
+        val ground = ChannelFrame.routingSea(world.config, world.sea, world.plates).relativeElevation.data
         return BooleanArray(filled.size) { world.sea.isLand[it] && filled[it] > ground[it] }
     }
 
@@ -287,7 +288,8 @@ internal object FlatCourse {
      */
     fun assertInvariants(world: WorldMap, label: String) {
         val raised = raisedGround(world)
-        val sea = world.sea
+        // The surface the river stage routed over: the channels (`ChannelFrame.routingSea`).
+        val sea = ChannelFrame.routingSea(world.config, world.sea, world.plates)
         val filled = world.rivers.filledElevation
         val flow = FlowRouting.flowDirections(
             world.width, world.height, sea.isLand, sea.relativeElevation, filled,

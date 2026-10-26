@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.ChannelFrame
 import com.cartogenesis.worldgen.pipeline.FlowRouting
 import kotlin.math.ln
 import kotlin.math.sqrt
@@ -99,7 +100,8 @@ class RiverProfileReportTest : BorrowsSharedWorlds() {
         val isLand = world.sea.isLand
         val landCells = world.sea.landCellCount
         val filled = world.rivers.filledElevation
-        val relative = world.sea.relativeElevation.data
+        // A river's profile is its channel's: the surface the river stage routed over.
+        val relative = ChannelFrame.routingSea(config, world.sea, world.plates).relativeElevation.data
         val cellsUpstream = FlowRouting.accumulate(width, config.height, isLand, filled, world.rivers.flowTarget, landCells) { 1f }.data
         val cellAreaKm2 = config.cellWidthKm * config.cellHeightKm
         val cellWidthMetres = config.cellWidthKm * 1_000.0

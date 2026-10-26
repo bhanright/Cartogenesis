@@ -181,7 +181,9 @@ object RiverStage {
      * target of each cell, the flow accumulated down that tree, the lakes the fill implies, and
      * the rivers traced over the result.
      *
-     * [sea] gives the land mask and the ground the water runs over; [climate] gives the rainfall in
+     * [sea] gives the land mask and the surface the water runs over, in the finished world its
+     * channels, the ground less the relief finer than a cell they run under
+     * (`ChannelFrame.routingSea`); [climate] gives the rainfall in
      * millimetres a year, which both the discharge and the lake water balance are weighted by.
      * Every per-cell array is row-major at `config.width` by `config.height`, and
      * [RiverResult.flowAccumulation] is in millimetre-cells: [Runoff.annualRunoffMm] summed over

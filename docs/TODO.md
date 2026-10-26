@@ -242,7 +242,9 @@
   passes on the processor: the relief is read once and spent inside the rounds' incision, which has
   no card path, and the heat is a Gaussian blur in the plate stage. 2026-10-25, TH1-2b. **TH1-2c:** the
   back-arc's age is read onto the map by the crust map's pass, card included (`GpuCrustMap`); the
-  heat's blur and the relief stay on the processor.
+  heat's blur and the relief stay on the processor. **TH1-1c:** the rivers' channels, the ground
+  less that relief (`ChannelFrame`), are a subtraction on the processor ahead of routings that have
+  no card path, the rounds' and the river stage's.
 - **The history's crust area balance sits near its bar (TH1-2, measured).** With the upper plates
   shortened at their trenches the crust's area moves by -12.6% and -12.9% on seeds 7 and 1066 over
   200 Myr (bar 13.9%; without the shortening and the widening, -3.8% and -4.2%), the margins'

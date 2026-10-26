@@ -259,6 +259,7 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.GlaciationTest",
         "com.cartogenesis.worldgen.IceAcceleratorSwitchTest",
         "com.cartogenesis.worldgen.SeaLevelHistoryTest",
+        "com.cartogenesis.worldgen.InlandSeaTest",
         "com.cartogenesis.worldgen.ContinentalShelfTest.the near-coast share fails without the shelf",
         "com.cartogenesis.worldgen.ContinentalShelfTest.the shelf never touches land",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",

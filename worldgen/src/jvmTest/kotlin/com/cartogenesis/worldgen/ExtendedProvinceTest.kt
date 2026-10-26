@@ -163,19 +163,26 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
      */
     @Test
     fun `water the ocean cannot reach is not a field of islets`() {
-        val world = SharedWorlds.world(siteConfig())
-        val inland = inlandWater(world)
-        val ground = BooleanArray(inland.size) { world.sea.isLand[it] && !inland[it] }
         val complaints = ArrayList<String>()
-        for (body in bodiesOf(world.config, inland)) {
-            val (islets, waterKm2) = isletsIn(world.config, ground, body, drownedOnly = false)
-            if (waterKm2 < INLAND_BODY_KM2) continue
-            val density = islets / (waterKm2 / 1e6)
-            println(
-                "INLAND site world: a body of %.0f km2 the ocean cannot reach, %d islets under %.0f km2, %.1f per million km2 (Earth's drowned platforms at most %.1f)"
-                    .format(Locale.ROOT, waterKm2, islets, ISLET_KM2, density, EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2)
-            )
-            if (density > EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2) complaints.add("%.0f km2 with %.1f per million km2".format(Locale.ROOT, waterKm2, density))
+        // The site's world and the standard four, at the site's grid, where Earth's figures were read:
+        // TH1-2c read the clause on the site's world alone and seed 7's enclosed sea carried 20.6
+        // islets per million km² (docs/DESIGN_LEDGER.md, TH1-2c and TH1-1c).
+        val worlds = listOf("site world" to siteConfig()) +
+            SharedWorlds.STANDARD_SEEDS.map { "seed $it" to WorldGenConfig.forRows(it, SITE_ROWS) }
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val inland = inlandWater(world)
+            val ground = BooleanArray(inland.size) { world.sea.isLand[it] && !inland[it] }
+            for (body in bodiesOf(world.config, inland)) {
+                val (islets, waterKm2) = isletsIn(world.config, ground, body, drownedOnly = false)
+                if (waterKm2 < INLAND_BODY_KM2) continue
+                val density = islets / (waterKm2 / 1e6)
+                println(
+                    "INLAND %s: a body of %.0f km2 the ocean cannot reach, %d islets under %.0f km2, %.1f per million km2 (Earth's drowned platforms at most %.1f)"
+                        .format(Locale.ROOT, name, waterKm2, islets, ISLET_KM2, density, EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2)
+                )
+                if (density > EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2) complaints.add("$name: %.0f km2 with %.1f per million km2".format(Locale.ROOT, waterKm2, density))
+            }
         }
         assertTrue("inland water carries islets past Earth's drowned platforms' %.1f per million km2: %s".format(Locale.ROOT, EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2, complaints),
             complaints.isEmpty())

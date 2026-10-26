@@ -1604,26 +1604,23 @@ data class SeaConfig(
      */
     val enclosedSeaIsLand: Boolean = true,
     /**
-     * How large a body of unreachable water may be and still be turned into land, as a share of the
-     * planet's surface. Bigger ones are left as sea. [enclosedSeaMaxKm2] is the area it stands for
-     * on a given planet.
+     * The largest lake Earth has, as a share of the planet's surface: the bound on a body of water
+     * that joins the sea only through narrow sea and is still a pool a river crosses on its way to
+     * the sea (`SeaChannels.passage`). [enclosedSeaMaxKm2] is the area it stands for on a given
+     * planet.
      *
      * The Caspian is 371,000 km² on a 510-million-km² Earth, which is 0.073% of the surface and the
      * largest lake this planet has; `OutletIncisionTest` already holds the generator to it for the
-     * lakes the drainage makes. It is the right figure here for the same reason. A hollow under the
-     * waterline that the ocean cannot reach is a lake, and a lake that would be larger than any lake
-     * Earth has is not a lake — it is a piece of the sea that the percentile cut has walled off with
-     * a sliver of ground, and calling it land invents a landform nothing on Earth resembles.
+     * lakes the drainage makes.
      *
-     * The cap is not decoration: converting *every* unreachable body turns 3 to 5% of the map from
-     * sea into land, which hands one seed a lake four times the Caspian, turns a segmented rift's
-     * gulfs into lakes so the rift reads as one body again, dries the interiors that were drinking
-     * from the water it removed, and ponds the channels crossing a drowned tract into exactly the
-     * thin grid-bearing bars `GlaciationCombTest` exists to catch. With the cap the river mouths this
-     * rule was written for are still rescued — the pockets a river ends in are a handful of cells,
-     * not an inland sea — and none of that follows. See docs/DESIGN_LEDGER.md, H5, for the figures.
-     *
-     * At or below the cap, not above it, so a body exactly this size becomes a lake.
+     * From H5 to TH1-1c it also capped the enclosure rule: water the ocean could not reach became
+     * land only up to this size and stayed sea above it, at the ocean's level, because converting
+     * every unreachable body on the worlds of the time made a lake four times the Caspian, turned a
+     * segmented rift's gulfs into lakes, and ponded a drowned tract's channels into grid-bearing
+     * bars (docs/DESIGN_LEDGER.md, H5). On the history's worlds the cap left millions of square
+     * kilometers of drowned craton as enclosed seas studded with islets, so all such water now
+     * stands at its own level and the ocean holds the slider's share
+     * (`SeaLevelStage.oceanAtTheSlidersShare`; docs/DESIGN_LEDGER.md, TH1-1c).
      *
      * A share of the surface because that is what the figure is: the Caspian's *share of Earth*,
      * 0.073%, carried onto this planet, so the cap grows with the planet's area. It is read as a
@@ -1632,10 +1629,6 @@ data class SeaConfig(
      * cells, the figure it was held at until K1, and on a world of Earth's size 586,000, the
      * Caspian's 371,000 on the sphere drawn as the equirectangular map draws it (its share of the
      * cells is its share of Earth).
-     * Whether a world smaller than Earth should cap at the Caspian's own area rather than its
-     * share is a real question and not answered here: on the 12,000 km world seven times the cap
-     * turns several more inland seas into land on every seed and moves coastlines. It is written
-     * up in `TODO.md`.
      */
     val enclosedSeaMaxShareOfSurface: Double = 0.00073,
     /**

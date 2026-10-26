@@ -5,6 +5,7 @@ import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldScale
+import kotlin.math.ulp
 
 /** Where the shoreline sits, which cells are land, and how far each cell stands from the water. */
 data class SeaLevelResult(
@@ -118,6 +119,22 @@ object SeaLevelStage {
     internal const val MAX_POST_CUT_OUTLET_PASSES = 16
 
     /**
+     * The most cuts [oceanAtTheSlidersShare] tries. A ceiling: each step by the shortfall lands
+     * within the share a newly enclosed body takes, and a bisection of the cut's 0..1 range reaches
+     * a float's resolution, 2^-24, in 24 halvings, so 24 tries end at the cut's own precision
+     * whichever way they go.
+     */
+    private const val MAX_OCEAN_SHARE_STEPS = 24
+
+    /**
+     * The most times the cut is found again after the drowned basins' outlets join some of them to
+     * the ocean. A ceiling: each round opens only basins the round before left closed, and the cut
+     * found again on the notched ground stands lower, so a round that opens nothing ends the loop;
+     * the last round's cut is kept as it stands, its basins left at their own level.
+     */
+    private const val MAX_DRAINED_CUT_ROUNDS = 4
+
+    /**
      * The percentile cut on its own, without the three rules that [apply] runs on top of it.
      *
      * [seaLevelFraction] is the share of the planet's surface to put under water, clamped to 0..1:
@@ -203,8 +220,9 @@ object SeaLevelStage {
      * The whole cut: the percentile, the two rules that decide which water is sea, the two that
      * decide what shape the shoreline is, and the continental shelf under all of it.
      *
-     * In that order, and the order is the argument. The percentile ([percentileCut]) decides where
-     * the coastline is; [markUnreachableWaterAsLand] and [drainDrownedBasins] decide which of the
+     * In that order, and the order is the argument. The percentile ([percentileCut]), raised until
+     * the ocean alone covers the slider's share ([oceanAtTheSlidersShare]), decides where the
+     * coastline is; [markUnreachableWaterAsLand] and [drainDrownedBasins] decide which of the
      * water below it the ocean can actually reach; [DrownedValleys] and [LittoralGrading] move the
      * shoreline itself, so they have to run before anything is measured from it, and the valleys go
      * first because the grading should be asked about a coast the grid can hold rather than about
@@ -248,23 +266,24 @@ object SeaLevelStage {
         val seaConfig = config.sea
         // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
         // cutting, not to the map that is drawn.
-        val plainCut = percentileCut(height, config.seaLevel, config.scale)
-        val enclosed =
-            if (seaConfig.enclosedSeaIsLand) {
-                markUnreachableWaterAsLand(
-                    plainCut, height, seaConfig, config.scale, config.squareKilometresPerCell
-                )
-            } else {
-                plainCut
+        // The basins the cut turns into land get their outlets cut, now that there is a shoreline
+        // for them to be measured against. A basin whose outflow takes its sill under the water
+        // joins the ocean, which then covers more than the slider asks, so the cut is found again
+        // on the notched ground until the ocean's share holds; each round can only open basins,
+        // never close one, and the rounds are bounded.
+        var drained =
+            if (seaConfig.enclosedSeaIsLand) oceanAtTheSlidersShare(height, config)
+            else percentileCut(height, config.seaLevel, config.scale)
+        if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
+            var ground = height
+            for (round in 0 until MAX_DRAINED_CUT_ROUNDS) {
+                val (cut, notched) = drainDrownedBasins(drained, ground, config)
+                drained = cut
+                if (notched == null || waterShare(cut) <= config.seaLevel + cellShare(height)) break
+                ground = notched
+                drained = oceanAtTheSlidersShare(ground, config)
             }
-        // The basins the line above turned into land get their outlets cut, once, now that there is
-        // a shoreline for them to be measured against.
-        val drained =
-            if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
-                drainDrownedBasins(enclosed, height, config)
-            } else {
-                enclosed
-            }
+        }
         // Then the two passes that decide what the coastline the map draws actually is. First the
         // drowned valleys the grid cannot hold: the lowstand cut a channel to every shore and the
         // transgression flooded all of them, and a channel a kilometre wide has no business filling
@@ -337,8 +356,71 @@ object SeaLevelStage {
     }
 
     /**
-     * Water the ocean cannot reach is not sea: every body of water that is not the ocean and is no
-     * larger than the largest lake Earth has becomes land, at the height it already stands at.
+     * The cut at which the ocean alone covers the share of the planet the slider asks for, every
+     * body of water it cannot reach marked land at its own level ([markUnreachableWaterAsLand]).
+     *
+     * Water the ocean cannot reach stands at the level its own basin's water balance gives it, a
+     * lake or a dry floor, whatever its size: the Caspian's at -28 m, the Dead Sea's at -430, the
+     * Qattara dry at -133. Left at the sea's level, a basin larger than any lake Earth has was drawn
+     * as an enclosed sea, which on the history's worlds came to millions of square kilometers on a
+     * craton's dips, studded with the craton's relief as islets (docs/DESIGN_LEDGER.md, TH1-1c). The
+     * share the slider asks for is the ocean's: the water stands where the ocean reaches, so the cut
+     * rises until it covers that share, taking the lowest ground connected to it, which is where
+     * Earth's epicontinental seas lie (Hudson Bay, the Baltic, the North Sea).
+     *
+     * The ocean's share only grows with the cut, so the rank is bracketed and then found by
+     * stepping by the shortfall, bisecting where a step overshoots; it is held to a cell's share of
+     * the map at the equator.
+     */
+    private fun oceanAtTheSlidersShare(height: FloatField, config: WorldGenConfig): SeaLevelResult {
+        val target = config.seaLevel.coerceIn(0f, 1f).toDouble()
+        val tolerance = cellShare(height)
+        fun oceanAt(fraction: Float): Pair<SeaLevelResult, Double> {
+            val marked = markUnreachableWaterAsLand(percentileCut(height, fraction, config.scale), height, config.scale)
+            return marked to waterShare(marked)
+        }
+        var low = target.toFloat()
+        var below = oceanAt(low)
+        if (below.second >= target - tolerance || target >= 1.0) return below.first
+        var high = 1f
+        var step = low + (target - below.second).toFloat()
+        repeat(MAX_OCEAN_SHARE_STEPS) {
+            if (high - low <= high.ulp) return below.first
+            val tried = if (step > low && step < high) step else (low + high) / 2f
+            val reading = oceanAt(tried)
+            if (kotlin.math.abs(reading.second - target) <= tolerance) return reading.first
+            if (reading.second < target) {
+                low = tried
+                below = reading
+                step = tried + (target - reading.second).toFloat()
+            } else {
+                high = tried
+                step = (low + high) / 2f
+            }
+        }
+        return below.first
+    }
+
+    /** The share of the planet's area [result] puts under water, each cell weighing its row's cosine of latitude. */
+    private fun waterShare(result: SeaLevelResult): Double {
+        val rows = result.relativeElevation.height
+        val columns = result.relativeElevation.width
+        var water = 0.0
+        var total = 0.0
+        for (row in 0 until rows) {
+            val weight = kotlin.math.cos(kotlin.math.PI / 2 - (row + 0.5) / rows * kotlin.math.PI)
+            total += weight * columns
+            for (column in 0 until columns) if (!result.isLand[row * columns + column]) water += weight
+        }
+        return if (total > 0.0) water / total else 0.0
+    }
+
+    /** The share of the map one cell holds on the mean: the resolution the slider's share can be met to. */
+    private fun cellShare(height: FloatField): Double = 1.0 / (height.width.toDouble() * height.height)
+
+    /**
+     * Water the ocean cannot reach is not sea: every body of water that is not the ocean becomes
+     * land, at the height it already stands at.
      *
      * The percentile cut is a statement about the height field and nothing else, so every hollow
      * below it comes out as ocean whether or not a drop of ocean could get there — and near a coast
@@ -364,16 +446,15 @@ object SeaLevelStage {
      *    neighbours are. Left in the sea's units it would look several times deeper or shallower
      *    than it is to the depression fill, which compares it against exactly those neighbours.
      *
-     * The cut itself stays where the percentile put it. Solving instead for the rank at which the
-     * *ocean* covers what the slider asks for was written and reverted; see
-     * [SeaConfig.enclosedSeaMaxShareOfSurface], `GEOGRAPHY.md` and docs/DESIGN_LEDGER.md, H5.
+     * Whatever its size. From H5 to TH1-1c a body larger than the Caspian was left as sea, and the
+     * cut stayed where the percentile put it; the history's cratons then drowned under it as
+     * enclosed seas of millions of square kilometers ([oceanAtTheSlidersShare]; docs/DESIGN_LEDGER.md,
+     * H5 and TH1-1c).
      */
     private fun markUnreachableWaterAsLand(
         base: SeaLevelResult,
         height: FloatField,
-        seaConfig: SeaConfig,
-        scale: WorldScale,
-        squareKilometresPerCell: Double
+        scale: WorldScale
     ): SeaLevelResult {
         val cellsAcross = height.width
         val cellsDown = height.height
@@ -416,17 +497,13 @@ object SeaLevelStage {
         }
         if (bodyCount <= 1) return base
 
-        // Anything bigger than the largest lake Earth has is a sea, whatever the connectivity says.
-        // See [SeaConfig.enclosedSeaMaxShareOfSurface], which carries the measurements this cap comes from.
-        val largestLakeCells =
-            (seaConfig.enclosedSeaMaxKm2(scale) / squareKilometresPerCell).toInt()
         val isLand = base.isLand.copyOf()
         val relativeElevation = base.relativeElevation.copy()
         val landHalfOfField = scale.landHalfOfField.coerceAtLeast(MIN_RANGE)
         var landCellCount = base.landCellCount
         for (cell in 0 until cellCount) {
             val body = bodyOfCell[cell]
-            if (body < 0 || body == oceanBody || cellsInBody[body] > largestLakeCells) continue
+            if (body < 0 || body == oceanBody) continue
             isLand[cell] = true
             landCellCount++
             relativeElevation.data[cell] =
@@ -474,12 +551,15 @@ object SeaLevelStage {
      *
      * See [SeaConfig.postCutOutlet], `GEOGRAPHY.md` and docs/DESIGN_LEDGER.md, H5b, for what this was
      * measured to do.
+     *
+     * Returns the cut as the outlets leave it, and the ground with their notches cut in it, a copy
+     * of [height], or null where no notch was cut.
      */
     private fun drainDrownedBasins(
         enclosed: SeaLevelResult,
         height: FloatField,
         config: WorldGenConfig
-    ): SeaLevelResult {
+    ): Pair<SeaLevelResult, FloatField?> {
         val cellsAcross = height.width
         val cellsDown = height.height
         val shorelineHeight = enclosed.shorelineHeight
@@ -493,7 +573,7 @@ object SeaLevelStage {
         var current = enclosed
         var workingHeight: FloatField? = null
         repeat(MAX_POST_CUT_OUTLET_PASSES) {
-            if (current.landCellCount == 0) return current
+            if (current.landCellCount == 0) return current to workingHeight
             // A copy, because the breach lowers the surface it is handed along with the terrain and
             // the next pass takes its own from the re-cut.
             val relativeElevation = current.relativeElevation.copy()
@@ -541,7 +621,7 @@ object SeaLevelStage {
                 if (spillways.floor[basin] >= 0f) spillways.spill[basin] = -1
                 else if (spillways.spill[basin] >= 0) drownedBasinCount++
             }
-            if (drownedBasinCount == 0) return current
+            if (drownedBasinCount == 0) return current to workingHeight
 
             val terrain = workingHeight ?: height.copy().also { workingHeight = it }
             val breached = HydraulicErosion.breach(
@@ -552,16 +632,10 @@ object SeaLevelStage {
             )
             // Nothing left that the outflow can take off a sill: every basin still here is one the
             // water cannot open, and another pass would only cost a priority flood.
-            if (breached.cells == 0) return current
-            current = markUnreachableWaterAsLand(
-                landAndWaterAt(terrain, shorelineHeight, scale),
-                terrain,
-                config.sea,
-                scale,
-                config.squareKilometresPerCell
-            )
+            if (breached.cells == 0) return current to workingHeight
+            current = markUnreachableWaterAsLand(landAndWaterAt(terrain, shorelineHeight, scale), terrain, scale)
         }
-        return current
+        return current to workingHeight
     }
 
     /**

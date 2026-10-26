@@ -276,9 +276,139 @@ class TectonicHistoryTest {
         }
     }
 
+    /**
+     * The history's continents meet Earth's length of trench: the trench under a continental upper
+     * plate, averaged over the history's steps, pooled over the standard worlds, no longer than
+     * Earth's (docs/DESIGN_LEDGER.md, TH1-1c).
+     *
+     * Earth's is read from Heuret and Lallemand's (2005) Table 1, which samples every oceanic
+     * subduction zone at two degrees of trench, 159 segments over "nearly 40,000 km": counted
+     * segment by segment by the upper plate's crust at the trench, 80 of 160 rows lie on continental
+     * crust (Sumatra, Java, the Ryukyu, Nankai and Japan, Kamchatka, Alaska, Cascadia, Mexico, the
+     * Chortis block and the Andes), 14 on arcs built on thinned or transitional crust (the Andaman
+     * and Kuril arcs) and 66 on intra-oceanic arcs, so 20,000 to 23,500 km. Bird's (2003, Table 3)
+     * subduction zones total 51,310 km, and the 11,300 km Heuret and Lallemand left out (subduction
+     * of arcs, plateaus and continent, and short slabs) is the most that could be added, so the bar
+     * is 34,800 km, on a planet of Earth's radius and in proportion on another. TH1-2c read the
+     * history's continents as meeting about twice Earth's trench; the history's mean does not.
+     *
+     * Lengths on the lattice: the trench points of one side of a boundary, times the lattice's
+     * spacing, over how many such points a great circle of known length carries per spacing,
+     * measured here on the same lattice. The control counts the intra-oceanic arcs' trench as well,
+     * which Earth's figure leaves out, and must fail.
+     */
+    @Test
+    fun `the history's continents meet Earth's length of trench`() {
+        var continentalKm = 0.0
+        var everyKm = 0.0
+        for (seed in SharedWorlds.STANDARD_SEEDS) {
+            val history = historyOf(seed)
+            val record = history.trenches
+            val kmPerPoint = history.sphere.spacingKm / boundaryPointsPerSpacing(history)
+            val scale = configOf(seed).scale.radiusMeters / EARTH_RADIUS_METERS
+            val continental = (0 until record.size).sumOf { record.continentalPoints[it].sum() } * kmPerPoint / record.size / scale
+            val every = (0 until record.size).sumOf { record.continentalPoints[it].sum() + record.oceanicPoints[it].sum() } * kmPerPoint / record.size / scale
+            println(
+                "TRENCH seed %d: under continents %.0f km on the history's mean, every trench %.0f km (Earth %.0f to %.0f under continents)"
+                    .format(Locale.ROOT, seed, continental, every, EARTH_CONTINENTAL_TRENCH_LOW_KM, EARTH_CONTINENTAL_TRENCH_HIGH_KM)
+            )
+            continentalKm += continental / SharedWorlds.STANDARD_SEEDS.size
+            everyKm += every / SharedWorlds.STANDARD_SEEDS.size
+        }
+        println("TRENCH pooled: under continents %.0f km, every trench %.0f km; bar %.0f".format(Locale.ROOT, continentalKm, everyKm, EARTH_CONTINENTAL_TRENCH_HIGH_KM))
+        assertTrue("the control, every trench counted, reads %.0f km and passes the bar".format(Locale.ROOT, everyKm), everyKm > EARTH_CONTINENTAL_TRENCH_HIGH_KM)
+        assertTrue(
+            "the history's continents meet %.0f km of trench on the mean against Earth's %.0f at most".format(Locale.ROOT, continentalKm, EARTH_CONTINENTAL_TRENCH_HIGH_KM),
+            continentalKm <= EARTH_CONTINENTAL_TRENCH_HIGH_KM
+        )
+    }
+
+    /**
+     * The history's back-arcs heat about Earth's share of the continents: the continental crust's
+     * share heat-weighted by how much of a live back-arc's heat it still holds
+     * (`Isostasy.Columns.hotBackArcBuoyancyMetres`), pooled over the standard worlds, against
+     * Hyndman, Currie and Mazzotti's (2005) mobile belts, "nearly a quarter of the continents". The
+     * figure carries no stated uncertainty; the bar is half as much again, three eighths, under the
+     * twice TH1-2c read (docs/DESIGN_LEDGER.md, TH1-1c). Recorded where it fails.
+     */
+    @Test
+    fun `the history's back-arcs heat Earth's share of the continents`() {
+        val columns = com.cartogenesis.worldgen.pipeline.Isostasy.Columns(configOf(SEEDS.first()).isostasy)
+        val fullHeat = columns.hotBackArcBuoyancyMetres(0f)
+        var pooled = 0.0
+        val readings = ArrayList<String>()
+        for (seed in SharedWorlds.STANDARD_SEEDS) {
+            val history = historyOf(seed)
+            var continental = 0
+            var heat = 0.0
+            for (point in history.plateOf.indices) {
+                if (!history.continental[point]) continue
+                continental++
+                val age = history.backArcMyrAgo[point]
+                if (!age.isNaN()) heat += columns.hotBackArcBuoyancyMetres(age) / fullHeat
+            }
+            val share = heat / continental
+            readings.add("seed $seed %.3f".format(Locale.ROOT, share))
+            pooled += share / SharedWorlds.STANDARD_SEEDS.size
+        }
+        println("BACK-ARC heat-weighted share of the continents: ${readings.joinToString(", ")}; pooled %.3f against Earth's %.2f (bar %.3f)"
+            .format(Locale.ROOT, pooled, EARTH_HOT_SHARE_OF_CONTINENTS, HOT_SHARE_BAR))
+        KnownFailures.expect(HOT_SHARE_FINDING, "pooled over the bar") {
+            if (pooled > HOT_SHARE_BAR) {
+                throw RecordedViolation(
+                    "the history's back-arcs heat %.3f of the continents, pooled, against Earth's %.2f (bar %.3f): %s"
+                        .format(Locale.ROOT, pooled, EARTH_HOT_SHARE_OF_CONTINENTS, HOT_SHARE_BAR, readings.joinToString(", ")),
+                    "pooled over the bar"
+                )
+            }
+        }
+    }
+
+    /**
+     * Boundary points per lattice spacing of a boundary's length on [history]'s lattice: the points
+     * on one side of each of [CALIBRATION_CIRCLES] great circles drawn from a fixed stream that have
+     * a neighbor across, times the spacing, over the circle's length.
+     */
+    private fun boundaryPointsPerSpacing(history: CrustHistory): Double {
+        val sphere = history.sphere
+        val random = java.util.Random(CALIBRATION_STREAM)
+        var points = 0.0
+        var lengthKm = 0.0
+        repeat(CALIBRATION_CIRCLES) {
+            var nx = random.nextGaussian(); var ny = random.nextGaussian(); var nz = random.nextGaussian()
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+            nx /= length; ny /= length; nz /= length
+            for (point in 0 until sphere.cellCount) {
+                if (sphere.x[point] * nx + sphere.y[point] * ny + sphere.z[point] * nz <= 0.0) continue
+                var across = false
+                for (index in sphere.neighborStart[point] until sphere.neighborStart[point + 1]) {
+                    val next = sphere.neighbors[index]
+                    if (sphere.x[next] * nx + sphere.y[next] * ny + sphere.z[next] * nz <= 0.0) across = true
+                }
+                if (across) points++
+            }
+            lengthKm += 2.0 * Math.PI * sphere.radiusKm
+        }
+        return points * sphere.spacingKm / lengthKm
+    }
+
     private companion object {
         /** The standard seeds the rest of the suite reads, plus the author's own world. */
         val SEEDS = SharedWorlds.STANDARD_SEEDS + 718106L
+
+        /** Earth's trench under continental upper plates, km: see the trench clause for the count. */
+        const val EARTH_CONTINENTAL_TRENCH_LOW_KM = 20_000.0
+        const val EARTH_CONTINENTAL_TRENCH_HIGH_KM = 34_800.0
+        const val EARTH_RADIUS_METERS = 6_371_000.0
+
+        /** Great circles the lattice's boundary density is measured on, and their stream. */
+        const val CALIBRATION_CIRCLES = 8
+        const val CALIBRATION_STREAM = 1_166L
+
+        /** Hyndman, Currie and Mazzotti 2005: the hot mobile belts, nearly a quarter of the continents. */
+        const val EARTH_HOT_SHARE_OF_CONTINENTS = 0.25
+        const val HOT_SHARE_BAR = 1.5 * EARTH_HOT_SHARE_OF_CONTINENTS
+        const val HOT_SHARE_FINDING = "TH1-1c: the history's back-arcs heat more of the continents than Earth's do"
 
         private val histories = HashMap<Long, CrustHistory>()
 

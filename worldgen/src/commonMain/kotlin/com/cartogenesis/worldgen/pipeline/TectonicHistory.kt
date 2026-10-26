@@ -60,6 +60,8 @@ internal class CrustHistory(
     val sutures: Int,
     /** Every live plate's speed and make-up at the end of every step, for the guards that hold them to Earth's. */
     val plateSpeeds: PlateSpeedRecord,
+    /** The trenches live at the end of every step, for the guards that hold their length to Earth's. */
+    val trenches: TrenchRecord,
     /**
      * Over the exposure window ([exposureWindowMyr], the history's last steps): what tectonics did to
      * the crust's thickness at each point, km, thickening positive; what the orogens' wear took, km;
@@ -80,6 +82,44 @@ internal class CrustHistory(
      */
     val strikeTensor: Array<FloatArray>
 )
+
+/**
+ * One row per step of the history: when, and the lattice points of the trenches live then, on an
+ * upper plate whose crust at the trench is continental and on one whose crust is ocean floor or an
+ * island arc's, each counted by how fast the plates close there ([CLOSING_BINS_MM_PER_YEAR]), and
+ * the continental crust the step marked as a back-arc, km². Diagnostics for the guards; nothing in
+ * the history reads it back.
+ */
+internal class TrenchRecord {
+    val myrAgo = ArrayList<Float>()
+    /** Per step, trench points on continental upper plates in each closing bin. */
+    val continentalPoints = ArrayList<IntArray>()
+    /** Per step, trench points on oceanic upper plates in each closing bin. */
+    val oceanicPoints = ArrayList<IntArray>()
+    val backArcMarkedKm2 = ArrayList<Double>()
+    /** Of [backArcMarkedKm2], what trenches whose upper plate's crust is ocean floor or an arc's marked. */
+    val backArcMarkedBehindOceanicKm2 = ArrayList<Double>()
+    /** Per step, the share of the continental trench points whose upper plate's crust there stood at a trench the step before. */
+    val continentalPersisting = ArrayList<Float>()
+
+    val size: Int get() = myrAgo.size
+
+    /** The closing bin of a trench point closing at [closingMmPerYear]. */
+    fun binOf(closingMmPerYear: Float): Int {
+        var bin = 0
+        while (bin < CLOSING_BINS_MM_PER_YEAR.size && closingMmPerYear >= CLOSING_BINS_MM_PER_YEAR[bin]) bin++
+        return bin
+    }
+
+    companion object {
+        /**
+         * The closing speeds the bins part at, mm a year: Bird's (2003, Table 3) mean closing of his
+         * oceanic convergent boundaries that carry no slab, 17.6, of his subduction zones, 62.3,
+         * and between them the slow subduction zones (Cascadia, the Lesser Antilles) near 20 to 40.
+         */
+        val CLOSING_BINS_MM_PER_YEAR = floatArrayOf(10f, 20f, 40f)
+    }
+}
 
 /**
  * One row per live plate per step of the history: when, the plate's share of the sphere, the share
@@ -207,6 +247,12 @@ internal object TectonicHistory {
         private val boundaryOther = IntArray(cellCount)
         private val boundaryOverriding = IntArray(cellCount)
         private val boundaryClosing = FloatArray(cellCount)
+        /**
+         * At each trench point on its upper plate, how fast that plate moves toward the trench, km
+         * per Myr, negative where it retreats (Heuret and Lallemand's `Vup(n)`); NaN elsewhere. As
+         * the boundaries were last read.
+         */
+        private val trenchAdvanceKmPerMyr = FloatArray(cellCount) { Float.NaN }
         private val forces = PlateForces(cellCount)
         private var removed = BooleanArray(samples.x.size)
         private var splitCount = 0
@@ -891,6 +937,10 @@ internal object TectonicHistory {
         }
 
         private val speedRecord = PlateSpeedRecord()
+        private val trenchRecord = TrenchRecord()
+        /** The step each sample last stood on a trench's upper plate at it, for [TrenchRecord.continentalPersisting]. */
+        private var trenchSampleMark = IntArray(0)
+        private var trenchStep = 2
 
         /** Each live plate's speed and make-up as the boundaries were just read, into [speedRecord]. */
         private fun recordSpeeds(agoEnd: Double) {
@@ -1445,19 +1495,49 @@ internal object TectonicHistory {
                 }
             }
             slabPulledPoints = slabPulled
+            trenchAdvanceKmPerMyr.fill(Float.NaN)
+            for (cell in trenchCells) trenchAdvanceKmPerMyr[cell] = advanceKmPerMyr[cell]
             edgePoints = IntArray(plates.size).also { edges ->
                 for (cell in 0 until cellCount) if (boundaryOther[cell] >= 0) edges[owner[cell]]++
             }
             if (!withEffects) return
+            val continentalTrench = IntArray(TrenchRecord.CLOSING_BINS_MM_PER_YEAR.size + 1)
+            val oceanicTrench = IntArray(TrenchRecord.CLOSING_BINS_MM_PER_YEAR.size + 1)
+            // The continental trench points whose upper plate's crust there, or beside it, stood at
+            // a trench the step before: how long a trench keeps its place on the plate it is under.
+            var persisting = 0
+            var continentalPoints = 0
+            if (trenchSampleMark.size < samples.x.size) trenchSampleMark = trenchSampleMark.copyOf(samples.x.size)
+            for (cell in trenchCells) {
+                val bin = trenchRecord.binOf(boundaryClosing[cell])
+                if (samples.continental[ownerSample[cell]]) continentalTrench[bin]++ else oceanicTrench[bin]++
+                if (!samples.continental[ownerSample[cell]]) continue
+                continentalPoints++
+                var before = trenchSampleMark[ownerSample[cell]] == trenchStep - 1
+                for (index in sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]) {
+                    val beside = ownerSample[sphere.neighbors[index]]
+                    if (beside >= 0 && trenchSampleMark[beside] == trenchStep - 1) before = true
+                }
+                if (before) persisting++
+            }
+            for (cell in trenchCells) trenchSampleMark[ownerSample[cell]] = trenchStep
+            trenchStep++
+            trenchRecord.continentalPersisting.add(if (continentalPoints == 0) Float.NaN else persisting.toFloat() / continentalPoints)
+            var markedKm2 = 0.0
             if (trenchCells.isNotEmpty()) {
                 val trenches = trenchCells.toIntArray()
                 val slabRank = slabRanksUnderContinents(trenches, slabBuoyancyAtTrench)
                 val flatSlab = BooleanArray(cellCount)
                 for (cell in trenches) flatSlab[cell] = !slabRank[cell].isNaN() && slabRank[cell] >= 1f - FLAT_SLAB_SHARE
                 growArcsAndWearForearcs(trenches, lengthKm, agoEnd, flatSlab)
-                markBackArcs(trenches, agoEnd, flatSlab)
+                markedKm2 = markBackArcs(trenches, agoEnd, flatSlab)
                 deformUpperPlates(trenches, lengthKm, agoEnd, flatSlab, advanceKmPerMyr, slabRank)
             }
+            trenchRecord.myrAgo.add(agoEnd.toFloat())
+            trenchRecord.continentalPoints.add(continentalTrench)
+            trenchRecord.oceanicPoints.add(oceanicTrench)
+            trenchRecord.backArcMarkedKm2.add(markedKm2)
+            trenchRecord.backArcMarkedBehindOceanicKm2.add(if (trenchCells.isEmpty()) 0.0 else markedBehindOceanicKm2)
             if (collisionCells.isNotEmpty()) exchangeInCollisionZones(collisionCells.toIntArray(), lengthKm, agoEnd)
             if (riftStart.isNotEmpty()) {
                 val before = budget.stretchedAreaMadeKm2
@@ -1579,9 +1659,14 @@ internal object TectonicHistory {
          * [growArcsAndWearForearcs]). The mark is the time, so a back-arc whose trench dies keeps the
          * time it died, which is when its heat begins to leave.
          */
-        private fun markBackArcs(trenches: IntArray, agoEnd: Double, flatSlab: BooleanArray) {
+        /** Of the last step's back-arc marks, km², those behind trenches whose upper plate's crust is ocean floor or an arc's. */
+        private var markedBehindOceanicKm2 = 0.0
+
+        private fun markBackArcs(trenches: IntArray, agoEnd: Double, flatSlab: BooleanArray): Double {
             val sources = trenches.filter { !flatSlab[it] }.toIntArray()
-            if (sources.isEmpty()) return
+            if (sources.isEmpty()) return 0.0
+            var markedKm2 = 0.0
+            markedBehindOceanicKm2 = 0.0
             val continentalTrench = BooleanArray(cellCount)
             for (cell in sources) continentalTrench[cell] = samples.continental[ownerSample[cell]]
             val reachKm = max(tectonics.arcOffsetKm, tectonics.islandArcOffsetKm) + BACK_ARC_WIDTH_KM
@@ -1594,8 +1679,13 @@ internal object TectonicHistory {
                 if (source < 0 || samples.plate[sample] != owner[source] || !heatable(sample)) continue
                 val arcKm = if (continentalTrench[source]) tectonics.arcOffsetKm else tectonics.islandArcOffsetKm
                 val distance = distanceKm[cell]
-                if (distance >= arcKm && distance <= arcKm + BACK_ARC_WIDTH_KM) samples.backArcMyrAgo[sample] = stamp
+                if (distance >= arcKm && distance <= arcKm + BACK_ARC_WIDTH_KM) {
+                    samples.backArcMyrAgo[sample] = stamp
+                    markedKm2 += sampleAreaKm2
+                    if (!continentalTrench[source]) markedBehindOceanicKm2 += sampleAreaKm2
+                }
             }
+            return markedKm2
         }
 
         /**
@@ -2425,6 +2515,9 @@ internal object TectonicHistory {
             val cells = sampleCell.copyOf()
             samples.removeWhere(gone)
             for (sample in 0 until oldCount) if (newIndex[sample] >= 0) sampleCell[newIndex[sample]] = cells[sample]
+            val marks = trenchSampleMark
+            trenchSampleMark = IntArray(marks.size)
+            for (sample in 0 until min(oldCount, marks.size)) if (newIndex[sample] >= 0) trenchSampleMark[newIndex[sample]] = marks[sample]
             removed.fill(false)
             val counts = IntArray(plates.size)
             for (sample in 0 until samples.count) counts[samples.plate[sample]]++
@@ -2515,70 +2608,135 @@ internal object TectonicHistory {
          * taking the most even cut instead stacks a long plate into parallel strips.
          */
         private fun splitAlongWeakestPath(plate: Int): Boolean {
-            val cut = candidateCuts(plate).filterNotNull().minByOrNull { it.meanHardness } ?: return false
+            val ground = splitGround(plate) ?: return false
+            val cut = candidateCuts(plate, ground, guided = true).filterNotNull().minByOrNull { it.meanHardness } ?: return false
             makeSplit(plate, cut.sides)
             return true
         }
 
         /**
-         * A split made only where it opens: of [SPLIT_CANDIDATES] paths, the one whose halves the
-         * forces now on the plate carry apart fastest, if any opens faster than plates can be told
-         * apart at all.
+         * A split made only where the plate is pulled apart, its course then guided by the weak
+         * ground near that line (docs/DESIGN_LEDGER.md, TH1-1c).
+         *
+         * Where: of [SPLIT_CANDIDATES] lines across the plate, drawn through its ground as if all of
+         * it were equally strong (the path's noise alone roughening them), the one whose halves the
+         * forces now on the plate carry apart fastest, faster than plates can be told apart at all,
+         * and, where it crosses a continent, opening across the continent too: a continent rifts
+         * where its plate is pulled apart, and weak belts elsewhere in it do not rift for being weak
+         * (Buiter and Torsvik 2014: the Atlantic left the Iapetus suture in Britain and the Rheic
+         * suture north of Florida for older structures elsewhere, both several hundred kilometers
+         * off the line the ocean took). The course: the cheapest path through the plate's weak and
+         * strong ground within a rifted margin's width of that line ([guidedCut]), so an old suture
+         * or belt beside it takes the rift and one far from it does not; kept where it
+         * still opens, the line itself otherwise. And a cut that runs behind the plate's own trench,
+         * in its back-arc, opens only where the plate retreats from that trench: back-arcs extend
+         * behind retreating upper plates and shorten behind advancing ones (Heuret and Lallemand
+         * 2005), so the strip between a trench and a belt parallel to it is not sliced off a plate
+         * that drives on its trench.
          */
         private fun splitForForces(plate: Int, agoEnd: Double, initiate: Boolean): Boolean {
-            var best: IntArray? = null
-            var bestOpening = LOCK_RATE_KM_PER_MYR
-            var bestRotations: Pair<DoubleArray, DoubleArray>? = null
+            val ground = splitGround(plate) ?: return false
             // Where nothing opens a plate larger than Earth's largest, a new boundary through its
             // ocean floor: a ridge jump or a subduction zone begun at a weakness of the old floor, as
             // the Izu-Bonin trench began in the western Pacific's. The cut crossing the least
             // continent is the one taken.
-            var initiated: IntArray? = null
+            var initiated: Cut? = null
             var initiatedContinent = Int.MAX_VALUE
             var initiatedRotations: Pair<DoubleArray, DoubleArray>? = null
             val scale = currentScale(plate)
-            var paths = 0
             var widest = Double.NEGATIVE_INFINITY
             // A plate of the assembled supercontinent parts only through its ocean floor: the floor
             // round a supercontinent breaks into plates of its own, as Panthalassa's did, while the
             // supercontinent stands until its own breakup.
             val oceanOnly = plates[plate].assembled
-            for (cut in candidateCuts(plate)) {
-                if (cut == null) continue
-                val sides = cut.sides
-                if (oceanOnly && continentOnCut(sides) > 0) continue
-                paths++
-                val halves = halfRotations(plate, sides)
+            class Opened(val cut: Cut, val opening: Double, val rotations: Pair<DoubleArray, DoubleArray>)
+            fun opened(cut: Cut): Opened? {
+                val halves = halfRotations(plate, cut.sides)
                 val first = halves.first.map { it * scale }.toDoubleArray()
                 val second = halves.second.map { it * scale }.toDoubleArray()
-                val opening = openingAcross(sides, first, second)
+                val opening = openingAcross(cut.sides, first, second, continentOnly = false)
                 widest = max(widest, opening)
+                if (opening <= LOCK_RATE_KM_PER_MYR) return null
+                if (continentOnCut(cut.sides) > 0 && openingAcross(cut.sides, first, second, continentOnly = true) <= LOCK_RATE_KM_PER_MYR) return null
+                if (!opensBehindItsTrenches(plate, cut.path)) return null
+                return Opened(cut, opening, first to second)
+            }
+            val lines = candidateCuts(plate, ground, guided = false)
+            val opening = ArrayList<Opened>()
+            for (line in lines) {
+                if (line == null) continue
+                if (oceanOnly && continentOnCut(line.sides) > 0) continue
                 if (initiate) {
-                    val continentOnCut = continentOnCut(sides)
+                    val continentOnCut = continentOnCut(line.sides)
                     if (continentOnCut < initiatedContinent) {
                         initiatedContinent = continentOnCut
-                        initiated = sides
-                        initiatedRotations = first to second
+                        initiated = line
+                        initiatedRotations = halfRotations(plate, line.sides).let { (a, b) ->
+                            a.map { it * scale }.toDoubleArray() to b.map { it * scale }.toDoubleArray()
+                        }
                     }
                 }
-                if (opening > bestOpening) {
-                    bestOpening = opening
-                    best = sides
-                    bestRotations = first to second
-                }
+                opened(line)?.let { opening.add(it) }
             }
-            trace?.invoke("  split try plate=$plate paths=$paths scale=$scale bestOpening=$widest initiate=$initiate")
-            if (best == null && initiated != null) {
-                best = initiated
-                bestRotations = initiatedRotations
+            // The line that opens fastest, its course guided by the weak ground beside it.
+            val chosen = opening.maxByOrNull { it.opening }?.let { line -> guidedCut(ground, line.cut)?.let { opened(it) } ?: line }
+            trace?.invoke("  split try plate=$plate lines=${lines.count { it != null }} opening=${opening.size} scale=$scale bestOpening=$widest initiate=$initiate")
+            val sides: IntArray
+            val rotations: Pair<DoubleArray, DoubleArray>
+            if (chosen != null) {
+                sides = chosen.cut.sides
+                rotations = chosen.rotations
+            } else {
+                val fallback = initiated ?: return false
+                sides = fallback.sides
+                rotations = initiatedRotations!!
             }
-            val sides = best ?: return false
             val created = makeSplit(plate, sides)
-            val rotations = bestRotations!!
             plates[plate].setOmega(rotations.first[0], rotations.first[1], rotations.first[2])
             plates[created].setOmega(rotations.second[0], rotations.second[1], rotations.second[2])
             splitCount++
             return true
+        }
+
+        /**
+         * Whether a cut along [path] across [plate] may open given the plate's own trenches: false
+         * where most of its continental course lies in the back-arc of a trench the plate stands over
+         * (from the arc to [BACK_ARC_WIDTH_KM] behind it) and the plate advances on those trenches
+         * on the mean. Back-arc extension, and the back-arc basins it opens, belong to upper plates
+         * that retreat from their trenches (Heuret and Lallemand 2005, their classes E2 and E3).
+         */
+        private fun opensBehindItsTrenches(plate: Int, path: List<Int>): Boolean {
+            val trenches = (0 until cellCount).filter { owner[it] == plate && !trenchAdvanceKmPerMyr[it].isNaN() }
+            if (trenches.isEmpty()) return true
+            val reachKm = tectonics.arcOffsetKm + BACK_ARC_WIDTH_KM
+            val (distanceKm, nearest) = sphere.distanceFlood(trenches.toIntArray(), reachKm = reachKm, region = owner)
+            var continental = 0
+            var behind = 0
+            var advance = 0.0
+            for (cell in path) {
+                if (!samples.continental[ownerSample[cell]]) continue
+                continental++
+                val trench = nearest[cell]
+                if (trench < 0 || distanceKm[cell] > reachKm) continue
+                behind++
+                advance += trenchAdvanceKmPerMyr[trench]
+            }
+            if (continental == 0 || 2 * behind < continental) return true
+            return advance < 0.0
+        }
+
+        /**
+         * The cut [line] steered through the plate's weak and strong ground: the cheapest path, by
+         * the ground's hardness, between the line's own ends and by way of its own deep point,
+         * within a rifted margin's width of the line (`TectonicsConfig.riftedMarginWidthKm`, Watts's
+         * 300 km), the band a continent stretches over before it breaks, inside which the rift
+         * settles on its weakest ground. Null where none crosses the corridor.
+         */
+        private fun guidedCut(ground: SplitGround, line: Cut): Cut? {
+            val corridorKm = tectonics.riftedMarginWidthKm
+            val (distanceKm, _) = sphere.distanceFlood(line.path.toIntArray(), allowed = ground.inPlate, reachKm = corridorKm)
+            val corridor = BooleanArray(cellCount) { ground.inPlate[it] && distanceKm[it] <= corridorKm }
+            return splitAlongPath(ground, line.pole, line.via, ground.hardness, corridor)
         }
 
         /** The scale that turned this plate's forces into its present rotation, so its halves move on the same footing. */
@@ -2646,9 +2804,10 @@ internal object TectonicHistory {
          * motion, is a transform: it opens nothing and is not counted against the cut, as a plate
          * parts along ridge segments offset by transforms. Each step's direction across the cut is
          * smoothed over the cut's points two rings out, as the boundaries' are
-         * ([classifyBoundaries]), so a step reads the cut's course rather than the lattice's.
+         * ([classifyBoundaries]), so a step reads the cut's course rather than the lattice's. Over the
+         * cut's continental steps alone where [continentOnly].
          */
-        private fun openingAcross(sides: IntArray, first: DoubleArray, second: DoubleArray): Double {
+        private fun openingAcross(sides: IntArray, first: DoubleArray, second: DoubleArray, continentOnly: Boolean = false): Double {
             val normalX = DoubleArray(cellCount)
             val normalY = DoubleArray(cellCount)
             val normalZ = DoubleArray(cellCount)
@@ -2669,7 +2828,7 @@ internal object TectonicHistory {
             var sum = 0.0
             var count = 0
             for (cell in 0 until cellCount) {
-                if (!onCut[cell]) continue
+                if (!onCut[cell] || (continentOnly && !samples.continental[ownerSample[cell]])) continue
                 var sx = normalX[cell]; var sy = normalY[cell]; var sz = normalZ[cell]
                 for (index in sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]) {
                     val near = sphere.neighbors[index]
@@ -2733,10 +2892,16 @@ internal object TectonicHistory {
          * comes out as ridge segments offset by transforms. Returns the side of
          * each of the plate's points, -1 off the plate, or null if the path does not cut it.
          */
-        private fun splitAlongPath(ground: SplitGround, pole: DoubleArray, via: Int): Cut? {
+        private fun splitAlongPath(
+            ground: SplitGround,
+            pole: DoubleArray,
+            via: Int,
+            hardness: DoubleArray = ground.hardness,
+            allowed: BooleanArray = ground.inPlate
+        ): Cut? {
             val inPlate = ground.inPlate
-            val edge = ground.edge
-            val hardness = ground.hardness
+            val edge = ground.edge.filter { allowed[it] }
+            if (edge.size < 2 || !allowed[via]) return null
             val angleFromPole = DoubleArray(cellCount)
             for (cell in edge) {
                 angleFromPole[cell] = acos((sphere.x[cell] * pole[0] + sphere.y[cell] * pole[1] + sphere.z[cell] * pole[2]).coerceIn(-1.0, 1.0))
@@ -2749,40 +2914,52 @@ internal object TectonicHistory {
             val ends = BooleanArray(cellCount)
             for (cell in edge) if (angleFromPole[cell] >= farthest - band) ends[cell] = true
             val viaOnly = BooleanArray(cellCount).also { it[via] = true }
-            val toVia = shortestPath(starts, viaOnly, inPlate, hardness, pole) ?: return null
-            val fromVia = shortestPath(listOf(via), ends, inPlate, hardness, pole) ?: return null
+            val toVia = shortestPath(starts, viaOnly, allowed, hardness, pole) ?: return null
+            val fromVia = shortestPath(listOf(via), ends, allowed, hardness, pole) ?: return null
             val path = toVia + fromVia
             val sides = sidesOfCut(inPlate, path) ?: return null
-            return Cut(sides, path.sumOf { hardness[it] } / path.size)
+            return Cut(sides, path.sumOf { hardness[it] } / path.size, path, pole, via)
         }
 
-        /** A cut across a plate: the side of each of its points, -1 off it, and how hard its path's ground is on the mean. */
-        private class Cut(val sides: IntArray, val meanHardness: Double)
+        /**
+         * A cut across a plate: the side of each of its points, -1 off it; how hard its path's
+         * ground is on the mean; the path; and the pole and deep point it was drawn from.
+         */
+        private class Cut(val sides: IntArray, val meanHardness: Double, val path: List<Int>, val pole: DoubleArray, val via: Int)
 
         /**
          * [SPLIT_CANDIDATES] cuts across [plate], each from a drawn pole and a drawn deep point, null
-         * where one does not cut it. The draws are made in turn, so the cuts are the same however
-         * many workers find them; the paths are found side by side, since each only reads.
+         * where one does not cut it: through its weak and strong ground where [guided], and through
+         * ground equally strong everywhere, its noise alone roughening the path, where not. The
+         * draws are made in turn, so the cuts are the same however many workers find them; the
+         * paths are found side by side, since each only reads.
          */
-        private fun candidateCuts(plate: Int): List<Cut?> {
-            val ground = splitGround(plate) ?: return emptyList()
+        private fun candidateCuts(plate: Int, ground: SplitGround, guided: Boolean): List<Cut?> {
             val draws = ArrayList<Pair<DoubleArray, Int>>()
             repeat(SPLIT_CANDIDATES) {
                 val pole = poleAcross(plate) ?: return@repeat
                 draws.add(pole to ground.deep[random.nextInt(ground.deep.size)])
             }
+            val hardness = if (guided) ground.hardness else ground.roughness
             val cuts = arrayOfNulls<Cut>(draws.size)
             parallelChunks(0, draws.size) { from, to ->
-                for (index in from until to) cuts[index] = splitAlongPath(ground, draws[index].first, draws[index].second)
+                for (index in from until to) cuts[index] = splitAlongPath(ground, draws[index].first, draws[index].second, hardness)
             }
             return cuts.toList()
         }
 
         /**
          * What every candidate cut across one plate shares, worked out once: the plate's points, its
-         * edge, how hard each point is to break, and the deep points a cut runs by way of.
+         * edge, how hard each point is to break, the path noise alone ([roughness], the hardness of
+         * ground equally strong everywhere), and the deep points a cut runs by way of.
          */
-        private class SplitGround(val inPlate: BooleanArray, val edge: List<Int>, val hardness: DoubleArray, val deep: List<Int>)
+        private class SplitGround(
+            val inPlate: BooleanArray,
+            val edge: List<Int>,
+            val hardness: DoubleArray,
+            val roughness: DoubleArray,
+            val deep: List<Int>
+        )
 
         private fun splitGround(plate: Int): SplitGround? {
             val inPlate = BooleanArray(cellCount) { owner[it] == plate }
@@ -2799,8 +2976,14 @@ internal object TectonicHistory {
             if (edge.size < 2) return null
             val noise = SphereNoise(config.seed * SPLIT_NOISE_SALT + splitCount * 31L + plate)
             val hardness = DoubleArray(cellCount)
+            val roughness = DoubleArray(cellCount)
             for (cell in 0 until cellCount) {
                 if (!inPlate[cell]) continue
+                val rough = 1.0 + PATH_NOISE * noise.fbmOnSphere(
+                    sphere.x[cell], sphere.y[cell], sphere.z[cell], radiusKm, PATH_NOISE_WAVELENGTH_KM,
+                    octavesToSpacing(PATH_NOISE_WAVELENGTH_KM), SphereNoise.EARTH_OUTLINE_PERSISTENCE
+                )
+                roughness[cell] = rough.coerceAtLeast(MIN_PATH_HARDNESS)
                 val sample = ownerSample[cell]
                 val kind = samples.orogenyKind[sample].toInt()
                 val base = when {
@@ -2818,11 +3001,7 @@ internal object TectonicHistory {
                     }
                     else -> WEAK_ZONE_HARDNESS
                 }
-                hardness[cell] = base * (1.0 + PATH_NOISE * noise.fbmOnSphere(
-                    sphere.x[cell], sphere.y[cell], sphere.z[cell], radiusKm, PATH_NOISE_WAVELENGTH_KM,
-                    octavesToSpacing(PATH_NOISE_WAVELENGTH_KM), SphereNoise.EARTH_OUTLINE_PERSISTENCE
-                ))
-                    .coerceAtLeast(MIN_PATH_HARDNESS)
+                hardness[cell] = (base * rough).coerceAtLeast(MIN_PATH_HARDNESS)
             }
             // Through the plate's middle: by way of a point far from its edge, so a cut across a plate
             // that wraps round a continent does not run along the coast and cut nothing.
@@ -2831,7 +3010,7 @@ internal object TectonicHistory {
             for (cell in 0 until cellCount) if (inPlate[cell] && edgeDistanceKm[cell] != Double.MAX_VALUE) deepest = max(deepest, edgeDistanceKm[cell])
             val deep = (0 until cellCount).filter { inPlate[it] && edgeDistanceKm[it] != Double.MAX_VALUE && edgeDistanceKm[it] >= VIA_DEPTH_SHARE * deepest }
             if (deep.isEmpty()) return null
-            return SplitGround(inPlate, edge, hardness, deep)
+            return SplitGround(inPlate, edge, hardness, roughness, deep)
         }
 
         /** The two sides of [inPlate] a cut along [path] leaves, as [splitAlongPath] returns them. */
@@ -3039,6 +3218,7 @@ internal object TectonicHistory {
                 splits = splitCount,
                 sutures = sutureCount,
                 plateSpeeds = speedRecord,
+                trenches = trenchRecord,
                 windowTectonicKm = field { samples.windowTectonicKm[it] },
                 windowWearKm = field { samples.windowWearKm[it] },
                 windowOnsetMyrAgo = field { if (samples.windowOnsetMyrAgo[it].isNaN()) -1f else samples.windowOnsetMyrAgo[it] },

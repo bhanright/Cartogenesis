@@ -140,6 +140,47 @@ class MountainRangesTest : BorrowsSharedWorlds() {
     }
 
     /**
+     * The land stands at Earth's ice-free altitudes: the standard worlds' land pooled, its mean and
+     * its shares between 1 and 2 km and above 2 km, against ETOPO5's land with Antarctica and
+     * Greenland left out, averaged onto 512 rows, each held within the standard deviation of
+     * Earth's six continents' own figures about Earth's, since a world's land is several
+     * continents (docs/DESIGN_LEDGER.md, TH1-1c). The worlds' land
+     * includes what ice stands on it, read on the ground the ice sheets leave.
+     */
+    @Test
+    fun `the land stands at Earth's ice-free altitudes`() {
+        var landArea = 0.0
+        var landMeters = 0.0
+        var oneToTwoKm = 0.0
+        var aboveTwoKm = 0.0
+        for (seed in SharedWorlds.STANDARD_SEEDS) {
+            val world = worldOf(seed)
+            val elevation = RangeInstrument.elevationMeters(world)
+            for (cell in elevation.indices) {
+                if (!world.sea.isLand[cell]) continue
+                val weight = cos(PI / 2 - (cell / world.config.width + 0.5) / world.config.height * PI)
+                landArea += weight
+                landMeters += weight * elevation[cell]
+                if (elevation[cell] >= TWO_KM_METERS) aboveTwoKm += weight
+                else if (elevation[cell] >= ONE_KM_METERS) oneToTwoKm += weight
+            }
+        }
+        val mean = landMeters / landArea
+        val middle = oneToTwoKm / landArea
+        val high = aboveTwoKm / landArea
+        println(
+            "HYPSOMETRY land mean %.0f m (Earth %.0f +- %.0f), 1-2 km %.3f (Earth %.3f +- %.3f), above 2 km %.3f (Earth %.3f +- %.3f)"
+                .format(Locale.ROOT, mean, EARTH_ICE_FREE_LAND_MEAN_METERS, EARTH_CONTINENT_MEAN_SPREAD_METERS, middle,
+                    EARTH_ICE_FREE_LAND_ONE_TO_TWO_KM, EARTH_CONTINENT_ONE_TO_TWO_SPREAD, high, EARTH_ICE_FREE_LAND_ABOVE_TWO_KM, EARTH_CONTINENT_ABOVE_TWO_SPREAD)
+        )
+        val complaints = ArrayList<String>()
+        if (kotlin.math.abs(mean - EARTH_ICE_FREE_LAND_MEAN_METERS) > EARTH_CONTINENT_MEAN_SPREAD_METERS) complaints.add("mean %.0f m".format(Locale.ROOT, mean))
+        if (kotlin.math.abs(middle - EARTH_ICE_FREE_LAND_ONE_TO_TWO_KM) > EARTH_CONTINENT_ONE_TO_TWO_SPREAD) complaints.add("1-2 km %.3f".format(Locale.ROOT, middle))
+        if (kotlin.math.abs(high - EARTH_ICE_FREE_LAND_ABOVE_TWO_KM) > EARTH_CONTINENT_ABOVE_TWO_SPREAD) complaints.add("above 2 km %.3f".format(Locale.ROOT, high))
+        assertTrue("the land does not stand at Earth's ice-free altitudes: $complaints", complaints.isEmpty())
+    }
+
+    /**
      * The control: the maintainer's own complaint drawn on a map, one range of one height along its
      * whole length, a Gaussian ridge 3,000 m high whose height falls by e 250 km either side of a
      * gentle arc, fails every clause the young strata are held to. The range is found and read by
@@ -319,6 +360,20 @@ class MountainRangesTest : BorrowsSharedWorlds() {
          */
         const val EARTH_ICE_FREE_LAND_MEAN_METERS = 673.0
         const val EARTH_ICE_FREE_LAND_ABOVE_TWO_KM = 0.058
+        const val EARTH_ICE_FREE_LAND_ONE_TO_TWO_KM = 0.147
         private const val TWO_KM_METERS = 2_000.0
+        private const val ONE_KM_METERS = 1_000.0
+
+        /**
+         * The standard deviation between Earth's six continents' ice-free figures, on ETOPO5 averaged
+         * onto 512 rows (TH1-1c's probe, continents boxed by latitude and longitude, Greenland's box
+         * and Antarctica left out). Means: North America 628 m, South America 592, Europe 385,
+         * Africa 656, Asia 912, Australia 266. Between 1 and 2 km: 0.184, 0.054, 0.095, 0.207,
+         * 0.162, 0.004. Above 2 km: 0.046, 0.076, 0.018, 0.014, 0.113, 0.000. `HypsometryTest`
+         * holds its bands to the same kind of spread.
+         */
+        const val EARTH_CONTINENT_MEAN_SPREAD_METERS = 225.7
+        const val EARTH_CONTINENT_ONE_TO_TWO_SPREAD = 0.0798
+        const val EARTH_CONTINENT_ABOVE_TWO_SPREAD = 0.0431
     }
 }

@@ -211,6 +211,8 @@ internal object BeltErosion {
         val flux = DoubleArray(beltCells)
         val donors = IntArray(beltCells)
         val runOrder = IntArray(beltCells)
+        // The relief each belt cell is graded with in a round: its own, or its receiver's where that is more.
+        val gradedRelief = FloatArray(beltCells)
         val erodedMeters = FloatArray(cellCount)
         val visited = BooleanArray(beltCells)
         val heap = LongMinHeap(beltCells.coerceAtLeast(16))
@@ -324,16 +326,24 @@ internal object BeltErosion {
                 val local = runOrder[index]
                 val cell = belt[local]
                 val down = receiver[local]
+                val ownRelief = unresolvedRelief?.get(cell) ?: 0f
+                gradedRelief[local] = ownRelief
                 if (down < 0) continue
                 if (filled[local] - surface[cell] > pondDepthField) continue
                 val downLocal = localOf[down]
                 // The channel lies under the cell's ground by the relief of its reaches finer than
-                // the grid, and under a land receiver's by that one's ([UnresolvedRelief]).
-                val ownRelief = unresolvedRelief?.get(cell) ?: 0f
+                // the grid, and under a land receiver's by that one's ([UnresolvedRelief]); the
+                // relief graded with is never less than the receiver's, so no cell is graded under
+                // its receiver (see `HydraulicErosion.incise`).
                 val base = when {
                     !isLand[down] || surface[down] <= shoreline -> shoreline + ownRelief
                     downLocal >= 0 && filled[downLocal] - surface[down] > pondDepthField -> filled[downLocal] + ownRelief
-                    else -> surface[down] + ownRelief - (unresolvedRelief?.get(down) ?: 0f)
+                    else -> {
+                        val receiverRelief = if (downLocal >= 0) gradedRelief[downLocal] else unresolvedRelief?.get(down) ?: 0f
+                        val graded = maxOf(ownRelief, receiverRelief)
+                        gradedRelief[local] = graded
+                        surface[down] + (graded - receiverRelief)
+                    }
                 }
                 val height = surface[cell]
                 if (height <= base) continue

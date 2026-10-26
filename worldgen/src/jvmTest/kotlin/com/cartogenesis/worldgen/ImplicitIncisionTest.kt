@@ -41,15 +41,6 @@ class ImplicitIncisionTest {
 
     private companion object {
         /** Metres in a kilometre. */
-        /**
-         * The known failure this class and `ReceiverClampTest` record together: the relief finer
-         * than a cell, held above its channel, leaves a cell standing above the base it grades to
-         * and a channel cell below its receiver. The two clauses read one defect, one at the pass
-         * and one over the rounds. See docs/TODO.md.
-         */
-        const val UNRESOLVED_RELIEF_BREAKS_THE_ORDERING =
-            "TH1-2b: the unresolved relief breaks the erosion's ordering"
-
         const val METRES_PER_KM = 1_000.0
 
         /**
@@ -179,6 +170,7 @@ class ImplicitIncisionTest {
         private val baseBeforeAt = FloatArray(cellCount)
         private val baseAfterAt = FloatArray(cellCount)
         private val afterAt = FloatArray(cellCount)
+        private val reliefAt = FloatArray(cellCount)
 
         var cuts = 0
         var largeCourant = 0
@@ -187,11 +179,13 @@ class ImplicitIncisionTest {
         var receiversLowered = 0
         var madeEligible = 0
         var tooCloseToJudge = 0
+        /** Cells graded over their receiver's level by their relief finer than the grid. */
+        var raisedByRelief = 0
         val violations = ArrayList<String>()
 
         override fun cut(
             round: Int, cell: Int, receiver: Int, courantNumber: Float, before: Float, baseBefore: Float,
-            baseAfter: Float, after: Float
+            baseAfter: Float, after: Float, reliefOverReceiver: Float
         ) {
             reached[cell] = true
             receiverOf[cell] = receiver
@@ -200,6 +194,7 @@ class ImplicitIncisionTest {
             baseBeforeAt[cell] = baseBefore
             baseAfterAt[cell] = baseAfter
             afterAt[cell] = after
+            reliefAt[cell] = reliefOverReceiver
         }
 
         override fun incised(
@@ -212,7 +207,11 @@ class ImplicitIncisionTest {
                 val receiver = receiverOf[cell]
                 val before = beforeAt[cell]
                 val after = afterAt[cell]
-                val base = baseAt(receiver, isLand, directions, ground, relative, landRange, shorelineHeight, surface)
+                // The receiver's level as found here, and the level the cell grades to, which its
+                // relief finer than the grid raises over that and never lowers below it.
+                val receiverLevel = baseAt(receiver, isLand, directions, ground, relative, landRange, shorelineHeight, surface)
+                val relief = reliefAt[cell]
+                val base = receiverLevel + relief
                 fun wrong(what: String) {
                     if (violations.size < 20) {
                         violations.add(
@@ -224,6 +223,8 @@ class ImplicitIncisionTest {
                 }
                 // The watch is read against the field itself, so a report cannot hide the pass.
                 if (surface[cell] != after) wrong("reported ${after * spanMetres} m where the field holds ${surface[cell] * spanMetres}")
+                if (relief < 0f) wrong("graded ${-relief * spanMetres} m under its receiver's level by its relief")
+                if (relief > 0f) raisedByRelief++
                 if (baseAfterAt[cell] != base) wrong("graded to ${baseAfterAt[cell] * spanMetres} m where its base is")
                 if (before <= base) {
                     leftAlone++
@@ -231,6 +232,7 @@ class ImplicitIncisionTest {
                     continue
                 }
                 if (after < base) wrong("cut below its base")
+                if (after < receiverLevel) wrong("cut below its receiver's level")
                 if (after > before) wrong("raised")
                 if (after < before) cuts++
                 if (!isLand[receiver]) {
@@ -300,7 +302,9 @@ class ImplicitIncisionTest {
      * No cell the pass moves ends below the level it grades to or above where it stood, no river
      * mouth ends below the shoreline, a cell at or below its base is left alone, every cell with
      * `F` over one loses more than half its drop, and a cell its receiver's cut left above it is
-     * cut. Over the twelve rounds of seed 42 at [SharedWorlds.COARSE_ROWS], through the watch, each
+     * cut. The level a cell grades to is its receiver's raised by the cell's relief finer than
+     * the grid over its receiver's, which is never negative, so no cell is graded under its
+     * receiver (`UnresolvedRelief`). Over the twelve rounds of seed 42 at [SharedWorlds.COARSE_ROWS], through the watch, each
      * report checked against the field the pass left: the bounds hold or fail cell by cell on any
      * grid, and every kind of cell the clauses ask for is still there on this one.
      *
@@ -327,21 +331,13 @@ class ImplicitIncisionTest {
         assertTrue(bounds.mouths > 0, "no river mouth was reached")
         assertTrue(bounds.leftAlone > 0, "no cell stood at or below its base, so the eligibility rule saw nothing")
         assertTrue(bounds.madeEligible > 0, "no cell was made eligible by its receiver's cut")
-        // Recorded at TH1-2c: from round 0 on seed 42 at 256 rows the pass grades 19 cells of one row
-        // (cells 526 and 530 to 547) to 10,160 to 10,168 m over a base of 10,082.7 m, 77 to 85 m
-        // above it, and the list stops at its cap of 20 entries. TH1-2b (88f81118) holds the relief
-        // finer than a cell above its channel, and TH1-2c's square-root law grew the miss. It is
-        // `ReceiverClampTest`'s finding read at the pass: the unresolved relief breaks the erosion's
-        // ordering (docs/TODO.md; TH1-1c fixes it first).
-        KnownFailures.expect(UNRESOLVED_RELIEF_BREAKS_THE_ORDERING, "20 entries at the list's cap, the first round 0 cell 526") {
-            if (bounds.violations.isNotEmpty()) {
-                throw RecordedViolation(
-                    "the pass broke its bounds: ${bounds.violations}",
-                    "${bounds.violations.size} entries at the list's cap, the first " +
-                        Regex("""round \d+ cell \d+""").find(bounds.violations.first())!!.value
-                )
-            }
-        }
+        // The relief finer than a cell is graded with on this world's belts, so the clause that no
+        // cell is graded under its receiver's level saw cells it could have caught.
+        assertTrue(bounds.raisedByRelief > 0, "no cell was graded over its receiver by its relief, so the relief's clause saw nothing")
+        // Armed at TH1-1c, which grades a cell with its receiver's relief where that is more than
+        // its own; recorded at TH1-2c, where the pass graded a cell under its receiver's level by
+        // the difference of the two cells' relief (docs/DESIGN_LEDGER.md, TH1-1c).
+        assertTrue(bounds.violations.isEmpty(), "the pass broke its bounds: ${bounds.violations}")
     }
 
     /**
@@ -384,7 +380,7 @@ class ImplicitIncisionTest {
         val watch = object : IncisionWatch {
             override fun cut(
                 round: Int, cell: Int, receiver: Int, courantNumber: Float, before: Float, baseBefore: Float,
-                baseAfter: Float, after: Float
+                baseAfter: Float, after: Float, reliefOverReceiver: Float
             ) {
                 courantSeen[cell] = courantNumber
             }

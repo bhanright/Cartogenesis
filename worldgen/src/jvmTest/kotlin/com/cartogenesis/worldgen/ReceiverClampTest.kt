@@ -149,22 +149,15 @@ class ReceiverClampTest {
         // is still not traced. Recorded at TH1-1, on whose seed 42 one cell is left, the same
         // untraced cell (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
         // Armed at TH1-1b, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-1b).
-        // Recorded at TH1-2c: about 2,000 channel cells a seed stand below their receiver, from
+        // Recorded at TH1-2c: about 2,000 channel cells a seed stood below their receiver, from
         // TH1-2b (88f81118), which holds the relief finer than a cell above its channel, and grown
-        // by TH1-2c's square-root law. `ImplicitIncisionTest` records the same finding at the pass
-        // (docs/TODO.md; TH1-1c fixes it first).
-        KnownFailures.expect(
-            "TH1-2b: the unresolved relief breaks the erosion's ordering",
-            "seed 718106: 2085; seed 42: 2143; seed 7: 1956"
-        ) {
-            if (holesWith.isNotEmpty()) {
-                throw RecordedViolation(
-                    "the incision put channel cells below the cell they drain into over the twelve rounds, " +
-                        "where the FastScape bound says none: " + holesWith.joinToString("; "),
-                    holesWith.joinToString("; ")
-                )
-            }
-        }
+        // by TH1-2c's square-root law. Armed at TH1-1c, which grades a cell with its receiver's
+        // relief where that is more than its own (docs/DESIGN_LEDGER.md, TH1-1c).
+        assertTrue(
+            holesWith.isEmpty(),
+            "the incision put channel cells below the cell they drain into over the twelve rounds, " +
+                "where the FastScape bound says none: " + holesWith.joinToString("; ")
+        )
         assertTrue(
             holesWithout > 0,
             "without the rule the incision left no channel cell below its receiver, pooled over the seeds, so " +

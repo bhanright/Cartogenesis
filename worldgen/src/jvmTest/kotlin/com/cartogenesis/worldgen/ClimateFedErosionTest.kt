@@ -197,7 +197,7 @@ class ClimateFedErosionTest {
                 val watch = object : IncisionWatch {
                     override fun cut(
                         round: Int, cell: Int, receiver: Int, courantNumber: Float, before: Float,
-                        baseBefore: Float, baseAfter: Float, after: Float
+                        baseBefore: Float, baseAfter: Float, after: Float, reliefOverReceiver: Float
                     ) {
                         result.courant[cell] = courantNumber
                         if (before > baseBefore) result.lawMetres[cell] = courantNumber * (before - baseBefore) * spanMetres

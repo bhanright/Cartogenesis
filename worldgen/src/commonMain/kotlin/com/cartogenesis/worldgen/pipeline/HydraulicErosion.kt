@@ -96,7 +96,9 @@ internal interface IncisionWatch {
      * [baseBefore] and [baseAfter] are the level the cell grades to, before the pass and once its
      * receiver was final: the receiver's own ground on land, the round's shoreline where the
      * receiver is sea, and the water's surface where the receiver stands under a filled basin's
-     * water. The law's explicit rate on the ground as the pass found it, the stream-power term, is
+     * water, each raised by [reliefOverReceiver], the cell's relief finer than the grid over its
+     * receiver's (`UnresolvedRelief`), which is never negative and nought where no relief is
+     * held. The law's explicit rate on the ground as the pass found it, the stream-power term, is
      * `courantNumber * (before - baseBefore)`; the cut the pass realised is `before - after`.
      */
     fun cut(
@@ -107,7 +109,8 @@ internal interface IncisionWatch {
         before: Float,
         baseBefore: Float,
         baseAfter: Float,
-        after: Float
+        after: Float,
+        reliefOverReceiver: Float
     )
 
     /**
@@ -2279,6 +2282,15 @@ internal object HydraulicErosion {
      *   a cell that stood below its receiver when the round opened is cut once the receiver has
      *   been cut below it. [onlyAboveBase] false takes this rule out, and is only ever the guards'
      *   control.
+     * - *A cell's relief raises it and never lowers it.* With [unresolvedRelief] the cell's ground
+     *   stands over the channel the law cuts by the relief of its reaches finer than the grid, so
+     *   the level it grades to is its base level plus its relief over its receiver's. The routing
+     *   runs over the ground, and a cell left under its receiver is a pit the next round's fill
+     *   would raise into standing water, so a cell takes its receiver's relief where that is more
+     *   than its own, carried downstream first: a river running from weak rock onto hard, or into
+     *   a belt, keeps its ground at its receiver's, the gorge it would cut through the harder
+     *   relief being finer than a cell. The relief a cell is graded with is so never less than
+     *   its receiver's, and no cell is graded below its receiver (docs/DESIGN_LEDGER.md, TH1-1c).
      *
      * **What it does not promise.** Stability is not accuracy. At [WorldScale.yearsPerHydraulicRound]
      * a round, a cell with a large `F` loses nearly its whole drop in one step, and the scheme
@@ -2319,12 +2331,16 @@ internal object HydraulicErosion {
         // The water's surface over each cell of a filled basin for this pass, NaN elsewhere: set
         // receivers first, so the outlet's new height is known before the lake behind it.
         val waterSurface = FloatArray(surfaceOf.size) { Float.NaN }
+        // The relief each cell is graded with, its own or its receiver's where that is more; set
+        // receivers first, as the water's surface is.
+        val gradedRelief = if (unresolvedRelief != null) FloatArray(surfaceOf.size) else null
         for (rank in order.indices.reversed()) {
             val cell = order[rank]
             val receiver = directions[cell]
             val underStandingWater = ground[cell] - relative[cell] > rates.pondDepth
             if (receiver < 0) {
                 if (underStandingWater) waterSurface[cell] = shorelineHeight + ground[cell] * landRange
+                if (gradedRelief != null && unresolvedRelief != null) gradedRelief[cell] = unresolvedRelief[cell]
                 continue
             }
             val baseAfter = baseLevel(receiver, surfaceOf, isLand, waterSurface, shorelineHeight)
@@ -2341,11 +2357,16 @@ internal object HydraulicErosion {
             val courantNumber =
                 rates.courantCoefficient * sqrt(discharge[cell] / landCells) * erodibility[cell] / stepCellWidths
             // The channel the law cuts lies under the cell's ground by the relief of its reaches
-            // finer than the grid, and under its receiver's by that one's own, unless the receiver
-            // is water, whose surface the channel meets ([UnresolvedRelief]).
-            val reliefOffset =
-                if (unresolvedRelief == null) 0f
-                else unresolvedRelief[cell] - (if (isLand[receiver] && waterSurface[receiver].isNaN()) unresolvedRelief[receiver] else 0f)
+            // finer than the grid, and under its receiver's by that one's, unless the receiver is
+            // water, whose surface the channel meets ([UnresolvedRelief]); the relief graded with
+            // is never less than the receiver's, so the offset only ever raises the cell.
+            var reliefOffset = 0f
+            if (gradedRelief != null && unresolvedRelief != null) {
+                val receiverRelief = if (isLand[receiver] && waterSurface[receiver].isNaN()) gradedRelief[receiver] else 0f
+                val graded = maxOf(unresolvedRelief[cell], receiverRelief)
+                gradedRelief[cell] = graded
+                reliefOffset = graded - receiverRelief
+            }
             val gradesTo = baseAfter + reliefOffset
             // Under the water as it now stands there is no channel to cut and nothing to raise; a
             // cell the falling water has uncovered is graded like any other.
@@ -2365,7 +2386,7 @@ internal object HydraulicErosion {
                         maxOf(asFound[receiver], shorelineHeight + ground[receiver] * landRange)
                     else -> asFound[receiver]
                 }
-                watch.cut(round, cell, receiver, courantNumber, height, baseBefore + reliefOffset, gradesTo, after)
+                watch.cut(round, cell, receiver, courantNumber, height, baseBefore + reliefOffset, gradesTo, after, reliefOffset)
             }
         }
     }

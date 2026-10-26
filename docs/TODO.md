@@ -60,6 +60,14 @@
   +- 0.080, above 2 km 0.058 +- 0.043). TH1-1c's worlds read 843 m, 0.231 and 0.088: the 1 to 2 km
   band 0.004 over (the TH1 merge 0.226, a hair inside). The back-arcs' heat (the entry above) and
   the cratons' relief (three times Earth's shields') both lift it. 2026-10-26, TH1-1c.
+- **The new worlds moved two sea-and-ice findings (TH1-1c; review before recording).**
+  `SeaLevelHistoryTest`: the lowstand leaves 1.36 times the estuary mouths pooled over seeds 7, 42
+  and 1234 (1.38, 1.19, 1.51) against the bar of 1.5, a clause recorded and armed at nearly every
+  change of ground since K2; recorded. `GlaciationCombTest`: the ice's comb of grid-bearing bars in
+  seed 42's standing water moved from TH1-2c's 2.69% to 4.57% (bar 2.0%). H5 once found that
+  converting every unreachable body ponds a drowned tract's channels into such bars; whether the
+  water the ocean cannot reach, now land at its own level, is what grew the comb, or the new
+  history's seed 42, is not separated. 2026-10-26, TH1-1c.
 - **Two rift-identity clauses read the new seed 42 (TH1-1c, recorded).** `RiftIdentityTest`: at
   1,024 rows one of seed 42's 16 half-grabens is a stretch one cell long, which the walk reads as no
   length at all (under the 21 km bar); and the case that cuts a gap out of a rift to watch the

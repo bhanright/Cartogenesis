@@ -72,8 +72,9 @@ internal class BeltReplay(
  *
  * **The same laws as the rounds.** The stream-power law at the rounds' coefficient and time step,
  * spent by Braun and Willett's implicit update over the facet routing ([FlowRouting.facetReceiver])
- * on the depression-filled surface, the lakes' floors not cut; the slopes relaxed toward their
- * critical fall by the rounds' own sweeps.
+ * on the depression-filled surface of the rivers' channels, the ground less the relief finer than
+ * a cell they run under, as the rounds route ([ChannelFrame]), the lakes' floors not cut; the
+ * slopes, the ground's, relaxed toward their critical fall by the rounds' own sweeps.
  *
  * **The rock taken off is answered as the crust is stood.** The replay stands in for the history's
  * lumped wear, which thins the crust and lets Airy's isostasy lower the ground a seventh of what
@@ -204,6 +205,15 @@ internal object BeltErosion {
         // the drop is taken on the height field, whose land half is the relative field's unit.
         val courant = rates.courantCoefficient
 
+        // The rivers' own surface: a land cell's ground less the relief its channels run under,
+        // finer than a cell and no more than its height over the sea, on which the replay routes,
+        // fills and cuts as the rounds do, so no channel is cut under the channel it drains into
+        // ([ChannelFrame]). The sea's floor is its own.
+        fun channelAt(cell: Int): Float =
+            if (unresolvedRelief != null && isLand[cell] && surface[cell] > shoreline)
+                surface[cell] - minOf(unresolvedRelief[cell], surface[cell] - shoreline)
+            else surface[cell]
+
         val routing = DoubleArray(cellCount) { surface[it].toDouble() }
         val filled = FloatArray(beltCells)
         val receiver = IntArray(beltCells)
@@ -211,8 +221,6 @@ internal object BeltErosion {
         val flux = DoubleArray(beltCells)
         val donors = IntArray(beltCells)
         val runOrder = IntArray(beltCells)
-        // The relief each belt cell is graded with in a round: its own, or its receiver's where that is more.
-        val gradedRelief = FloatArray(beltCells)
         val erodedMeters = FloatArray(cellCount)
         val visited = BooleanArray(beltCells)
         val heap = LongMinHeap(beltCells.coerceAtLeast(16))
@@ -244,7 +252,7 @@ internal object BeltErosion {
                 if (upliftedMeters.isNotEmpty()) upliftedMeters[cell] += rise * metersPerFieldUnit
                 uplifted += rise.toDouble() * metersPerFieldUnit * cellAreaM2
             }
-            for (cell in swept) routing[cell] = surface[cell].toDouble()
+            for (cell in swept) routing[cell] = channelAt(cell).toDouble()
 
             // Every belt cell's spill level, by a priority flood from the cells where its water can
             // leave it: beside the sea, beside ground beyond the belt, or under the sea itself.
@@ -261,9 +269,9 @@ internal object BeltErosion {
                 forEachNeighbor(cellsAcross, cellsDown, cell) { neighbor -> if (localOf[neighbor] < 0) edge = true }
                 if (cell / cellsAcross == 0 || cell / cellsAcross == cellsDown - 1) edge = true
                 if (edge) {
-                    filled[local] = surface[cell]
+                    filled[local] = channelAt(cell)
                     visited[local] = true
-                    heap.push(FlowRouting.encode(surface[cell], local))
+                    heap.push(FlowRouting.encode(filled[local], local))
                 }
             }
             while (!heap.isEmpty()) {
@@ -273,7 +281,8 @@ internal object BeltErosion {
                     val other = localOf[neighbor]
                     if (other >= 0 && !visited[other]) {
                         visited[other] = true
-                        filled[other] = if (surface[neighbor] <= level) level + FlowRouting.FLAT_GRADIENT_STEP else surface[neighbor]
+                        val channel = channelAt(neighbor)
+                        filled[other] = if (channel <= level) level + FlowRouting.FLAT_GRADIENT_STEP else channel
                         heap.push(FlowRouting.encode(filled[other], other))
                     }
                 }
@@ -326,31 +335,24 @@ internal object BeltErosion {
                 val local = runOrder[index]
                 val cell = belt[local]
                 val down = receiver[local]
-                val ownRelief = unresolvedRelief?.get(cell) ?: 0f
-                gradedRelief[local] = ownRelief
                 if (down < 0) continue
-                if (filled[local] - surface[cell] > pondDepthField) continue
+                val height = channelAt(cell)
+                if (filled[local] - height > pondDepthField) continue
                 val downLocal = localOf[down]
-                // The channel lies under the cell's ground by the relief of its reaches finer than
-                // the grid, and under a land receiver's by that one's ([UnresolvedRelief]); the
-                // relief graded with is never less than the receiver's, so no cell is graded under
-                // its receiver (see `HydraulicErosion.incise`).
+                // Channel to channel: the sea's surface, a lake's, or the receiver's channel as its
+                // own cut left it, the receivers being cut first.
                 val base = when {
-                    !isLand[down] || surface[down] <= shoreline -> shoreline + ownRelief
-                    downLocal >= 0 && filled[downLocal] - surface[down] > pondDepthField -> filled[downLocal] + ownRelief
-                    else -> {
-                        val receiverRelief = if (downLocal >= 0) gradedRelief[downLocal] else unresolvedRelief?.get(down) ?: 0f
-                        val graded = maxOf(ownRelief, receiverRelief)
-                        gradedRelief[local] = graded
-                        surface[down] + (graded - receiverRelief)
-                    }
+                    !isLand[down] || surface[down] <= shoreline -> shoreline
+                    downLocal >= 0 && filled[downLocal] - channelAt(down) > pondDepthField -> filled[downLocal]
+                    else -> channelAt(down)
                 }
-                val height = surface[cell]
                 if (height <= base) continue
                 val share = discharge[local] / landCells
                 val courantNumber = courant * sqrt(share) * factor[cell] / steps.between(cell, down, cellsAcross)
                 val after = (base + (height - base).toDouble() / (1.0 + courantNumber)).toFloat()
-                surface[cell] = after
+                // The ground falls with its channel; its relief over the channel is unchanged.
+                val ground = surface[cell]
+                surface[cell] = if (ground == height) after else ground - (height - after)
                 val lostMeters = (height - after) * metersPerFieldUnit
                 erodedMeters[cell] += lostMeters
                 cut += lostMeters.toDouble() * cellAreaM2

@@ -96,9 +96,7 @@ internal interface IncisionWatch {
      * [baseBefore] and [baseAfter] are the level the cell grades to, before the pass and once its
      * receiver was final: the receiver's own ground on land, the round's shoreline where the
      * receiver is sea, and the water's surface where the receiver stands under a filled basin's
-     * water, each raised by [reliefOverReceiver], the cell's relief finer than the grid over its
-     * receiver's (`UnresolvedRelief`), which is never negative and nought where no relief is
-     * held. The law's explicit rate on the ground as the pass found it, the stream-power term, is
+     * water. The law's explicit rate on the ground as the pass found it, the stream-power term, is
      * `courantNumber * (before - baseBefore)`; the cut the pass realised is `before - after`.
      */
     fun cut(
@@ -109,8 +107,7 @@ internal interface IncisionWatch {
         before: Float,
         baseBefore: Float,
         baseAfter: Float,
-        after: Float,
-        reliefOverReceiver: Float
+        after: Float
     )
 
     /**
@@ -678,6 +675,8 @@ internal object HydraulicErosion {
             val metersPerFieldUnit = config.scale.reliefSpanMetres
             FloatArray(meters.size) { meters[it] / metersPerFieldUnit }
         }
+        // The rivers' own surface, the ground less that relief, which each round routes and cuts on.
+        val channelFrame = unresolvedRelief?.let { ChannelFrame(it) }
 
         // The young belts' rise and wear over the exposure window, before the rounds cut the last
         // four million years everywhere (see [BeltErosion]).
@@ -914,6 +913,16 @@ internal object HydraulicErosion {
             }
             weightSums?.let { reportRoutedWeight(it, "round $round", runoff, sea.isLand) }
 
+            // Weighed on the ground, before the rivers' frame below, as the round's end weighs it.
+            val startingMass =
+                if (onRound != null) totalMass(working.data) + totalMass(sediment) else 0.0
+            // From here to the spoil's census the round works on the rivers' own surface, the
+            // ground less the relief finer than a cell its channels run under: the routing, the
+            // fill, the notch, the cut and the spoil's walk read one field, so no channel is left
+            // under the channel it drains into, and the ground stands over each by its own relief
+            // ([ChannelFrame]). The sea is cut on the ground, where the coast is.
+            channelFrame?.enter(working.data, sea, config.scale.landHalfOfField.coerceAtLeast(1e-6f))
+
             val filled = FlowRouting.fillDepressions(
                 cellsAcross, cellsDown, sea.isLand, sea.relativeElevation
             )
@@ -980,8 +989,6 @@ internal object HydraulicErosion {
             var incised = 0.0
             var deposited = 0.0
             var lost = 0.0
-            val startingMass =
-                if (onRound != null) totalMass(surfaceOf) + totalMass(sediment) else 0.0
 
             // The lips of the basins the fill just raised, cut down before the water is routed
             // over them.
@@ -1051,8 +1058,7 @@ internal object HydraulicErosion {
                 incisedAt = if (carryingSediment) incisedAt else null,
                 onlyAboveBase = receiverClamp,
                 watch = incisionWatch,
-                round = round,
-                unresolvedRelief = unresolvedRelief
+                round = round
             )
             incisionWatch?.incised(
                 round, isLand, directions, ground, relative, area.data, landCells, landRange,
@@ -1373,6 +1379,9 @@ internal object HydraulicErosion {
                     null, openingPit
                 )
             }
+            // Back to the ground: each cell's channel plus its relief. The passes below that route
+            // again cut the sea afresh and take their own land into the rivers' frame.
+            channelFrame?.leave(working.data)
 
             // One last breach, over the spoil, once the terrain is otherwise finished.
             //
@@ -1408,6 +1417,8 @@ internal object HydraulicErosion {
                 repeat(CLOSING_BREACHES) {
                     val after = SeaLevelStage.percentileCut(working, provisionalSeaLevel, config.scale)
                     if (after.landCellCount == 0) return@repeat
+                    // Routed and cut on the rivers' surface, as the rounds were.
+                    channelFrame?.enter(working.data, after, config.scale.landHalfOfField.coerceAtLeast(1e-6f))
                     val spoilGround = after.relativeElevation
                     val spoilFilled = FlowRouting.fillDepressions(cellsAcross, cellsDown, after.isLand, spoilGround)
                     val spoilFlow =
@@ -1437,6 +1448,7 @@ internal object HydraulicErosion {
                         config.scale.landHalfOfField.coerceAtLeast(1e-6f), working.data,
                         settled = null, load = null
                     )
+                    channelFrame?.leave(working.data)
                     incised += cut.moved
                     lost += cut.moved
                     notched += cut.moved
@@ -1457,15 +1469,17 @@ internal object HydraulicErosion {
                     rates.pondDepth, config.seed, config.cellHeightInCellWidths,
                     FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
                     config.flatPotential,
-                    rainfallMm, weightSums
+                    rainfallMm, weightSums, channelFrame
                 )
                 incised += opened.removed
                 lost += opened.removed
             }
 
             if (onRound != null) {
+                // On the rivers' surface, which the round's routing was taken over.
                 census(
-                    pits, PitStage.CLOSING, cellsAcross, isLand, directions, area.data, drawnRiverCells, surfaceOf,
+                    pits, PitStage.CLOSING, cellsAcross, isLand, directions, area.data, drawnRiverCells,
+                    channelFrame?.channelsOf(working.data, isLand, sea.shorelineHeight) ?: surfaceOf,
                     null, openingPit
                 )
             }
@@ -1474,9 +1488,10 @@ internal object HydraulicErosion {
 
             if (onRound != null) {
                 // Against the same round's routing, on the field the relaxation left, which is the
-                // field the next round — or the sea-level cut — will route over.
+                // field the next round will route over: its rivers' surface where it holds relief.
                 census(
-                    pits, PitStage.RELAX, cellsAcross, isLand, directions, area.data, drawnRiverCells, working.data,
+                    pits, PitStage.RELAX, cellsAcross, isLand, directions, area.data, drawnRiverCells,
+                    channelFrame?.channelsOf(working.data, isLand, sea.shorelineHeight) ?: working.data,
                     null, openingPit
                 )
                 onRound(
@@ -1819,7 +1834,9 @@ internal object HydraulicErosion {
         overPotential: Boolean,
         /** The march's rainfall in millimetres, floored; this pass normalises it for itself. */
         rainfallMm: FloatArray,
-        weightSums: ((String, Double, Int) -> Unit)?
+        weightSums: ((String, Double, Int) -> Unit)?,
+        /** The rivers' surface the rounds route on, entered for this pass and left before it returns; null where no relief is held. */
+        channelFrame: ChannelFrame?
     ): Opened {
         val cellCount = cellsAcross * cellsDown
         val sea = SeaLevelStage.percentileCut(working, provisionalSeaLevel, scale)
@@ -1827,6 +1844,7 @@ internal object HydraulicErosion {
         val isLand = sea.isLand
         val surfaceOf = working.data
         val landRange = scale.landHalfOfField.coerceAtLeast(1e-6f)
+        channelFrame?.enter(surfaceOf, sea, landRange)
         val drawnRiverCells = drawnRiverCellsOn(scale, cellsAcross, cellsDown)
         // Measured against the pond depth rather than against the delta's freeboard, though a
         // freeboard is what it is cutting through. `DepositionTest` holds that no deposition knob
@@ -1891,6 +1909,7 @@ internal object HydraulicErosion {
                 cuts++
             }
         }
+        channelFrame?.leave(surfaceOf)
         return Opened(removed, cuts)
     }
 
@@ -2282,15 +2301,14 @@ internal object HydraulicErosion {
      *   a cell that stood below its receiver when the round opened is cut once the receiver has
      *   been cut below it. [onlyAboveBase] false takes this rule out, and is only ever the guards'
      *   control.
-     * - *A cell's relief raises it and never lowers it.* With [unresolvedRelief] the cell's ground
-     *   stands over the channel the law cuts by the relief of its reaches finer than the grid, so
-     *   the level it grades to is its base level plus its relief over its receiver's. The routing
-     *   runs over the ground, and a cell left under its receiver is a pit the next round's fill
-     *   would raise into standing water, so a cell takes its receiver's relief where that is more
-     *   than its own, carried downstream first: a river running from weak rock onto hard, or into
-     *   a belt, keeps its ground at its receiver's, the gorge it would cut through the harder
-     *   relief being finer than a cell. The relief a cell is graded with is so never less than
-     *   its receiver's, and no cell is graded below its receiver (docs/DESIGN_LEDGER.md, TH1-1c).
+     * - *The bounds hold on the rivers' surface.* Where the ground holds relief finer than a cell
+     *   ([UnresolvedRelief]), the round hands this pass its channels, the ground less that relief,
+     *   in [surfaceOf], [ground] and [relative] alike, and adds the relief back after the spoil's
+     *   walk ([ChannelFrame]). So every level here, a lake's included, is a channel's, and no
+     *   channel is left under the channel it drains into. TH1-2b graded channels but routed over
+     *   the ground, and a cell was cut under its receiver's ground wherever the receiver held more
+     *   relief; a cell beside a lake whose falling water had uncovered its floor was graded to
+     *   that floor's ground plus its own whole relief (docs/DESIGN_LEDGER.md, TH1-1c).
      *
      * **What it does not promise.** Stability is not accuracy. At [WorldScale.yearsPerHydraulicRound]
      * a round, a cell with a large `F` loses nearly its whole drop in one step, and the scheme
@@ -2324,23 +2342,18 @@ internal object HydraulicErosion {
         incisedAt: DoubleArray?,
         onlyAboveBase: Boolean = true,
         watch: IncisionWatch? = null,
-        round: Int = 0,
-        unresolvedRelief: FloatArray? = null
+        round: Int = 0
     ) {
         val asFound = if (watch != null) surfaceOf.copyOf() else null
         // The water's surface over each cell of a filled basin for this pass, NaN elsewhere: set
         // receivers first, so the outlet's new height is known before the lake behind it.
         val waterSurface = FloatArray(surfaceOf.size) { Float.NaN }
-        // The relief each cell is graded with, its own or its receiver's where that is more; set
-        // receivers first, as the water's surface is.
-        val gradedRelief = if (unresolvedRelief != null) FloatArray(surfaceOf.size) else null
         for (rank in order.indices.reversed()) {
             val cell = order[rank]
             val receiver = directions[cell]
             val underStandingWater = ground[cell] - relative[cell] > rates.pondDepth
             if (receiver < 0) {
                 if (underStandingWater) waterSurface[cell] = shorelineHeight + ground[cell] * landRange
-                if (gradedRelief != null && unresolvedRelief != null) gradedRelief[cell] = unresolvedRelief[cell]
                 continue
             }
             val baseAfter = baseLevel(receiver, surfaceOf, isLand, waterSurface, shorelineHeight)
@@ -2356,18 +2369,7 @@ internal object HydraulicErosion {
             val stepCellWidths = rates.groundSteps.between(cell, receiver, cellsAcross)
             val courantNumber =
                 rates.courantCoefficient * sqrt(discharge[cell] / landCells) * erodibility[cell] / stepCellWidths
-            // The channel the law cuts lies under the cell's ground by the relief of its reaches
-            // finer than the grid, and under its receiver's by that one's, unless the receiver is
-            // water, whose surface the channel meets ([UnresolvedRelief]); the relief graded with
-            // is never less than the receiver's, so the offset only ever raises the cell.
-            var reliefOffset = 0f
-            if (gradedRelief != null && unresolvedRelief != null) {
-                val receiverRelief = if (isLand[receiver] && waterSurface[receiver].isNaN()) gradedRelief[receiver] else 0f
-                val graded = maxOf(unresolvedRelief[cell], receiverRelief)
-                gradedRelief[cell] = graded
-                reliefOffset = graded - receiverRelief
-            }
-            val gradesTo = baseAfter + reliefOffset
+            val gradesTo = baseAfter
             // Under the water as it now stands there is no channel to cut and nothing to raise; a
             // cell the falling water has uncovered is graded like any other.
             val submerged = underStandingWater && height <= waterSurface[cell]
@@ -2386,7 +2388,7 @@ internal object HydraulicErosion {
                         maxOf(asFound[receiver], shorelineHeight + ground[receiver] * landRange)
                     else -> asFound[receiver]
                 }
-                watch.cut(round, cell, receiver, courantNumber, height, baseBefore + reliefOffset, gradesTo, after, reliefOffset)
+                watch.cut(round, cell, receiver, courantNumber, height, baseBefore, gradesTo, after)
             }
         }
     }

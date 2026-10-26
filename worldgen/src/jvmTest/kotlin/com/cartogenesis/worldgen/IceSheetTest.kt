@@ -73,22 +73,20 @@ class IceSheetTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, TH1-1). Armed at TH1-1b, whose worlds pass it, the thickest sheet
         // 4,655 m on seed 59758 (docs/DESIGN_LEDGER.md, TH1-1b). Recorded again at TH1-2c, on whose
         // ground seed 59758's sheet stands 4,929 m, 153 m past it (docs/DESIGN_LEDGER.md, TH1-2c;
-        // docs/TODO.md).
-        KnownFailures.expect("TH1-2c: the sheet the history's ground feeds stands thicker than Earth's deepest sounding", "seed 59758 stands 4929") {
-            if (failures.isNotEmpty()) {
-                throw RecordedViolation(
-                    "the sheets are outside the envelope Earth's two sit in: " + failures.joinToString("; "),
-                    failures.joinToString("; ") { it.substringBefore(" m thick") }
-                )
-            }
-        }
+        // docs/TODO.md). Armed at TH1-1c, whose worlds pass it, the thickest sheet 4,540 m on seed 42
+        // (docs/DESIGN_LEDGER.md, TH1-1c).
+        assertTrue(
+            "the sheets are outside the envelope Earth's two sit in: " + failures.joinToString("; "),
+            failures.isEmpty()
+        )
         // Failed from Fix 2 to C1b, sheets on high plateaus standing under Greenland's divide; armed
         // at C1b, whose march snows on the polar land the water the old one's cold cap dropped, so
         // the sheets now stand past the floor (and, above, past Earth's envelope: the known failure
         // there is the opposite miss). See docs/DESIGN_LEDGER.md, Fix 2 and C1b. Recorded at TH1-2,
         // whose site world 718106 carries a sheet again, 1,642 m thick over 509 km
-        // (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md).
-        KnownFailures.expect("TH1-2: the site world's sheet stands thinner than Greenland's divide", "seed 718106 at 1948 m over 548 km") {
+        // (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Moved at TH1-1c, on whose worlds the site
+        // world's sheet stands 1,631 m thick over 490 km.
+        KnownFailures.expect("TH1-2: the site world's sheet stands thinner than Greenland's divide", "seed 718106 at 1631 m over 490 km") {
             if (thin.isNotEmpty()) {
                 throw RecordedViolation(
                     "sheets whose middles stand $CONTINENTAL_MARGIN_KM km or more from their margins are thinner " +

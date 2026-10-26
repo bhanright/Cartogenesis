@@ -1,0 +1,100 @@
+package com.cartogenesis.worldgen.pipeline
+
+/**
+ * The rivers' own surface: the ground less the relief its channels run under, finer than a cell
+ * ([UnresolvedRelief]). The erosion's rounds route, fill, notch, cut and walk their spoil on it,
+ * and the relief is added back once they are done (docs/DESIGN_LEDGER.md, TH1-1c).
+ *
+ * A cell's height is its ground on the mean, and its channel lies under that by its relief. Water
+ * runs from channel to channel, and a channel's level and a mean are not the same surface: a river
+ * leaving a plain through a gorge in a range enters a cell whose mean stands far above the
+ * plain's while its channel stands below the plain's. Graded on channels and routed over means, as
+ * TH1-2b had it, a cell was cut under the mean of the cell it drained into, a hole the next round's
+ * fill raised into standing water. On one field the routing and the cut cannot disagree: the
+ * implicit cut leaves no channel below its receiver's channel by construction, and the ground
+ * stands over each channel by that cell's own relief.
+ *
+ * **No channel under the sea.** The relief is the steady relief of the history's wear rate, read
+ * without the cell's own height; where a land cell stands less above the shoreline than that, its
+ * channel lies at the shoreline and its relief is its height over it. The water a land cell's
+ * channel carries leaves it for the sea or for a basin's water, neither of which a channel runs
+ * under, so a channel below the sea would be a basin the fill floods. TH1-2b graded a river mouth
+ * standing that low to the shoreline plus its whole relief, over its own ground, and left it
+ * uncut; this leaves it uncut with its channel at the shoreline.
+ * Measured on the worlds it touches the low ground of belts at the coast; see TH1-1c's ledger row.
+ *
+ * [enter] takes one cut's land into the frame and [leave] takes it back. A cell nothing moved gets
+ * its ground back bit for bit, so a pass that changes nothing changes no cell; a cell something
+ * moved gets its new channel plus the relief it was lowered by.
+ */
+internal class ChannelFrame(
+    /** Each cell's relief over its channel, in the height field's unit, row-major. */
+    private val reliefOf: FloatArray
+) {
+    private var cells = IntArray(0)
+    private var groundOf = FloatArray(0)
+    private var channelOf = FloatArray(0)
+    private var held = 0
+    private var inside = false
+
+    /** The relief a land cell standing at [ground] holds over its channel where the sea stands at [shorelineHeight]. */
+    fun reliefAt(cell: Int, ground: Float, shorelineHeight: Float): Float =
+        minOf(reliefOf[cell], ground - shorelineHeight).coerceAtLeast(0f)
+
+    /**
+     * Lowers each land cell of [sea] that holds relief from its ground to its channel, in [surface]
+     * and in the cut's shoreline-relative field alike, the latter by the cut's own rule with
+     * [landHalfOfField] as its unit, so that everything routed from the cut reads the channels.
+     */
+    fun enter(surface: FloatArray, sea: SeaLevelResult, landHalfOfField: Float) {
+        check(!inside) { "the channel frame was entered twice" }
+        inside = true
+        var count = 0
+        for (cell in reliefOf.indices) if (sea.isLand[cell] && reliefOf[cell] > 0f) count++
+        if (cells.size < count) {
+            cells = IntArray(count)
+            groundOf = FloatArray(count)
+            channelOf = FloatArray(count)
+        }
+        val relative = sea.relativeElevation.data
+        held = 0
+        for (cell in reliefOf.indices) {
+            if (!sea.isLand[cell] || reliefOf[cell] <= 0f) continue
+            val ground = surface[cell]
+            val relief = reliefAt(cell, ground, sea.shorelineHeight)
+            if (relief <= 0f) continue
+            val channel = ground - relief
+            surface[cell] = channel
+            relative[cell] = (channel - sea.shorelineHeight) / landHalfOfField
+            cells[held] = cell
+            groundOf[held] = ground
+            channelOf[held] = channel
+            held++
+        }
+    }
+
+    /**
+     * Raises the cells [enter] lowered back to their ground: as they were where untouched, else
+     * their channel plus the relief they were lowered by.
+     */
+    fun leave(surface: FloatArray) {
+        check(inside) { "the channel frame was left without being entered" }
+        for (index in 0 until held) {
+            val cell = cells[index]
+            surface[cell] =
+                if (surface[cell] == channelOf[index]) groundOf[index]
+                else surface[cell] + (groundOf[index] - channelOf[index])
+        }
+        held = 0
+        inside = false
+    }
+
+    /**
+     * A copy of [surface], a ground, with each land cell of [isLand] lowered to its channel where
+     * the sea stands at [shorelineHeight]: what the next pass will route over.
+     */
+    fun channelsOf(surface: FloatArray, isLand: BooleanArray, shorelineHeight: Float): FloatArray =
+        FloatArray(surface.size) { cell ->
+            if (isLand[cell] && reliefOf[cell] > 0f) surface[cell] - reliefAt(cell, surface[cell], shorelineHeight) else surface[cell]
+        }
+}

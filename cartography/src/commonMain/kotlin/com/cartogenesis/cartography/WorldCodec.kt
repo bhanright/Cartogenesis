@@ -36,6 +36,12 @@ data class WorldLists(
      * arrays either. See [com.cartogenesis.worldgen.pipeline.PlateResult.seafloorHalfSpreadingRateKmPerMyr].
      */
     val seafloorHalfSpreadingRateKmPerMyr: Double,
+    /**
+     * The share of the surface the erosion's provisional sea covered — see
+     * [com.cartogenesis.worldgen.pipeline.ErosionResult.provisionalOceanShare]. Not derivable from
+     * the arrays: it was taken on the ground the rounds began from, which the save does not keep.
+     */
+    val provisionalOceanShare: Float,
     val landCellCount: Int,
     val rivers: List<River>,
     val lakes: List<Lake>,
@@ -48,6 +54,7 @@ data class WorldLists(
             plates = world.plates.plates,
             shorelineHeight = world.sea.shorelineHeight,
             seafloorHalfSpreadingRateKmPerMyr = world.plates.seafloorHalfSpreadingRateKmPerMyr,
+            provisionalOceanShare = world.erosion.provisionalOceanShare,
             landCellCount = world.sea.landCellCount,
             rivers = world.rivers.rivers,
             lakes = world.rivers.lakes.lakes,
@@ -129,6 +136,20 @@ object WorldCodec {
 
     /**
      * The only version this build reads or writes.
+     *
+     * 29 because the sea stands where the planet's water fills its basins (docs/DESIGN_LEDGER.md,
+     * TH1-3): `seaLevel`, a share of the surface, became `oceanWaterInEarthOceans`, a volume; the
+     * crust's share became `tectonics.continentalCrustShareOfSurface` where
+     * `continentalCrustSubmergedShare` derived it from the sea's; the ocean floor's depth-age curve
+     * became Crosby and McKenzie's (`isostasy.seafloorOldFloorInterceptMetres` and its siblings, and
+     * `isostasy.plateThermalTimeMyr` and `plateCoolingSubsidenceMetres` for the plate McKenzie's
+     * margins cool on, where `seafloorFlatteningTimeMyr` and `seafloorFlatteningRangeMetres` were);
+     * the sea's shelf width became the margins' sediment (`sea.shelfWidthKm` gone,
+     * `sea.continentalSlopeDegrees` and `sea.continentalRiseGradient` new, and
+     * `ocean.upwellingShelfReachKm` holding the length the upwelling read); and the erosion gained
+     * where its sediment went, `erosion.seaDeliveryMetres` and `erosion.lakeDeliveryMetres`, and the
+     * share its provisional sea held, which the sea stage lays and stands the water over. A format-28
+     * file's sea would be cut by a share this build no longer reads.
      *
      * 28 because the mountains are made from the tectonic history (docs/DESIGN_LEDGER.md, TH1-2):
      * the plates gained `plates.rockErodibility` and the belts' window books the erosion replays,
@@ -335,7 +356,7 @@ object WorldCodec {
      * every cell-valued name took a `Cells` suffix. 3 was the container below with none of that, 2
      * the JSON text that preceded it; none of them opens.
      */
-    const val FORMAT_VERSION = 28
+    const val FORMAT_VERSION = 29
 
     private val MAGIC = byteArrayOf('C'.code.toByte(), 'G'.code.toByte(), 'W'.code.toByte(), 'D'.code.toByte())
 

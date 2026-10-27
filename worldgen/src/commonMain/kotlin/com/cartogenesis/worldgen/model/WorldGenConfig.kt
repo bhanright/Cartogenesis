@@ -586,15 +586,24 @@ data class TectonicsConfig(
      * 500 m over three thousand kilometres, the West Siberian Plain stays under 200 m over two
      * thousand, the Russian Platform 100 to 300 and the West African craton 200 to 400.
      *
-     * Five hundred metres, which is above the shields' own spread and deliberately so. This model
-     * has no separate mechanism for an epeirogenic swell, and the swells sit on cratons — the
-     * Brazilian and East African highlands at 1,000 to 1,700 m, the Colorado Plateau at 2,000 — so
-     * the craton's noise has to carry them or the map has no high interior at all. Measured over
-     * 400, 500 and 600 m on the five standard worlds at 512, as the median cell-scale departure on
-     * the lowest quarter of the land against the ice share of land: 57 m and 5.10%, 62 m and
-     * 5.83%, 69 m and 6.83%. Below 500 the ice goes — `SnowBalanceTest` holds it at half Earth's
-     * 10.1% and there is no other high cold ground on the map — and above it the plains come back
-     * as sandpaper, past the 65 m the tree before S2 manages.
+     * 386 m, the spread of Earth's own shields and platforms read as this figure is spent: the
+     * standard deviation of the land's elevation over nine of them pooled (the Canadian,
+     * Fennoscandian, West African, Yilgarn-Pilbara, Guiana-Amazonian, Dharwar and Kalahari-Congo
+     * shields, the Russian Platform and the West Siberian Plain), on ETOPO5 averaged onto 512 rows,
+     * 22 million km². Pooled because the figure is: it is the deviation of a stationary field laid
+     * over every craton at once, every wavelength from the texture's corner to the map's in it, and
+     * Earth's own shields differ from one another as much as within themselves, the Kalahari's
+     * plateau standing a kilometre above the West Siberian Plain. It carries the epeirogenic swells
+     * with it, which this model has no other mechanism for, the Brazilian and East African highlands
+     * at 1,000 to 1,700 m.
+     *
+     * It was 550 m from S2 to TH1-3, set above the shields' spread to carry those swells and the
+     * ice the highlands hold. Measured like for like, that put the history's craton interiors 1.3
+     * to 1.6 times Earth's pooled spread (487 to 622 m against 386), while inside boxes the size of
+     * Earth's shields they already read as Earth's (medians 135 to 200 m against 161). TH1-1c set the
+     * first reading beside the second and found three times Earth's; the decision to make the shields
+     * as flat as Earth's is kept, on the reading that compares the same thing
+     * (docs/DESIGN_LEDGER.md, TH1-1c and TH1-3).
      *
      * Spent through [cratonReachKm], so the two are the ends of one profile and there is no step
      * anywhere. It is what puts the drowning at the rim: a stationary field with the whole
@@ -602,7 +611,7 @@ data class TectonicsConfig(
      * what S2's third pass drew and what the author named as flooded continents. Earth's drowned
      * continental crust is its shelves.
      */
-    val cratonReliefStandardDeviationMetres: Float = 550f,
+    val cratonReliefStandardDeviationMetres: Float = 386f,
     /**
      * How far in from the edge of its own crust a continent becomes cratonic, in kilometres.
      *
@@ -1517,45 +1526,16 @@ data class IsostasyConfig(
 )
 
 /**
- * The continental shelf: a remap of the ocean floor, applied in [SeaLevelStage] *after* the
- * percentile sea-level cut rather than in the tectonics that feed it.
+ * The sea stage's rules: where the sea stands, which water is sea, and the shape of its shore, and
+ * the depths and gradients the margins' sediment is laid to before it stands there
+ * ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
  *
- * An earlier version of this shaped the shelf as an extra depression in [PlateStage], before sea
- * level was chosen. That moved the percentile threshold itself, so any depth large enough to read
- * on the map also reshuffled which cells were land — closing straits into land bridges and merging
- * landmasses that should have stayed apart, visible downstream as a realm or a people swallowing a
- * neighbour it used to be cut off from. Remapping the ocean floor afterward, keyed on distance to
- * the coastline that sea level already chose, gets the same shallow margin without moving a single
- * `isLand` bit or a single land [SeaLevelResult.relativeElevation] value.
+ * The continental shelf was a remap of the ocean floor here until TH1-3, a wedge of fixed width laid
+ * round every coast after the cut; it is the margins' own sediment now, as wide as each margin's
+ * supply and age build it (docs/DESIGN_LEDGER.md, B1 and TH1-3).
  */
 @Serializable
 data class SeaConfig(
-    /**
-     * Width of the shelf plateau, in kilometres; a further band of the same width blends the
-     * plateau back down to the natural sea floor, so the whole wedge reaches twice this from the
-     * coast.
-     *
-     * Seventy-five kilometres, which is Earth's mean shelf width: 78 km (Cogley, *Continental
-     * margins and the extent and number of the continents*, Rev. Geophys. 22, 1984), against 50 to
-     * 200 on most coasts and past 1,000 on the Arctic and Patagonian margins.
-     *
-     * It was 468.75 km until S2's second pass, and that figure was doing a job it no longer has to
-     * do. B1 invented this wedge because the sea floor dropped straight off every coast: there was
-     * no two-density crust, so nothing but a remap could put shallow water on a margin, and the
-     * remap had to be wide enough to be seen. S2 gave the crust its two densities and a margin
-     * between them, which since TH1-1 is the history's own stretched crust
-     * ([TectonicsConfig.riftedMarginWidthKm]), so the shallow water on a margin is
-     * now the drowned platform itself and this is only the sediment wedge on top of it. Measured,
-     * the old width was not a margin but the ocean: a 20-cell plateau and a 20-cell slope around
-     * every coast of a world whose coastline runs seven thousand cells covered essentially all of
-     * it, which put 44% of the water shallower than 1,650 m against Earth's 15%, smeared the
-     * hypsometric trough shut, and drew the concentric distance bands around every landmass that
-     * S2's first pass was called out for.
-     *
-     * Converted to cells where the stage reads it: left as a count, a finer grid would shrink the
-     * shelf to a sliver and every coast would drop straight into deep water again.
-     */
-    val shelfWidthKm: Double = 75.0,
     /**
      * Depth of the shelf plateau at its outer edge, in metres below the shoreline.
      *
@@ -1568,6 +1548,30 @@ data class SeaConfig(
      * is now a shelf break and not a rounding error.
      */
     val shelfDepthMetres: Float = 130f,
+    /**
+     * The gradient the continental slope's sediment stands at, in degrees: the drop a column of
+     * margin sediment may hold toward a neighbour on continental crust before it slides
+     * ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
+     *
+     * 1.9 degrees, the median of the regional slopes Pratson and Haxby measured on the four clastic
+     * margins of the United States in multibeam bathymetry (*What is the slope of the U.S.
+     * continental slope?*, Geology 24, 1996, abstract): New Jersey and Maryland 2.5, California
+     * 1.8, Oregon 2.0, Louisiana 0.5. Regional rather than local, the slope over its whole span
+     * and not over a canyon wall, because a cell of this map is wider than any canyon. Their
+     * carbonate margin, west Florida, stands at 4.4 and is not this generator's rock.
+     */
+    val continentalSlopeDegrees: Float = 1.9f,
+    /**
+     * The gradient the continental rise's sediment stands at, a drop over a run: the drop a column of
+     * margin sediment may hold toward a neighbour on the ocean floor, the turbidites' apron at the
+     * slope's foot ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
+     *
+     * One in 125, the median gradient between the 3,000 and 4,000 m isobaths of ETOPO5 at 39 km cells,
+     * which the margins' design read as the rise (docs/DESIGN_LEDGER.md, TH1-3). No primary source
+     * for a rise gradient was found, so this is Earth's measurement standing in for one, and the
+     * rise-gradient guard reads it back rather than testing it.
+     */
+    val continentalRiseGradient: Float = 1f / 125f,
     /**
      * How far below today's shoreline the sea stood while the rivers were cutting, as a fraction
      * of the land's own relief.
@@ -2043,6 +2047,17 @@ data class OceanConfig(
      * on square cells as far both ways. docs/DESIGN_LEDGER.md, Q2.
      */
     val coastalReachKm: Double = 234.375,
+    /**
+     * How far over a shelf the water an upwelling draws can still come from the source depth, in
+     * kilometres: the bottom flow that feeds a coastal upwelling climbs the shelf from its edge
+     * (Lentz and Chapman 2004), so within this of deep water the whole source depth is in reach.
+     *
+     * Earth's mean shelf width, 78 km (Cogley, *Continental margins and the extent and number of the
+     * continents*, Rev. Geophys. 22, 1984), taken as 75. It was the sea stage's shelf width until
+     * TH1-3, which drew a shelf this wide round every coast; the shelves are the margins' sediment
+     * now, of whatever width it builds, and this length stays the ocean's.
+     */
+    val upwellingShelfReachKm: Double = 75.0,
     val coastalInfluence: Float = 0.85f,
     /**
      * Whether the water the wind's Ekman transport draws up cools the mixed layer.
@@ -2516,7 +2531,7 @@ data class ErosionConfig(
  * one was.
  *
  * Every length here is in kilometres and every depth in metres, converted to the grid through
- * [WorldScale] where the stage reads them, for the same reason [SeaConfig.shelfWidthKm] is: a
+ * [WorldScale] where the stage reads them, for the same reason every length is: a
  * trough a hundred and fifty kilometres wide is four cells at 512 and sixteen at 2048, and
  * anything else changes the world rather than its detail.
  *

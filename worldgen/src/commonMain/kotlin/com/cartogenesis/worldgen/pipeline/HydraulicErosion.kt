@@ -731,12 +731,6 @@ internal object HydraulicErosion {
             else FloatArray(0)
         val loadDensity = config.isostasy.continentalCrustDensity
         val gravity = config.isostasy.gravity
-        // What the rivers have carried off the land and into the sea, in the height field's units
-        // on the cell where each reached it: the plate carries it there. Left out, the land's
-        // unloading had no load anywhere to balance it, and a filter that keeps the world's mean
-        // altitude sank the whole ocean floor by the continents' rebound, 230 to 330 m over the
-        // history's worlds (docs/DESIGN_LEDGER.md, TH1-3).
-        val offshoreLoad = if (flexure != null) FloatArray(cellsAcross * cellsDown) else FloatArray(0)
 
         val carryingSediment = erosion.deposition
         val reachCells = rates.deltaReachCells.coerceAtLeast(0)
@@ -880,8 +874,7 @@ internal object HydraulicErosion {
                         (surface[cell] - reference[cell]) * metresPerFieldUnit +
                             deflectionMetres[cell] -
                             (if (uplifted.isEmpty()) 0f else uplifted[cell]) +
-                            (if (sediment.isEmpty()) 0f else sediment[cell] * metresPerFieldUnit) +
-                            offshoreLoad[cell] * metresPerFieldUnit
+                            (if (sediment.isEmpty()) 0f else sediment[cell] * metresPerFieldUnit)
                     loadPascals[cell] = columnChangeMetres * loadDensity * gravity
                 }
                 flexure.deflectionMetres(loadPascals, loadPascals)
@@ -1282,7 +1275,6 @@ internal object HydraulicErosion {
                         }
                         deposited += laid
                         lost += carried - laid
-                        if (offshoreLoad.isNotEmpty()) offshoreLoad[receiver] += (carried - laid).toFloat()
                         delivery?.intoTheSea(receiver, (carried - laid) * metresPerFieldUnit)
                     }
 

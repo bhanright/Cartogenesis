@@ -279,7 +279,9 @@ object WorldGenerationEngine {
             // no field of its own to save - it rewrites `sea.relativeElevation`, which is already
             // stored and already the thing every later stage reads.
             ?: run {
-                val cut = SeaLevelStage.apply(erosion.height, config)
+                // The sediment the rounds delivered laid on the margins and in the basins, and the
+                // planet's water stood over the ground it leaves (`SedimentFill`).
+                val cut = SeaLevelStage.apply(erosion, plates, config)
                 // The provisional climate. Ice is a mass balance, and a mass balance needs the
                 // rainfall as well as the temperature, so the ice cannot be decided from latitude
                 // and altitude alone: the whole climate stage runs here, on the terrain as it

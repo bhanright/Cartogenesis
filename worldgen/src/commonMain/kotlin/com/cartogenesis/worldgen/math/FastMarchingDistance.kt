@@ -27,14 +27,50 @@ object FastMarchingDistance {
      * reaches it. [distance] comes in holding zero at the sources and [UNREACHED] elsewhere;
      * [permitted] says which cells a path may cross, and a source's own entry is not read.
      */
-    fun run(cellsAcross: Int, cellsDown: Int, distance: FloatArray, permitted: BooleanArray, cellWidth: Double, cellHeight: Double) {
+    fun run(cellsAcross: Int, cellsDown: Int, distance: FloatArray, permitted: BooleanArray, cellWidth: Double, cellHeight: Double) =
+        march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness = null, label = null)
+
+    /**
+     * [run] with a cost per unit of ground that varies from cell to cell: the eikonal equation
+     * `|∇d| = slowness` (Sethian 1996), so [distance] comes out as the least integral of [slowness]
+     * along any path, in [slowness]'s unit times [cellWidth]'s. A front whose height falls by a
+     * gradient that depends on the ground it crosses is this with the gradient as the slowness.
+     *
+     * [label] comes in holding each source's own label and anything at all elsewhere, and goes out
+     * holding, at every cell reached, the label of the source its value came from: that of the
+     * settled neighbour, across or along, its upwind solution leaned on more.
+     */
+    fun runWeighted(
+        cellsAcross: Int,
+        cellsDown: Int,
+        distance: FloatArray,
+        permitted: BooleanArray,
+        cellWidth: Double,
+        cellHeight: Double,
+        slowness: FloatArray,
+        label: IntArray
+    ) = march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness, label)
+
+    private fun march(
+        cellsAcross: Int,
+        cellsDown: Int,
+        distance: FloatArray,
+        permitted: BooleanArray,
+        cellWidth: Double,
+        cellHeight: Double,
+        slowness: FloatArray?,
+        label: IntArray?
+    ) {
         val cells = cellsAcross * cellsDown
         val settled = BooleanArray(cells) { distance[it] == 0f }
         val heap = LongMinHeap()
+        val leanedOn = IntArray(1)
         fun offer(cell: Int) {
-            val tentative = upwind(cell, cellsAcross, cellsDown, distance, settled, cellWidth, cellHeight)
+            val scale = slowness?.get(cell)?.toDouble() ?: 1.0
+            val tentative = upwind(cell, cellsAcross, cellsDown, distance, settled, cellWidth * scale, cellHeight * scale, leanedOn)
             if (tentative < distance[cell]) {
                 distance[cell] = tentative
+                if (label != null && leanedOn[0] >= 0) label[cell] = label[leanedOn[0]]
                 // A non-negative float's bits order as the float does, so the distance leads the key.
                 heap.push((tentative.toRawBits().toLong() shl 32) or cell.toLong())
             }
@@ -62,7 +98,8 @@ object FastMarchingDistance {
     /**
      * The upwind solution at [cell] from its settled neighbors: `a` the nearer across, `b` the
      * nearer along the column; the two-sided solution where both are settled and it comes out no
-     * nearer than either, the one-sided one otherwise.
+     * nearer than either, the one-sided one otherwise. [leanedOn] gets whichever of the two the
+     * solution leans on more, the nearer.
      */
     private fun upwind(
         cell: Int,
@@ -71,18 +108,34 @@ object FastMarchingDistance {
         distance: FloatArray,
         settled: BooleanArray,
         cellWidth: Double,
-        cellHeight: Double
+        cellHeight: Double,
+        leanedOn: IntArray
     ): Float {
         val row = cell / cellsAcross
         val column = cell - row * cellsAcross
         val east = row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1
         val west = row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1
         var across = Double.POSITIVE_INFINITY
-        if (settled[east]) across = distance[east].toDouble()
-        if (settled[west]) across = minOf(across, distance[west].toDouble())
+        var acrossCell = -1
+        if (settled[east]) {
+            across = distance[east].toDouble()
+            acrossCell = east
+        }
+        if (settled[west] && distance[west] < across) {
+            across = distance[west].toDouble()
+            acrossCell = west
+        }
         var along = Double.POSITIVE_INFINITY
-        if (row > 0 && settled[cell - cellsAcross]) along = distance[cell - cellsAcross].toDouble()
-        if (row + 1 < cellsDown && settled[cell + cellsAcross]) along = minOf(along, distance[cell + cellsAcross].toDouble())
+        var alongCell = -1
+        if (row > 0 && settled[cell - cellsAcross]) {
+            along = distance[cell - cellsAcross].toDouble()
+            alongCell = cell - cellsAcross
+        }
+        if (row + 1 < cellsDown && settled[cell + cellsAcross] && distance[cell + cellsAcross] < along) {
+            along = distance[cell + cellsAcross].toDouble()
+            alongCell = cell + cellsAcross
+        }
+        leanedOn[0] = if (across + cellWidth <= along + cellHeight) acrossCell else alongCell
         val oneSided = minOf(across + cellWidth, along + cellHeight)
         if (across == Double.POSITIVE_INFINITY || along == Double.POSITIVE_INFINITY) return oneSided.toFloat()
         val widthSquared = cellWidth * cellWidth

@@ -308,7 +308,7 @@ class UnitsTest : BorrowsSharedWorlds() {
             "erosion.deltaReach" to rates.deltaReachCells.toFloat(),
             "erosion.outletReach" to rates.outletReachCells.toFloat(),
             "erosion.debrisTravel" to ErosionStage.sweepsFor(config).toFloat(),
-            "sea.shelfWidth" to config.cellsFor(config.sea.shelfWidthKm),
+            "ocean.upwellingShelfReach" to config.cellsFor(config.ocean.upwellingShelfReachKm),
             "ice.valleyWidth" to carving.valleyWidthCells,
             "ice.minTroughLength" to carving.minTroughLengthCells.toFloat(),
             "ice.runOut" to carving.runOutCells.toFloat(),

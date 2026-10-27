@@ -61,7 +61,6 @@ class CoastVarietyAuditTest {
                 "shipped" to shipped,
                 "littoral grading off" to
                     shipped.copy(sea = shipped.sea.copy(littoralGrading = false)),
-                "shelf off" to shipped.copy(sea = shipped.sea.copy(shelfWidthKm = 0.0)),
                 "enclosure off" to shipped.copy(sea = shipped.sea.copy(enclosedSeaIsLand = false)),
                 "post-cut outlet off" to shipped.copy(sea = shipped.sea.copy(postCutOutlet = false))
             )
@@ -133,11 +132,11 @@ class CoastVarietyAuditTest {
         val eroded = erodeBlocking(config, plates.height, tectonics = ErosionTectonics.of(plates))
         val drained = SeaLevelStage.apply(
             eroded.height,
-            config.copy(sea = config.sea.copy(drownedValleyFill = false, littoralGrading = false, shelfWidthKm = 0.0))
+            config.copy(sea = config.sea.copy(drownedValleyFill = false, littoralGrading = false))
         )
         val resolved = DrownedValleys.apply(drained, eroded.height, config)
         val graded = LittoralGrading.apply(resolved, config)
-        val stage = SeaLevelStage.apply(eroded.height, config.copy(sea = config.sea.copy(shelfWidthKm = 0.0)))
+        val stage = SeaLevelStage.apply(eroded.height, config)
         assertTrue(
             graded.isLand.contentEquals(stage.isLand) &&
                 graded.relativeElevation.data.contentEquals(stage.relativeElevation.data),

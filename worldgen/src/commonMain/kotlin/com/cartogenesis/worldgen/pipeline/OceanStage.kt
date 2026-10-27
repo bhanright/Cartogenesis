@@ -1008,8 +1008,9 @@ object OceanStage {
      * beneath the shelf either: the wind's offshore transport at the surface is fed by an onshore
      * flow along the bottom from the shelf's edge, and what surfaces at the coast is water that
      * climbed the shelf (Lentz and Chapman 2004, *J. Phys. Oceanogr.* 34, 2444-2457). So within
-     * [SeaConfig.shelfWidthKm] of water at least the source depth deep, the water can rise from the
-     * whole source depth whatever the floor beneath the cell; farther than that, the reach falls off
+     * [com.cartogenesis.worldgen.model.OceanConfig.upwellingShelfReachKm] of water at least the
+     * source depth deep, the water can rise from the whole source depth whatever the floor beneath
+     * the cell; farther than that, the reach falls off
      * with the same length as an exponential, toward the cell's own floor. The bottom flow that
      * feeds the rise comes through connected water, so the distance is measured through the map's
      * water alone, in kilometers on the ground ([FastMarchingDistance]): a sea behind an isthmus
@@ -1033,7 +1034,7 @@ object OceanStage {
             cellsAcross, cellsDown, distanceToDeepKm, mapWater,
             config.scale.cellWidthKm(cellsAcross), config.scale.cellHeightKm(cellsDown)
         )
-        val reachKm = config.sea.shelfWidthKm
+        val reachKm = config.ocean.upwellingShelfReachKm
         val accessibleMeters = FloatArray(floorMeters.size) { cell ->
             if (!mapWater[cell]) 0f else {
                 val ownMeters = minOf(floorMeters[cell].toDouble(), UPWELLING_SOURCE_DEPTH_M)

@@ -1,6 +1,5 @@
 package com.cartogenesis.worldgen.pipeline
 
-import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
@@ -43,10 +42,11 @@ data class SeaLevelResult(
  *
  * The shoreline is the level at which the ocean's basins hold the planet's water
  * ([WorldGenConfig.oceanWaterKm3]; [levelHolding]), so the share of the surface the sea covers is
- * an outcome of the water and the ground. Three rules then run on top of that one cut, each with its own
- * switch in [SeaConfig] and its own function below: water the ocean cannot reach becomes land
+ * an outcome of the water and the ground. Before the cut the sediment the land shed is laid on the
+ * margins and in the basins ([SedimentFill]); after it, rules each with its own switch in [SeaConfig]
+ * and its own function below: water the ocean cannot reach becomes land
  * ([markUnreachableWaterAsLand]), a basin drowned that way has its outlet cut
- * ([drainDrownedBasins]), and the sea floor near a coast is remapped onto a continental shelf.
+ * ([drainDrownedBasins]), and the drowned valleys and the graded shores move the coast.
  *
  * The background — what each rule is modelling, what it was measured against, and what was tried
  * and reverted on the way — is in `GEOGRAPHY.md` and in [SeaConfig]'s own documentation. See
@@ -71,18 +71,18 @@ object SeaLevelStage {
     private const val MIN_RANGE = 1e-6f
 
     /**
-     * Depth of the continental shelf right at the coast, in metres below the shoreline.
-     *
-     * Shallower than [SeaConfig.shelfDepthMetres] at the shelf break, so the plateau slopes
-     * seaward instead of being a dead-flat plain up to the shore; and shallower than the 1,200 m
-     * [ClimateStage] uses for `SHALLOW_OCEAN`, so the whole plateau is drawn as shallow water.
-     *
-     * Thirty metres, which is Earth's inner shelf: the Grand Banks, the North Sea and the Sunda
-     * shelf all sit between 20 and 60 m over most of their area, and the break is at 130. It was
-     * 200 while the break was 1,000; both figures came down to Earth's in S2's second pass, when
-     * the sea gained a floor deep enough for a 130 m break to mean something.
+     * The most times the sediment is laid again against the stand its last laying gave
+     * ([layAndCut]). A ceiling: the second laying moves the stand by a few metres, under
+     * [RELAID_SHORELINE_METRES], so the loop ends there.
      */
-    internal const val SHELF_DEPTH_AT_COAST_METRES = -30f
+    private const val MAX_RELAYING_ROUNDS = 3
+
+    /**
+     * How far the stand may move under a laying before the sediment is laid again against it, in
+     * metres: a tenth of the shelf break's depth, the most a shelf may stand off the depth it was
+     * built to and still be that shelf.
+     */
+    private const val RELAID_SHORELINE_METRES = 13.0
 
     /**
      * The most passes [drainDrownedBasins] makes over the drowned basins' outlets.
@@ -209,39 +209,57 @@ object SeaLevelStage {
     }
 
     /**
-     * The whole cut: the percentile, the two rules that decide which water is sea, the two that
-     * decide what shape the shoreline is, and the continental shelf under all of it.
+     * The whole stage on a world: the sediment its rounds delivered laid on its eroded ground
+     * ([SedimentFill]), then the cut over that ground ([apply]).
      *
-     * In that order, and the order is the argument. The percentile ([percentileCut]), raised until
-     * the ocean alone holds the planet's water ([oceanHoldingTheWater]), decides where the
-     * coastline is; [markUnreachableWaterAsLand] and [drainDrownedBasins] decide which of the
-     * water below it the ocean can actually reach; [DrownedValleys] and [LittoralGrading] move the
-     * shoreline itself, so they have to run before anything is measured from it, and the valleys go
-     * first because the grading should be asked about a coast the grid can hold rather than about
-     * the channels through it; and the shelf remap is measured from the finished shoreline and
-     * touches only water, so it runs last. Each runs as its [SeaConfig] switch asks for it.
+     * In Astra's order: the rounds graded to a provisional coast and delivered their sediment
+     * against it; the sediment is laid here against the sea the planet's water holds on the eroded
+     * ground; and the cut then finds the level the same water stands at over the finished ground,
+     * which the laid sediment has raised, since every metre of it on the sea floor stands in for a
+     * metre of water less what the mantle takes. The sediment is laid once more against that stand
+     * where it moved the shoreline by more than [RELAID_SHORELINE_METRES], so the shelves are cut
+     * to the sea that is drawn and not to the one before the sediment was laid.
+     */
+    fun apply(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): SeaLevelResult =
+        layAndCut(erosion, plates, config).sea
+
+    /** [apply], keeping what the sediment's laying did, for the guards. */
+    internal class Laid(val sea: SeaLevelResult, val fill: SedimentFill.Result, val provisionalShorelineHeight: Float)
+
+    internal fun layAndCut(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): Laid {
+        val provisional = oceanHoldingTheWater(erosion.height, config)
+        // A first laying of the shelf alone finds where the laid sediment stands the sea; the wedge
+        // is then laid whole against that stand, and again while its own stand moves the shoreline.
+        val shelfOnly = SedimentFill.apply(config, erosion, plates, provisional.shorelineHeight, oceanMaskOf(provisional), withFront = false)
+        var against = oceanHoldingTheWater(shelfOnly.height, config)
+        var fill = SedimentFill.apply(config, erosion, plates, against.shorelineHeight, oceanMaskOf(against))
+        for (round in 0 until MAX_RELAYING_ROUNDS) {
+            val stand = oceanHoldingTheWater(fill.height, config)
+            val movedMetres = (stand.shorelineHeight - against.shorelineHeight) * config.scale.reliefSpanMetres
+            if (kotlin.math.abs(movedMetres) <= RELAID_SHORELINE_METRES) break
+            against = stand
+            fill = SedimentFill.apply(config, erosion, plates, against.shorelineHeight, oceanMaskOf(against))
+        }
+        return Laid(apply(fill.height, config), fill, provisional.shorelineHeight)
+    }
+
+    /** One entry per cell, true where [cut] puts the ocean. */
+    private fun oceanMaskOf(cut: SeaLevelResult): BooleanArray = BooleanArray(cut.isLand.size) { !cut.isLand[it] }
+
+    /**
+     * The cut over a ground already laid: the level that holds the water, the two rules that
+     * decide which water is sea, and the two that decide what shape the shoreline is.
      *
-     * The shelf is a remap of the ocean floor *after* the cut has already fixed the coastline, and
-     * it touches only cells [SeaLevelResult.isLand] marks as water, so no coastline moves. Three
-     * bands, keyed on distance to the nearest land cell in cells:
+     * In that order, and the order is the argument. The level that holds the planet's water in the
+     * ocean alone ([oceanHoldingTheWater]) decides where the coastline is;
+     * [markUnreachableWaterAsLand] and [drainDrownedBasins] decide which of the water below it the
+     * ocean can actually reach; [DrownedValleys] and [LittoralGrading] move the shoreline itself,
+     * and the valleys go first because the grading should be asked about a coast the grid can
+     * hold rather than about the channels through it. Each runs as its [SeaConfig] switch asks.
      *
-     *  - out to the shelf's width, a shallow plateau sloping from [SHELF_DEPTH_AT_COAST_METRES]
-     *    at the coast to `shelfDepthMetres` at the shelf break;
-     *  - from there to twice that width, a smoothstep from the shelf break back down to whatever the
-     *    unshelved depth at that cell already was — the continental slope;
-     *  - beyond that, untouched: the natural sea floor is deep enough on its own once clear of the
-     *    coast, so only the margin needed fixing.
-     *
-     * It fills rather than replaces, which is S2's second pass and matters more than it sounds.
-     * What this wedge stands for is the sediment shed off the continent and laid on the margin,
-     * and sediment fills a hollow without shaving a rise: so a cell takes the *shallower* of its
-     * own floor and the wedge's surface, and any bank, rise or ridge flank the crust put inside the
-     * band goes on showing through. Replacing outright — which is what it did until now — turned
-     * the whole margin into a function of one number, the distance to the nearest land, and drew
-     * it as the concentric bands around every landmass that S2's first pass was called out for.
-     *
-     * Shaping the shelf earlier, as a depression on oceanic crust before the percentile ran, was
-     * tried and reverted; see [SeaConfig] and docs/DESIGN_LEDGER.md, B1.
+     * The shelf is not drawn here. It was a wedge of fixed width laid round every coast after the
+     * cut until TH1-3; it is the margins' sediment now, laid before the cut by [SedimentFill] on
+     * the ground this is handed (docs/DESIGN_LEDGER.md, B1 and TH1-3).
      */
     fun apply(height: FloatField, config: WorldGenConfig): SeaLevelResult =
         applyWithValleyBar(height, config, DrownedValleys.RESOLVED_SHARE_OF_A_CELL)
@@ -289,64 +307,7 @@ object SeaLevelStage {
         // in two, so no body of water can be enclosed by them. See [WaterTopology], and
         // `LittoralCoastTest`, which counts the bodies the ocean cannot reach on both sides.
         val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell)
-        val beforeShelf = LittoralGrading.apply(resolved, config)
-        if (seaConfig.shelfWidthKm <= 0.0) return beforeShelf
-
-        val cellsAcross = beforeShelf.relativeElevation.width
-        val cellsDown = beforeShelf.relativeElevation.height
-        val cellCount = cellsAcross * cellsDown
-        val isLand = beforeShelf.isLand
-
-        // Euclidean distance on the ground to the nearest land cell, in cell widths, by jump
-        // flooding: the three bands below are read straight off it, so the shelf break is one of
-        // this field's iso-contours and stands as far off a northern coast as off a western one.
-        val distanceToLand = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
-        val nearestLandCell = IntArray(cellCount) { -1 }
-        for (cell in 0 until cellCount) {
-            if (isLand[cell]) {
-                distanceToLand[cell] = 0f
-                nearestLandCell[cell] = cell
-            }
-        }
-        if (beforeShelf.landCellCount > 0) {
-            JumpFloodDistance.run(
-                cellsAcross, cellsDown, distanceToLand, nearestLandCell, config.cellHeightInCellWidths
-            )
-        }
-
-        // The three bands, converted from the world's own scale once: the shelf's width in cell
-        // widths of this grid, and its two depths as shares of the sea's own range below the
-        // shoreline.
-        val shelfBreakCells = config.cellsFor(seaConfig.shelfWidthKm)
-        val slopeFootCells = 2f * shelfBreakCells
-        val shelfBreakDepth = -config.scale.depthShareOfMetres(seaConfig.shelfDepthMetres)
-        val shelfDepthAtCoast = config.scale.depthShareOfMetres(SHELF_DEPTH_AT_COAST_METRES)
-        val withShelf = FloatField(cellsAcross, cellsDown)
-        beforeShelf.relativeElevation.data.copyInto(withShelf.data)
-
-        for (cell in 0 until cellCount) {
-            if (isLand[cell]) continue
-            val distance = distanceToLand[cell]
-            val naturalFloor = beforeShelf.relativeElevation.data[cell]
-            val wedgeSurface = when {
-                distance <= shelfBreakCells -> {
-                    val acrossPlateau = (distance / shelfBreakCells).coerceIn(0f, 1f)
-                    shelfDepthAtCoast +
-                        acrossPlateau * (shelfBreakDepth - shelfDepthAtCoast)
-                }
-                distance <= slopeFootCells -> {
-                    val downSlope =
-                        ((distance - shelfBreakCells) / shelfBreakCells).coerceIn(0f, 1f)
-                    val eased = downSlope * downSlope * (3f - 2f * downSlope)
-                    shelfBreakDepth + eased * (naturalFloor - shelfBreakDepth)
-                }
-                else -> naturalFloor
-            }
-            // Sediment fills; it does not shave. Whichever of the two stands higher is the floor.
-            withShelf.data[cell] = if (wedgeSurface > naturalFloor) wedgeSurface else naturalFloor
-        }
-
-        return beforeShelf.copy(relativeElevation = withShelf)
+        return LittoralGrading.apply(resolved, config)
     }
 
     /**
@@ -361,7 +322,7 @@ object SeaLevelStage {
      * only the ocean holds the water, and it takes the lowest ground connected to it as it rises,
      * which is where Earth's epicontinental seas lie (Hudson Bay, the Baltic, the North Sea).
      */
-    private fun oceanHoldingTheWater(height: FloatField, config: WorldGenConfig): SeaLevelResult =
+    internal fun oceanHoldingTheWater(height: FloatField, config: WorldGenConfig): SeaLevelResult =
         markUnreachableWaterAsLand(
             landAndWaterAt(height, levelHolding(height, config.oceanWaterKm3, config), config.scale),
             height, config.scale

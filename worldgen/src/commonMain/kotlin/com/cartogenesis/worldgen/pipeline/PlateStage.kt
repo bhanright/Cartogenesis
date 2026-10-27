@@ -1172,6 +1172,17 @@ object PlateStage {
      *
      * Internal so `TectonicGroundTest` can measure it on a boundary it lays where it likes.
      */
+    /**
+     * How far from a subduction boundary its trench stands at more than half its depth, in cell
+     * widths: where the sharp profile the trench is stamped with, `(1 - d / reach)^exponent`, is at
+     * least a half. The trench's axis, which takes the sediment that reaches it down with the slab
+     * ([SedimentFill]).
+     */
+    internal fun trenchAxisReachCellWidths(config: WorldGenConfig): Float {
+        val reach = BeltCellWidths.of(config).boundaryFalloffCells * NARROW_SHARE_OF_BELT
+        return reach * (1f - 0.5f.pow(1f / SHARP_FALLOFF_EXPONENT))
+    }
+
     internal fun boundaryDistance(config: WorldGenConfig, boundaryCells: Collection<Int>): BoundaryDistance {
         val cellCount = config.width * config.height
         val distanceCellWidths = FloatArray(cellCount) { JumpFloodDistance.INFINITE }

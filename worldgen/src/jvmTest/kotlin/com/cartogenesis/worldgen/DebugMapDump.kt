@@ -773,8 +773,8 @@ class DebugMapDump {
      * 64-cell lattice so the window cannot slide about between two runs of a slightly different
      * generator: the plateau window holds the most cells sitting on a collision plateau's *outer
      * rim* (boundary distance within a fifth of `collisionWidthKm` of it), and the shelf window the
-     * most ocean cells on the continental *slope* — distance to land between one and two
-     * `shelfWidthKm` on the ground, the band `SeaLevelStage` smoothsteps back down to the natural sea floor.
+     * most ocean cells between one and two of Earth's mean shelf widths from land
+     * (`OceanConfig.upwellingShelfReachKm`), where a margin's slope stands.
      * Those two bands are the iso-contours of the distance field, which is what this is looking
      * at. The chosen corners are printed so a before-and-after pair can be checked to be looking
      * at the same ground.
@@ -848,7 +848,7 @@ class DebugMapDump {
             if (world.sea.isLand[i]) { toLand[i] = 0f; label[i] = i }
         }
         JumpFloodDistance.run(across, down, toLand, label)
-        val shelf = config.cellsFor(config.sea.shelfWidthKm)
+        val shelf = config.cellsFor(config.ocean.upwellingShelfReachKm)
         val (sx, sy) = bestWindow { i ->
             !world.sea.isLand[i] && toLand[i] > shelf && toLand[i] <= 2f * shelf
         }

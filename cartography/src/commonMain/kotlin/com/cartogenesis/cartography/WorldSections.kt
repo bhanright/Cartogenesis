@@ -179,6 +179,10 @@ internal object WorldSections {
         FloatSection("plates.windowWearKm") { it.plates.windowWearKm.data },
         FloatSection("plates.windowOnsetMyrAgo") { it.plates.windowOnsetMyrAgo.data },
         FloatSection("erosion.height") { it.erosion.height.data },
+        // Where the rounds' sediment left the land, which the sea stage lays on the margins and in
+        // the basins before it stands the water over them (docs/DESIGN_LEDGER.md, TH1-3).
+        FloatSection("erosion.seaDeliveryMetres") { deliveryOf(it.erosion.seaDeliveryMetres, it.width * it.height) },
+        FloatSection("erosion.lakeDeliveryMetres") { deliveryOf(it.erosion.lakeDeliveryMetres, it.width * it.height) },
         ByteSection("sea.isLand", ByteMeaning.FLAG) { flagsOf(it.sea.isLand) },
         FloatSection("sea.relativeElevation") { it.sea.relativeElevation.data },
         FloatSection("ocean.velocityX") { it.ocean.velocityX.data },
@@ -235,6 +239,9 @@ internal object WorldSections {
     private fun bytesOf(values: ByteArray) = ByteElements { target, targetOffset, from, count ->
         values.copyInto(target, targetOffset, from, from + count)
     }
+
+    /** A delivery field, or one of zeros where the world ran no rounds and has none. */
+    private fun deliveryOf(field: FloatField?, cells: Int): FloatArray = field?.data ?: FloatArray(cells)
 
     private fun flagsOf(values: BooleanArray) = ByteElements { target, targetOffset, from, count ->
         for (step in 0 until count) target[targetOffset + step] = if (values[from + step]) 1 else 0
@@ -364,7 +371,12 @@ internal object WorldSections {
                 windowOnsetMyrAgo = field("plates.windowOnsetMyrAgo"),
                 exposureWindowMyr = config.tectonics.exposureWindowMyr
             ),
-            erosion = ErosionResult(height = field("erosion.height")),
+            erosion = ErosionResult(
+                height = field("erosion.height"),
+                seaDeliveryMetres = field("erosion.seaDeliveryMetres"),
+                lakeDeliveryMetres = field("erosion.lakeDeliveryMetres"),
+                provisionalOceanShare = lists.provisionalOceanShare
+            ),
             sea = SeaLevelResult(
                 shorelineHeight = lists.shorelineHeight,
                 isLand = flags("sea.isLand"),
@@ -444,6 +456,7 @@ internal fun WorldLists.checkAgainst(width: Int, height: Int) {
     }
 
     if (!shorelineHeight.isFinite()) damaged("the shoreline height is $shorelineHeight")
+    if (!(provisionalOceanShare in 0f..1f)) damaged("the provisional sea's share is $provisionalOceanShare")
     if (!seafloorHalfSpreadingRateKmPerMyr.isFinite()) {
         damaged("the spreading rate is $seafloorHalfSpreadingRateKmPerMyr")
     }

@@ -40,6 +40,12 @@ class ContinentalMarginTest {
     fun `the margins are as wide and as steep as Earth's continents' and as irregular along the coast`() {
         val readings = SharedWorlds.STANDARD_SEEDS.map { seed ->
             val world = SharedWorlds.world(WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS))
+            val (active, passive) = profiles(world)
+            println(
+                "MARGIN PROFILE seed %d, the sea's mean depth by 50 km from the coast: active %s; passive %s".format(
+                    Locale.ROOT, seed, active.joinToString(" ") { "%.0f".format(Locale.ROOT, it) }, passive.joinToString(" ") { "%.0f".format(Locale.ROOT, it) }
+                )
+            )
             read(world).also { m ->
                 println(
                     ("MARGIN seed %d at %d rows: shelf median %.0f km, mean %.0f, narrower than 40 km %.3f, spread %.2f; slope %.2f degrees, rise %.5f;" +
@@ -71,17 +77,30 @@ class ContinentalMarginTest {
     /** The margins of [world], an active margin's coast being one within reach of a subduction boundary. */
     private fun read(world: WorldMap): MarginInstrument.Shelves {
         val config = world.config
+        return MarginInstrument.shelves(
+            config.width, config.height, config.cellWidthKm, config.cellHeightKm,
+            RangeInstrument.elevationMeters(world), world.sea.isLand, subductionKm(world)
+        )
+    }
+
+    /** The margins' profiles by kind on [world] ([MarginInstrument.profiles]). */
+    private fun profiles(world: WorldMap): Pair<DoubleArray, DoubleArray> {
+        val config = world.config
+        return MarginInstrument.profiles(
+            config.width, config.height, config.cellWidthKm, config.cellHeightKm,
+            RangeInstrument.elevationMeters(world), world.sea.isLand, subductionKm(world)
+        )
+    }
+
+    /** Each cell's distance from the nearest subduction boundary, km, or infinity where its nearest boundary is of another kind. */
+    private fun subductionKm(world: WorldMap): DoubleArray {
         val plates = world.plates
         val andean = BoundaryClass.ANDEAN_MARGIN.ordinal
         val arc = BoundaryClass.ISLAND_ARC.ordinal
-        val subductionKm = DoubleArray(plates.boundaryDistance.data.size) { cell ->
+        return DoubleArray(plates.boundaryDistance.data.size) { cell ->
             val kind = plates.nearestBoundaryClass[cell]
-            if (kind == andean || kind == arc) plates.boundaryDistance.data[cell] * config.cellWidthKm else Double.POSITIVE_INFINITY
+            if (kind == andean || kind == arc) plates.boundaryDistance.data[cell] * world.config.cellWidthKm else Double.POSITIVE_INFINITY
         }
-        return MarginInstrument.shelves(
-            config.width, config.height, config.cellWidthKm, config.cellHeightKm,
-            RangeInstrument.elevationMeters(world), world.sea.isLand, subductionKm
-        )
     }
 
     private companion object {

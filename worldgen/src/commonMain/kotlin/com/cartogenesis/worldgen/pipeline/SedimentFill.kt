@@ -12,9 +12,10 @@ import kotlin.math.tan
 /**
  * The sediment the land has shed, laid where it came to rest over the ages of the basins and the
  * margins that received it: closed basins filled toward their spill, and the continental margins
- * built out as a wedge of shelf, slope and rise. Astra's order (notes on the design; docs/DESIGN_LEDGER.md,
- * TH1-3): the hydraulic rounds deliver it against a provisional coast, this lays it, and the sea
- * stage then finds the level the planet's water stands at over the finished ground.
+ * built out as a wedge of shelf, slope and rise. In the design review's order
+ * (docs/DESIGN_LEDGER.md, TH1-3): the hydraulic rounds deliver it against a provisional coast,
+ * this lays it, and the sea stage then finds the level the planet's water stands at over the
+ * finished ground.
  *
  * **The supply.** The rounds record where their sediment left the land ([SedimentDelivery]): what
  * each river carried into the sea past its delta, and what each lake's fans kept. That says where the
@@ -256,7 +257,7 @@ internal object SedimentFill {
                 budget[cell] = 0.0
             }
         }
-        val shelfMetres = shelfLevelMetres(config, isOcean, shorelineMetres)
+        val shelfMetres = shelfLevelMetres(config, shorelineMetres)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
         val leftOver = fillTheShelf(cellsAcross, cellsDown, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
@@ -578,7 +579,7 @@ internal object SedimentFill {
      * shoreline, which is the stand the last glacial lowstand cut the shelves to
      * ([com.cartogenesis.worldgen.model.SeaConfig.shelfDepthMetres]).
      */
-    private fun shelfLevelMetres(config: WorldGenConfig, isOcean: BooleanArray, shorelineMetres: Double): Double =
+    private fun shelfLevelMetres(config: WorldGenConfig, shorelineMetres: Double): Double =
         shorelineMetres - config.sea.shelfDepthMetres
 
     /**
@@ -878,9 +879,9 @@ internal object SedimentFill {
 
     /**
      * Grain, compacted thickness and the rise it gives, for a column of margin sediment laid under
-     * water: [MarineSediment] read once into a table, since the sweeps convert between the three
-     * millions of times. Thickness steps of [TABLE_STEP_METRES] to [TABLE_THICKNESS_METRES], read
-     * linearly between them.
+     * water: [MarineSediment] read once into a table, since the fill, the shelf and the fronts
+     * convert between the three millions of times. Thickness steps of [TABLE_STEP_METRES] to
+     * [TABLE_THICKNESS_METRES], read linearly between them.
      */
     private class GrainRise(isostasy: com.cartogenesis.worldgen.model.IsostasyConfig) {
         /** Grain and rise at even steps of thickness, rising together. */
@@ -901,10 +902,6 @@ internal object SedimentFill {
         fun grainForRise(riseMetres: Double): Double = read(grainByRise, riseMetres)
         fun riseForGrain(grainMetres: Double): Double = read(riseByGrain, grainMetres)
         fun thicknessForGrain(grainMetres: Double): Double = read(thicknessByGrain, grainMetres)
-
-        /** The grain a column of [grainMetres] keeps once its surface is lowered by [riseMetres]. */
-        fun grainForRiseBelow(grainMetres: Double, riseMetres: Double): Double =
-            grainForRise((riseForGrain(grainMetres) - riseMetres).coerceAtLeast(0.0))
 
         /** [to] as a function of [from], at even steps of [TABLE_STEP_METRES] of [from]; both rise with the index. */
         private fun resample(from: DoubleArray, to: DoubleArray): DoubleArray {

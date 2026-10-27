@@ -125,6 +125,43 @@ internal object MarginInstrument {
         )
     }
 
+    /**
+     * The margin's profile by kind: the sea's mean depth, metres, in bands of [PROFILE_BAND_KM] out
+     * to [PROFILE_REACH_KM] from the nearest coast, over the sea within [MAX_LATITUDE_DEGREES] of the
+     * equator, first where the coast is an active margin's (within [ACTIVE_REACH_KM] of a boundary
+     * [boundaryKm] gives) and then a passive margin's. A band with no sea reads NaN.
+     */
+    fun profiles(
+        cellsAcross: Int,
+        cellsDown: Int,
+        cellWidthKm: Double,
+        cellHeightKm: Double,
+        elevationMetres: DoubleArray,
+        land: BooleanArray,
+        boundaryKm: DoubleArray
+    ): Pair<DoubleArray, DoubleArray> {
+        val cellCount = cellsAcross * cellsDown
+        val distance = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+        val nearest = IntArray(cellCount) { -1 }
+        for (cell in 0 until cellCount) if (land[cell]) { distance[cell] = 0f; nearest[cell] = cell }
+        JumpFloodDistance.run(cellsAcross, cellsDown, distance, nearest, cellHeightKm / cellWidthKm)
+        val bands = (PROFILE_REACH_KM / PROFILE_BAND_KM).toInt()
+        val sums = Array(2) { DoubleArray(bands) }
+        val counts = Array(2) { IntArray(bands) }
+        for (cell in 0 until cellCount) {
+            if (land[cell] || nearest[cell] < 0) continue
+            val latitude = 90.0 - (cell / cellsAcross + 0.5) * 180.0 / cellsDown
+            if (abs(latitude) >= MAX_LATITUDE_DEGREES) continue
+            val band = (distance[cell] * cellWidthKm / PROFILE_BAND_KM).toInt()
+            if (band >= bands) continue
+            val kind = if (boundaryKm[nearest[cell]] < ACTIVE_REACH_KM) 0 else 1
+            sums[kind][band] += -elevationMetres[cell]
+            counts[kind][band]++
+        }
+        fun mean(kind: Int) = DoubleArray(bands) { if (counts[kind][it] > 0) sums[kind][it] / counts[kind][it] else Double.NaN }
+        return mean(0) to mean(1)
+    }
+
     private fun median(values: List<Double>): Double {
         if (values.isEmpty()) return Double.NaN
         val sorted = values.sorted()
@@ -144,6 +181,10 @@ internal object MarginInstrument {
 
     /** A coast within this of a plate boundary, km, is read as an active margin's (the design's 400 km). */
     const val ACTIVE_REACH_KM = 400.0
+
+    /** The profile's bands from the coast, km: a cell and a third at 512 rows, out to the abyss of most margins. */
+    const val PROFILE_BAND_KM = 50.0
+    const val PROFILE_REACH_KM = 500.0
 
     private const val METRES_PER_KM = 1_000.0
 }

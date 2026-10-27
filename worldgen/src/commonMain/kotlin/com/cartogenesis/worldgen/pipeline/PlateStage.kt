@@ -443,8 +443,8 @@ object PlateStage {
         val onTheCardAsked = crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU
         return generate(
             config, terrain, history, onTheCard ?: CrustMap.read(config, history),
-            { inputs -> if (onTheCardAsked) crustAccelerator!!.beltFields(inputs) else null }
-        ) { inputs -> if (onTheCardAsked) crustAccelerator!!.seafloorSediment(inputs) else null }
+            { inputs -> if (onTheCardAsked) crustAccelerator.beltFields(inputs) else null }
+        ) { inputs -> if (onTheCardAsked) crustAccelerator.seafloorSediment(inputs) else null }
     }
 
     /** The belts' map pass's inputs on [config]'s world, as the stage builds them: the fixture a device's pass is held to ([BeltFieldsParity]). */

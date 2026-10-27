@@ -140,9 +140,10 @@ internal object InlandWater {
 
     /**
      * Earth's crust flooded at its Cretaceous highstand beyond today's: Heine, Yeo and Müller
-     * (2015, figure 3) read the land on today's continental crust falling from about 0.70 of it
-     * now to about 0.50 near 80 Ma in Smith et al.'s (1994) atlas, so a fifth more of the crust
-     * stood under shallow water.
+     * (2015, figure 3) show the land on today's continental crust at 0.68 to 0.71 of it now, in
+     * Smith and others' (1994) atlas and Golonka and others' (2006), and at its least 0.50 near
+     * 75 Ma in the first (0.55 in the second), so a fifth more of the crust stood under shallow
+     * water. Their crust is today's, 2.22e8 km², to the boundary of the ocean's crust.
      */
     const val EARTH_HIGHSTAND_EXTRA_FLOODED_SHARE = 0.20
     const val EARTH_LAND_ON_CRUST_TODAY = 0.70

@@ -94,7 +94,7 @@ class SeaByPhaseTest {
         /** `ContinentalConfigurationEnsembleTest`'s calibration seeds, predeclared before its first run. */
         val CALIBRATION_SEEDS: List<Long> = (1L..30L).toList()
 
-        /** The ensemble's grid: thirty worlds at 256 rows are an eighth of the cost at 512, and every measure here is read off the crust and the cut at a scale far above a cell's. */
+        /** The ensemble's grid: thirty worlds at 256 rows are a quarter of the cells at 512, and every measure here is read off the crust and the cut at a scale far above a cell's. */
         const val ROWS = 256
 
         /**

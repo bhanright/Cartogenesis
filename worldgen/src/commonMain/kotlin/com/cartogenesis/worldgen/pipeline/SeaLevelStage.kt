@@ -214,7 +214,7 @@ object SeaLevelStage {
      * The whole stage on a world: the sediment its rounds delivered laid on its eroded ground
      * ([SedimentFill]), then the cut over that ground ([apply]).
      *
-     * In Astra's order: the rounds graded to a provisional coast and delivered their sediment
+     * In the design review's order: the rounds graded to a provisional coast and delivered their sediment
      * against it; the sediment is laid here against the sea the planet's water holds on the eroded
      * ground; and the cut then finds the level the same water stands at over the finished ground,
      * which the laid sediment has raised, since every metre of it on the sea floor stands in for a

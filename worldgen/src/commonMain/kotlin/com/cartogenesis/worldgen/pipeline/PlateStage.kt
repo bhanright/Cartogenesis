@@ -1223,15 +1223,13 @@ object PlateStage {
      * [distance] from the break, both in cell widths: Turcotte and Schubert's broken elastic plate
      * (*Geodynamics*, chapter 3), `exp(-x / alpha) cos(x / alpha)` for the flexural parameter
      * [flexure], down to nothing a quarter turn out and then the outer rise, the plate bent up past
-     * its level by at most `exp(-pi)` of the trench's depth half a turn out. Where [outerRise] is
-     * false (a forearc's wall, which is no free end of a plate) the wall stops at the plate's level.
+     * its level by at most `exp(-pi)` of the trench's depth half a turn out.
      */
-    private fun brokenPlateDeflection(distance: Float, flexure: Float, outerRise: Boolean): Float {
+    private fun brokenPlateDeflection(distance: Float, flexure: Float): Float {
         if (flexure <= 0f) return 0f
         val turns = (distance / flexure).toDouble()
         if (turns >= OUTER_RISE_FLEXURES) return 0f
-        val deflection = exp(-turns) * cos(turns)
-        return if (outerRise) deflection.toFloat() else deflection.coerceAtLeast(0.0).toFloat()
+        return (exp(-turns) * cos(turns)).toFloat()
     }
 
     internal fun boundaryDistance(config: WorldGenConfig, boundaryCells: Collection<Int>): BoundaryDistance {
@@ -1505,7 +1503,7 @@ object PlateStage {
                             BoundaryClass.ANDEAN_MARGIN ->
                                 if (!boundary.overridingSide) {
                                     -tectonics.trenchDepth * strength *
-                                        brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells, outerRise = true)
+                                        brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells)
                                 } else {
                                     0f
                                 }
@@ -1521,12 +1519,14 @@ object PlateStage {
                             // line of volcanoes on oceanic crust, most of which never reaches the
                             // surface. The overriding plate is the lower id (see [overridingId]).
                             BoundaryClass.ISLAND_ARC ->
-                                // The trench has two walls, the subducting plate's bent down to it
-                                // with its outer rise beyond, and the forearc's falling to it, so an
-                                // oceanic pair has deep water either side of the boundary and the
-                                // arc is a ridge rising behind the inner wall.
+                                // The trench has two walls: the subducting plate's, bent down to it
+                                // with its outer rise beyond, and the forearc's on the overriding
+                                // plate, which keeps the sharp profile it has had since the crust
+                                // pairs, since it is what holds the arc behind it mostly under water
+                                // (`TectonicsConfig.islandArcHeight`); the forearc is not a free end
+                                // of a plate, and its own shape is not re-derived here.
                                 -tectonics.trenchDepth * strength *
-                                    brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells, outerRise = !boundary.overridingSide) +
+                                    (if (boundary.overridingSide) narrow else brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells)) +
                                     if (boundary.overridingSide) {
                                         tectonics.islandArcHeight * strength *
                                             ridgeAt(
@@ -3264,8 +3264,8 @@ object PlateStage {
 
     /**
      * Sharp-crested profile, for features that really are narrow: rifts, ridges at spreading
-     * centres, transform scarps, and the trenches of the one-profile control. A trench is the plate
-     * bent at its break ([brokenPlateDeflection]).
+     * centres, transform scarps, an island arc's forearc, and the trenches of the one-profile
+     * control. A trench's outer wall is the plate bent at its break ([brokenPlateDeflection]).
      */
     private fun sharpFalloff(distance: Float, range: Float): Float {
         if (distance >= range) return 0f
@@ -3380,8 +3380,9 @@ object PlateStage {
      * How much of a belt's half-width the sharp-crested features use.
      *
      * A spreading ridge and a transform scarp are narrow next to the belt a collision raises, and
-     * they share [TectonicsConfig.boundaryFalloffKm] rather than carrying a knob apiece. A trench is
-     * as wide as its plate's bending makes it ([trenchFlexuralParameterKm]).
+     * they share [TectonicsConfig.boundaryFalloffKm] rather than carrying a knob apiece, as an island
+     * arc's forearc does. A trench's outer wall is as wide as its plate's bending makes it
+     * ([trenchFlexuralParameterKm]).
      */
     private const val NARROW_SHARE_OF_BELT = 0.45f
 

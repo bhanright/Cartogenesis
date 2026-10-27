@@ -193,9 +193,8 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
         // Armed at TH1-2, whose seed 1 had a large dry basin again; recorded again at TH1-2c, on
         // whose seed 1 the largest dry basin is 80 cells and the case reads the basin it has
         // (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: on the history's seed 1 the dry basin is small", "80 cells") {
-            if (basin.size < 500) throw RecordedViolation("seed $drySeed has no large dry basin any more (${basin.size} cells)", "${basin.size} cells")
-        }
+        // Armed again at TH1-3, on whose seed 1 the dry basin is large again.
+        assertTrue("seed $drySeed has no large dry basin any more (${basin.size} cells)", basin.size >= 500)
         if (basin.isEmpty()) return
 
         val rain = basin.map { off.climate.precipitationMm.data[it] }.average()

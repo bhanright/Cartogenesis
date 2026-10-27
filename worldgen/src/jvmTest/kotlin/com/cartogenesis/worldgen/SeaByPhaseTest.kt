@@ -105,7 +105,9 @@ class SeaByPhaseTest {
          * of it: the cut holds it exactly, and the passes after it, the drowned valleys, the graded
          * shores and the ice's troughs, move it. Over the thirty calibration worlds at 256 rows they
          * moved it by 3e-5 on the median and 1.5e-3 at most (seed 20, with ice on two continents);
-         * so two parts in a thousand.
+         * so two parts in a thousand. A measured pin, not a derivation, and a close one: at 512 rows
+         * the worst is the assembled seed 8's 1.9e-3, and what in the passes after the cut moves it
+         * most there is not traced.
          */
         const val OCEAN_VOLUME_TOLERANCE = 2e-3
     }

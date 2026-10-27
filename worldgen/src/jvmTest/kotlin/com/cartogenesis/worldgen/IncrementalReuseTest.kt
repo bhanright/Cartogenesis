@@ -336,7 +336,12 @@ class IncrementalReuseTest {
                 windowOnsetMyrAgo = field(world.plates.windowOnsetMyrAgo),
                 exposureWindowMyr = world.plates.exposureWindowMyr
             ),
-            erosion = ErosionResult(height = field(world.erosion.height)),
+            erosion = ErosionResult(
+                height = field(world.erosion.height),
+                seaDeliveryMetres = world.erosion.seaDeliveryMetres?.let { field(it) },
+                lakeDeliveryMetres = world.erosion.lakeDeliveryMetres?.let { field(it) },
+                provisionalOceanShare = world.erosion.provisionalOceanShare
+            ),
             sea = SeaLevelResult(
                 shorelineHeight = world.sea.shorelineHeight,
                 isLand = world.sea.isLand.copyOf(),

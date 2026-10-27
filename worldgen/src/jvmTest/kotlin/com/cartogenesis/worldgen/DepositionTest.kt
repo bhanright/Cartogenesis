@@ -207,8 +207,11 @@ class DepositionTest : BorrowsSharedWorlds() {
                 erosion = it.erosion.copy(deltaShare = 0f, depositionRate = 0f, lakeShare = 0f)
             )
         }
+        // The rock, the rounds' own ground: since TH1-3 the sea stage lays what the rounds deliver
+        // to the sea on the margins whenever deposition runs, so the finished world's ground differs
+        // by the margins' sediment, which is the sea's laying and not the rounds'.
         assertEquals(
-            checksum(world), checksum(SharedWorlds.world(silent)),
+            rockChecksum(world), rockChecksum(SharedWorlds.world(silent)),
             "running the deposition pass changed the rock even with nothing laid down"
         )
     }
@@ -394,6 +397,12 @@ class DepositionTest : BorrowsSharedWorlds() {
             }
         }
         return out
+    }
+
+    private fun rockChecksum(world: WorldMap): Long {
+        var sum = 0L
+        world.erosion.height.data.forEach { sum = sum * 31 + it.toRawBits() }
+        return sum
     }
 
     private fun checksum(world: WorldMap): Long {

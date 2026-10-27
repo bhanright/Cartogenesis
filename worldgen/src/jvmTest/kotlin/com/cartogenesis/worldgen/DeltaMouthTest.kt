@@ -176,7 +176,8 @@ class DeltaMouthTest : BorrowsSharedWorlds() {
         // Armed at TH1-2, on whose worlds the old slab lay flat on every seed again; recorded again
         // at TH1-2c, on whose worlds it lies flat on three seeds of the four, 649 rivers stranded
         // (docs/DESIGN_LEDGER.md, TH1-2 and TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: the old slab lobe no longer lies flat on every seed", "649 stranded, flat on 3 of 4") {
+        // Moved at TH1-3, the rounds grading to the sea the planet's water holds: 256 stranded.
+        KnownFailures.expect("TH1-2c: the old slab lobe no longer lies flat on every seed", "256 stranded, flat on 3 of 4") {
             if (!(controlStranded > 0 && controlFlat == seeds.size)) {
                 throw RecordedViolation(
                     "the old lobe was expected to strand rivers ($controlStranded) and to lie flat on " +

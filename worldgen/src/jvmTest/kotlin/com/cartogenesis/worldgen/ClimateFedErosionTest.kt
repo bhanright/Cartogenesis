@@ -605,17 +605,11 @@ class ClimateFedErosionTest {
         // as the rate rises, 1.1e-3 under 2 m, 4.7e-4 under 5, 1.9e-4 under 20 and 5.6e-5 above,
         // which is a millimeter of a float height field over the cell's cut. Not widened
         // (docs/TODO.md).
-        KnownFailures.expect(
-            "TH1-2c: the cover clause's realised share, at a meter's rate, sits a hair past its tolerance",
-            "seed 7: where F is under 0.1 the realised share moved by up to 1.08e-03 off e(1+F)/(1+eF)"
-        ) {
-            if (shareMisses.isNotEmpty()) {
-                throw RecordedViolation(
-                    "the realised share left the proportional law's bar: " + shareMisses.joinToString("; "),
-                    shareMisses.joinToString("; ")
-                )
-            }
-        }
+        // Armed again at TH1-3, on whose worlds the share stays inside its tolerance.
+        assertTrue(
+            "the realised share left the proportional law's bar: " + shareMisses.joinToString("; "),
+            shareMisses.isEmpty()
+        )
     }
 
     /**

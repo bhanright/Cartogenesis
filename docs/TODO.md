@@ -39,6 +39,17 @@
   laid out to the slope's width rather than to the crust's edge, the reading moved by a fifth of a
   degree, steeper, while the shelf's median widened from 71 to 94 km and the rise came to Earth's.
   2026-10-27, TH1-3.
+- **The filled plains are smooth (TH1-3, seen and measured; recorded in `GlaciationLatticeTest`).**
+  A basin its sediment fills is laid as a plain rising from its outlet at 0.095 m/km, a few metres
+  a cell, with no relief of its own. On the renders the plains are featureless, and on seed 42's
+  south-western plain a river runs straight down the plain's gradient from where it enters to the
+  outlet; Earth's filled plains carry their rivers along the sag's axis, where it still subsides
+  most, and their surfaces carry channel belts, levees and old courses. On cold ground the ice lays
+  more till on flat country than it did: seed 718106's flat frozen country at 1,024 rows is 150,027
+  cells (52,317 when the clause was set), and the till on it 1.46% against the clause's 1% (1.30%
+  at 512, 2.16% at 0.6 of Earth's water), each moraine on a plain a line of the lattice (rule 13);
+  how much of it lies on the filled plains is not traced. The plain wants the sag's own
+  subsidence along its axis, or a surface measured on Earth's plains at this grid. 2026-10-27, TH1-3.
 - **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill
   gives a basin its catchment's rate over the basin's age, and nothing in the history dates a sag:
   the median crust age makes a craton's sags billions of years old, where Earth's intracratonic
@@ -58,6 +69,30 @@
   Now the passes run once and the cut is found once more on the notched ground, which moved the
   stand 2.5 to 7 m on the worlds measured; a basin the lower stand closes again stays at its own
   level. 2026-10-26, TH1-3.
+- **The planet's water stands hundreds of metres under the datum (TH1-3, measured; recorded in
+  `IsostasyTest`).** With Earth's water poured on Earth's share of crust the sea stands 147 to 599 m
+  under the isostatic datum, where a standard continental column stands at the declared freeboard,
+  on the five worlds at 256 rows (seed 7 furthest); TH1-2c's crust, drawn for the slider's share,
+  landed it inside 300 m. The ocean's mean depth is Earth's within 4% (3,855 m against ETOPO5's
+  3,702 at 512 rows), so the question is whether the declared freeboard, the standard column, or
+  the basins' room near the coasts is what is off; Earth's freeboard argument (the water and the
+  continents' volume setting the shore near the continents' mean) is the reading to make first.
+  2026-10-27, TH1-3.
+- **On seed 59758 the lake fans run straight along their ground (TH1-3, measured; recorded in
+  `DeltaOutlineTest`; untraced).** The curved lake fans put 3.6% of their perimeter in axis-aligned
+  runs past a lobe's reach, as long as 48 cell widths, and the square control 3.7% in runs to 74; the
+  sea lobes stay at 0.6%. Both fans read alike, so the straight edge is the ground the fans are laid
+  on (a filled plain's or a lake's edge, or the map's own) and not the fans' outline. Rule 13 asks
+  that edge be found and taken out. 2026-10-27, TH1-3.
+- **The sill case turns on one world (TH1-3, recorded in `OutletIncisionTest`).** Counting the
+  outlet's step into the water now leaves the largest drowned basin larger, pooled over the five
+  sill seeds (0.2386% of land against 0.2011%), because seed 718106's grows from 0.28% to 0.51%; the
+  other four move by less than 0.06%. The synthetic sill this entry's older form asked for is what
+  would settle which rule cuts deeper. 2026-10-27, TH1-3.
+- **The ocean floor's depth by age rises 60 m between 73 and 102 Myr (TH1-3, by design).** Crosby
+  and McKenzie's old branch carries their 250 m oscillation, whose slope outruns the branch's own
+  between those ages; `IsostasyTest` now holds the floor monotone along the root branch and within
+  the oscillation's amplitude beyond it, and the oldest floor below the join. 2026-10-27, TH1-3.
 - **The cover clause's realised share sits 8% past its tolerance at a meter's rate (TH1-2c, recorded;
   float noise, not a bias).** `ClimateFedErosionTest`, "cover on the ground holds the incision back":
   on seed 7 one cell at a law's rate of 1.07 m (the floor is 1 m) reads the realised share 1.08e-3 off

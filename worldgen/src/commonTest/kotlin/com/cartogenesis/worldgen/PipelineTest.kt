@@ -464,6 +464,6 @@ class PipelineTest {
  * the cut holds it to the last float, and the passes after it turn drowned valleys and graded
  * shores into land and let the ice carve troughs, which moved it by 1.5e-3 at most over the thirty
  * calibration worlds at 256 rows (`SeaByPhaseTest`; docs/DESIGN_LEDGER.md, TH1-3), so two parts in
- * a thousand.
+ * a thousand: a measured pin, which seed 8 at 512 rows meets with 1.9e-3.
  */
 private const val OCEAN_VOLUME_TOLERANCE = 2e-3

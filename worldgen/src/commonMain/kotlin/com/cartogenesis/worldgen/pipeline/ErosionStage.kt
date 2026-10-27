@@ -222,11 +222,15 @@ object ErosionStage {
         ) { field ->
             thermalErosion(config, field, accelerator, sweepsPerRound).height
         }
+        // With deposition off nothing the rounds carry is laid anywhere, the sea's margins and the
+        // basins included, so there is no delivery for the sea stage to lay and none of the
+        // deposition's knobs reaches the world through it.
+        val depositing = erosion.deposition
         return ErosionResult(
             eroded,
             sweptOnDevice = weathered.sweptOnDevice,
-            seaDeliveryMetres = FloatField(config.width, config.height, delivery.intoSeaMetres),
-            lakeDeliveryMetres = FloatField(config.width, config.height, delivery.intoLakesMetres),
+            seaDeliveryMetres = if (depositing) FloatField(config.width, config.height, delivery.intoSeaMetres) else null,
+            lakeDeliveryMetres = if (depositing) FloatField(config.width, config.height, delivery.intoLakesMetres) else null,
             provisionalOceanShare = provisionalShare
         )
     }

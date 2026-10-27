@@ -14,10 +14,12 @@ import kotlin.math.max
  * runs across the columns from nothing to [OLDEST_AGE_MYR], with every [BARE_EVERY]th cell bare
  * (no floor), which must stay bare.
  *
- * The bar is single precision's: the device's square root, exponential, quotient and products each
- * round to a part or a few in `2^24`, and GLSL promises its exponential to within `3 + 2|x|` units in
- * the last place, `x` here at most the column over its compaction length, under 4; so a lift is
- * held to [RELATIVE_BAR] of itself.
+ * The bar is single precision's: the device's square root, quotients and products each round to
+ * half a unit in the last place of `2^24`, and GLSL promises its exponential to within `3 + 2|x|`
+ * units, `x` here at most the column over its compaction length, under 4, so 11. The cover's
+ * polynomial in latitude cancels near 27 degrees, where its three terms, 52, 67 and 34 m per root
+ * Myr, sum to 18: its own roundings are worth eight times as much there. So a lift is held to
+ * [RELATIVE_BAR] of itself; measured on the card, 23 units at worst.
  */
 class SeafloorSedimentParity private constructor(private val inputs: SeafloorSedimentInputs, private val reference: FloatArray) {
 
@@ -57,10 +59,11 @@ class SeafloorSedimentParity private constructor(private val inputs: SeafloorSed
         const val BARE_EVERY = 7
 
         /**
-         * A lift's bar, as a share of itself: the exponential's `3 + 2 * 4` units and the square
-         * root's, the quotient's and the products' one each, rounded up to sixteen units in `2^24`.
+         * A lift's bar, as a share of itself: the exponential's eleven units, the polynomial's three
+         * roundings eight times over, and the other half-dozen operations' one each, rounded up to
+         * sixty-four units in `2^24`.
          */
-        const val RELATIVE_BAR = 16.0 / 16_777_216.0
+        const val RELATIVE_BAR = 64.0 / 16_777_216.0
 
         fun fixture(): SeafloorSedimentParity {
             val config = WorldGenConfig(seed = 1L, width = 2 * ROWS, height = ROWS)

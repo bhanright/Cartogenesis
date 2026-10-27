@@ -80,12 +80,12 @@ internal object Isostasy {
 
         /**
          * How deep the ocean's basement lies under sea floor of [ageMyr] millions of years, in
-         * metres and so negative: Crosby and McKenzie's global curve
+         * meters and so negative: Crosby and McKenzie's global curve
          * ([IsostasyConfig.seafloorRidgeDepthMetres]).
          *
          * The shallowest of the curve's three branches, which is where they meet: the root under 75
          * Myr, the slope with its oscillation to 160, the settled depth beyond. Taken by age at the
-         * branches' own ages the curve steps by tens of metres there, and a step in depth at an age
+         * branches' own ages the curve steps by tens of meters there, and a step in depth at an age
          * draws a contour along an isochron; the shallowest of them is continuous by construction
          * and differs from the formula only within a few million years of each join.
          */
@@ -96,7 +96,7 @@ internal object Isostasy {
             val old = isostasy.seafloorOldFloorInterceptMetres + isostasy.seafloorOldFloorMetresPerMyr * age -
                 isostasy.seafloorOscillationMetres *
                 sin((age - isostasy.seafloorOscillationOnsetMyr) / isostasy.seafloorOscillationMyrPerRadian)
-            // Not gated by age: on young floor the old branch stands a kilometre or more below the
+            // Not gated by age: on young floor the old branch stands a kilometer or more below the
             // root, its sine adding depth there, so the shallowest of the three is the root until
             // the two cross at 73 Myr.
             val settled = isostasy.seafloorAbyssalAsymptoteMetres
@@ -130,7 +130,7 @@ internal object Isostasy {
 
         /**
          * How far the pelagic sediment on ocean floor [ageMyr] million years old at
-         * [latitudeDegrees] lifts the sea floor above its basement, in metres: Straume and others'
+         * [latitudeDegrees] lifts the sea floor above its basement, in meters: Straume and others'
          * thickness ([MarineSediment.pelagicThicknessMetres]) compacted as the abyss's sediment
          * compacts and floated on the mantle. Added to the oceanic part of a column, since
          * [seafloorDepthMetres] is the basement's depth and the water stands over the sediment.

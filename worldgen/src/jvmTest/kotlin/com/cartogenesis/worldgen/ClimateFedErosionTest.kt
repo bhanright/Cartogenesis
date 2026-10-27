@@ -607,8 +607,8 @@ class ClimateFedErosionTest {
         // (docs/TODO.md).
         // Armed again at TH1-3, on whose worlds the share stays inside its tolerance.
         assertTrue(
-            "the realised share left the proportional law's bar: " + shareMisses.joinToString("; "),
-            shareMisses.isEmpty()
+            shareMisses.isEmpty(),
+            "the realised share left the proportional law's bar: " + shareMisses.joinToString("; ")
         )
     }
 

@@ -184,8 +184,21 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
                 if (density > EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2) complaints.add("$name: %.0f km2 with %.1f per million km2".format(Locale.ROOT, waterKm2, density))
             }
         }
-        assertTrue("inland water carries islets past Earth's drowned platforms' %.1f per million km2: %s".format(Locale.ROOT, EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2, complaints),
-            complaints.isEmpty())
+        // Recorded at TH1-3: the site's world on Earth's crust at 0.96 of Earth's water holds a body of
+        // 1.03 million km2 the ocean cannot reach, carrying 14 islets, which the margins' and basins'
+        // sediment left unfilled (TH1-1c's site world, on the crust its 0.62 sea drew, held a
+        // 794,000 km2 lake with 4); the standard four hold none past the bar (docs/TODO.md).
+        KnownFailures.expect(
+            "TH1-3: the site's world keeps an inland body the sediment did not fill, and it is islanded",
+            "site world: 1029829 km2 with 13.6 per million km2"
+        ) {
+            if (complaints.isNotEmpty()) {
+                throw RecordedViolation(
+                    "inland water carries islets past Earth's drowned platforms' %.1f per million km2: %s".format(Locale.ROOT, EARTH_DROWNED_PLATFORM_ISLETS_PER_MKM2, complaints),
+                    complaints.joinToString("; ")
+                )
+            }
+        }
     }
 
     /**

@@ -81,7 +81,7 @@ interface CrustMapAccelerator {
 
     /**
      * The pelagic sediment's lift of the ocean floor ([SeafloorSediment.readOnProcessor]) of
-     * [inputs] on the device, metres a cell, or null if this accelerator cannot do the job, in which
+     * [inputs] on the device, meters a cell, or null if this accelerator cannot do the job, in which
      * case the caller runs the processor's. The plate stage's third per-cell pass, on the same seam
      * (docs/DESIGN_LEDGER.md, TH1-3).
      */

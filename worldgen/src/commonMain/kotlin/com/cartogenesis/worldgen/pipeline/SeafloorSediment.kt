@@ -13,11 +13,11 @@ class SeafloorSedimentInputs internal constructor(
     val mapRows: Int,
     /** The ocean floor's age, Myr, one entry per cell, row-major; none at or under zero. */
     val seafloorAgeMyr: FloatArray,
-    /** Straume and others' equation 2a: metres per root of a million years at the equator, per degree of latitude and per square degree. */
+    /** Straume and others' equation 2a: meters per root of a million years at the equator, per degree of latitude and per square degree. */
     val equatorMetresPerRootMyr: Double,
     val metresPerRootMyrPerDegree: Double,
     val metresPerRootMyrPerSquareDegree: Double,
-    /** The abyss's compaction ([MarineSediment.Domain.ABYSS]): its surface porosity and the depth it falls by a factor `e` over, metres. */
+    /** The abyss's compaction ([MarineSediment.Domain.ABYSS]): its surface porosity and the depth it falls by a factor `e` over, meters. */
     val surfacePorosity: Double,
     val compactionLengthMetres: Double,
     /** The densities the column floats by, kg/m³: its grains, the sea water in its pores and over it, and the mantle under it. */
@@ -28,7 +28,7 @@ class SeafloorSedimentInputs internal constructor(
 )
 
 /**
- * The pelagic sediment's lift of the ocean floor, cell by cell, in metres: Straume and others'
+ * The pelagic sediment's lift of the ocean floor, cell by cell, in meters: Straume and others'
  * cover on floor of the cell's age and latitude, compacted under its own weight and floated on the
  * mantle ([MarineSediment.pelagicThicknessMetres], [MarineSediment.surfaceRiseMetres] in the abyss's
  * domain), which the plate stage adds to the ocean floor's datum.
@@ -59,7 +59,7 @@ internal object SeafloorSediment {
         )
     }
 
-    /** The lift on every cell, metres, on the processor: the reference a device is held to. */
+    /** The lift on every cell, meters, on the processor: the reference a device is held to. */
     fun readOnProcessor(inputs: SeafloorSedimentInputs): FloatArray {
         val columns = inputs.mapColumns
         val rows = inputs.mapRows

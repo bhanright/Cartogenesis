@@ -157,7 +157,7 @@ class DeltaOutlineTest {
                     "sea lobes put ${worstLobe * 100}% and lake fans ${worstFan * 100}% of their " +
                         "perimeter in straight grid-axis runs longer than one lobe reach, over the " +
                         "${STRAIGHT_BAR * 100}% bar",
-                    "sea lobes %.1f%%, lake fans %.1f%%".format(worstLobe * 100, worstFan * 100)
+                    String.format(java.util.Locale.ROOT, "sea lobes %.1f%%, lake fans %.1f%%", worstLobe * 100, worstFan * 100)
                 )
             }
         }

@@ -593,7 +593,7 @@ data class TectonicsConfig(
      * 22 million km². Pooled because the figure is: it is the deviation of a stationary field laid
      * over every craton at once, every wavelength from the texture's corner to the map's in it, and
      * Earth's own shields differ from one another as much as within themselves, the Kalahari's
-     * plateau standing a kilometre above the West Siberian Plain. It carries the epeirogenic swells
+     * plateau standing a kilometer above the West Siberian Plain. It carries the epeirogenic swells
      * with it, which this model has no other mechanism for, the Brazilian and East African highlands
      * at 1,000 to 1,700 m.
      *
@@ -1418,7 +1418,7 @@ data class IsostasyConfig(
     val seafloorSubsidenceMetresPerRootMyr: Float = 324f,
     /**
      * The old branch of the depth-age curve ([seafloorRidgeDepthMetres]): its intercept and slope,
-     * in metres and metres per million years; the oscillation about it, its amplitude in metres,
+     * in meters and meters per million years; the oscillation about it, its amplitude in meters,
      * the age it starts at and its time per radian in millions of years, which is Crosby's small-
      * scale convection setting in under old plate; and the depth the oldest floor holds, past
      * [seafloorSettledAgeMyr].
@@ -1436,7 +1436,7 @@ data class IsostasyConfig(
     val seafloorSettledAgeMyr: Float = 160f,
     /**
      * The oceanic plate's thermal time constant, in millions of years, and how far the plate sinks
-     * from a ridge as it cools all the way, in metres: Parsons and Sclater's 125 km plate (*An
+     * from a ridge as it cools all the way, in meters: Parsons and Sclater's 125 km plate (*An
      * analysis of the variation of ocean floor bathymetry and heat flow with age*, JGR 82, 1977),
      * 62.8 Myr, and 6,400 less 2,500 m.
      *
@@ -1563,7 +1563,7 @@ data class SeaConfig(
     val continentalSlopeDegrees: Float = 1.9f,
     /**
      * How far from the shelf's edge the continental slope runs before the rise takes over, in
-     * kilometres: the sediment's front stands at [continentalSlopeDegrees] that far out and at
+     * kilometers: the sediment's front stands at [continentalSlopeDegrees] that far out and at
      * [continentalRiseGradient] beyond ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
      *
      * 45.7 km, the mean width of the continental slope on Earth's passive margins in Harris,
@@ -1585,7 +1585,7 @@ data class SeaConfig(
     val continentalRiseGradient: Float = 1f / 125f,
     /**
      * How fast the ground of a cratonic sea its sediment has filled rises away from the sea, in
-     * metres a kilometre: the plain a sag's catchment builds once it has filled the sag to the
+     * meters a kilometer: the plain a sag's catchment builds once it has filled the sag to the
      * sea's level ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
      *
      * 0.095, the mean of Earth's two great filled cratonic plains read on ETOPO5 at its own 5'
@@ -2073,7 +2073,7 @@ data class OceanConfig(
     val coastalReachKm: Double = 234.375,
     /**
      * How far over a shelf the water an upwelling draws can still come from the source depth, in
-     * kilometres: the bottom flow that feeds a coastal upwelling climbs the shelf from its edge
+     * kilometers: the bottom flow that feeds a coastal upwelling climbs the shelf from its edge
      * (Lentz and Chapman 2004), so within this of deep water the whole source depth is in reach.
      *
      * Earth's mean shelf width, 78 km (Cogley, *Continental margins and the extent and number of the
@@ -3339,7 +3339,7 @@ data class WorldGenConfig(
      * It was the ocean's share of the surface until TH1-3 (0.71 by default, 0.62 on the site's
      * figures), and a share held fixed drowned an assembled world's interiors to keep it: such a
      * world has a third of Earth's margin per area of crust, so the 29% of its crust the share
-     * drowned was full-thickness interior under a few hundred metres of water rather than thinned
+     * drowned was full-thickness interior under a few hundred meters of water rather than thinned
      * margin (docs/DESIGN_LEDGER.md, TH1-1c and TH1-3).
      */
     val oceanWaterInEarthOceans: Float = 1f,
@@ -3381,7 +3381,7 @@ data class WorldGenConfig(
     /**
      * The planet's ocean water, km³: [oceanWaterInEarthOceans] of Earth's, held as a depth over the
      * planet's surface, so that it scales with the square of the planet's radius and a planet of
-     * any size holding 1 has Earth's water per square kilometre.
+     * any size holding 1 has Earth's water per square kilometer.
      */
     val oceanWaterKm3: Double
         get() = oceanWaterInEarthOceans.toDouble() * EARTH_OCEAN_KM3 * scale.sphereAreaKm2 / EARTH_SPHERE_KM2

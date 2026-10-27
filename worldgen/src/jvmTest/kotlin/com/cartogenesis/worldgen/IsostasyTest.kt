@@ -164,7 +164,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // deepest younger floor only within the oscillation's amplitude, and the oldest floor lies
         // below the join. Before TH1-3 the old branch was Parsons and Sclater's, which only sinks.
         var deepest = columns.altitudeMetres(0f, 0f)
-        var previous = deepest
+        var younger = deepest
         var joinAltitude = Float.NaN
         for (age in 1..isostasy.oldestSeafloorAgeMyr.toInt()) {
             val here = columns.altitudeMetres(0f, age.toFloat())
@@ -174,10 +174,10 @@ class IsostasyTest : BorrowsSharedWorlds() {
             if (onRoot) {
                 assertTrue(
                     "sea floor of $age Myr on the root branch does not lie below floor of one million years younger",
-                    here <= previous + 1f
+                    here <= younger + 1f
                 )
             } else {
-                if (joinAltitude.isNaN()) joinAltitude = previous
+                if (joinAltitude.isNaN()) joinAltitude = younger
                 assertTrue(
                     "sea floor of $age Myr stands %.0f m above the deepest younger floor, more than the oscillation's %.0f m"
                         .format(here - deepest, isostasy.seafloorOscillationMetres),
@@ -185,11 +185,11 @@ class IsostasyTest : BorrowsSharedWorlds() {
                 )
             }
             deepest = minOf(deepest, here)
-            previous = here
+            younger = here
         }
         assertTrue(
             "the oldest floor does not lie below the join of the root and the old branch",
-            !joinAltitude.isNaN() && previous < joinAltitude
+            !joinAltitude.isNaN() && younger < joinAltitude
         )
     }
 
@@ -377,11 +377,11 @@ class IsostasyTest : BorrowsSharedWorlds() {
      *
      * Two readings, and the gap between them is the measurement. The plate stage draws Earth's
      * share of continental crust whatever the water (`TectonicsConfig.continentalCrustShareOfSurface`),
-     * and the isostatic datum, zero metres, which is `WorldScale.shorelineFieldLevel` of the height
+     * and the isostatic datum, zero meters, which is `WorldScale.shorelineFieldLevel` of the height
      * field, is where a standard continental column stands at the declared freeboard. The sea
      * stands where the planet's water fills the basins (`SeaLevelStage.levelHolding`), a statement
      * about how much water there is and how much room the ocean floor gives it, which isostasy
-     * cannot supply. How far the water stands from the datum is what this measures, in metres.
+     * cannot supply. How far the water stands from the datum is what this measures, in meters.
      * Until TH1-3 the water setting was the ocean's share and the crust was drawn for it, so the
      * same residual measured that conversion; the crust no longer depends on the water.
      *
@@ -411,7 +411,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // flat ground). Whether the declared freeboard or the basins' room is what is off is open
         // (docs/TODO.md).
         KnownFailures.expect(
-            "TH1-3: the planet's water stands hundreds of metres under the datum",
+            "TH1-3: the planet's water stands hundreds of meters under the datum",
             "seed 7: -599 m"
         ) {
             if (abs(furthest.second) > SHORELINE_RESIDUAL_BAR_METRES) {
@@ -420,7 +420,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
                         " from the level isostasy puts the shoreline at, outside the stated" +
                         " $SHORELINE_RESIDUAL_BAR_METRES m: the water does not fill the basins to" +
                         " where the continents' freeboard puts the shore",
-                    "seed ${furthest.first}: ${"%.0f".format(furthest.second)} m"
+                    String.format(java.util.Locale.ROOT, "seed %d: %.0f m", furthest.first, furthest.second)
                 )
             }
         }

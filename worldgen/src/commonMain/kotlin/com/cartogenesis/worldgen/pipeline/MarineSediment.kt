@@ -13,8 +13,8 @@ import kotlin.math.sqrt
  * The ocean's water is held by its floor, and Earth's floor is not bare basement: Straume and
  * others (*GlobSed: updated total sediment thickness in the world's oceans*, G3 20, 2019, table 3)
  * count 3.37e8 km³ of sediment under the oceans, 404 m on the mean over the floor more than 200 km
- * from a continent and 3,044 m on the continental margins. Each metre of it stands in for
- * a metre of water less the mantle it pushes down, so a basement-only floor holds the sea
+ * from a continent and 3,044 m on the continental margins. Each meter of it stands in for
+ * a meter of water less the mantle it pushes down, so a basement-only floor holds the sea
  * a tenth deeper than Earth's (docs/DESIGN_LEDGER.md, TH1-3).
  */
 internal object MarineSediment {
@@ -35,7 +35,7 @@ internal object MarineSediment {
 
     /**
      * The pelagic sediment on normal ocean floor [ageMyr] million years old at [latitudeDegrees],
-     * in metres: Straume and others' equation 2a, `sqrt(t) (52 - 2.46 |lat| + 0.045 lat²)`, their
+     * in meters: Straume and others' equation 2a, `sqrt(t) (52 - 2.46 |lat| + 0.045 lat²)`, their
      * least-squares fit over the world's floor younger than 82 Myr, within 72 degrees of the
      * equator and more than 200 km from a continent. It thickens with age, toward the equator,
      * where the plankton's carbonate and silica rain down, and toward the poles, where the ice
@@ -77,7 +77,7 @@ internal object MarineSediment {
 
     /**
      * How far [thicknessMetres] of sediment laid under water lifts the sea floor once the mantle
-     * has taken its weight, in metres: Airy's balance of a column whose water was replaced by
+     * has taken its weight, in meters: Airy's balance of a column whose water was replaced by
      * sediment, `h (rho_mantle - rho_sediment) / (rho_mantle - rho_water)`. Between a third and
      * seven tenths of the column, as it is thick and compacted or thin and wet.
      */
@@ -89,9 +89,9 @@ internal object MarineSediment {
     }
 
     /**
-     * The column of sediment that lifts the sea floor by [riseMetres] in [domain], metres: the
+     * The column of sediment that lifts the sea floor by [riseMetres] in [domain], meters: the
      * inverse of [surfaceRiseMetres], found by bisection since the rise grows with the column
-     * however it compacts (a denser column lifts less per metre, but never less than nothing).
+     * however it compacts (a denser column lifts less per meter, but never less than nothing).
      */
     fun thicknessForRiseMetres(riseMetres: Double, domain: Domain, isostasy: IsostasyConfig): Double {
         if (riseMetres <= 0.0) return 0.0
@@ -117,7 +117,7 @@ internal object MarineSediment {
      */
     const val GRAIN_DENSITY = 2_630.0
 
-    /** Straume and others' equation 2a: metres per root of a million years at the equator, and its slope and curvature in latitude, per degree and per square degree. */
+    /** Straume and others' equation 2a: meters per root of a million years at the equator, and its slope and curvature in latitude, per degree and per square degree. */
     const val PELAGIC_EQUATOR_METRES_PER_ROOT_MYR = 52.0
     const val PELAGIC_METRES_PER_ROOT_MYR_PER_DEGREE = -2.46
     const val PELAGIC_METRES_PER_ROOT_MYR_PER_SQUARE_DEGREE = 0.045

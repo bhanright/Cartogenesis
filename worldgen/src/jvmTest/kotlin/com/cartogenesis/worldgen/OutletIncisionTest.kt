@@ -659,7 +659,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
                         "in the largest drowned basin against ${"%.4f".format(pooledBefore * 100)}% " +
                         "without it, pooled over ${SILL_SEEDS.size} seeds: $perSeed — so this case cannot " +
                         "tell the two rules apart",
-                    "${"%.4f".format(pooledAfter * 100)}% against ${"%.4f".format(pooledBefore * 100)}%"
+                    String.format(Locale.ROOT, "%.4f%% against %.4f%%", pooledAfter * 100, pooledBefore * 100)
                 )
             }
         }

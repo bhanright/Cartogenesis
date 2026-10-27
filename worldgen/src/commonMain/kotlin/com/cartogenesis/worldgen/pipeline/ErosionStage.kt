@@ -20,8 +20,9 @@ data class ErosionResult(
      */
     val sweptOnDevice: Boolean = false,
     /**
-     * Where the hydraulic rounds' sediment left the land, in metres of rock as if piled on the one
-     * cell it arrived at, summed over the rounds; null where no rounds ran. [seaDeliveryMetres] is
+     * Where the hydraulic rounds' sediment left the land, in meters of rock as if piled on the one
+     * cell it arrived at, summed over the rounds; null where no rounds ran or deposition is off, so
+     * nothing is laid. [seaDeliveryMetres] is
      * what reached the sea at each river's mouth and went past its delta, [lakeDeliveryMetres] what
      * each lake's fans kept at its inflow. The sea stage spends both over the ages of the margins
      * and the basins that received them ([SedimentFill]).
@@ -36,7 +37,7 @@ data class ErosionResult(
 )
 
 /**
- * Where the hydraulic rounds' sediment left the land, one entry per cell, row-major, in metres of
+ * Where the hydraulic rounds' sediment left the land, one entry per cell, row-major, in meters of
  * rock as if piled on that cell, summed over the rounds: [intoSeaMetres] at the sea cell a river
  * reached, what its delta did not keep, and [intoLakesMetres] at the cell a river entered standing
  * water, what the lake's fan kept.

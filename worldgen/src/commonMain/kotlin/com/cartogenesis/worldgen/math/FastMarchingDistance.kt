@@ -55,7 +55,7 @@ object FastMarchingDistance {
      *
      * [label] comes in holding each source's own label and anything at all elsewhere, and goes out
      * holding, at every cell reached, the label of the source its value came from: that of the
-     * settled neighbour, across or along, its upwind solution leaned on more.
+     * settled neighbor, across or along, its upwind solution leaned on more.
      */
     fun runWeighted(
         cellsAcross: Int,

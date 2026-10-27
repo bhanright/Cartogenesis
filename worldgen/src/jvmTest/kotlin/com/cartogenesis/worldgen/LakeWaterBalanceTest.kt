@@ -194,7 +194,7 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
         // whose seed 1 the largest dry basin is 80 cells and the case reads the basin it has
         // (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
         // Armed again at TH1-3, on whose seed 1 the dry basin is large again.
-        assertTrue("seed $drySeed has no large dry basin any more (${basin.size} cells)", basin.size >= 500)
+        assertTrue(basin.size >= 500, "seed $drySeed has no large dry basin any more (${basin.size} cells)")
         if (basin.isEmpty()) return
 
         val rain = basin.map { off.climate.precipitationMm.data[it] }.average()

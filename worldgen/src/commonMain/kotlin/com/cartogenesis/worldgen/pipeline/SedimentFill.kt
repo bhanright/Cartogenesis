@@ -50,9 +50,9 @@ import kotlin.math.tan
  * down it ([slumpTheFronts]), so the shelf's width is what is left once its front stands, and
  * nothing is made or lost but what the trench takes.
  *
- * Every column of sediment floats on the mantle as it is laid: a metre of rise under water takes
- * more than a metre of sediment, as much more as the column's own compacted density says
- * ([MarineSediment]). The books are kept in metres of grain on a cell, the unit the rounds deliver
+ * Every column of sediment floats on the mantle as it is laid: a meter of rise under water takes
+ * more than a meter of sediment, as much more as the column's own compacted density says
+ * ([MarineSediment]). The books are kept in meters of grain on a cell, the unit the rounds deliver
  * in, so they close to the last part in a million (`SedimentBooksTest`).
  */
 internal object SedimentFill {
@@ -61,12 +61,12 @@ internal object SedimentFill {
     internal var trace: ((String) -> Unit)? = null
 
     /**
-     * Where the land's sediment went, in metres of grain on a cell summed over the map (a cell's
+     * Where the land's sediment went, in meters of grain on a cell summed over the map (a cell's
      * area times this is the volume, on the map's own equal-cell reckoning as the rounds keep it).
      */
     class Books(
         /**
-         * The rounds' own delivery as a rate, metres of grain on a cell a million years, summed over
+         * The rounds' own delivery as a rate, meters of grain on a cell a million years, summed over
          * every cell; the land's uplift in the same units; and what the basins and margins are
          * supplied with, the first scaled to the second; and what of that the water's paths took to
          * a basin or the sea, which is all of it.
@@ -91,7 +91,7 @@ internal object SedimentFill {
     class Result(
         /** The ground with the sediment on it, in the height field's own units, one entry per cell. */
         val height: FloatField,
-        /** The sediment's thickness on each cell, metres, compacted. */
+        /** The sediment's thickness on each cell, meters, compacted. */
         val depositMetres: FloatArray,
         val books: Books
     )
@@ -292,7 +292,7 @@ internal object SedimentFill {
     /**
      * The water's paths over the land: a priority flood (Barnes, Lehman and Mulla 2014) seeded from
      * every sea cell at the sea's surface. [level] is each land cell's spill level, the lowest at
-     * which water there can reach the sea, and [parent] the neighbour the flood reached it from,
+     * which water there can reach the sea, and [parent] the neighbor the flood reached it from,
      * which is downstream; the sea's own cells keep [shorelineHeight] and no parent.
      */
     private fun floodFromTheSea(
@@ -452,7 +452,7 @@ internal object SedimentFill {
 
     /**
      * The grain it takes to raise every one of [cells] to [level] and its own [plainRise] above it,
-     * metres on a cell, under water.
+     * meters on a cell, under water.
      */
     private fun grainToRaise(cells: IntArray, ground: FloatArray, level: Float, plainRise: FloatArray, metresPerField: Double, table: GrainRise): Double {
         var grain = 0.0
@@ -574,7 +574,7 @@ internal object SedimentFill {
     }
 
     /**
-     * The shelf's surface over every sea cell, metres absolute: the shelf break's depth below the
+     * The shelf's surface over every sea cell, meters absolute: the shelf break's depth below the
      * shoreline, which is the stand the last glacial lowstand cut the shelves to
      * ([com.cartogenesis.worldgen.model.SeaConfig.shelfDepthMetres]).
      */
@@ -948,32 +948,32 @@ internal object SedimentFill {
 
     private const val YEARS_PER_MYR = 1e6
 
-    /** A millimetre a year is a thousand metres a million years. */
+    /** A millimeter a year is a thousand meters a million years. */
     private const val METRES_PER_MYR_PER_MM_A_YEAR = 1_000.0
     private const val METRES_PER_KILOMETRE = 1_000.0
     private const val DEGREES_PER_HALF_TURN = 180.0
 
     /**
-     * Halvings of a basin's fill level: the span is the basin's own depth, a few hundred metres to a
-     * few kilometres, and thirty take it below a millimetre.
+     * Halvings of a basin's fill level: the span is the basin's own depth, a few hundred meters to a
+     * few kilometers, and thirty take it below a millimeter.
      */
     private const val BASIN_LEVEL_BISECTIONS = 30
 
     /**
      * How close to the shelf's level a sea cell must stand to be the shelf a front is built from, in
-     * metres: the shelf fills to its level to a float's precision, and a centimetre is far inside it.
+     * meters: the shelf fills to its level to a float's precision, and a centimeter is far inside it.
      */
     private const val SHELF_LEVEL_TOLERANCE_METRES = 0.01
 
     /**
-     * How far a shelf's fronts may move together to balance its edge against its front, metres, and
+     * How far a shelf's fronts may move together to balance its edge against its front, meters, and
      * the halvings that find where: deeper and higher than any wall the ruler holds, to a part in a
      * hundred million of it.
      */
     private const val SLUMP_SEARCH_METRES = 12_000.0
     private const val SLUMP_BISECTIONS = 40
 
-    /** The grain table's thickness step and reach, metres: a decimetre, to fifteen kilometres. */
+    /** The grain table's thickness step and reach, meters: a decimeter, to fifteen kilometers. */
     private const val TABLE_STEP_METRES = 0.1
     private const val TABLE_THICKNESS_METRES = 15_000.0
 }

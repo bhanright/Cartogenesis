@@ -40,7 +40,7 @@
   degree, steeper, while the shelf's median widened from 71 to 94 km and the rise came to Earth's.
   2026-10-27, TH1-3.
 - **The filled plains are smooth (TH1-3, seen and measured; recorded in `GlaciationLatticeTest`).**
-  A basin its sediment fills is laid as a plain rising from its outlet at 0.095 m/km, a few metres
+  A basin its sediment fills is laid as a plain rising from its outlet at 0.095 m/km, a few meters
   a cell, with no relief of its own. On the renders the plains are featureless, and on seed 42's
   south-western plain a river runs straight down the plain's gradient from where it enters to the
   outlet; Earth's filled plains carry their rivers along the sag's axis, where it still subsides
@@ -69,7 +69,7 @@
   Now the passes run once and the cut is found once more on the notched ground, which moved the
   stand 2.5 to 7 m on the worlds measured; a basin the lower stand closes again stays at its own
   level. 2026-10-26, TH1-3.
-- **The planet's water stands hundreds of metres under the datum (TH1-3, measured; recorded in
+- **The planet's water stands hundreds of meters under the datum (TH1-3, measured; recorded in
   `IsostasyTest`).** With Earth's water poured on Earth's share of crust the sea stands 147 to 599 m
   under the isostatic datum, where a standard continental column stands at the declared freeboard,
   on the five worlds at 256 rows (seed 7 furthest); TH1-2c's crust, drawn for the slider's share,
@@ -84,6 +84,12 @@
   sea lobes stay at 0.6%. Both fans read alike, so the straight edge is the ground the fans are laid
   on (a filled plain's or a lake's edge, or the map's own) and not the fans' outline. Rule 13 asks
   that edge be found and taken out. 2026-10-27, TH1-3.
+- **The site's world keeps a large inland body, and it is islanded (TH1-3, measured; recorded in
+  `ExtendedProvinceTest`).** On Earth's crust at 0.96 of Earth's water the site's world at 1,024
+  rows holds a body of 1,029,829 km² the ocean cannot reach, carrying 14 islets under 10,000 km²,
+  13.6 per million km² against Earth's drowned platforms' 8.4 at most; TH1-1c's site world, on the
+  crust its 0.62 sea drew, held a 794,000 km² lake with 4. The margins' and basins' sediment left it
+  unfilled; the standard four at the same grid hold no body past the bar. 2026-10-27, TH1-3.
 - **The sill case turns on one world (TH1-3, recorded in `OutletIncisionTest`).** Counting the
   outlet's step into the water now leaves the largest drowned basin larger, pooled over the five
   sill seeds (0.2386% of land against 0.2011%), because seed 718106's grows from 0.28% to 0.51%; the

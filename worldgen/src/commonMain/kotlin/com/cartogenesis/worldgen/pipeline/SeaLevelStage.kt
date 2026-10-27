@@ -80,7 +80,7 @@ object SeaLevelStage {
 
     /**
      * How far the stand may move under a laying before the sediment is laid again against it, in
-     * metres: a tenth of the shelf break's depth, the most a shelf may stand off the depth it was
+     * meters: a tenth of the shelf break's depth, the most a shelf may stand off the depth it was
      * built to and still be that shelf.
      */
     private const val RELAID_SHORELINE_METRES = 13.0
@@ -217,8 +217,8 @@ object SeaLevelStage {
      * In the design review's order: the rounds graded to a provisional coast and delivered their sediment
      * against it; the sediment is laid here against the sea the planet's water holds on the eroded
      * ground; and the cut then finds the level the same water stands at over the finished ground,
-     * which the laid sediment has raised, since every metre of it on the sea floor stands in for a
-     * metre of water less what the mantle takes. The sediment is laid once more against that stand
+     * which the laid sediment has raised, since every meter of it on the sea floor stands in for a
+     * meter of water less what the mantle takes. The sediment is laid once more against that stand
      * where it moved the shoreline by more than [relaidShorelineMetres], so the shelves are cut
      * to the sea that is drawn and not to the one before the sediment was laid.
      */
@@ -367,9 +367,9 @@ object SeaLevelStage {
         reached[lowest] = true
         reachLevel[lowest] = ground[lowest]
         heap.push(FlowRouting.encode(ground[lowest], lowest))
-        // The water in the height field's units times square kilometres, which is what the running
-        // sums below are kept in: a metre is 1 / reliefSpanMetres of the field, a cubic kilometre a
-        // square kilometre a thousand metres deep.
+        // The water in the height field's units times square kilometers, which is what the running
+        // sums below are kept in: a meter is 1 / reliefSpanMetres of the field, a cubic kilometer a
+        // square kilometer a thousand meters deep.
         val waterFieldKm2 = waterKm3 * METRES_PER_KILOMETRE / config.scale.reliefSpanMetres
         var areaTakenKm2 = 0.0
         var groundTakenFieldKm2 = 0.0
@@ -463,7 +463,7 @@ object SeaLevelStage {
         return if (total > 0.0) water / total else 0.0
     }
 
-    /** Metres in a kilometre, for the volumes this stage reckons in cubic kilometres. */
+    /** Metres in a kilometer, for the volumes this stage reckons in cubic kilometers. */
     private const val METRES_PER_KILOMETRE = 1_000.0
 
     /**

@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 
 /**
  * The sediment's books close, from the rounds to the margins and the basins (docs/DESIGN_LEDGER.md,
- * TH1-3): every metre of grain the land sheds goes along its water's path to a basin or to the sea;
+ * TH1-3): every meter of grain the land sheds goes along its water's path to a basin or to the sea;
  * a basin keeps what it is owed or passes the rest on; a margin keeps what it receives or gives it
  * to a trench; and what the books say was kept is what lies on the ground.
  *
@@ -73,7 +73,7 @@ class SedimentBooksTest {
 
         /**
          * The ground's thickness is read back through the fill's grain table, linear between
-         * decimetre steps of thickness, and stored as a float: a part in ten thousand covers both.
+         * decimeter steps of thickness, and stored as a float: a part in ten thousand covers both.
          */
         const val GROUND_TOLERANCE = 1e-4
     }

@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * rise's from 3,000 to 4,000 m (the design's instruments, notes on the TH1 design, section 7).
  *
  * A coast cell is a land cell with a sea cell beside it along a row or a column. The distances are
- * Euclidean on the map, by jump flood, in kilometres of the map's own cells, as Earth's figures were
+ * Euclidean on the map, by jump flood, in kilometers of the map's own cells, as Earth's figures were
  * measured on ETOPO5 averaged to the same grid; at 39 km cells a slope of a few degrees is a cell or
  * two, so the gradients are this grid's and are held to Earth's at this grid, never to a sounding.
  */
@@ -126,7 +126,7 @@ internal object MarginInstrument {
     }
 
     /**
-     * The margin's profile by kind: the sea's mean depth, metres, in bands of [PROFILE_BAND_KM] out
+     * The margin's profile by kind: the sea's mean depth, meters, in bands of [PROFILE_BAND_KM] out
      * to [PROFILE_REACH_KM] from the nearest coast, over the sea within [MAX_LATITUDE_DEGREES] of the
      * equator, first where the coast is an active margin's (within [ACTIVE_REACH_KM] of a boundary
      * [boundaryKm] gives) and then a passive margin's. A band with no sea reads NaN.
@@ -171,7 +171,7 @@ internal object MarginInstrument {
     /** Where the measures read a coast: equatorward of sixty degrees, where the ice does not stand on the shelf. */
     const val MAX_LATITUDE_DEGREES = 60.0
 
-    /** The isobaths the shelf, the slope and the rise are read between, metres. */
+    /** The isobaths the shelf, the slope and the rise are read between, meters. */
     const val SHELF_BREAK_ISOBATH_METRES = 200.0
     const val SLOPE_FOOT_ISOBATH_METRES = 3_000.0
     const val RISE_FOOT_ISOBATH_METRES = 4_000.0

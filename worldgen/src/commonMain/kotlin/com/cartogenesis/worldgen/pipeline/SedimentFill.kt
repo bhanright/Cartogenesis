@@ -28,9 +28,9 @@ import kotlin.math.tan
  * Brandon 2002), so the rounds' delivery is scaled to the uplift the belts give the land
  * ([PlateResult.upliftRateMmPerYear] summed over the land) and each basin and margin gets that rate
  * times its own age. That uplift is the crust's freeboard and not the whole of the rock the belts
- * thicken, and a craton with no belt on it sheds nothing; both are open (docs/TODO.md). The
- * drainage is today's held steady over that age; the history does not keep the drainage of its
- * past.
+ * thicken (docs/TODO.md), and every cell of land sheds bare rock's own rate besides, so a craton
+ * with no belt on it still feeds its basins and its margins. The drainage is today's held steady
+ * over that age; the history does not keep the drainage of its past.
  *
  * **The routing.** Every cell's rate goes where the sea's priority flood says the water from that
  * cell goes: into the closed basin it lies in, or along the flood's path to the next basin
@@ -69,8 +69,8 @@ internal object SedimentFill {
         /**
          * The rounds' own delivery as a rate, meters of grain on a cell a million years, summed over
          * every cell; the land's uplift in the same units; and what the basins and margins are
-         * supplied with, the first scaled to the second; and what of that the water's paths took to
-         * a basin or the sea, which is all of it.
+         * supplied with, the first scaled to the second with the quiet land's own denudation added;
+         * and what of that the water's paths took to a basin or the sea, which is all of it.
          */
         val deliveredPerMyr: Double,
         val upliftPerMyr: Double,
@@ -179,6 +179,20 @@ internal object SedimentFill {
             // A lake's fans are already in the ground the rounds left; its basin counts them
             // against what it is owed rather than laying them twice.
             if (basinOf[cell] >= 0) laidInBasin[basinOf[cell]] += lakeDelivery[cell].toDouble()
+        }
+
+        // A quiet craton still wears down. The rounds' delivery scaled to the belts' uplift is a
+        // belt's steady state, and leaves land no belt raises shedding nothing; Earth's barest rock
+        // wears at [QUIET_LAND_DENUDATION_METRES_PER_MYR], so every cell of land outside a basin
+        // sheds that much more, along its water's path. On a belt it is a few percent of what the
+        // uplift sheds.
+        var quietPerMyr = 0.0
+        for (cell in 0 until cellCount) {
+            if (isOcean[cell] || basinOf[cell] >= 0) continue
+            quietPerMyr += QUIET_LAND_DENUDATION_METRES_PER_MYR
+            val sink = sinkOf(cell, basinOf, isOcean, parent)
+            if (sink >= 0) rateIntoSea[sink] += QUIET_LAND_DENUDATION_METRES_PER_MYR
+            else rateIntoBasin[-sink - 1] += QUIET_LAND_DENUDATION_METRES_PER_MYR
         }
 
         val routedPerMyr = rateIntoSea.sum() + rateIntoBasin.sum()
@@ -304,7 +318,7 @@ internal object SedimentFill {
         return Result(
             height, depositMetres,
             Books(
-                deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare, routedPerMyr, basinsReceived, basinsKept, basinsPassedOn,
+                deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare + quietPerMyr, routedPerMyr, basinsReceived, basinsKept, basinsPassedOn,
                 marginsReceived, marginsKept, subducted, basinsFilled, basinCount
             )
         )
@@ -1053,6 +1067,16 @@ internal object SedimentFill {
     private const val WHOLLY_CONTINENTAL = 1f
 
     private const val YEARS_PER_MYR = 1e6
+
+    /**
+     * How fast land no belt raises wears down, meters of rock a million years: bare rock's mean,
+     * 12 m/Myr, over the 450 outcrops Portenga and Bierman compiled from in-situ 10Be (*Understanding
+     * Earth's eroding surface with 10Be*, GSA Today 21(8), 2011; their median 5.4, their drainage
+     * basins' 218 on the mean and 54 at the median). The rock a landscape exposes is its slowest
+     * part, and the mean is what an area sheds in sum, so this is the least a cratonic landscape
+     * gives its rivers; the rebound that sustains it is the mantle's answer to what it loses.
+     */
+    private const val QUIET_LAND_DENUDATION_METRES_PER_MYR = 12.0
 
     /** A millimeter a year is a thousand meters a million years. */
     private const val METRES_PER_MYR_PER_MM_A_YEAR = 1_000.0

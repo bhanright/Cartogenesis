@@ -1,0 +1,113 @@
+package com.cartogenesis.worldgen
+
+import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
+import java.util.Locale
+import kotlin.test.Test
+import org.junit.Assert.assertTrue
+
+/**
+ * The rivers on the filled plains run no straighter than the world's rivers on any other ground
+ * (docs/DESIGN_LEDGER.md, TH1-3b; docs/CONVENTIONS.md, rule 13).
+ *
+ * A basin its sediment fills is a plain, and the rivers on it are the rivers that filled it: they
+ * run where the floor led them, down the sag's flanks and along its axis. Until TH1-3b the plain
+ * was laid as a surface rising from its outlet with the distance from it, so every river on it ran
+ * straight down that surface's gradient to the outlet, and on seed 42 one crossed its southern
+ * plain in a ruled line.
+ *
+ * A ruled run is [RuledLines.ruledRunListOf]'s: a drawn course that holds one bearing for
+ * [RuledLines.RULED_RUN_CELLS] steps, which a river does only where confined. Counted on the
+ * standard four and the site's world at 1,024 rows, the grid the application draws: the runs lying
+ * wholly on filled plains, per thousand cells of drawn course there, against the runs lying wholly
+ * off them, per thousand cells of course there. The plains' rate is held to no more than the rest
+ * of the land's, pooled, since the routing that draws both is the same and only the ground differs.
+ */
+class FilledPlainCourseTest {
+
+    @Test
+    fun `the rivers on the filled plains run no straighter than the rivers elsewhere`() {
+        var plainRuns = 0
+        var plainCourse = 0
+        var elsewhereRuns = 0
+        var elsewhereCourse = 0
+        for ((name, config) in FilledPlains.worlds(ROWS)) {
+            val world = SharedWorlds.world(config)
+            val plain = FilledPlains.of(world)
+            val onPlain = RuledLines.ruledRunListOf(world, over = { plain[it] })
+            val offPlain = RuledLines.ruledRunListOf(world, over = { !plain[it] })
+            val course = drawnCourse(world)
+            var onCells = 0
+            var offCells = 0
+            for (cell in course.indices) if (course[cell]) { if (plain[cell]) onCells++ else offCells++ }
+            println(
+                "PLAIN COURSES %s at %d rows: %d ruled runs over %d cells of course on the filled plains (%d plain cells), %d over %d cells elsewhere%s"
+                    .format(Locale.ROOT, name, ROWS, onPlain.size, onCells, plain.count { it }, offPlain.size, offCells,
+                        if (onPlain.isEmpty()) "" else "; on the plains: " + onPlain.joinToString(", "))
+            )
+            plainRuns += onPlain.size
+            plainCourse += onCells
+            elsewhereRuns += offPlain.size
+            elsewhereCourse += offCells
+        }
+        val plainRate = PER_THOUSAND * plainRuns / plainCourse.coerceAtLeast(1)
+        val elsewhereRate = PER_THOUSAND * elsewhereRuns / elsewhereCourse.coerceAtLeast(1)
+        println("PLAIN COURSES pooled: %.2f ruled runs per thousand cells of course on the filled plains, %.2f elsewhere".format(Locale.ROOT, plainRate, elsewhereRate))
+        assertTrue("no course crosses a filled plain, so there is nothing to measure", plainCourse > 0)
+        assertTrue(
+            "the rivers on the filled plains run in ruled lines %.2f times per thousand cells of course against %.2f elsewhere".format(Locale.ROOT, plainRate, elsewhereRate),
+            plainRate <= elsewhereRate
+        )
+    }
+
+    /** One entry per cell, true where a drawn course runs through it on land, outside a lake. */
+    private fun drawnCourse(world: WorldMap): BooleanArray {
+        val drawn = BooleanArray(world.width * world.height)
+        world.rivers.rivers.forEach { river ->
+            river.cells.forEach { cell -> if (world.sea.isLand[cell] && !world.rivers.lakes.isLake(cell)) drawn[cell] = true }
+        }
+        return drawn
+    }
+
+    private companion object {
+        /** The application's grid, where the ruled course on seed 42's plain was seen. */
+        const val ROWS = 1_024
+
+        const val PER_THOUSAND = 1_000.0
+    }
+}
+
+/** The filled plains of a world, and the worlds the plains' guards read (docs/DESIGN_LEDGER.md, TH1-3b). */
+internal object FilledPlains {
+
+    /**
+     * One entry per cell, true on land the basins' sediment raised by at least [LEAST_FILL_METRES]:
+     * the sediment laid again from the world's own erosion and plates, as the sea stage lays it.
+     * The margins' sediment lies under the sea and the rounds' own fans are in the eroded ground,
+     * so what stands on land is the basins' fill.
+     */
+    fun of(world: WorldMap): BooleanArray {
+        val laid = SeaLevelStage.layAndCut(world.erosion, world.plates, world.config)
+        return BooleanArray(world.sea.isLand.size) { world.sea.isLand[it] && laid.fill.depositMetres[it] >= LEAST_FILL_METRES }
+    }
+
+    /**
+     * The least fill that makes ground a filled plain, meters: a meter, so a cell the sediment only
+     * dusted is not counted, while a plain's thinnest edge, where it laps onto the ground beside it,
+     * is.
+     */
+    const val LEAST_FILL_METRES = 1f
+
+    /** The standard four and the site's world at [rows] rows. */
+    fun worlds(rows: Int): List<Pair<String, WorldGenConfig>> {
+        val site = WorldGenConfig(seed = SITE_SEED, width = 512, height = 512).atResolution(2 * rows, rows).let { base ->
+            SiteSea.of(base.copy(tectonics = base.tectonics.withPlateCount(SITE_PLATES, base.scale), nations = base.nations.copy(nationCount = SITE_NATIONS)))
+        }
+        return SharedWorlds.STANDARD_SEEDS.map { "seed $it" to WorldGenConfig.forRows(it, rows) } + ("site world" to site)
+    }
+
+    const val SITE_SEED = 718106L
+    const val SITE_PLATES = 14
+    const val SITE_NATIONS = 12
+}

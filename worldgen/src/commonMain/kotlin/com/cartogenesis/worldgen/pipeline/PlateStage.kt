@@ -1181,20 +1181,58 @@ object PlateStage {
      */
     /**
      * How far from a subduction boundary its trench stands at more than half its depth, in cell
-     * widths: where the sharp profile the trench is stamped with, `(1 - d / reach)^exponent`, is at
-     * least a half. The trench's axis, which takes the sediment that reaches it down with the slab
-     * ([SedimentFill]).
+     * widths: where the bent plate the trench is stamped as ([brokenPlateDeflection]) is at least a
+     * half of its depth at the break. The trench's axis, which takes the sediment that reaches it
+     * down with the slab ([SedimentFill]).
      */
-    internal fun trenchAxisReachCellWidths(config: WorldGenConfig): Float {
-        val reach = BeltCellWidths.of(config).boundaryFalloffCells * NARROW_SHARE_OF_BELT
-        return reach * (1f - TRENCH_AXIS_SHARE_OF_DEPTH.pow(1f / SHARP_FALLOFF_EXPONENT))
-    }
+    internal fun trenchAxisReachCellWidths(config: WorldGenConfig): Float =
+        BeltCellWidths.of(config).trenchFlexureCells * TRENCH_AXIS_FLEXURES
 
     /**
      * The share of a trench's depth its axis stands deeper than: half, the trench's width at half
      * its depth, the measure of a profile's width that does not depend on how far its tail runs.
      */
     private const val TRENCH_AXIS_SHARE_OF_DEPTH = 0.5f
+
+    /**
+     * How many flexural parameters from the break the bent plate stands at [TRENCH_AXIS_SHARE_OF_DEPTH]
+     * of its depth there: the root of `exp(-u) cos(u) = 1/2`, found by halving [0, pi/2], on which
+     * the deflection falls from one to nothing (0.540).
+     */
+    private val TRENCH_AXIS_FLEXURES: Float = run {
+        var low = 0.0
+        var high = PI / 2
+        repeat(TRENCH_AXIS_BISECTIONS) {
+            val middle = (low + high) / 2
+            if (exp(-middle) * cos(middle) > TRENCH_AXIS_SHARE_OF_DEPTH) low = middle else high = middle
+        }
+        ((low + high) / 2).toFloat()
+    }
+
+    /** Halvings of a quarter turn that bring [TRENCH_AXIS_FLEXURES] within a part in a million. */
+    private const val TRENCH_AXIS_BISECTIONS = 24
+
+    /**
+     * How far the trench's outer rise reaches, in flexural parameters: two turns of the bent plate,
+     * past which its swell is under a hundredth of a percent of the trench's depth, `exp(-2 pi)`.
+     */
+    private const val OUTER_RISE_FLEXURES = 2.0 * PI
+
+    /**
+     * The deflection of a plate broken at a trench, as a share of its depth at the break, at
+     * [distance] from the break, both in cell widths: Turcotte and Schubert's broken elastic plate
+     * (*Geodynamics*, chapter 3), `exp(-x / alpha) cos(x / alpha)` for the flexural parameter
+     * [flexure], down to nothing a quarter turn out and then the outer rise, the plate bent up past
+     * its level by at most `exp(-pi)` of the trench's depth half a turn out. Where [outerRise] is
+     * false (a forearc's wall, which is no free end of a plate) the wall stops at the plate's level.
+     */
+    private fun brokenPlateDeflection(distance: Float, flexure: Float, outerRise: Boolean): Float {
+        if (flexure <= 0f) return 0f
+        val turns = (distance / flexure).toDouble()
+        if (turns >= OUTER_RISE_FLEXURES) return 0f
+        val deflection = exp(-turns) * cos(turns)
+        return if (outerRise) deflection.toFloat() else deflection.coerceAtLeast(0.0).toFloat()
+    }
 
     internal fun boundaryDistance(config: WorldGenConfig, boundaryCells: Collection<Int>): BoundaryDistance {
         val cellCount = config.width * config.height
@@ -1236,7 +1274,8 @@ object PlateStage {
         val riftShoulderWidthCells: Float,
         val hotspotChainLengthCells: Float,
         val hotspotSpacingCells: Float,
-        val hotspotRadiusCells: Float
+        val hotspotRadiusCells: Float,
+        val trenchFlexureCells: Float
     ) {
         companion object {
             /** [config]'s tectonic lengths in cell widths of its own grid. */
@@ -1255,10 +1294,29 @@ object PlateStage {
                     riftShoulderWidthCells = config.cellsFor(tectonics.riftShoulderWidthKm),
                     hotspotChainLengthCells = config.cellsFor(tectonics.hotspotChainLengthKm),
                     hotspotSpacingCells = config.cellsFor(tectonics.hotspotSpacingKm),
-                    hotspotRadiusCells = config.cellsFor(tectonics.hotspotRadiusKm)
+                    hotspotRadiusCells = config.cellsFor(tectonics.hotspotRadiusKm),
+                    trenchFlexureCells = config.cellsFor(trenchFlexuralParameterKm(config))
                 )
             }
         }
+    }
+
+    /**
+     * The flexural parameter of the plate bent down at a trench, km: `(4 D / ((rho_m - rho_w) g))^(1/4)`,
+     * the plate the flexure bends everywhere else (`IsostasyConfig.elasticThicknessKm`, Young's
+     * modulus and Poisson's ratio giving `D`), with the sea filling the trench over it (Turcotte
+     * and Schubert, *Geodynamics*, chapter 3). 74 km at the defaults; Earth's trenches read on ETOPO5
+     * stand back at the ocean floor's level within about 50 km of their 6.5 km isobath at every
+     * grid from its own 9 km to 39 km (docs/DESIGN_LEDGER.md, TH1-3b).
+     */
+    internal fun trenchFlexuralParameterKm(config: WorldGenConfig): Double {
+        val isostasy = config.isostasy
+        val thicknessMetres = isostasy.elasticThicknessKm.toDouble() * METRES_PER_KILOMETRE.toDouble()
+        val poisson = isostasy.poissonRatio.toDouble()
+        val rigidity = isostasy.youngsModulusGPa.toDouble() * PASCALS_PER_GIGAPASCAL * thicknessMetres * thicknessMetres * thicknessMetres /
+            (12.0 * (1.0 - poisson * poisson))
+        val restoring = (isostasy.mantleDensity - isostasy.seaWaterDensity).toDouble() * isostasy.gravity
+        return sqrt(sqrt(4.0 * rigidity / restoring)) / METRES_PER_KILOMETRE.toDouble()
     }
 
     /**
@@ -1445,7 +1503,12 @@ object PlateStage {
                             // The trench is the ocean's; the range behind it is the upper plate's
                             // crust, thickened in the history by its arc and its shortening.
                             BoundaryClass.ANDEAN_MARGIN ->
-                                if (!boundary.overridingSide) -tectonics.trenchDepth * strength * narrow else 0f
+                                if (!boundary.overridingSide) {
+                                    -tectonics.trenchDepth * strength *
+                                        brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells, outerRise = true)
+                                } else {
+                                    0f
+                                }
 
                             // Continental against continental. Neither side will go under, so the
                             // crust thickens over a wide area instead of piling onto a line: broad,
@@ -1458,15 +1521,12 @@ object PlateStage {
                             // line of volcanoes on oceanic crust, most of which never reaches the
                             // surface. The overriding plate is the lower id (see [overridingId]).
                             BoundaryClass.ISLAND_ARC ->
-                                // The trench stays on both sides, as it was before this chunk: an
-                                // oceanic pair has deep water either side of it, and the arc is a
-                                // ridge rising out of that rather than instead of it. Keeping it
-                                // is what holds the arc mostly under water — only where
-                                // `rangeVariation` swells does a volcano clear the surface — and it
-                                // is also what keeps this boundary's share of the world's uplift
-                                // close to what the single profile gave it, so the sea-level
-                                // percentile does not move out from under every other coastline.
-                                -tectonics.trenchDepth * strength * narrow +
+                                // The trench has two walls, the subducting plate's bent down to it
+                                // with its outer rise beyond, and the forearc's falling to it, so an
+                                // oceanic pair has deep water either side of the boundary and the
+                                // arc is a ridge rising behind the inner wall.
+                                -tectonics.trenchDepth * strength *
+                                    brokenPlateDeflection(distanceFromBoundary, cellWidths.trenchFlexureCells, outerRise = !boundary.overridingSide) +
                                     if (boundary.overridingSide) {
                                         tectonics.islandArcHeight * strength *
                                             ridgeAt(
@@ -3203,8 +3263,9 @@ object PlateStage {
     private const val CENTERLINE_STEP_KM = 93.75
 
     /**
-     * Sharp-crested profile, for features that really are narrow: trenches, rifts, ridges at
-     * spreading centres.
+     * Sharp-crested profile, for features that really are narrow: rifts, ridges at spreading
+     * centres, transform scarps, and the trenches of the one-profile control. A trench is the plate
+     * bent at its break ([brokenPlateDeflection]).
      */
     private fun sharpFalloff(distance: Float, range: Float): Float {
         if (distance >= range) return 0f
@@ -3318,9 +3379,9 @@ object PlateStage {
     /**
      * How much of a belt's half-width the sharp-crested features use.
      *
-     * A trench, a spreading ridge and a transform scarp are narrow next to the belt a collision
-     * raises, and they share [TectonicsConfig.boundaryFalloffKm] rather than carrying a knob
-     * apiece.
+     * A spreading ridge and a transform scarp are narrow next to the belt a collision raises, and
+     * they share [TectonicsConfig.boundaryFalloffKm] rather than carrying a knob apiece. A trench is
+     * as wide as its plate's bending makes it ([trenchFlexuralParameterKm]).
      */
     private const val NARROW_SHARE_OF_BELT = 0.45f
 
@@ -3390,4 +3451,7 @@ object PlateStage {
 
     /** For [localSpread], which squares an altitude and so must not do it in metres. */
     private const val METRES_PER_KILOMETRE = 1_000f
+
+    /** Pascals in a gigapascal, for Young's modulus. */
+    private const val PASCALS_PER_GIGAPASCAL = 1e9
 }

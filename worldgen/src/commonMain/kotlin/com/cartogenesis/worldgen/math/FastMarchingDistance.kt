@@ -28,24 +28,7 @@ object FastMarchingDistance {
      * [permitted] says which cells a path may cross, and a source's own entry is not read.
      */
     fun run(cellsAcross: Int, cellsDown: Int, distance: FloatArray, permitted: BooleanArray, cellWidth: Double, cellHeight: Double) =
-        march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness = null, label = null, region = null)
-
-    /**
-     * [run] inside regions that do not see each other: a path steps only between cells of the same
-     * [region], and a cell's distance is solved from its own region's cells alone, so two regions
-     * that touch along a side are measured as if the other were not there. A cell is permitted
-     * where its region is not negative.
-     *
-     * [distance] comes in holding, at each source, how far that source already stands from where
-     * the distance is measured from, zero or more, and [UNREACHED] elsewhere: a region's sources
-     * are its own cells, and one standing a step off a point outside the region (a basin's cell
-     * beside its outlet) comes in holding that step.
-     */
-    fun runWithin(cellsAcross: Int, cellsDown: Int, distance: FloatArray, region: IntArray, cellWidth: Double, cellHeight: Double) =
-        march(
-            cellsAcross, cellsDown, distance, BooleanArray(region.size) { region[it] >= 0 }, cellWidth, cellHeight,
-            slowness = null, label = null, region = region
-        )
+        march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness = null, label = null)
 
     /**
      * [run] with a cost per unit of ground that varies from cell to cell: the eikonal equation
@@ -66,7 +49,7 @@ object FastMarchingDistance {
         cellHeight: Double,
         slowness: FloatArray,
         label: IntArray
-    ) = march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness, label, region = null)
+    ) = march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness, label)
 
     private fun march(
         cellsAcross: Int,
@@ -76,8 +59,7 @@ object FastMarchingDistance {
         cellWidth: Double,
         cellHeight: Double,
         slowness: FloatArray?,
-        label: IntArray?,
-        region: IntArray?
+        label: IntArray?
     ) {
         val cells = cellsAcross * cellsDown
         val settled = BooleanArray(cells) { distance[it] == 0f }
@@ -87,23 +69,23 @@ object FastMarchingDistance {
         fun key(value: Float, cell: Int) = (value.toRawBits().toLong() shl 32) or cell.toLong()
         fun offer(cell: Int) {
             val scale = slowness?.get(cell)?.toDouble() ?: 1.0
-            val tentative = upwind(cell, cellsAcross, cellsDown, distance, settled, cellWidth * scale, cellHeight * scale, leanedOn, region)
+            val tentative = upwind(cell, cellsAcross, cellsDown, distance, settled, cellWidth * scale, cellHeight * scale, leanedOn)
             if (tentative < distance[cell]) {
                 distance[cell] = tentative
                 if (label != null && leanedOn[0] >= 0) label[cell] = label[leanedOn[0]]
                 heap.push(key(tentative, cell))
             }
         }
-        fun open(from: Int, to: Int) = permitted[to] && !settled[to] && (region == null || region[to] == region[from])
+        fun open(to: Int) = permitted[to] && !settled[to]
         fun offerNeighbors(cell: Int) {
             val row = cell / cellsAcross
             val column = cell - row * cellsAcross
             val east = row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1
             val west = row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1
-            if (open(cell, east)) offer(east)
-            if (open(cell, west)) offer(west)
-            if (row > 0 && open(cell, cell - cellsAcross)) offer(cell - cellsAcross)
-            if (row + 1 < cellsDown && open(cell, cell + cellsAcross)) offer(cell + cellsAcross)
+            if (open(east)) offer(east)
+            if (open(west)) offer(west)
+            if (row > 0 && open(cell - cellsAcross)) offer(cell - cellsAcross)
+            if (row + 1 < cellsDown && open(cell + cellsAcross)) offer(cell + cellsAcross)
         }
         for (cell in 0 until cells) {
             if (settled[cell]) offerNeighbors(cell)
@@ -123,8 +105,7 @@ object FastMarchingDistance {
      * The upwind solution at [cell] from its settled neighbors: `a` the nearer across, `b` the
      * nearer along the column; the two-sided solution where both are settled and it comes out no
      * nearer than either, the one-sided one otherwise. [leanedOn] gets whichever of the two the
-     * solution leans on more, the nearer. Where [region] is given, only neighbors of the cell's own
-     * region count.
+     * solution leans on more, the nearer.
      */
     private fun upwind(
         cell: Int,
@@ -134,14 +115,13 @@ object FastMarchingDistance {
         settled: BooleanArray,
         cellWidth: Double,
         cellHeight: Double,
-        leanedOn: IntArray,
-        region: IntArray?
+        leanedOn: IntArray
     ): Float {
         val row = cell / cellsAcross
         val column = cell - row * cellsAcross
         val east = row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1
         val west = row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1
-        fun usable(near: Int) = settled[near] && (region == null || region[near] == region[cell])
+        fun usable(near: Int) = settled[near]
         var across = Double.POSITIVE_INFINITY
         var acrossCell = -1
         if (usable(east)) {

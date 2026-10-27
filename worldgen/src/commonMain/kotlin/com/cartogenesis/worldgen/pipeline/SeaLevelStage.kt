@@ -119,14 +119,6 @@ object SeaLevelStage {
     internal const val MAX_POST_CUT_OUTLET_PASSES = 16
 
     /**
-     * The most times the cut is found again after the drowned basins' outlets join some of them to
-     * the ocean. A ceiling: each round opens only basins the round before left closed, and the cut
-     * found again on the notched ground stands lower, so a round that opens nothing ends the loop;
-     * the last round's cut is kept as it stands, its basins left at their own level.
-     */
-    private const val MAX_DRAINED_CUT_ROUNDS = 4
-
-    /**
      * The percentile cut on its own, without the three rules that [apply] runs on top of it.
      *
      * [seaLevelFraction] is the share of the planet's surface to put under water, clamped to 0..1:
@@ -227,24 +219,37 @@ object SeaLevelStage {
     internal class Laid(val sea: SeaLevelResult, val fill: SedimentFill.Result, val provisionalShorelineHeight: Float)
 
     internal fun layAndCut(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): Laid {
+        val clock = kotlin.time.TimeSource.Monotonic.markNow()
         val provisional = oceanHoldingTheWater(erosion.height, config)
+        SedimentFill.trace?.invoke("TIME provisional cut ${clock.elapsedNow()}")
         // A first laying of the shelf alone finds where the laid sediment stands the sea; the wedge
         // is then laid whole against that stand, and again while its own stand moves the shoreline.
+        // Each laying is against a level and the sea that level makes on the eroded ground the
+        // sediment is laid on, not the sea the last laying's own ground made: a sag that laying
+        // filled is a sag again under the next.
         val shelfOnly = SedimentFill.apply(config, erosion, plates, provisional.shorelineHeight, oceanMaskOf(provisional), withFront = false)
-        var against = oceanHoldingTheWater(shelfOnly.height, config)
-        var fill = SedimentFill.apply(config, erosion, plates, against.shorelineHeight, oceanMaskOf(against))
+        var level = oceanHoldingTheWater(shelfOnly.height, config).shorelineHeight
+        var fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         for (round in 0 until MAX_RELAYING_ROUNDS) {
-            val stand = oceanHoldingTheWater(fill.height, config)
-            val movedMetres = (stand.shorelineHeight - against.shorelineHeight) * config.scale.reliefSpanMetres
+            val stand = oceanHoldingTheWater(fill.height, config).shorelineHeight
+            val movedMetres = (stand - level) * config.scale.reliefSpanMetres
+            SedimentFill.trace?.invoke("laying round $round moved the stand $movedMetres m")
             if (kotlin.math.abs(movedMetres) <= RELAID_SHORELINE_METRES) break
-            against = stand
-            fill = SedimentFill.apply(config, erosion, plates, against.shorelineHeight, oceanMaskOf(against))
+            level = stand
+            fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         }
-        return Laid(apply(fill.height, config), fill, provisional.shorelineHeight)
+        SedimentFill.trace?.invoke("TIME layings ${clock.elapsedNow()}")
+        val finalCut = apply(fill.height, config)
+        SedimentFill.trace?.invoke("TIME final cut ${clock.elapsedNow()}")
+        return Laid(finalCut, fill, provisional.shorelineHeight)
     }
 
     /** One entry per cell, true where [cut] puts the ocean. */
     private fun oceanMaskOf(cut: SeaLevelResult): BooleanArray = BooleanArray(cut.isLand.size) { !cut.isLand[it] }
+
+    /** The ocean [shorelineHeight] makes on [height]: the ground below it that the largest body of water reaches. */
+    private fun seaAt(height: FloatField, shorelineHeight: Float, config: WorldGenConfig): BooleanArray =
+        oceanMaskOf(markUnreachableWaterAsLand(landAndWaterAt(height, shorelineHeight, config.scale), height, config.scale))
 
     /**
      * The cut over a ground already laid: the level that holds the water, the two rules that
@@ -274,27 +279,25 @@ object SeaLevelStage {
         resolvedShareOfCell: Float
     ): SeaLevelResult {
         val seaConfig = config.sea
+        val clock = kotlin.time.TimeSource.Monotonic.markNow()
         // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
         // cutting, not to the map that is drawn.
         // The basins the cut turns into land get their outlets cut, now that there is a shoreline
         // for them to be measured against. A basin whose outflow takes its sill under the water
-        // joins the ocean, which then covers more than the slider asks, so the cut is found again
-        // on the notched ground until the ocean's share holds; each round can only open basins,
-        // never close one, and the rounds are bounded.
+        // joins the ocean and takes its share of the planet's water, so the cut is found once more
+        // on the notched ground, the sea standing that much lower. Once: the cut that holds the
+        // water has no slack, so every basin a round opened would ask for another, and each would
+        // run the passes again over the same sills to cut them a little deeper, which is the
+        // passes' own work and already bounded ([MAX_POST_CUT_OUTLET_PASSES]). A basin the lower
+        // stand closes again is left at its own level.
         var drained =
             if (seaConfig.enclosedSeaIsLand) oceanHoldingTheWater(height, config)
             else landAndWaterAt(height, levelHolding(height, config.oceanWaterKm3, config), config.scale)
         if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
-            var ground = height
-            for (round in 0 until MAX_DRAINED_CUT_ROUNDS) {
-                val (cut, notched) = drainDrownedBasins(drained, ground, config)
-                drained = cut
-                if (notched == null) break
-                // The basins the notches opened take their share of the water, so the sea stands a
-                // little lower; found again on the notched ground.
-                ground = notched
-                drained = oceanHoldingTheWater(ground, config)
-            }
+            val (cut, notched) = drainDrownedBasins(drained, height, config)
+            SedimentFill.trace?.invoke("TIME drain ${clock.elapsedNow()} notched ${notched != null}")
+            drained = if (notched == null) cut else oceanHoldingTheWater(notched, config)
+            SedimentFill.trace?.invoke("DRAIN the re-cut moved the stand ${(drained.shorelineHeight - cut.shorelineHeight) * config.scale.reliefSpanMetres} m")
         }
         // Then the two passes that decide what the coastline the map draws actually is. First the
         // drowned valleys the grid cannot hold: the lowstand cut a channel to every shore and the
@@ -307,7 +310,8 @@ object SeaLevelStage {
         // in two, so no body of water can be enclosed by them. See [WaterTopology], and
         // `LittoralCoastTest`, which counts the bodies the ocean cannot reach on both sides.
         val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell)
-        return LittoralGrading.apply(resolved, config)
+        SedimentFill.trace?.invoke("TIME valleys ${clock.elapsedNow()}")
+        return LittoralGrading.apply(resolved, config).also { SedimentFill.trace?.invoke("TIME grading ${clock.elapsedNow()}") }
     }
 
     /**

@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.tan
 
 /**
@@ -122,6 +123,8 @@ internal object SedimentFill {
         val metresPerField = scale.reliefSpanMetres.toDouble()
         val shorelineMetres = scale.altitudeAtField(shorelineHeight).toDouble()
         val groundMetres = DoubleArray(cellCount) { scale.altitudeAtField(ground[it]).toDouble() }
+        val clock = kotlin.time.TimeSource.Monotonic.markNow()
+        fun tick(what: String) = trace?.invoke("TIME $what ${clock.elapsedNow()}")
 
         // The water's paths: a priority flood over the land seeded from the sea at its surface. Each
         // land cell's level is the lowest the water from it can leave at, and its parent the cell
@@ -134,13 +137,16 @@ internal object SedimentFill {
         // Then the sea's own cratonic basins: sea standing on continental crust that was never
         // stretched, an intracratonic sag the sea has reached, which its catchment fills to the
         // sea's level as Hudson Bay's and Michigan's basins are filled.
+        tick("flood")
         val pondDepthField = scale.fieldShareOfMetres(HydraulicErosion.POND_DEPTH_METRES)
         val basinOf = IntArray(cellCount) { -1 }
         val basinCells = ArrayList(labelBasins(cellsAcross, cellsDown, ground, level, isOcean, pondDepthField, basinOf))
         val closedBasinCount = basinCells.size
         basinCells.addAll(labelCratonicSeas(cellsAcross, cellsDown, isOcean, plates, basinOf, closedBasinCount))
         val basinCount = basinCells.size
+        val plainRiseField = plainRise(config, isOcean, basinOf, basinCells, closedBasinCount, parent, metresPerField)
 
+        tick("labels")
         // The rounds' delivery, and the rock the land's tectonics raise, as rates: what the
         // landscape sheds over a margin's age is the second, in the first's pattern.
         var deliveredPerMyr = 0.0
@@ -166,6 +172,7 @@ internal object SedimentFill {
             if (basinOf[cell] >= 0) laidInBasin[basinOf[cell]] += lakeDelivery[cell].toDouble()
         }
 
+        tick("routing")
         val depositGrain = DoubleArray(cellCount)
         val crustAge = plates.crustAgeMyr.data
         val share = plates.continentalShare.data
@@ -180,17 +187,22 @@ internal object SedimentFill {
         var basinsFilled = 0
         for (basin in order) {
             val cells = basinCells[basin]
-            // A basin is no older than the youngest crust that shapes it: the belt that dammed
-            // it or the rift that opened it, its floor's age where it lies on old ground.
-            var ageMyr = Double.MAX_VALUE
-            for (cell in cells) if (crustAge[cell] < ageMyr) ageMyr = crustAge[cell].toDouble()
-            ageMyr = ageMyr.coerceAtLeast(roundsMyr)
+            // A basin is as old as most of the crust it lies on, which made it: a sag in a craton
+            // as old as the craton, a rift's basin as young as the rift. A belt or a terrane
+            // crossing a corner of it did not make it.
+            val ages = FloatArray(cells.size) { crustAge[cells[it]] }
+            ages.sort()
+            val ageMyr = ages[ages.size / 2].toDouble().coerceAtLeast(roundsMyr)
             val owed = (rateIntoBasin[basin] * ageMyr - laidInBasin[basin]).coerceAtLeast(0.0)
             basinsReceived += owed
             val spill = level[cells[0]]
-            val roomToSpill = grainToRaise(cells, ground, spill, metresPerField, table)
+            val roomToSpill = grainToRaise(cells, ground, spill, plainRiseField, metresPerField, table)
+            if (basin >= closedBasinCount && cells.size > 100) trace?.invoke("SAG ${cells.size} cells at ${cells[0]}: age $ageMyr Myr, rate in ${rateIntoBasin[basin]}, owed $owed, room $roomToSpill, room flat ${grainToRaise(cells, ground, spill, FloatArray(cellCount), metresPerField, table)}")
             if (owed >= roomToSpill) {
-                for (cell in cells) depositGrain[cell] += table.grainForRise((spill - ground[cell]) * metresPerField)
+                for (cell in cells) {
+                    val surface = spill + plainRiseField[cell]
+                    if (ground[cell] < surface) depositGrain[cell] += table.grainForRise((surface - ground[cell]) * metresPerField)
+                }
                 basinsKept += roomToSpill
                 basinsFilled++
                 // What a full basin passes on, as the rate that carries it over the basin's age.
@@ -203,21 +215,25 @@ internal object SedimentFill {
                 if (downstream >= 0) rateIntoSea[downstream] += ratePassed
                 else if (downstream != -basin - 1) rateIntoBasin[-downstream - 1] += ratePassed
             } else if (owed > 0.0) {
-                // Filled from the floor: the level at which the basin holds what it was owed.
-                var low = cells.minOf { ground[it] }
+                // Filled from the floor: the level at which the basin holds what it was owed, a
+                // cratonic sea's plain standing that much lower everywhere, so the sea it leaves is
+                // the part of the sag nearest the open sea.
+                var low = cells.minOf { ground[it] - plainRiseField[it] }
                 var high = spill
                 repeat(BASIN_LEVEL_BISECTIONS) {
                     val middle = (low + high) / 2f
-                    if (grainToRaise(cells, ground, middle, metresPerField, table) < owed) low = middle else high = middle
+                    if (grainToRaise(cells, ground, middle, plainRiseField, metresPerField, table) < owed) low = middle else high = middle
                 }
                 for (cell in cells) {
-                    if (ground[cell] < low) depositGrain[cell] += table.grainForRise((low - ground[cell]) * metresPerField)
+                    val surface = low + plainRiseField[cell]
+                    if (ground[cell] < surface) depositGrain[cell] += table.grainForRise((surface - ground[cell]) * metresPerField)
                 }
-                basinsKept += grainToRaise(cells, ground, low, metresPerField, table)
+                basinsKept += grainToRaise(cells, ground, low, plainRiseField, metresPerField, table)
             }
         }
 
         trace?.invoke("after the basins: the most grain " + depositGrain.indices.maxByOrNull { depositGrain[it] }?.let { "${depositGrain[it]} at $it" })
+        tick("basins")
         // What the basins laid is ground for the margins' sediment to lie on.
         for (cell in 0 until cellCount) if (depositGrain[cell] > 0.0) groundMetres[cell] += table.riseForGrain(depositGrain[cell])
 
@@ -230,6 +246,7 @@ internal object SedimentFill {
             budget[cell] = rateIntoSea[cell] * marginAgeMyr[cell].coerceAtLeast(roundsMyr)
             marginsReceived += budget[cell]
         }
+        tick("marginAges")
         val trench = trenchCells(config, plates, isOcean)
         // A river that reaches the sea in a trench gives its sediment to the slab there and then.
         var subductedAtMouths = 0.0
@@ -239,12 +256,16 @@ internal object SedimentFill {
                 budget[cell] = 0.0
             }
         }
+        tick("trench")
         val shelfMetres = shelfLevelMetres(config, isOcean, shorelineMetres)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
         val leftOver = fillTheShelf(cellsAcross, cellsDown, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
+        tick("fillTheShelf")
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, trench, owner, leftOver, marginGrain)
+        tick("spill")
         if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, share, shelfMetres, owner, marginGrain, table)
+        tick("slump")
         val subducted = subductedAtMouths
         var marginsKept = 0.0
         for (cell in 0 until cellCount) {
@@ -350,9 +371,11 @@ internal object SedimentFill {
 
     /**
      * The sea's cratonic basins, numbered from [firstBasin]: each connected run of sea standing on
-     * continental crust that was never stretched, its cells in ascending order; [basinOf] gets each
-     * cell's basin. A sea on stretched crust is a margin's, which the shelf grades; a sea on a
-     * craton is a sag the sea has reached, and fills as a basin does.
+     * crust that is wholly continental and was never stretched, its cells in ascending order;
+     * [basinOf] gets each cell's basin. A sea on stretched crust is a margin's, which the shelf
+     * grades, and so is the sea over the crust's edge, where the continent gives way to the ocean
+     * floor and the ground stands as deep as the mixture makes it; a sea on a craton is a sag the
+     * sea has reached, and fills as a basin does.
      */
     private fun labelCratonicSeas(
         cellsAcross: Int,
@@ -364,7 +387,7 @@ internal object SedimentFill {
     ): List<IntArray> {
         val share = plates.continentalShare.data
         val riftAge = plates.riftAgeMyr.data
-        fun cratonic(cell: Int) = isOcean[cell] && share[cell] >= CONTINENTAL_SHARE && riftAge[cell] < 0f
+        fun cratonic(cell: Int) = isOcean[cell] && share[cell] >= WHOLLY_CONTINENTAL && riftAge[cell] < 0f
         val seas = ArrayList<IntArray>()
         val stack = IntArray(isOcean.size)
         val found = ArrayList<Int>()
@@ -431,11 +454,75 @@ internal object SedimentFill {
         return here
     }
 
-    /** The grain it takes to raise every one of [cells] below [surface] to it, metres on a cell, under water. */
-    private fun grainToRaise(cells: IntArray, ground: FloatArray, surface: Float, metresPerField: Double, table: GrainRise): Double {
+    /**
+     * The grain it takes to raise every one of [cells] to [level] and its own [plainRise] above it,
+     * metres on a cell, under water.
+     */
+    private fun grainToRaise(cells: IntArray, ground: FloatArray, level: Float, plainRise: FloatArray, metresPerField: Double, table: GrainRise): Double {
         var grain = 0.0
-        for (cell in cells) if (ground[cell] < surface) grain += table.grainForRise((surface - ground[cell]) * metresPerField)
+        for (cell in cells) {
+            val surface = level + plainRise[cell]
+            if (ground[cell] < surface) grain += table.grainForRise((surface - ground[cell]) * metresPerField)
+        }
         return grain
+    }
+
+    /**
+     * How far above its basin's spill each basin's cell stands once its sediment has filled it, in
+     * the height field's units: the filled plain rising away from the basin's outlet at
+     * [com.cartogenesis.worldgen.model.SeaConfig.filledPlainMetresPerKm]. A closed basin's outlet is
+     * its spillway, a cratonic sea's the open sea beside it, and the distance from it is measured
+     * by fast marching through the basin's own cells ([FastMarchingDistance.runWithin]), so the
+     * plain has no preferred bearing (docs/CONVENTIONS.md, rule 13) and follows the basin's shape:
+     * along a drowned valley it is the distance down the valley.
+     *
+     * A basin its sediment has filled is not a lake's floor but a plain the rivers that filled it
+     * cross to its outlet, and it rises away from the outlet as Earth's filled plains do. That also
+     * gives every cell of it a way down, where a basin filled dead level would be one flat as wide
+     * as the basin for every routing pass after it to solve.
+     */
+    private fun plainRise(
+        config: WorldGenConfig,
+        isOcean: BooleanArray,
+        basinOf: IntArray,
+        basinCells: List<IntArray>,
+        firstCratonicSea: Int,
+        parent: IntArray,
+        metresPerField: Double
+    ): FloatArray {
+        val cellsAcross = config.width
+        val cellsDown = config.height
+        val cellCount = isOcean.size
+        val widthMetres = config.cellWidthKm * METRES_PER_KILOMETRE
+        val heightMetres = config.cellHeightKm * METRES_PER_KILOMETRE
+        fun stepMetres(from: Int, to: Int): Float = when {
+            from / cellsAcross == to / cellsAcross -> widthMetres
+            from % cellsAcross == to % cellsAcross -> heightMetres
+            else -> hypot(widthMetres, heightMetres)
+        }.toFloat()
+        // Each basin's cells beside its outlet, a step from it.
+        val distanceMetres = FloatArray(cellCount) { FastMarchingDistance.UNREACHED }
+        for ((basin, cells) in basinCells.withIndex()) {
+            if (basin < firstCratonicSea) {
+                // The water's path out of the basin: the last of its cells before the spillway.
+                var exit = cells[0]
+                while (parent[exit] >= 0 && basinOf[parent[exit]] == basin) exit = parent[exit]
+                if (parent[exit] >= 0) distanceMetres[exit] = stepMetres(exit, parent[exit])
+            } else {
+                for (cell in cells) {
+                    FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
+                        if (isOcean[next] && basinOf[next] < firstCratonicSea) {
+                            distanceMetres[cell] = minOf(distanceMetres[cell], stepMetres(cell, next))
+                        }
+                    }
+                }
+            }
+        }
+        FastMarchingDistance.runWithin(cellsAcross, cellsDown, distanceMetres, basinOf, widthMetres, heightMetres)
+        val risePerMetre = config.sea.filledPlainMetresPerKm / METRES_PER_KILOMETRE / metresPerField
+        return FloatArray(cellCount) {
+            if (basinOf[it] >= 0 && distanceMetres[it] != FastMarchingDistance.UNREACHED) (distanceMetres[it] * risePerMetre).toFloat() else 0f
+        }
     }
 
     /**
@@ -509,7 +596,10 @@ internal object SedimentFill {
      * a source's sediment runs along its coast before it builds out over deep water. Two shelves that
      * meet become one and pool what they have left: sediment on a shelf is not its river's once it
      * is there, and over a margin's age the waves and the currents carry it along the whole shelf
-     * it lies on. A trench cell offers no room: what reaches it goes down.
+     * it lies on. A shelf that has spent what it had keeps the edge it reached, its cells waiting, so
+     * that one which meets it later and pools its own sediment into it builds out from all of it.
+     * A trench cell offers no room: what reaches it goes down. The sea is one water body, so a shelf
+     * is left holding sediment only where nothing but trenches lies beyond it.
      */
     private fun fillTheShelf(
         cellsAcross: Int,
@@ -541,6 +631,16 @@ internal object SedimentFill {
             }
             return root
         }
+        val heap = LongMinHeap(cellsAcross * 4)
+        // What this filling has laid on each cell, and by shelf the cells its frontier reached when it
+        // had nothing left to pay for them: they wait for the shelf to be given more by another
+        // that meets it, and are taken up again then.
+        val laid = DoubleArray(cellCount)
+        val waiting = HashMap<Int, ArrayList<Int>>()
+        fun roomAt(cell: Int): Double {
+            val riseMetres = shelfMetres - groundMetres[cell]
+            return (if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres)) - laid[cell]
+        }
         fun join(first: Int, second: Int): Int {
             val a = rootOf(first)
             val b = rootOf(second)
@@ -550,12 +650,15 @@ internal object SedimentFill {
             shelfOf[joined] = kept
             remaining[kept] += remaining[joined]
             remaining[joined] = 0.0
+            val keptWaiting = waiting.remove(kept)
+            val joinedWaiting = waiting.remove(joined)
+            val cells = (keptWaiting ?: ArrayList()).apply { if (joinedWaiting != null) addAll(joinedWaiting) }
+            if (remaining[kept] > 0.0) {
+                for (cell in cells) heap.push(FlowRouting.encode(roomAt(cell).toFloat(), cell))
+            } else if (cells.isNotEmpty()) {
+                waiting[kept] = cells
+            }
             return kept
-        }
-        val heap = LongMinHeap(cellsAcross * 4)
-        fun roomAt(cell: Int): Double {
-            val riseMetres = shelfMetres - groundMetres[cell]
-            return if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres)
         }
         for (cell in 0 until cellCount) {
             if (sources[cell] <= 0.0 || trench[cell] || !isOcean[cell]) continue
@@ -564,24 +667,23 @@ internal object SedimentFill {
         }
         while (!heap.isEmpty()) {
             val cell = FlowRouting.decodeIndex(heap.pop())
-            if (filled[cell] || owner[cell] < 0) continue
+            if (filled[cell]) continue
             val shelf = rootOf(owner[cell])
             val room = roomAt(cell)
-            if (remaining[shelf] <= 0.0 && room > 0.0) {
-                // Its shelf spent: free for another to reach. Ground already at the shelf's level
-                // costs nothing, and joins whatever shelf reaches it.
-                owner[cell] = -1
+            if (room > 0.0 && remaining[shelf] < room) {
+                // What the shelf has left goes on the cell, and the cell waits for more. Ground
+                // already at the shelf's level costs nothing and is taken whatever the shelf holds.
+                laid[cell] += remaining[shelf]
+                depositGrain[cell] += remaining[shelf]
+                remaining[shelf] = 0.0
+                waiting.getOrPut(shelf) { ArrayList() }.add(cell)
                 continue
             }
             filled[cell] = true
-            owner[cell] = shelf
-            if (remaining[shelf] >= room) {
+            if (room > 0.0) {
+                laid[cell] += room
                 depositGrain[cell] += room
                 remaining[shelf] -= room
-            } else {
-                depositGrain[cell] += remaining[shelf]
-                remaining[shelf] = 0.0
-                continue
             }
             FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
                 if (!isOcean[next] || trench[next]) return@forEachNeighbour
@@ -611,8 +713,8 @@ internal object SedimentFill {
      * the cells it filled that stand beside open sea share it evenly, and a cell's share goes down
      * the trench where the open sea beside it is a trench's, as a forearc full to its shelf passes
      * what it is still given down the slope to the slab. The rest is left on the edge for the slope
-     * to carry down ([slumpTheFronts]). A shelf with no open edge, a sea filled to the shelf's level
-     * wall to wall, keeps it spread over the whole of itself.
+     * to carry down ([slumpTheFronts]). A shelf is left holding sediment only against trenches
+     * ([fillTheShelf]); one with no open edge at all keeps it spread over the whole of itself.
      */
     private fun spillOverTheEdge(
         cellsAcross: Int,
@@ -640,6 +742,12 @@ internal object SedimentFill {
             if (open) edgesOf.getOrPut(shelf) { ArrayList() }.add(cell)
         }
         var subducted = 0.0
+        trace?.let { say ->
+            for (shelf in leftOver.indices.sortedByDescending { leftOver[it] }.take(4)) {
+                if (leftOver[shelf] <= 0.0) continue
+                say("shelf $shelf left ${leftOver[shelf]}: ${cellsOf[shelf]?.size ?: 0} cells, ${edgesOf[shelf]?.size ?: 0} on the edge, ${edgesOf[shelf]?.count { besideTrench[it] } ?: 0} beside a trench; source ocean ${isOcean[shelf]}")
+            }
+        }
         for (shelf in leftOver.indices) {
             val grain = leftOver[shelf]
             if (grain <= 0.0) continue
@@ -725,10 +833,10 @@ internal object SedimentFill {
             if (edge < 0 || halfLevel[edge].isNaN()) continue
             cellsOf.getOrPut(owner[edge]) { ArrayList() }.add(cell)
         }
+        // The front's surface on a cell at [shift], which is nowhere above the shelf it slid from.
         fun frontAt(cell: Int, shift: Double): Double {
             val edge = if (onShelf[cell]) inwardFrom[cell] else outwardFrom[cell]
-            return if (onShelf[cell]) minOf(shelfMetres, halfLevel[edge] + shift + inward[cell])
-            else halfLevel[edge] + shift - outward[cell]
+            return minOf(shelfMetres, if (onShelf[cell]) halfLevel[edge] + shift + inward[cell] else halfLevel[edge] + shift - outward[cell])
         }
         // What the front at [shift] takes from the shelf (positive) and gives the sea (negative), in grain.
         fun balance(cells: IntArray, shift: Double): Double {
@@ -750,7 +858,10 @@ internal object SedimentFill {
             // more and the front takes less.
             var low = -SLUMP_SEARCH_METRES
             var high = SLUMP_SEARCH_METRES
-            if (balance(cells, low) < 0.0 || balance(cells, high) > 0.0) continue
+            if (balance(cells, low) < 0.0 || balance(cells, high) > 0.0) {
+                trace?.invoke("front of shelf $shelf not bracketed: ${cells.size} cells")
+                continue
+            }
             repeat(SLUMP_BISECTIONS) {
                 val middle = (low + high) / 2.0
                 if (balance(cells, middle) > 0.0) low = middle else high = middle
@@ -836,6 +947,12 @@ internal object SedimentFill {
 
     /** The continental share at which a cell's crust is the continent's, as the plate stage reads it. */
     private const val CONTINENTAL_SHARE = 0.5f
+
+    /**
+     * The continental share of a cell no ocean floor reaches: the crust map's mixture of the
+     * history's points near the cell is all continent ([CrustMap]).
+     */
+    private const val WHOLLY_CONTINENTAL = 1f
 
     private const val YEARS_PER_MYR = 1e6
 

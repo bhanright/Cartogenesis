@@ -1573,6 +1573,19 @@ data class SeaConfig(
      */
     val continentalRiseGradient: Float = 1f / 125f,
     /**
+     * How fast the ground of a cratonic sea its sediment has filled rises away from the sea, in
+     * metres a kilometre: the plain a sag's catchment builds once it has filled the sag to the
+     * sea's level ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
+     *
+     * 0.095, the mean of Earth's two great filled cratonic plains read on ETOPO5 at its own 5'
+     * cells: each land cell's elevation against its distance from the sea, fitted through the sea's
+     * level, is 0.112 m/km over the West Siberian Plain (56 to 72 N, 65 to 84 E) and 0.078 over the
+     * Amazon lowland (4 S to 1 N, 70 to 52 W) (docs/DESIGN_LEDGER.md, TH1-3). ETOPO5 gives
+     * lowland heights in steps of a hundred feet, so this is a plain's mean rise and not its
+     * rivers' profile, which is all the fill asks of it.
+     */
+    val filledPlainMetresPerKm: Float = 0.095f,
+    /**
      * How far below today's shoreline the sea stood while the rivers were cutting, as a fraction
      * of the land's own relief.
      *

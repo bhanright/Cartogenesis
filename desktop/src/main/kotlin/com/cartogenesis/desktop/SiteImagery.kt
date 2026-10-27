@@ -70,17 +70,15 @@ object SiteImagery {
     const val SEED = 42L
 
     /**
-     * The page's water, in Earth's oceans.
+     * The page's water, in Earth's oceans: Earth's own.
      *
      * The page asked for 62% ocean until TH1-3, and the history drew the crust from that share. The
-     * water is a volume since then and the crust Earth's share of the planet whatever the water, so
-     * the page holds the water that stands at about 62% on the site's world (seed 718106 at 512
-     * rows: 0.618; Earth's water stands at 0.641; this seed's world, 0.66 to 0.67); whether it keeps
-     * that or Earth's water is the
-     * maintainer's choice, and the figures are not drawn again until it is made
-     * (docs/DESIGN_LEDGER.md, TH1-3).
+     * water is a volume since then and the crust Earth's share of the planet whatever the water; the
+     * maintainer chose Earth's water for the page (docs/DESIGN_LEDGER.md, TH1-3b), under which the
+     * site's world (seed 718106 at 512 rows) stands at 0.641 of its surface under the sea. The
+     * figures are not drawn again by this choice; they are drawn when the page is next rebuilt.
      */
-    const val OCEAN_WATER_IN_EARTH_OCEANS = 0.96f
+    const val OCEAN_WATER_IN_EARTH_OCEANS = 1f
 
     /** [config] with the page's water and nothing else changed. */
     fun withTheSea(config: WorldGenConfig): WorldGenConfig = config.copy(oceanWaterInEarthOceans = OCEAN_WATER_IN_EARTH_OCEANS)

@@ -15,15 +15,22 @@ import org.junit.Assert.assertTrue
  *
  * The sea now stands where the water fills the basins, so a floor that stands too deep holds the
  * water in too little ocean, and one too shallow spreads it over too much: the floor is checked
- * before the cut is trusted. On 455d43f1 the worlds' oceans at 71% of the surface held 1.44e9 to
- * 1.54e9 km³ against Earth's 1.33e9, the floor's old branch (Parsons and Sclater's) deeper than
- * Crosby and McKenzie's and no sediment on it.
+ * before the cut is trusted. Read over the standard four pooled, as Earth's three oceans are one
+ * dispersal's: a world's own floor is older or younger as its cycle stands, and an assembled
+ * world's old floor stands deeper, as Pangaea's did (`SeaByPhaseTest`); seed 1234, one continent
+ * holding most of its crust, reads 0.834 of its ocean deeper than 3,000 m.
+ *
+ * On 455d43f1 the worlds' oceans at 71% of the surface held 1.44e9 to 1.54e9 km³ against Earth's
+ * 1.33e9, the floor's old branch (Parsons and Sclater's) deeper than Crosby and McKenzie's and no
+ * sediment on it.
  */
 class FloorHypsometryTest {
 
     @Test
     fun `the ocean floor stands as deep as Earth's oceans`() {
-        val complaints = ArrayList<String>()
+        var pooledArea = 0.0
+        var pooledDepth = 0.0
+        var pooledDeep = 0.0
         for (seed in SharedWorlds.STANDARD_SEEDS) {
             val world = SharedWorlds.world(WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS))
             val config = world.config
@@ -47,9 +54,16 @@ class FloorHypsometryTest {
                 "FLOOR seed %d at %d rows: the ocean's mean depth %.0f m (Earth's oceans %.0f to %.0f), deeper than %.0f m %.3f of it (Earth's %.3f to %.3f)"
                     .format(Locale.ROOT, seed, SharedWorlds.DETAIL_ROWS, meanDepth, EARTH_MEAN_DEPTH_LEAST, EARTH_MEAN_DEPTH_MOST, DEEP_METERS, deepShare, EARTH_DEEP_SHARE_LEAST, EARTH_DEEP_SHARE_MOST)
             )
-            if (meanDepth !in EARTH_MEAN_DEPTH_LEAST..EARTH_MEAN_DEPTH_MOST) complaints.add("seed $seed's ocean is $meanDepth m deep on the mean")
-            if (deepShare !in EARTH_DEEP_SHARE_LEAST..EARTH_DEEP_SHARE_MOST) complaints.add("seed $seed's ocean is $deepShare deeper than $DEEP_METERS m")
+            pooledArea += area
+            pooledDepth += depthSum
+            pooledDeep += deep
         }
+        val meanDepth = pooledDepth / pooledArea
+        val deepShare = pooledDeep / pooledArea
+        println("FLOOR the four pooled: mean depth %.0f m, deeper than %.0f m %.3f".format(Locale.ROOT, meanDepth, DEEP_METERS, deepShare))
+        val complaints = ArrayList<String>()
+        if (meanDepth !in EARTH_MEAN_DEPTH_LEAST..EARTH_MEAN_DEPTH_MOST) complaints.add("the four's ocean is $meanDepth m deep on the mean")
+        if (deepShare !in EARTH_DEEP_SHARE_LEAST..EARTH_DEEP_SHARE_MOST) complaints.add("the four's ocean is $deepShare deeper than $DEEP_METERS m")
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }
 

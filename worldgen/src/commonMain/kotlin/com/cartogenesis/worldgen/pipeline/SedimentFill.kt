@@ -45,8 +45,8 @@ import kotlin.math.tan
  * along a coast before it builds out into deep water, and the shelf's width is wherever the supply
  * runs out against the depth of the basement the history left. Where it would cross a trench it
  * cannot: the trench takes it down with the slab. Each shelf's front is the slope and rise its
- * sediment stands at seaward of the break, the continental slope's gradient over continental crust
- * and the rise's over the ocean floor, slid from the shelf's edge as the shelf's own sediment slides
+ * sediment stands at seaward of the break, the continental slope's gradient over the slope's width
+ * and the rise's beyond it, slid from the shelf's edge as the shelf's own sediment slides
  * down it ([slumpTheFronts]), so the shelf's width is what is left once its front stands, and
  * nothing is made or lost but what the trench takes.
  *
@@ -180,7 +180,6 @@ internal object SedimentFill {
         val routedPerMyr = rateIntoSea.sum() + rateIntoBasin.sum()
         val depositGrain = DoubleArray(cellCount)
         val crustAge = plates.crustAgeMyr.data
-        val share = plates.continentalShare.data
         val table = GrainRise(isostasy)
 
         // The basins, highest spill first, so a full basin's overflow reaches the one below it
@@ -262,7 +261,7 @@ internal object SedimentFill {
         val owner = IntArray(cellCount) { -1 }
         val leftOver = fillTheShelf(cellsAcross, cellsDown, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, trench, owner, leftOver, marginGrain)
-        if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, share, shelfMetres, owner, marginGrain, table)
+        if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, shelfMetres, owner, marginGrain, table)
         val subducted = subductedAtMouths
         var marginsKept = 0.0
         for (cell in 0 until cellCount) {
@@ -753,9 +752,9 @@ internal object SedimentFill {
 
     /**
      * Turns each shelf's seaward edge, which the shelf's filling leaves as a wall of sediment down to
-     * the floor beside it, into the front that wall slides to: the continental slope's gradient over
-     * continental crust and the rise's over the ocean floor. Returns nothing the trenches took; the
-     * fronts stop short of them.
+     * the floor beside it, into the front that wall slides to: the continental slope's gradient out to
+     * the slope's width from the shelf's edge, and the rise's beyond (`SeaConfig.continentalSlopeWidthKm`).
+     * The fronts stop short of the trenches.
      *
      * A wall of sediment `H` high that slides to a gradient conserving its mass pivots about its
      * middle: the shelf's edge retreats as far as the front advances, the line standing `H / 2` below
@@ -773,7 +772,6 @@ internal object SedimentFill {
         groundMetres: DoubleArray,
         isOcean: BooleanArray,
         trench: BooleanArray,
-        share: FloatArray,
         shelfMetres: Double,
         owner: IntArray,
         marginGrain: DoubleArray,
@@ -786,12 +784,19 @@ internal object SedimentFill {
         val cellHeightMetres = config.cellHeightKm * METRES_PER_KILOMETRE
         val slopeGradient = tan(config.sea.continentalSlopeDegrees * PI / DEGREES_PER_HALF_TURN).toFloat()
         val riseGradient = config.sea.continentalRiseGradient
-        val gradient = FloatArray(cellCount) { if (share[it] >= CONTINENTAL_SHARE) slopeGradient else riseGradient }
         val surface = DoubleArray(cellCount) { groundMetres[it] + table.riseForGrain(marginGrain[it]) }
         val onShelf = BooleanArray(cellCount) {
             owner[it] >= 0 && isOcean[it] && !trench[it] && surface[it] >= shelfMetres - SHELF_LEVEL_TOLERANCE_METRES
         }
         val open = BooleanArray(cellCount) { isOcean[it] && !trench[it] && !onShelf[it] }
+        // The slope's gradient over the shelf and out to the slope's width from its edge, the rise's
+        // beyond: the distance from the shelf on the ground, by fast marching.
+        val fromShelfMetres = FloatArray(cellCount) { if (onShelf[it]) 0f else FastMarchingDistance.UNREACHED }
+        FastMarchingDistance.run(
+            cellsAcross, cellsDown, fromShelfMetres, BooleanArray(cellCount) { onShelf[it] || open[it] }, cellWidthMetres, cellHeightMetres
+        )
+        val slopeWidthMetres = config.sea.continentalSlopeWidthKm * METRES_PER_KILOMETRE
+        val gradient = FloatArray(cellCount) { if (fromShelfMetres[it] <= slopeWidthMetres) slopeGradient else riseGradient }
 
         // Each open edge cell's half-wall level, the shelf less half the drop to the open sea beside it.
         val halfLevel = DoubleArray(cellCount) { Double.NaN }

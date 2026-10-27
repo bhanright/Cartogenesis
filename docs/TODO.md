@@ -16,6 +16,29 @@
   0.046 of its crust), where a craton with no belt on it still wears down. A craton's own
   denudation, with the isostatic rebound that sustains it, is the missing supply, and wants a
   measured rate before it is built. 2026-10-26, TH1-3.
+- **The interior water at 256 rows is not the interior water at 512 (TH1-3, measured; untraced).**
+  Over the thirty calibration seeds the assembled worlds' shallow interior water read 0.055 of
+  their crust on the median at 256 rows and 0.0095 at 512; seed 8 alone 0.090 against 0.009, while
+  seeds 21 and 22 read alike at both (0.118 and 0.120, 0.055 and 0.046). The filled plains rise
+  7 m a cell at 256 rows and 3.7 at 512, and the stand is relaid until it settles within that, so
+  the plains' outlets are one suspect; the rounds' delivery at the coarser grid is another.
+  `SeaByPhaseTest` reads 512. 2026-10-27, TH1-3.
+- **The margins stand narrower and steeper than Earth's continents' (TH1-3, measured; recorded in
+  `ContinentalMarginTest`).** At 512 rows, on the standard four, the shelf's median width is
+  Earth's (94 km on the four's median, Earth's six continents read on ETOPO5 at the same grid 78 to
+  161), but its share narrower than 40 km is just past the narrow end (0.30 against 0.027 to
+  0.288), and the slope from 200 to 3,000 m reads 1.99 degrees against Earth's 0.27 to 1.58 (0.88
+  whole). The profiles show where: Earth's passive
+  margins deepen 185, 784, 1,473 and 2,034 m on the mean over their first four 50 km bands from the
+  coast and the worlds' about twice as fast (seed 42: 425, 1,689, 2,738, 3,260); Earth's active
+  margins 486, 1,760, 2,860, 3,340 and the worlds' 527, 2,093, 4,129, 5,405. Where little sediment
+  comes the basement itself is the margin, and the crust's edge falls from the continent's column
+  to the ocean floor's over the crust map's mixing width, a cell or two, where a rifted margin
+  thins over Watts's 300 km; the low supply (the entry above) leaves more of it bare. The slope's
+  own gradient (Pratson and Haxby's 1.9 degrees over Harris and others' 45.7 km) is not the cause:
+  laid out to the slope's width rather than to the crust's edge, the reading moved by a fifth of a
+  degree, steeper, while the shelf's median widened from 71 to 94 km and the rise came to Earth's.
+  2026-10-27, TH1-3.
 - **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill
   gives a basin its catchment's rate over the basin's age, and nothing in the history dates a sag:
   the median crust age makes a craton's sags billions of years old, where Earth's intracratonic

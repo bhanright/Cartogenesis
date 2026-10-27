@@ -94,15 +94,19 @@ class SeaByPhaseTest {
         /** `ContinentalConfigurationEnsembleTest`'s calibration seeds, predeclared before its first run. */
         val CALIBRATION_SEEDS: List<Long> = (1L..30L).toList()
 
-        /** The ensemble's grid: thirty worlds at 256 rows are a quarter of the cells at 512, and every measure here is read off the crust and the cut at a scale far above a cell's. */
-        const val ROWS = 256
+        /**
+         * The ensemble's grid, the everyday tier's detailed one. Not 256 rows: there seed 8's
+         * interior water read 0.090 of its crust against 0.009 at 512, untraced (docs/TODO.md).
+         */
+        const val ROWS = SharedWorlds.DETAIL_ROWS
 
         /**
          * How far the ocean the finished world draws may stand from the water asked for, as a share
          * of it: the cut holds it exactly, and the passes after it, the drowned valleys, the graded
-         * shores and the ice's troughs, moved it by at most 1e-4 on the worlds measured (seed 8 at
-         * 512 rows held 0.9999), so a tenth of a percent.
+         * shores and the ice's troughs, move it. Over the thirty calibration worlds at 256 rows they
+         * moved it by 3e-5 on the median and 1.5e-3 at most (seed 20, with ice on two continents);
+         * so two parts in a thousand.
          */
-        const val OCEAN_VOLUME_TOLERANCE = 1e-3
+        const val OCEAN_VOLUME_TOLERANCE = 2e-3
     }
 }

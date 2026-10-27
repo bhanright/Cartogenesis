@@ -480,9 +480,9 @@ that rate over its own age, the rift's or the ocean floor's beside it. Each rive
 fills the sea floor round it to the shelf's level, `shelfDepthMetres` below the shoreline, the
 cheapest room first, so it runs along the coast before it builds out over deep water; shelves that
 meet pool what they carry, and what reaches a trench goes down with the slab. The shelf's edge then
-slides to the continental slope's gradient over continental crust (1.9 degrees, Pratson and Haxby's
-four clastic US margins) and the rise's over the ocean floor (1 in 125, ETOPO5's), its sediment
-conserved, so the shelf's width is an outcome: wide where a large river meets shallow basement,
+slides to the continental slope's gradient (1.9 degrees, Pratson and Haxby's four clastic US
+margins) over the slope's width (45.7 km, Harris and others' passive margins) and the rise's beyond
+it (1 in 125, ETOPO5's), its sediment conserved, so the shelf's width is an outcome: wide where a large river meets shallow basement,
 narrow where little comes or the floor falls away. Measured against Earth's continents read the
 same way on ETOPO5 at 512 rows (`ContinentalMarginTest`). Until TH1-3 the shelf was a wedge 75 km
 wide laid round every coast after the cut, and a Gaussian ramp off it.

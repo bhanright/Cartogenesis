@@ -1550,7 +1550,7 @@ data class SeaConfig(
     val shelfDepthMetres: Float = 130f,
     /**
      * The gradient the continental slope's sediment stands at, in degrees: the drop a column of
-     * margin sediment may hold toward a neighbour on continental crust before it slides
+     * margin sediment holds across the slope before it slides
      * ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
      *
      * 1.9 degrees, the median of the regional slopes Pratson and Haxby measured on the four clastic
@@ -1562,9 +1562,20 @@ data class SeaConfig(
      */
     val continentalSlopeDegrees: Float = 1.9f,
     /**
-     * The gradient the continental rise's sediment stands at, a drop over a run: the drop a column of
-     * margin sediment may hold toward a neighbour on the ocean floor, the turbidites' apron at the
-     * slope's foot ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
+     * How far from the shelf's edge the continental slope runs before the rise takes over, in
+     * kilometres: the sediment's front stands at [continentalSlopeDegrees] that far out and at
+     * [continentalRiseGradient] beyond ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
+     *
+     * 45.7 km, the mean width of the continental slope on Earth's passive margins in Harris,
+     * Macmillan-Lawler, Rupp and Baker's global map of the sea floor's landforms (*Geomorphology of
+     * the oceans*, Marine Geology 352, 2014), where the wedge is built; their active margins' slopes
+     * are 35.6 km, and there the trench takes the front. At 1.9 degrees it puts the slope's foot about
+     * 1,500 m below the shelf break, where Earth's rise begins.
+     */
+    val continentalSlopeWidthKm: Float = 45.7f,
+    /**
+     * The gradient the continental rise's sediment stands at, a drop over a run, beyond the slope's
+     * width: the turbidites' apron at the slope's foot ([com.cartogenesis.worldgen.pipeline.SedimentFill]).
      *
      * One in 125, the median gradient between the 3,000 and 4,000 m isobaths of ETOPO5 at 39 km cells,
      * which the margins' design read as the rise (docs/DESIGN_LEDGER.md, TH1-3). No primary source

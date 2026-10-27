@@ -49,7 +49,9 @@ internal object MarginInstrument {
         cellHeightKm: Double,
         elevationMetres: DoubleArray,
         land: BooleanArray,
-        boundaryKm: DoubleArray? = null
+        boundaryKm: DoubleArray? = null,
+        /** Which coast cells are read; all of them where null. */
+        coastRead: ((Int) -> Boolean)? = null
     ): Shelves {
         val cellCount = cellsAcross * cellsDown
         fun distanceToDepthKm(depthMetres: Double): DoubleArray {
@@ -86,7 +88,7 @@ internal object MarginInstrument {
             val west = row * cellsAcross + (column - 1 + cellsAcross) % cellsAcross
             val coast = !land[east] || !land[west] ||
                 (row > 0 && !land[cell - cellsAcross]) || (row < cellsDown - 1 && !land[cell + cellsAcross])
-            if (!coast) continue
+            if (!coast || (coastRead != null && !coastRead(cell))) continue
             val width = toShelfBreak[cell]
             if (!width.isFinite()) continue
             widths.add(width)

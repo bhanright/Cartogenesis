@@ -279,10 +279,9 @@ counted them twice. The finished world's mean land elevation is what is held to 
 hypsometric curve has two modes with a trough between them where the continental slope is, which
 is what Earth's has and what this generator did not have before S2 — its curve was one peak
 straddling the shoreline, because the height field was renormalised to its own extremes after every
-generation and the sea's mode sat 390 m down. The ocean-coverage slider now chooses how much of the
-world is drawn as continental crust rather than where to cut a histogram, and the percentile cut is
-the check: measured on five worlds it lands within 200 m of the level isostasy puts the
-shoreline at.
+generation and the sea's mode sat 390 m down. Since TH1-3 the continental crust covers Earth's
+share of the planet and the sea stands where the planet's water fills the basins (below), so
+the shoreline is isostasy's and the water's, and no histogram is cut at all.
 
 **A continent is thickest in the middle, so what it drowns is its rim.** Continental crust is not
 one thickness: Christensen and Mooney measure shields and platforms at 41 to 45 km and extended,
@@ -473,12 +472,20 @@ the largest such basin covers 1.13% of seed 718106's land with the pass off and 
 Eight passes at most, the loop stopping when a pass finds nothing left to cut: 718106's takes seven
 to stop retreating, seed 99's one.
 
-**Continents stand on shelves.** After the sea-level cut, the sea floor within `shelfWidthKm` of a
-coast (468.75 km, which is twenty cells at 512) is remapped onto a shallow platform at
-`shelfDepthMetres` below the shoreline, falling away to the abyss beyond. The remap touches only water,
-so no coastline moves: `ContinentalShelfTest` finds 100% of near-coast sea shallow against 60% with
-the remap off, 0–2.5% of far sea shallow, and zero land cells changed on any seed. Island arcs
-inherit the same platform, which is what makes an archipelago read as one drowned ridge.
+**Continents stand on shelves their rivers built.** The shelf is the margin's sediment, laid
+before the sea's last cut (`SedimentFill`; docs/DESIGN_LEDGER.md, TH1-3). The hydraulic rounds
+record where their sediment left the land; over a margin's age the land sheds what its tectonics
+raise and no more, so their delivery is scaled to the uplift the belts give the land and each margin is given
+that rate over its own age, the rift's or the ocean floor's beside it. Each river mouth's sediment
+fills the sea floor round it to the shelf's level, `shelfDepthMetres` below the shoreline, the
+cheapest room first, so it runs along the coast before it builds out over deep water; shelves that
+meet pool what they carry, and what reaches a trench goes down with the slab. The shelf's edge then
+slides to the continental slope's gradient over continental crust (1.9 degrees, Pratson and Haxby's
+four clastic US margins) and the rise's over the ocean floor (1 in 125, ETOPO5's), its sediment
+conserved, so the shelf's width is an outcome: wide where a large river meets shallow basement,
+narrow where little comes or the floor falls away. Measured against Earth's continents read the
+same way on ETOPO5 at 512 rows (`ContinentalMarginTest`). Until TH1-3 the shelf was a wedge 75 km
+wide laid round every coast after the cut, and a Gaussian ramp off it.
 
 **A valley narrower than the cell is not a bay.** The lowstand above cuts a channel down to the low
 stand at every shore, and the transgression floods every one of them, so the cut used to come back
@@ -1041,15 +1048,35 @@ potential, as far as each half's rain and the root zone's store (FAO-56's total 
 ground its rain had left dry. `GroundReturnEarthTest` holds these figures; docs/DESIGN_LEDGER.md,
 W2d, has the measurements.
 
+**The sea stands where the planet's water fills the basins.** The water setting is how much water
+the planet has, Earth's 1.3324e9 km³ (Charette and Smith 2010) times the setting, scaled with the
+planet's area, and the sea's level is the one at which the ocean's basins, and the drowned
+continental crust joined to them, hold it (`SeaLevelStage.levelHolding`, solved exactly on a
+priority flood from the deepest cell). The share of the planet the ocean covers is an outcome,
+shown to the user under the setting. The floor is Crosby and McKenzie's (2009) depth by age under
+Straume and others' (2019) pelagic sediment, so the worlds' oceans stand at Earth's mean depth at
+Earth's water (`FloorHypsometryTest`); the young floor of a supercontinent's breakup lifts the sea
+and an assembled world's old floor lowers it, as Earth's stood low under Pangaea and high in the
+Cretaceous (`SeaByPhaseTest`). The continental crust is Earth's share of the planet, 0.41, whatever
+the water: how much crust a planet has is its history's, not its ocean's.
+
+**A craton's sags are filled, and a filled basin is a plain.** Sediment fills the closed basins
+and the sea's sags on cratons, each as old as most of the crust under it, from its floor toward
+its outlet; a basin its catchment can fill is filled to its outlet and passes the rest on (Bohacs's
+overfilled lake basin), and its surface is a plain rising away from the outlet at Earth's filled
+plains' 0.095 m/km (the West Siberian Plain and the Amazon lowland on ETOPO5). So a sag the sea
+reaches is a shallow sea only where its catchment has not yet filled it, and the broad shallow
+seas that stood inside the continents are plains (`InlandSeaTest`, `SeaByPhaseTest`).
+
 **Water the ocean cannot reach stands at its own level, whatever its size.** From H5 to TH1-1c the
 enclosure rule above stopped at the largest lake Earth has, 0.073% of the surface, and a larger
 body of unreachable water was drawn as sea at the ocean's level. On the tectonic history's worlds
 those bodies were the cratons' relief dips drowned under the cut, millions of square kilometers on
 the site's world and the assembled ones, studded with the cratons' highs as islets, where Earth's
 one such body, the Caspian, stands at its own level as a lake. Every unreachable body now becomes
-land at its own height, and the cut rises until the ocean alone covers the slider's share, so the
-water the slider asks for stands where the ocean reaches, as Earth's epicontinental seas do
-(`SeaLevelStage.oceanAtTheSlidersShare`; docs/DESIGN_LEDGER.md, TH1-1c). The converted bodies have
+land at its own height, and the planet's water is held by the ocean alone, so it stands where the
+ocean reaches, as Earth's epicontinental seas do (`SeaLevelStage.oceanHoldingTheWater`;
+docs/DESIGN_LEDGER.md, TH1-1c and TH1-3). The converted bodies have
 their outlets cut like everyone else's, so a converted saucer no longer
 floods far wider than itself: `OutletIncisionTest` and `OutletResolutionTest` still measure the
 drowned basins apart from the ones the in-round notch owns. H5b held both to the same bar; W1 put

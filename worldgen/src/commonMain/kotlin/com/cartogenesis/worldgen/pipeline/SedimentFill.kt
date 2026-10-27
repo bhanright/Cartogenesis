@@ -22,16 +22,22 @@ import kotlin.math.tan
  * years: the rounds cut a landscape that starts undissected, so they shed its relief at many times
  * the rate any landscape sustains (on seed 7 thirty times the rock its belts raise in the same four
  * million years; docs/DESIGN_LEDGER.md, TH1-3). Over a margin's age a landscape sheds what its
- * tectonics raise and no more, its erosion balancing its rock uplift (Ahnert 1970; Montgomery and
- * Brandon 2002), so the rounds' delivery is scaled to the land's rock uplift ([PlateResult.upliftRateMmPerYear]
- * summed over the land) and each basin and margin gets that rate times its own age. The drainage is
- * today's held steady over that age; the history does not keep the drainage of its past.
+ * tectonics raise and no more, its erosion balancing its uplift (Ahnert 1970; Montgomery and
+ * Brandon 2002), so the rounds' delivery is scaled to the uplift the belts give the land
+ * ([PlateResult.upliftRateMmPerYear] summed over the land) and each basin and margin gets that rate
+ * times its own age. That uplift is the crust's freeboard and not the whole of the rock the belts
+ * thicken, and a craton with no belt on it sheds nothing; both are open (docs/TODO.md). The
+ * drainage is today's held steady over that age; the history does not keep the drainage of its
+ * past.
  *
- * **The routing.** Every cell's rate goes where the provisional sea's priority flood says the water
- * from that cell goes: into the closed basin it lies in, or along the flood's path to the next
- * basin downstream or to the sea. A basin fills from its floor; one that its catchment can fill in
- * its age fills to its spill and passes what is left downstream, Bohacs's overfilled lake basin
- * (AAPG Bulletin 84, 1999), as Michigan's and Hudson Bay's cratonic basins are filled.
+ * **The routing.** Every cell's rate goes where the sea's priority flood says the water from that
+ * cell goes: into the closed basin it lies in, or along the flood's path to the next basin
+ * downstream or to the sea. The sea's own sags on cratons are basins too, sea standing on
+ * wholly continental crust that was never stretched. A basin is as old as most of the crust under
+ * it and fills from its floor; one that its catchment can fill in its age is filled to its outlet,
+ * its sediment a plain rising away from the outlet as Earth's filled plains do ([plainRise]), and
+ * passes what is left downstream, Bohacs's overfilled lake basin (AAPG Bulletin 84, 1999), as
+ * Michigan's cratonic basin is filled.
  *
  * **The margin.** What reaches the sea fills the cheapest room first: each river mouth's sediment
  * raises the sea floor round it to the shelf's level, the shallowest water first, so it spreads
@@ -60,12 +66,14 @@ internal object SedimentFill {
     class Books(
         /**
          * The rounds' own delivery as a rate, metres of grain on a cell a million years, summed over
-         * every cell; the land's rock uplift in the same units; and what the basins and margins are
-         * supplied with, the first scaled to the second.
+         * every cell; the land's uplift in the same units; and what the basins and margins are
+         * supplied with, the first scaled to the second; and what of that the water's paths took to
+         * a basin or the sea, which is all of it.
          */
         val deliveredPerMyr: Double,
         val upliftPerMyr: Double,
         val suppliedPerMyr: Double,
+        val routedPerMyr: Double,
         /** What the basins received over their ages, what they kept, and what the full ones passed on. */
         val basinsReceived: Double,
         val basinsKept: Double,
@@ -118,13 +126,11 @@ internal object SedimentFill {
         val lakeDelivery = erosion.lakeDeliveryMetres?.data
         val roundsMyr = config.erosion.hydraulicRounds * scale.yearsPerHydraulicRound / YEARS_PER_MYR
         if (seaDelivery == null || lakeDelivery == null || roundsMyr <= 0.0) {
-            return Result(erosion.height.copy(), FloatArray(cellCount), Books(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0))
+            return Result(erosion.height.copy(), FloatArray(cellCount), Books(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0))
         }
         val metresPerField = scale.reliefSpanMetres.toDouble()
         val shorelineMetres = scale.altitudeAtField(shorelineHeight).toDouble()
         val groundMetres = DoubleArray(cellCount) { scale.altitudeAtField(ground[it]).toDouble() }
-        val clock = kotlin.time.TimeSource.Monotonic.markNow()
-        fun tick(what: String) = trace?.invoke("TIME $what ${clock.elapsedNow()}")
 
         // The water's paths: a priority flood over the land seeded from the sea at its surface. Each
         // land cell's level is the lowest the water from it can leave at, and its parent the cell
@@ -134,10 +140,9 @@ internal object SedimentFill {
         floodFromTheSea(cellsAcross, cellsDown, ground, isOcean, shorelineHeight, level, parent)
 
         // The closed basins: land cells the flood raised by more than standing water's own depth.
-        // Then the sea's own cratonic basins: sea standing on continental crust that was never
-        // stretched, an intracratonic sag the sea has reached, which its catchment fills to the
-        // sea's level as Hudson Bay's and Michigan's basins are filled.
-        tick("flood")
+        // Then the sea's own cratonic basins: sea standing on wholly continental crust that was
+        // never stretched, an intracratonic sag the sea has reached, which its catchment fills to a
+        // plain at the sea's level as Michigan's basin is filled.
         val pondDepthField = scale.fieldShareOfMetres(HydraulicErosion.POND_DEPTH_METRES)
         val basinOf = IntArray(cellCount) { -1 }
         val basinCells = ArrayList(labelBasins(cellsAcross, cellsDown, ground, level, isOcean, pondDepthField, basinOf))
@@ -146,7 +151,6 @@ internal object SedimentFill {
         val basinCount = basinCells.size
         val plainRiseField = plainRise(config, isOcean, basinOf, basinCells, closedBasinCount, parent, metresPerField)
 
-        tick("labels")
         // The rounds' delivery, and the rock the land's tectonics raise, as rates: what the
         // landscape sheds over a margin's age is the second, in the first's pattern.
         var deliveredPerMyr = 0.0
@@ -172,7 +176,7 @@ internal object SedimentFill {
             if (basinOf[cell] >= 0) laidInBasin[basinOf[cell]] += lakeDelivery[cell].toDouble()
         }
 
-        tick("routing")
+        val routedPerMyr = rateIntoSea.sum() + rateIntoBasin.sum()
         val depositGrain = DoubleArray(cellCount)
         val crustAge = plates.crustAgeMyr.data
         val share = plates.continentalShare.data
@@ -197,7 +201,6 @@ internal object SedimentFill {
             basinsReceived += owed
             val spill = level[cells[0]]
             val roomToSpill = grainToRaise(cells, ground, spill, plainRiseField, metresPerField, table)
-            if (basin >= closedBasinCount && cells.size > 100) trace?.invoke("SAG ${cells.size} cells at ${cells[0]}: age $ageMyr Myr, rate in ${rateIntoBasin[basin]}, owed $owed, room $roomToSpill, room flat ${grainToRaise(cells, ground, spill, FloatArray(cellCount), metresPerField, table)}")
             if (owed >= roomToSpill) {
                 for (cell in cells) {
                     val surface = spill + plainRiseField[cell]
@@ -232,8 +235,6 @@ internal object SedimentFill {
             }
         }
 
-        trace?.invoke("after the basins: the most grain " + depositGrain.indices.maxByOrNull { depositGrain[it] }?.let { "${depositGrain[it]} at $it" })
-        tick("basins")
         // What the basins laid is ground for the margins' sediment to lie on.
         for (cell in 0 until cellCount) if (depositGrain[cell] > 0.0) groundMetres[cell] += table.riseForGrain(depositGrain[cell])
 
@@ -246,7 +247,6 @@ internal object SedimentFill {
             budget[cell] = rateIntoSea[cell] * marginAgeMyr[cell].coerceAtLeast(roundsMyr)
             marginsReceived += budget[cell]
         }
-        tick("marginAges")
         val trench = trenchCells(config, plates, isOcean)
         // A river that reaches the sea in a trench gives its sediment to the slab there and then.
         var subductedAtMouths = 0.0
@@ -256,16 +256,12 @@ internal object SedimentFill {
                 budget[cell] = 0.0
             }
         }
-        tick("trench")
         val shelfMetres = shelfLevelMetres(config, isOcean, shorelineMetres)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
         val leftOver = fillTheShelf(cellsAcross, cellsDown, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
-        tick("fillTheShelf")
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, trench, owner, leftOver, marginGrain)
-        tick("spill")
         if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, share, shelfMetres, owner, marginGrain, table)
-        tick("slump")
         val subducted = subductedAtMouths
         var marginsKept = 0.0
         for (cell in 0 until cellCount) {
@@ -287,7 +283,7 @@ internal object SedimentFill {
         return Result(
             height, depositMetres,
             Books(
-                deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare, basinsReceived, basinsKept, basinsPassedOn,
+                deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare, routedPerMyr, basinsReceived, basinsKept, basinsPassedOn,
                 marginsReceived, marginsKept, subducted, basinsFilled, basinCount
             )
         )
@@ -742,12 +738,6 @@ internal object SedimentFill {
             if (open) edgesOf.getOrPut(shelf) { ArrayList() }.add(cell)
         }
         var subducted = 0.0
-        trace?.let { say ->
-            for (shelf in leftOver.indices.sortedByDescending { leftOver[it] }.take(4)) {
-                if (leftOver[shelf] <= 0.0) continue
-                say("shelf $shelf left ${leftOver[shelf]}: ${cellsOf[shelf]?.size ?: 0} cells, ${edgesOf[shelf]?.size ?: 0} on the edge, ${edgesOf[shelf]?.count { besideTrench[it] } ?: 0} beside a trench; source ocean ${isOcean[shelf]}")
-            }
-        }
         for (shelf in leftOver.indices) {
             val grain = leftOver[shelf]
             if (grain <= 0.0) continue

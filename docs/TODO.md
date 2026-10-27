@@ -1,37 +1,40 @@
 # To do
 
-- **The continental cratons' relief is three times Earth's shields' (TH1-1c, measured; a decision
-  with the sea's cut below).** `TectonicsConfig.cratonReliefStandardDeviationMetres` (550 m, set
-  above Earth's shields at S2 to carry the epeirogenic swells and keep the ice) leaves the history's
-  craton interiors, more than 400 km from the crust's edge and never heated or stretched, with a
-  standard deviation of 467 to 582 m over each world (seeds 7, 8, 22, 42 and 718106 at 512 rows),
-  where ETOPO5 averaged onto the same grid gives 46 to 332 m over nine shields and platforms (median
-  161: the Canadian 161, Fennoscandia 207, the Russian Platform 53, West Siberia 46, the West
-  African craton 117, Yilgarn-Pilbara 134, Guiana-Amazonia 192, Dharwar 209, Kalahari-Congo 332);
-  in the 200 to 1,000 km band 136 to 243 m against 37 to 169 m. The column under them is uniform
-  (41 km, its own spread 5 to 31 m), so the whole spread is the noise. It is what floods a craton's
-  dips into enclosed seas studded with its highs as islets, and much of what stands the dispersed
-  worlds' land high: at 171 m, Earth's shields' median, seed 7's land falls from a mean of 797 m to
-  686 (Earth's ice-free 675) and its 1 to 2 km share from 0.249 to 0.212. But on the assembled
-  worlds at the slider's share it floods their flatter interiors more broadly (the shallow interior
-  water on seed 8 from 0.117 of the crust to 0.170), so it is held for the sea's cut (the next
-  entry). 2026-10-26, TH1-1c.
-- **The sea's cut holds the land at the slider's share whatever the cycle's phase (TH1-1c,
-  measured; a decision for the maintainer).** The slider asks for the ocean's share of the planet,
-  and the history's crust is sized for Earth's 0.29 of it drowned
-  (`TectonicsConfig.continentalCrustSubmergedShare`). Earth drowns that share mostly at its
-  margins (0.70 of its drowned crust within 300 km of the 2,000 m isobath, ETOPO5 at 512 rows); a
-  dispersed world does too (seeds 7 and 42 on the TH1 merge: 0.62 and 0.66), but an assembled one
-  has a third of the margin for its area and drowns its interior (seeds 8 and 22: 0.23 and 0.32;
-  the site's world 0.27). Earth's own supercontinent stood at a low sea and its highstands came in
-  dispersal (Heine, Yeo and Müller 2015, figure 3, read with the Cretaceous's broad seas). Read by
-  volume instead, the water Earth has (1.34e9 km3 on ETOPO5 at 512 rows, 0.711 of the sphere)
-  would leave seeds 8 and 22 at a sea share of 0.62 and 0.66 with their shallow interior water at
-  0.004 to 0.033 of the crust, and seed 7 at 0.67; but every world's ocean at 71% holds 8 to 15%
-  more water than Earth's (1.44e9 to 1.54e9 km3), its floor deeper on the mean, so a volume cut
-  wants the ocean's depth checked first. Whether the slider should stand for Earth's water rather
-  than its ocean's area is the decision; with it, the cratons' relief can come down to Earth's
-  (the entry above). 2026-10-26, TH1-1c.
+- **The sediment's supply is the land's surface uplift, not its rock uplift, and a quiet craton
+  sheds nothing (TH1-3, measured; not changed).** `SedimentFill` scales the rounds' delivery to the
+  land's `upliftRateMmPerYear`, which is Airy's freeboard of the crust the belts add, about a seventh
+  of the thickening rate. A landscape in steady state sheds its rock uplift, which is the thickening
+  itself, so the physics asks for about seven times the supply; but at the freeboard rate the
+  margins of seeds 7 and 42 at 512 rows already keep 1.7e8 to 2.3e8 km3 of grain, of the order of
+  all Earth's marine sediment (GlobSed's 3.37e8 km3, pores included), so the thickening rate would
+  build margins several times Earth's. Neither is
+  right alone: the history's thickening may run fast, and the steady state's balance is a long-run
+  one the twelve rounds' transient (thirty times the uplift on seed 7 at 256 rows) is far from.
+  And a world with no active belt sheds almost nothing: seed 22 at 512 rows supplies 6.5e4 km3 a
+  million years against 1.5e6 to 3.5e6 on the others, so its cratons' sags stay half filled as
+  shallow seas, 21 million km2 of water under 200 m on wholly continental crust (interior water
+  0.046 of its crust), where a craton with no belt on it still wears down. A craton's own
+  denudation, with the isostatic rebound that sustains it, is the missing supply, and wants a
+  measured rate before it is built. 2026-10-26, TH1-3.
+- **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill
+  gives a basin its catchment's rate over the basin's age, and nothing in the history dates a sag:
+  the median crust age makes a craton's sags billions of years old, where Earth's intracratonic
+  basins (Michigan, Hudson Bay, Williston) began subsiding near 500 Ma on far older crust, and a
+  rift's basin the rift's age. Since most sags fill either way the answer rarely changes; the
+  partially filled ones (seed 22's) would. The history could date a sag by when its crust last
+  cooled or was loaded. 2026-10-26, TH1-3.
+- **The continental rise's gradient has no primary source (TH1-3).** `SeaConfig.continentalRiseGradient`
+  is 1 in 125, ETOPO5's median gradient between the 3,000 and 4,000 m isobaths at 39 km cells, which
+  the margins' design read as the rise. The rise guard reads Earth's figure back through the same
+  instrument, so it holds the shape and not the source. A measured rise profile (Harris and others'
+  2014 rise areas give its extent, not its gradient) would replace it. 2026-10-26, TH1-3.
+- **The drowned basins are drained once (TH1-3).** With the sea held by volume the cut has no slack,
+  so every basin the outlet passes opened would ask for the cut again, and each round ran the
+  sixteen passes over the same sills (seed 8 at 512 rows: four rounds, 51 s); TH1-1c's share cut
+  broke after its first round because the enclosure rule always left its share under the slider's.
+  Now the passes run once and the cut is found once more on the notched ground, which moved the
+  stand 2.5 to 7 m on the worlds measured; a basin the lower stand closes again stays at its own
+  level. 2026-10-26, TH1-3.
 - **The cover clause's realised share sits 8% past its tolerance at a meter's rate (TH1-2c, recorded;
   float noise, not a bias).** `ClimateFedErosionTest`, "cover on the ground holds the incision back":
   on seed 7 one cell at a law's rate of 1.07 m (the floor is 1 m) reads the realised share 1.08e-3 off
@@ -3411,6 +3414,44 @@
 
 ## Done
 
+- **The cratons' relief and the sea's cut (TH1-1c's two decisions; done in TH1-3).** The water
+  setting is now how much water the planet has, Earth's 1.3324e9 km3 times it, and the sea stands
+  where the ocean's basins hold it, the floor brought to Earth's (Crosby and McKenzie's depth by age
+  under Straume's pelagic sediment) before the cut was trusted; the crust is Earth's share of the
+  planet whatever the water; and the cratons' relief is Earth's shields' pooled spread, 386 m
+  (docs/DESIGN_LEDGER.md, TH1-3). The two entries as TH1-1c left them:
+  - **The continental cratons' relief is three times Earth's shields' (TH1-1c, measured; a decision
+    with the sea's cut below).** `TectonicsConfig.cratonReliefStandardDeviationMetres` (550 m, set
+    above Earth's shields at S2 to carry the epeirogenic swells and keep the ice) leaves the history's
+    craton interiors, more than 400 km from the crust's edge and never heated or stretched, with a
+    standard deviation of 467 to 582 m over each world (seeds 7, 8, 22, 42 and 718106 at 512 rows),
+    where ETOPO5 averaged onto the same grid gives 46 to 332 m over nine shields and platforms (median
+    161: the Canadian 161, Fennoscandia 207, the Russian Platform 53, West Siberia 46, the West
+    African craton 117, Yilgarn-Pilbara 134, Guiana-Amazonia 192, Dharwar 209, Kalahari-Congo 332);
+    in the 200 to 1,000 km band 136 to 243 m against 37 to 169 m. The column under them is uniform
+    (41 km, its own spread 5 to 31 m), so the whole spread is the noise. It is what floods a craton's
+    dips into enclosed seas studded with its highs as islets, and much of what stands the dispersed
+    worlds' land high: at 171 m, Earth's shields' median, seed 7's land falls from a mean of 797 m to
+    686 (Earth's ice-free 675) and its 1 to 2 km share from 0.249 to 0.212. But on the assembled
+    worlds at the slider's share it floods their flatter interiors more broadly (the shallow interior
+    water on seed 8 from 0.117 of the crust to 0.170), so it is held for the sea's cut (the next
+    entry). 2026-10-26, TH1-1c.
+  - **The sea's cut holds the land at the slider's share whatever the cycle's phase (TH1-1c,
+    measured; a decision for the maintainer).** The slider asks for the ocean's share of the planet,
+    and the history's crust is sized for Earth's 0.29 of it drowned
+    (`TectonicsConfig.continentalCrustSubmergedShare`). Earth drowns that share mostly at its
+    margins (0.70 of its drowned crust within 300 km of the 2,000 m isobath, ETOPO5 at 512 rows); a
+    dispersed world does too (seeds 7 and 42 on the TH1 merge: 0.62 and 0.66), but an assembled one
+    has a third of the margin for its area and drowns its interior (seeds 8 and 22: 0.23 and 0.32;
+    the site's world 0.27). Earth's own supercontinent stood at a low sea and its highstands came in
+    dispersal (Heine, Yeo and Müller 2015, figure 3, read with the Cretaceous's broad seas). Read by
+    volume instead, the water Earth has (1.34e9 km3 on ETOPO5 at 512 rows, 0.711 of the sphere)
+    would leave seeds 8 and 22 at a sea share of 0.62 and 0.66 with their shallow interior water at
+    0.004 to 0.033 of the crust, and seed 7 at 0.67; but every world's ocean at 71% holds 8 to 15%
+    more water than Earth's (1.44e9 to 1.54e9 km3), its floor deeper on the mean, so a volume cut
+    wants the ocean's depth checked first. Whether the slider should stand for Earth's water rather
+    than its ocean's area is the decision; with it, the cratons' relief can come down to Earth's
+    (the entry above). 2026-10-26, TH1-1c.
 - **A lake's outflow could be discarded as a headwater stub** (2026-09-21, R1) — the course from a
   head fed only by a lake's open water was measured against `RiverConfig.minLengthCells`' eight, and
   an outflow within a few cells of its trunk was dropped with the scratchy headwater scratches the

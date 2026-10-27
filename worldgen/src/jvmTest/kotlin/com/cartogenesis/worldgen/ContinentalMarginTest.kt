@@ -1,0 +1,96 @@
+package com.cartogenesis.worldgen
+
+import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.BoundaryClass
+import java.util.Locale
+import kotlin.test.Test
+import org.junit.Assert.assertTrue
+
+/**
+ * The continental margins as Earth's: the shelf, the slope and the rise read by [MarginInstrument]
+ * off the standard four at 512 rows and off ETOPO5 averaged onto the same grid, each world's figure
+ * held, at the median over the four, within the spread of Earth's six continents read the same way
+ * (docs/DESIGN_LEDGER.md, TH1-3).
+ *
+ * The shelf is the margins' sediment now, laid against the sea from the rivers that bring it, so
+ * its width is an outcome: wide where a large river meets shallow basement, narrow where little
+ * comes or the floor falls away, and nowhere a band of one width round every coast. Until TH1-3 it
+ * was a wedge 75 km wide laid round every coast and a Gaussian ramp off it.
+ *
+ * Earth's continents, coast cells within 60 degrees of the equator: the shelf's median width 78 km
+ * (Africa) to 161 (Australia), its share narrower than 40 km 0.027 (Australia) to 0.288 (Africa),
+ * the width's spread along the coast (deviation over mean) 0.85 (Australia) to 1.59 (Africa), the
+ * slope 0.27 degrees (Europe) to 1.58 (South America) and the rise 0.0029 (Europe) to 0.0272
+ * (Australia), all at this grid's 39 km cells, which smooth a slope of a few degrees over a cell or
+ * two (the TH1-3 probe; Earth whole 88 km, 0.214, 1.25, 0.88 degrees and 0.0083).
+ *
+ * The margins by kind are recorded: Harris, Macmillan-Lawler, Rupp and Baker (2014, Marine Geology
+ * 352) give passive margins' shelves a mean of 84 to 88 km and active margins' 31, a ratio of
+ * about three, measured on their own outlines of the shelf. The clause here is the direction only,
+ * the passive margins' shelves wider than the active margins', since the instrument here is not
+ * theirs and Earth's active margins are not read off ETOPO5.
+ */
+class ContinentalMarginTest {
+
+    @Test
+    fun `the margins are as wide and as steep as Earth's continents' and as irregular along the coast`() {
+        val readings = SharedWorlds.STANDARD_SEEDS.map { seed ->
+            val world = SharedWorlds.world(WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS))
+            read(world).also { m ->
+                println(
+                    ("MARGIN seed %d at %d rows: shelf median %.0f km, mean %.0f, narrower than 40 km %.3f, spread %.2f; slope %.2f degrees, rise %.5f;" +
+                        " active margins' shelves %.0f km, passive %.0f (ratio %.2f, Harris's about 2.8) over %d coast cells")
+                        .format(
+                            Locale.ROOT, seed, SharedWorlds.DETAIL_ROWS, m.medianWidthKm, m.meanWidthKm, m.narrowShare, m.widthSpread,
+                            m.slopeDegrees, m.riseGradient, m.activeMeanKm, m.passiveMeanKm, m.passiveMeanKm / m.activeMeanKm, m.coastCells
+                        )
+                )
+            }
+        }
+        fun median(values: List<Double>): Double = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2.0 }
+        val complaints = ArrayList<String>()
+        fun hold(name: String, value: Double, least: Double, most: Double) {
+            println("MARGIN the four's median %s %.4f (Earth's continents %.4f to %.4f)".format(Locale.ROOT, name, value, least, most))
+            if (!(value in least..most)) complaints.add("$name $value outside Earth's continents' $least to $most")
+        }
+        hold("shelf width, km,", median(readings.map { it.medianWidthKm }), EARTH_SHELF_KM_LEAST, EARTH_SHELF_KM_MOST)
+        hold("share of narrow shelf", median(readings.map { it.narrowShare }), EARTH_NARROW_LEAST, EARTH_NARROW_MOST)
+        hold("shelf width's spread along the coast", median(readings.map { it.widthSpread }), EARTH_SPREAD_LEAST, EARTH_SPREAD_MOST)
+        hold("slope, degrees,", median(readings.map { it.slopeDegrees }), EARTH_SLOPE_DEGREES_LEAST, EARTH_SLOPE_DEGREES_MOST)
+        hold("rise", median(readings.map { it.riseGradient }), EARTH_RISE_LEAST, EARTH_RISE_MOST)
+        val active = median(readings.map { it.activeMeanKm })
+        val passive = median(readings.map { it.passiveMeanKm })
+        if (!(passive > active)) complaints.add("the passive margins' shelves, $passive km, are no wider than the active margins', $active km")
+        assertTrue(complaints.joinToString("; "), complaints.isEmpty())
+    }
+
+    /** The margins of [world], an active margin's coast being one within reach of a subduction boundary. */
+    private fun read(world: WorldMap): MarginInstrument.Shelves {
+        val config = world.config
+        val plates = world.plates
+        val andean = BoundaryClass.ANDEAN_MARGIN.ordinal
+        val arc = BoundaryClass.ISLAND_ARC.ordinal
+        val subductionKm = DoubleArray(plates.boundaryDistance.data.size) { cell ->
+            val kind = plates.nearestBoundaryClass[cell]
+            if (kind == andean || kind == arc) plates.boundaryDistance.data[cell] * config.cellWidthKm else Double.POSITIVE_INFINITY
+        }
+        return MarginInstrument.shelves(
+            config.width, config.height, config.cellWidthKm, config.cellHeightKm,
+            RangeInstrument.elevationMeters(world), world.sea.isLand, subductionKm
+        )
+    }
+
+    private companion object {
+        const val EARTH_SHELF_KM_LEAST = 78.0
+        const val EARTH_SHELF_KM_MOST = 161.0
+        const val EARTH_NARROW_LEAST = 0.027
+        const val EARTH_NARROW_MOST = 0.288
+        const val EARTH_SPREAD_LEAST = 0.85
+        const val EARTH_SPREAD_MOST = 1.59
+        const val EARTH_SLOPE_DEGREES_LEAST = 0.27
+        const val EARTH_SLOPE_DEGREES_MOST = 1.58
+        const val EARTH_RISE_LEAST = 0.0029
+        const val EARTH_RISE_MOST = 0.0272
+    }
+}

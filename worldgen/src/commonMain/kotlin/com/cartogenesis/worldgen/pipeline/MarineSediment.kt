@@ -118,9 +118,9 @@ internal object MarineSediment {
     const val GRAIN_DENSITY = 2_630.0
 
     /** Straume and others' equation 2a: metres per root of a million years at the equator, and its slope and curvature in latitude, per degree and per square degree. */
-    private const val PELAGIC_EQUATOR_METRES_PER_ROOT_MYR = 52.0
-    private const val PELAGIC_METRES_PER_ROOT_MYR_PER_DEGREE = -2.46
-    private const val PELAGIC_METRES_PER_ROOT_MYR_PER_SQUARE_DEGREE = 0.045
+    const val PELAGIC_EQUATOR_METRES_PER_ROOT_MYR = 52.0
+    const val PELAGIC_METRES_PER_ROOT_MYR_PER_DEGREE = -2.46
+    const val PELAGIC_METRES_PER_ROOT_MYR_PER_SQUARE_DEGREE = 0.045
 
     /** Halvings of [thicknessForRiseMetres]'s bracket: its span is under three and a half times the answer, so forty take it below a part in a hundred billion. */
     private const val INVERSE_BISECTIONS = 40

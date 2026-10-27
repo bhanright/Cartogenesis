@@ -426,7 +426,7 @@ object PlateStage {
      */
     fun generate(config: WorldGenConfig, terrain: TerrainResult): PlateResult {
         val history = TectonicHistory.run(config)
-        return generate(config, terrain, history, CrustMap.read(config, history)) { null }
+        return generate(config, terrain, history, CrustMap.read(config, history), { null }) { null }
     }
 
     /**
@@ -440,32 +440,36 @@ object PlateStage {
             if (crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU) {
                 CrustMap.readOn(crustAccelerator, config, history)
             } else null
-        return generate(config, terrain, history, onTheCard ?: CrustMap.read(config, history)) { inputs ->
-            if (crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU) crustAccelerator.beltFields(inputs) else null
-        }
+        val onTheCardAsked = crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU
+        return generate(
+            config, terrain, history, onTheCard ?: CrustMap.read(config, history),
+            { inputs -> if (onTheCardAsked) crustAccelerator!!.beltFields(inputs) else null }
+        ) { inputs -> if (onTheCardAsked) crustAccelerator!!.seafloorSediment(inputs) else null }
     }
 
     /** The belts' map pass's inputs on [config]'s world, as the stage builds them: the fixture a device's pass is held to ([BeltFieldsParity]). */
     internal fun beltFieldInputsOf(config: WorldGenConfig): BeltFieldInputs {
         val history = TectonicHistory.run(config)
         var captured: BeltFieldInputs? = null
-        generate(config, TerrainStage.generate(config), history, CrustMap.read(config, history)) { inputs ->
+        generate(config, TerrainStage.generate(config), history, CrustMap.read(config, history), { inputs ->
             captured = inputs
             null
-        }
+        }) { null }
         return captured!!
     }
 
     /**
-     * The stage itself, the belts' map pass ([BeltFields]) offered to [readBeltFields] first, which
-     * may decline it, in which case the processor's runs.
+     * The stage itself, the belts' map pass ([BeltFields]) offered to [readBeltFields] first and the
+     * pelagic sediment's ([SeafloorSediment]) to [readSeafloorSediment], either of which may decline
+     * its pass, in which case the processor's runs.
      */
     private inline fun generate(
         config: WorldGenConfig,
         terrain: TerrainResult,
         history: CrustHistory,
         crust: CrustOnMap,
-        readBeltFields: (BeltFieldInputs) -> BeltFieldOutputs?
+        readBeltFields: (BeltFieldInputs) -> BeltFieldOutputs?,
+        readSeafloorSediment: (SeafloorSedimentInputs) -> FloatArray?
     ): PlateResult {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -543,6 +547,10 @@ object PlateStage {
         // the history left (see [BeltFields]).
         val beltInputs = beltFieldInputs(config, crust, continentalShare.data, stampedShare, excessForFullOrogen, columns, backArcHeat)
         val beltFields = readBeltFields(beltInputs) ?: BeltFields.readOnProcessor(beltInputs)
+        // The pelagic sediment the ocean floor carries, by its age and latitude: what it lifts the
+        // floor by joins the datum below, in the ocean floor's share of the cell.
+        val sedimentInputs = SeafloorSediment.inputs(config, seafloorAgeMyr)
+        val pelagicRiseMetres = readSeafloorSediment(sedimentInputs) ?: SeafloorSediment.readOnProcessor(sedimentInputs)
 
         // The rock rising under the belts the history is still thickening: Airy's freeboard of the
         // crust added a year, the plate stage's own column (`IsostasyConfig`), where a stamped
@@ -616,7 +624,6 @@ object PlateStage {
         val beltMetres = FloatArray(cellsAcross * cellsDown)
         parallelChunks(0, cellsDown) { startRow, endRow ->
             for (row in startRow until endRow) {
-                val latitudeDegrees = ClimateStage.latitudeOf(row, cellsDown).toDouble()
                 for (column in 0 until cellsAcross) {
                     val cell = row * cellsAcross + column
                     val share = continentalShare.data[cell]
@@ -631,7 +638,7 @@ object PlateStage {
                             columns.altitudeMetres(
                                 share, seafloorAgeMyr[cell], thickeningKm,
                                 maxOf(columns.stretchedThermalBuoyancyMetres(crust.thicknessKm[cell], crust.riftAgeMyr[cell]), backArcHeat[cell])
-                            ) + (1f - share) * columns.pelagicSedimentRiseMetres(seafloorAgeMyr[cell], latitudeDegrees)
+                            ) + (1f - share) * pelagicRiseMetres[cell]
                         } else {
                             0f
                         }

@@ -72,10 +72,11 @@ object SeaLevelStage {
 
     /**
      * The most times the sediment is laid again against the stand its last laying gave
-     * ([layAndCut]). A ceiling: the second laying moves the stand by a few metres, under
-     * [RELAID_SHORELINE_METRES], so the loop ends there.
+     * ([layAndCut]). A ceiling: each laying moves the stand back by about a third of the last one's
+     * move the other way (seed 42 at 512 rows: 37 m, then -11), so a few take it under
+     * [relaidShorelineMetres].
      */
-    private const val MAX_RELAYING_ROUNDS = 3
+    private const val MAX_RELAYING_ROUNDS = 6
 
     /**
      * How far the stand may move under a laying before the sediment is laid again against it, in
@@ -83,6 +84,15 @@ object SeaLevelStage {
      * built to and still be that shelf.
      */
     private const val RELAID_SHORELINE_METRES = 13.0
+
+    /**
+     * How far the stand may move under a laying before the sediment is laid again: no more than
+     * [RELAID_SHORELINE_METRES], and no more than a filled plain rises across one of [config]'s
+     * cells (`SeaConfig.filledPlainMetresPerKm`), so a coast across a filled plain stands within a
+     * cell of where the plain was laid to meet it.
+     */
+    private fun relaidShorelineMetres(config: WorldGenConfig): Double =
+        minOf(RELAID_SHORELINE_METRES, config.sea.filledPlainMetresPerKm * config.cellWidthKm)
 
     /**
      * The most passes [drainDrownedBasins] makes over the drowned basins' outlets.
@@ -209,7 +219,7 @@ object SeaLevelStage {
      * ground; and the cut then finds the level the same water stands at over the finished ground,
      * which the laid sediment has raised, since every metre of it on the sea floor stands in for a
      * metre of water less what the mantle takes. The sediment is laid once more against that stand
-     * where it moved the shoreline by more than [RELAID_SHORELINE_METRES], so the shelves are cut
+     * where it moved the shoreline by more than [relaidShorelineMetres], so the shelves are cut
      * to the sea that is drawn and not to the one before the sediment was laid.
      */
     fun apply(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): SeaLevelResult =
@@ -219,9 +229,7 @@ object SeaLevelStage {
     internal class Laid(val sea: SeaLevelResult, val fill: SedimentFill.Result, val provisionalShorelineHeight: Float)
 
     internal fun layAndCut(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): Laid {
-        val clock = kotlin.time.TimeSource.Monotonic.markNow()
         val provisional = oceanHoldingTheWater(erosion.height, config)
-        SedimentFill.trace?.invoke("TIME provisional cut ${clock.elapsedNow()}")
         // A first laying of the shelf alone finds where the laid sediment stands the sea; the wedge
         // is then laid whole against that stand, and again while its own stand moves the shoreline.
         // Each laying is against a level and the sea that level makes on the eroded ground the
@@ -234,14 +242,11 @@ object SeaLevelStage {
             val stand = oceanHoldingTheWater(fill.height, config).shorelineHeight
             val movedMetres = (stand - level) * config.scale.reliefSpanMetres
             SedimentFill.trace?.invoke("laying round $round moved the stand $movedMetres m")
-            if (kotlin.math.abs(movedMetres) <= RELAID_SHORELINE_METRES) break
+            if (kotlin.math.abs(movedMetres) <= relaidShorelineMetres(config)) break
             level = stand
             fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         }
-        SedimentFill.trace?.invoke("TIME layings ${clock.elapsedNow()}")
-        val finalCut = apply(fill.height, config)
-        SedimentFill.trace?.invoke("TIME final cut ${clock.elapsedNow()}")
-        return Laid(finalCut, fill, provisional.shorelineHeight)
+        return Laid(apply(fill.height, config), fill, provisional.shorelineHeight)
     }
 
     /** One entry per cell, true where [cut] puts the ocean. */
@@ -279,7 +284,6 @@ object SeaLevelStage {
         resolvedShareOfCell: Float
     ): SeaLevelResult {
         val seaConfig = config.sea
-        val clock = kotlin.time.TimeSource.Monotonic.markNow()
         // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
         // cutting, not to the map that is drawn.
         // The basins the cut turns into land get their outlets cut, now that there is a shoreline
@@ -295,9 +299,7 @@ object SeaLevelStage {
             else landAndWaterAt(height, levelHolding(height, config.oceanWaterKm3, config), config.scale)
         if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
             val (cut, notched) = drainDrownedBasins(drained, height, config)
-            SedimentFill.trace?.invoke("TIME drain ${clock.elapsedNow()} notched ${notched != null}")
             drained = if (notched == null) cut else oceanHoldingTheWater(notched, config)
-            SedimentFill.trace?.invoke("DRAIN the re-cut moved the stand ${(drained.shorelineHeight - cut.shorelineHeight) * config.scale.reliefSpanMetres} m")
         }
         // Then the two passes that decide what the coastline the map draws actually is. First the
         // drowned valleys the grid cannot hold: the lowstand cut a channel to every shore and the
@@ -310,8 +312,7 @@ object SeaLevelStage {
         // in two, so no body of water can be enclosed by them. See [WaterTopology], and
         // `LittoralCoastTest`, which counts the bodies the ocean cannot reach on both sides.
         val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell)
-        SedimentFill.trace?.invoke("TIME valleys ${clock.elapsedNow()}")
-        return LittoralGrading.apply(resolved, config).also { SedimentFill.trace?.invoke("TIME grading ${clock.elapsedNow()}") }
+        return LittoralGrading.apply(resolved, config)
     }
 
     /**

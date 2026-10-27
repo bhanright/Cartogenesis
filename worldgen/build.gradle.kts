@@ -232,7 +232,9 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         // TH1-1: sixty worlds' plate stages, the configuration's distributions over the cycle.
         "com.cartogenesis.worldgen.ContinentalConfigurationEnsembleTest",
         // TH1-2b: the site world at 1,024 rows, where the drowned province's islets showed.
-        "com.cartogenesis.worldgen.ExtendedProvinceTest"
+        "com.cartogenesis.worldgen.ExtendedProvinceTest",
+        // TH1-3: the shields' relief on the standard four's histories.
+        "com.cartogenesis.worldgen.ShieldReliefTest"
     ),
     "erosion" to listOf(
         "com.cartogenesis.worldgen.DeltaMouthTest",
@@ -260,8 +262,12 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.IceAcceleratorSwitchTest",
         "com.cartogenesis.worldgen.SeaLevelHistoryTest",
         "com.cartogenesis.worldgen.InlandSeaTest",
-        "com.cartogenesis.worldgen.ContinentalShelfTest.the near-coast share fails without the shelf",
-        "com.cartogenesis.worldgen.ContinentalShelfTest.the shelf never touches land",
+        // TH1-3: the margins, the floor and the sediment's books on the standard four, and the
+        // sea by phase over thirty worlds at 256 rows.
+        "com.cartogenesis.worldgen.ContinentalMarginTest",
+        "com.cartogenesis.worldgen.FloorHypsometryTest",
+        "com.cartogenesis.worldgen.SedimentBooksTest",
+        "com.cartogenesis.worldgen.SeaByPhaseTest",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet feeds its outlets, and what they cut is reported",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet mask's edge follows the ground",
@@ -310,9 +316,9 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.ScaleFreeTest",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reusing stages gives the same world as generating afresh",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reuse makes a late setting change much cheaper",
-        "com.cartogenesis.worldgen.PipelineTest.sea level slider controls the land fraction",
+        "com.cartogenesis.worldgen.PipelineTest.the water's setting moves the coast, and the ocean holds that water",
         "com.cartogenesis.worldgen.PipelineTest.world keeps its character when regenerated at a larger resolution",
-        "com.cartogenesis.worldgen.PipelineTest.changing only sea level reuses the terrain and recomputes the plates and the sea"
+        "com.cartogenesis.worldgen.PipelineTest.changing only the water reuses the terrain and the plates and recomputes the erosion and the sea"
     )
 )
 val deepClasses = deepClassesByStage.values.flatten()

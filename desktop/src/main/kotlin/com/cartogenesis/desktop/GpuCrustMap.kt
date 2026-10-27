@@ -7,6 +7,7 @@ import com.cartogenesis.worldgen.pipeline.BeltFieldsHash
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapInputs
 import com.cartogenesis.worldgen.pipeline.CrustMapOutputs
+import com.cartogenesis.worldgen.pipeline.SeafloorSedimentInputs
 import org.lwjgl.opengl.GL43C
 import kotlin.math.ln
 
@@ -27,6 +28,10 @@ import kotlin.math.ln
  * work and runs here too, a second program: each cell's rock erodibility and its ridges' and
  * province's sparse Gabor noise, the same impulses from the same integer hash, summed in single
  * precision (`BeltFieldsParity`, `GpuBeltFieldsTest`).
+ *
+ * The pelagic sediment's lift of the ocean floor (`SeafloorSediment.readOnProcessor`, TH1-3) is the
+ * third, a closed form a cell: Straume's cover on the cell's floor, compacted and floated on the
+ * mantle (`SeafloorSedimentParity`, `GpuSeafloorSedimentTest`).
  */
 class GpuCrustMap private constructor(override val name: String) : CrustMapAccelerator {
 
@@ -36,6 +41,7 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
     /** The compiled passes, or zero if they never compiled. Written once, on the probe. */
     private var program = 0
     private var beltProgram = 0
+    private var seafloorProgram = 0
 
     override suspend fun read(inputs: CrustMapInputs): CrustMapOutputs? {
         val columns = inputs.mapColumns
@@ -223,6 +229,49 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
         }
     }
 
+    override suspend fun seafloorSediment(inputs: SeafloorSedimentInputs): FloatArray? {
+        val columns = inputs.mapColumns
+        val rows = inputs.mapRows
+        if (columns <= 0 || rows <= 0) return null
+        val cells = columns * rows
+        return GlContext.run("Laying the ocean floor's sediment") {
+            if (seafloorProgram == 0) return@run null
+            val buffers = IntArray(SEAFLOOR_BUFFERS)
+            GL43C.glGenBuffers(buffers)
+            try {
+                upload(buffers[SEAFLOOR_IN_BINDING], SEAFLOOR_IN_BINDING, inputs.seafloorAgeMyr)
+                upload(buffers[SEAFLOOR_OUT_BINDING], SEAFLOOR_OUT_BINDING, FloatArray(cells))
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
+                GL43C.glUseProgram(seafloorProgram)
+                fun int(name: String, value: Int) = GL43C.glUniform1i(GL43C.glGetUniformLocation(seafloorProgram, name), value)
+                fun float(name: String, value: Double) = GL43C.glUniform1f(GL43C.glGetUniformLocation(seafloorProgram, name), value.toFloat())
+                int("uColumns", columns)
+                int("uRows", rows)
+                float("uEquator", inputs.equatorMetresPerRootMyr)
+                float("uPerDegree", inputs.metresPerRootMyrPerDegree)
+                float("uPerSquareDegree", inputs.metresPerRootMyrPerSquareDegree)
+                float("uSurfacePorosity", inputs.surfacePorosity)
+                float("uCompactionLength", inputs.compactionLengthMetres)
+                float("uGrainDensity", inputs.grainDensity)
+                float("uWaterDensity", inputs.waterDensity)
+                float("uMantleDensity", inputs.mantleDensity)
+                GL43C.glDispatchCompute(
+                    (columns + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
+                    (rows + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
+                    1
+                )
+                GL43C.glMemoryBarrier(GL43C.GL_BUFFER_UPDATE_BARRIER_BIT)
+                val out = FloatArray(cells)
+                GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffers[SEAFLOOR_OUT_BINDING])
+                GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, out)
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
+                out
+            } finally {
+                GL43C.glDeleteBuffers(buffers)
+            }
+        }
+    }
+
     private fun upload(buffer: Int, binding: Int, data: FloatArray) {
         GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffer)
         GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, data, GL43C.GL_DYNAMIC_COPY)
@@ -269,6 +318,11 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
         private const val BELT_OUT_FLOATS = 3
         private const val MAX_RIDGE_OCTAVES = 4
 
+        /** The pelagic sediment's pass: the floor's age in, the lift out, a float a cell each. */
+        private const val SEAFLOOR_IN_BINDING = 0
+        private const val SEAFLOOR_OUT_BINDING = 1
+        private const val SEAFLOOR_BUFFERS = 2
+
         /** The votes a cell keeps, the shader's fixed array; inputs asking for more are declined. */
         private const val MAX_PLATES_NEAR = 8
 
@@ -286,7 +340,8 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
             val compiled = GlContext.run("Compiling the crust's map pass", timeoutSeconds = COMPILE_TIMEOUT_SECONDS) {
                 crust.program = GlContext.compileCompute(SOURCE)
                 crust.beltProgram = GlContext.compileCompute(BELT_SOURCE)
-                crust.program != 0 && crust.beltProgram != 0
+                crust.seafloorProgram = GlContext.compileCompute(SEAFLOOR_SOURCE)
+                crust.program != 0 && crust.beltProgram != 0 && crust.seafloorProgram != 0
             }
             if (compiled != true) return Result(null, "the crust's map pass would not compile")
             return Result(crust, null)
@@ -659,5 +714,63 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
                 outFloats[cell * $BELT_OUT_FLOATS + 2] = 1.0 / ((1.0 - softness) + softness * exp(-uLogBand));
             }
         """.trimIndent()
+
+        /**
+         * `SeafloorSediment.readOnProcessor`, a cell an invocation: the latitude of the cell's row,
+         * Straume's cover on its floor, the abyss's porosity averaged down the column and the column
+         * floated on the mantle, as `MarineSediment` does in double precision. The porosity's average
+         * `(1 - exp(-r)) / r` loses its digits to the subtraction in a float where the column is thin,
+         * so under [THIN_COLUMN_RATIO] its series is summed instead, to the term a float still holds.
+         */
+        private val SEAFLOOR_SOURCE = """
+            #version 430
+            layout(local_size_x = $WORK_GROUP_SIDE, local_size_y = $WORK_GROUP_SIDE) in;
+
+            layout(std430, binding = $SEAFLOOR_IN_BINDING) readonly buffer Ages { float ages[]; };
+            layout(std430, binding = $SEAFLOOR_OUT_BINDING) writeonly buffer Rises { float rises[]; };
+
+            uniform int uColumns;
+            uniform int uRows;
+            uniform float uEquator;
+            uniform float uPerDegree;
+            uniform float uPerSquareDegree;
+            uniform float uSurfacePorosity;
+            uniform float uCompactionLength;
+            uniform float uGrainDensity;
+            uniform float uWaterDensity;
+            uniform float uMantleDensity;
+
+            void main() {
+                int column = int(gl_GlobalInvocationID.x);
+                int row = int(gl_GlobalInvocationID.y);
+                if (column >= uColumns || row >= uRows) return;
+                int cell = row * uColumns + column;
+                float age = ages[cell];
+                float latitude = abs(${POLE_DEGREES} - ${POLE_TO_POLE_DEGREES} * (float(row) + 0.5) / float(uRows));
+                float thickness = age > 0.0 ? sqrt(age) * (uEquator + uPerDegree * latitude + uPerSquareDegree * latitude * latitude) : 0.0;
+                if (thickness <= 0.0) {
+                    rises[cell] = 0.0;
+                    return;
+                }
+                float ratio = thickness / uCompactionLength;
+                float averaged = ratio < $THIN_COLUMN_RATIO
+                    ? 1.0 - ratio / 2.0 + ratio * ratio / 6.0 - ratio * ratio * ratio / 24.0
+                    : (1.0 - exp(-ratio)) / ratio;
+                float porosity = uSurfacePorosity * averaged;
+                float bulk = (1.0 - porosity) * uGrainDensity + porosity * uWaterDensity;
+                rises[cell] = thickness * (uMantleDensity - bulk) / (uMantleDensity - uWaterDensity);
+            }
+        """.trimIndent()
+
+        /**
+         * The column, over its compaction length, under which the shader sums the porosity's series:
+         * at a twentieth the fifth term is `r^4 / 120`, five parts in a hundred million, under a
+         * float's step, and the subtraction it replaces would keep only `2^-24 / r` of its digits.
+         */
+        private const val THIN_COLUMN_RATIO = 0.05
+
+        /** The map's latitudes, as `ClimateStage.latitudeOf` reads them: the pole's, and pole to pole. */
+        private const val POLE_DEGREES = 90.0
+        private const val POLE_TO_POLE_DEGREES = 180.0
     }
 }

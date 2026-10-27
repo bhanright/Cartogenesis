@@ -461,7 +461,9 @@ class PipelineTest {
 
 /**
  * How far the water the finished ocean holds may stand from the water asked for, as a share of it:
- * the passes after the cut turn drowned valleys and graded shores into land and the ice carves
- * troughs, each a few cells' worth. Measured in TH1-3 (docs/DESIGN_LEDGER.md, TH1-3).
+ * the cut holds it to the last float, and the passes after it turn drowned valleys and graded
+ * shores into land and let the ice carve troughs, which moved it by at most 1e-4 on the worlds
+ * measured (seed 8 at 512 rows held 0.9999 of its water; docs/DESIGN_LEDGER.md, TH1-3), so a tenth
+ * of a percent.
  */
-private const val OCEAN_VOLUME_TOLERANCE = 0.02
+private const val OCEAN_VOLUME_TOLERANCE = 1e-3

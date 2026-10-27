@@ -1,7 +1,48 @@
 # To do
 
-- **The sediment's supply is the land's surface uplift, not its rock uplift, and a quiet craton
-  sheds nothing (TH1-3, measured; not changed).** `SedimentFill` scales the rounds' delivery to the
+- **The back-arcs' heat is most of why the worlds keep more of their crust dry than Earth
+  (TH1-3b, measured; the back-arc heat's share is outside TH1-3b).** On its own crust map the
+  standard four keep 0.764 to 0.797 of their continental crust dry at 512 rows (TH1-3: 0.791 to
+  0.809), against Earth's 0.67 to 0.71 to the boundary of the ocean's crust (Heine, Yeo and Müller
+  2015). Taken off TH1-3's finished ground with Earth's water poured on again, the hot back-arc's
+  buoyancy (`PlateStage.backArcHeatMetres`, beyond the stretched crust's own heat) leaves 0.57, 0.61,
+  0.77 and 0.55 of seeds 42, 7, 8 and 99 dry; it stands above 200 m on 0.54 to 0.60 of the standard
+  worlds' crust (0.32 on the assembled seed 8), over twice Earth's mobile belts' quarter (Hyndman,
+  Currie and Mazzotti 2005), so the margins it lifts are land where Earth's are shelf. Its excess over
+  Earth's share alone would close the deficit. The same readings give McKenzie's heat in the stretched
+  crust a hundredth. Where it shows: the coast stands about 90 km inside the crust's edge, the crust
+  edge's column at about -2,800 m, and the worlds build 0.3 to 0.4 of their water under 200 m on ocean
+  floor beyond their crust's edge, where Earth's shelves stand on its stretched crust. Earth's figures
+  on ETOPO5 at 512 rows, the crust read to the 2,000 m isobath: 0.718 dry and 0.124, 0.043, 0.038 and
+  0.078 under 0 to 200, 200 to 500, 500 to 1,000 and 1,000 to 2,000 m; its water under 200 m between 50
+  and 300 km from land 0.0277 of the sphere (the broad shelves) against seed 42's 0.0137 (TH1-3:
+  0.0084). Recorded in `DrownedCrustTest`. 2026-10-27, TH1-3b.
+- **The worlds' trenches run three to four times Earth's length below 6 km (TH1-3b, measured).** A
+  trench's outer wall is now the broken plate's bend (`PlateStage.brokenPlateDeflection`), and the
+  water deeper than 6 km fell from 0.0266 to 0.0207 of the sphere on seed 42 at 512 rows (from 112 to
+  96 km wide, 145,000 to 139,000 km of edge) against Earth's 0.0053 on ETOPO5 at the same grid (62
+  km wide over 52,000 km, Bird's (2003) 51,310 km of subduction zones). What remains is the length,
+  the history's (its continents meet about Earth's trench, `TectonicHistoryTest`, but its arcs and its
+  dispersing worlds' trenches add more), the forearc's wall on an island arc, which keeps its old
+  274 km profile because it holds the arc under water, and the axis's depth: 0.0089 of the sphere
+  deeper than 7 km against Earth's 0.0007, the stamp's 3,900 m at full strength standing whole on a
+  cell where Earth's narrow axis averages to about half that over a 39 km cell. Raising the deep
+  water to 6 km on TH1-3's finished ground moved its crust 0.05 to 0.18 drier on the static reading,
+  but regenerated with the bent wall the land moved with the sea (the rounds grade the land to the
+  stand they see), and the crust's dry share moved by under a hundredth. 2026-10-27, TH1-3b.
+- **The erosion stage sinks the ocean floor by 300 to 400 m (TH1-3b, measured; the water's place
+  against the datum).** Between the plate stage and the eroded ground the ocean floor more than 500 km
+  from any crust drops 387 m on seed 42 at 512 rows (381 on 7, 294 on 1234, 337 on 99), with no
+  erosion on it: the rounds take rock off the land, the flexure answers with its mean removed
+  (`Isostasy.Flexure`), so the planet's surface sinks evenly by the mean of the load, and the
+  sediment `SedimentFill` lays back on the margins floats on Airy's columns with no answering rise.
+  An even shift moves the sea with the ground and leaves the coast where it was, so it does not change
+  how much crust is dry; it is what `IsostasyTest`'s shoreline clause reads. With the margins' and
+  the quiet land's sediment the sea now stands -323 to +115 m from the datum on the standard four at
+  512 rows (TH1-3: -287 to -487 on 42 and 7). 2026-10-27, TH1-3b.
+
+- **The sediment's supply is the land's surface uplift, not its rock uplift (TH1-3, measured; not
+  changed; the quiet craton's part done at TH1-3b).** `SedimentFill` scales the rounds' delivery to the
   land's `upliftRateMmPerYear`, which is Airy's freeboard of the crust the belts add, about a seventh
   of the thickening rate. A landscape in steady state sheds its rock uplift, which is the thickening
   itself, so the physics asks for about seven times the supply; but at the freeboard rate the
@@ -15,7 +56,10 @@
   shallow seas, 21 million km2 of water under 200 m on wholly continental crust (interior water
   0.046 of its crust), where a craton with no belt on it still wears down. A craton's own
   denudation, with the isostatic rebound that sustains it, is the missing supply, and wants a
-  measured rate before it is built. 2026-10-26, TH1-3.
+  measured rate before it is built. 2026-10-26, TH1-3. **TH1-3b:** every cell of land outside a basin
+  now sheds bare rock's mean, 12 m/Myr (Portenga and Bierman 2011, 450 outcrops), besides; seeds 21,
+  25, 2 and 22 at 512 rows go from 6.6e5, 1.6e5, 7.4e4 and 7.0e4 km3 a million years to 1.8e6 to 2.2e6,
+  seed 42 from 2.5e6 to 4.9e6, and the low-supply worlds' cratonic seas fill. 2026-10-27, TH1-3b.
 - **The interior water at 256 rows is not the interior water at 512 (TH1-3, measured; untraced).**
   Over the thirty calibration seeds the assembled worlds' shallow interior water read 0.055 of
   their crust on the median at 256 rows and 0.0095 at 512; seed 8 alone 0.090 against 0.009, while
@@ -38,8 +82,10 @@
   own gradient (Pratson and Haxby's 1.9 degrees over Harris and others' 45.7 km) is not the cause:
   laid out to the slope's width rather than to the crust's edge, the reading moved by a fifth of a
   degree, steeper, while the shelf's median widened from 71 to 94 km and the rise came to Earth's.
-  2026-10-27, TH1-3.
-- **The filled plains are smooth (TH1-3, seen and measured; recorded in `GlaciationLatticeTest`).**
+  2026-10-27, TH1-3. **TH1-3b:** the margins stand high because the back-arcs' heat lifts them (the
+  entry at the top), and the quiet land's sediment widened the shelves. 2026-10-27, TH1-3b.
+- **The filled plains are smooth (TH1-3, seen and measured; graded along their own drainage at
+  TH1-3b).**
   A basin its sediment fills is laid as a plain rising from its outlet at 0.095 m/km, a few meters
   a cell, with no relief of its own. On the renders the plains are featureless, and on seed 42's
   south-western plain a river runs straight down the plain's gradient from where it enters to the
@@ -50,6 +96,12 @@
   at 512, 2.16% at 0.6 of Earth's water), each moraine on a plain a line of the lattice (rule 13);
   how much of it lies on the filled plains is not traced. The plain wants the sag's own
   subsidence along its axis, or a surface measured on Earth's plains at this grid. 2026-10-27, TH1-3.
+  **TH1-3b:** a plain's surface is now its drainage drawn on its own floor, lowest first, and graded
+  from the outlet at the plains' rise over the network's sinuosity, backfilling the mouths of the
+  valleys that drain onto it (`SedimentFill.Plains`); seed 42's ruled river is gone, the lace of
+  lakes round the plains went with the dams, and the ice's edge on the site's northern plain bends
+  with the plain's drainage. Where a plain's floor is featureless its tree is too, and its rivers run
+  long and smooth. 2026-10-27, TH1-3b.
 - **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill
   gives a basin its catchment's rate over the basin's age, and nothing in the history dates a sag:
   the median crust age makes a craton's sags billions of years old, where Earth's intracratonic
@@ -77,7 +129,8 @@
   3,702 at 512 rows), so the question is whether the declared freeboard, the standard column, or
   the basins' room near the coasts is what is off; Earth's freeboard argument (the water and the
   continents' volume setting the shore near the continents' mean) is the reading to make first.
-  2026-10-27, TH1-3.
+  2026-10-27, TH1-3. **TH1-3b:** read; the erosion stage's even sinking of the ground (the entry near
+  the top) is most of it, and it does not move the coast. 2026-10-27, TH1-3b.
 - **On seed 59758 the lake fans run straight along their ground (TH1-3, measured; recorded in
   `DeltaOutlineTest`; untraced).** The curved lake fans put 3.6% of their perimeter in axis-aligned
   runs past a lobe's reach, as long as 48 cell widths, and the square control 3.7% in runs to 74; the

@@ -1187,8 +1187,14 @@ object PlateStage {
      */
     internal fun trenchAxisReachCellWidths(config: WorldGenConfig): Float {
         val reach = BeltCellWidths.of(config).boundaryFalloffCells * NARROW_SHARE_OF_BELT
-        return reach * (1f - 0.5f.pow(1f / SHARP_FALLOFF_EXPONENT))
+        return reach * (1f - TRENCH_AXIS_SHARE_OF_DEPTH.pow(1f / SHARP_FALLOFF_EXPONENT))
     }
+
+    /**
+     * The share of a trench's depth its axis stands deeper than: half, the trench's width at half
+     * its depth, the measure of a profile's width that does not depend on how far its tail runs.
+     */
+    private const val TRENCH_AXIS_SHARE_OF_DEPTH = 0.5f
 
     internal fun boundaryDistance(config: WorldGenConfig, boundaryCells: Collection<Int>): BoundaryDistance {
         val cellCount = config.width * config.height

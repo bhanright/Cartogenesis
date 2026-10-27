@@ -27,9 +27,12 @@ import org.junit.Assert.assertTrue
  *
  * The margins by kind are recorded: Harris, Macmillan-Lawler, Rupp and Baker (2014, Marine Geology
  * 352) give passive margins' shelves a mean of 84 to 88 km and active margins' 31, a ratio of
- * about three, measured on their own outlines of the shelf. The clause here is the direction only,
- * the passive margins' shelves wider than the active margins', since the instrument here is not
- * theirs and Earth's active margins are not read off ETOPO5.
+ * about three, measured on their own outlines of the shelf; this instrument on ETOPO5, an active
+ * coast being one within [MarginInstrument.ACTIVE_REACH_KM] of water deeper than 6,000 to 7,000 m
+ * (a trench), reads 50 to 59 km against 212 to 219, a ratio of 3.7 to 4.2. A world's active coast
+ * is one within the same reach of its own subduction boundaries. The clause is the direction only,
+ * the passive margins' shelves wider than the active margins', since Earth's two readings of the
+ * ratio stand a third apart and neither has a spread to hold a world to.
  */
 class ContinentalMarginTest {
 
@@ -40,7 +43,7 @@ class ContinentalMarginTest {
             read(world).also { m ->
                 println(
                     ("MARGIN seed %d at %d rows: shelf median %.0f km, mean %.0f, narrower than 40 km %.3f, spread %.2f; slope %.2f degrees, rise %.5f;" +
-                        " active margins' shelves %.0f km, passive %.0f (ratio %.2f, Harris's about 2.8) over %d coast cells")
+                        " active margins' shelves %.0f km, passive %.0f (ratio %.2f; Earth's 2.8 by Harris, 3.7 to 4.2 here) over %d coast cells")
                         .format(
                             Locale.ROOT, seed, SharedWorlds.DETAIL_ROWS, m.medianWidthKm, m.meanWidthKm, m.narrowShare, m.widthSpread,
                             m.slopeDegrees, m.riseGradient, m.activeMeanKm, m.passiveMeanKm, m.passiveMeanKm / m.activeMeanKm, m.coastCells

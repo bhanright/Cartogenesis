@@ -9,7 +9,8 @@ import org.lwjgl.opengl.GL43C
  *
  * Rule 8's seam for `IceSheet`, and the simplest of the three this program has: one dispatch that
  * writes the thickness from each body's Vialov profile, a barrier, and a second that reads the surface
- * those thicknesses make and picks each cell's steepest descent. There is no iteration and no
+ * those thicknesses make and picks each cell's steepest descent; and, called later, once the stage
+ * has cut the bed, a third that fills what the cuts took with ice. There is no iteration and no
  * convergence to lose, so unlike `GpuOcean` there is nothing here a driver could compound an error
  * through — the only difference between this and the CPU is how the two round a table read, a square root
  * and a division, which is what `GpuIceSheetTest` measures, on the fixture `IceSheetParity` builds.
@@ -26,6 +27,7 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
     /** The compiled passes, or zero if they never compiled. Written once, on the probe. */
     private var profileProgram = 0
     private var flowProgram = 0
+    private var refillProgram = 0
 
     override suspend fun sheet(
         cellsAcross: Int,
@@ -115,6 +117,52 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         }
     }
 
+    override suspend fun thicknessOverCutBed(
+        cellsAcross: Int,
+        cellsDown: Int,
+        firstThicknessMetres: FloatArray,
+        bedBeforeCutsRelative: FloatArray,
+        bedAfterCutsRelative: FloatArray,
+        metresPerFieldUnit: Float
+    ): FloatArray? {
+        if (cellsAcross <= 0 || cellsDown <= 0) return null
+        val cellCount = cellsAcross.toLong() * cellsDown
+        if (cellCount != firstThicknessMetres.size.toLong() ||
+            cellCount != bedBeforeCutsRelative.size.toLong() ||
+            cellCount != bedAfterCutsRelative.size.toLong()
+        ) return null
+
+        return GlContext.run("Ice sheet refill") {
+            if (refillProgram == 0) return@run null
+            val buffers = IntArray(4)
+            GL43C.glGenBuffers(buffers)
+            try {
+                upload(buffers[REFILL_FIRST_BINDING], REFILL_FIRST_BINDING, firstThicknessMetres)
+                upload(buffers[REFILL_BEFORE_BINDING], REFILL_BEFORE_BINDING, bedBeforeCutsRelative)
+                upload(buffers[REFILL_AFTER_BINDING], REFILL_AFTER_BINDING, bedAfterCutsRelative)
+                upload(buffers[REFILL_OUT_BINDING], REFILL_OUT_BINDING, FloatArray(firstThicknessMetres.size))
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
+
+                GL43C.glUseProgram(refillProgram)
+                GL43C.glUniform1i(uniform(refillProgram, "uWidth"), cellsAcross)
+                GL43C.glUniform1i(uniform(refillProgram, "uHeight"), cellsDown)
+                GL43C.glUniform1f(uniform(refillProgram, "uMetresPerFieldUnit"), metresPerFieldUnit)
+                GL43C.glDispatchCompute(
+                    (cellsAcross + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
+                    (cellsDown + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE, 1
+                )
+                GL43C.glMemoryBarrier(GL43C.GL_BUFFER_UPDATE_BARRIER_BIT)
+
+                val thickness = FloatArray(firstThicknessMetres.size)
+                GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffers[REFILL_OUT_BINDING])
+                GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, thickness)
+                if (GL43C.glGetError() == GL43C.GL_NO_ERROR) thickness else null
+            } finally {
+                GL43C.glDeleteBuffers(buffers)
+            }
+        }
+    }
+
     private fun upload(buffer: Int, binding: Int, data: FloatArray) {
         GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffer)
         GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, data, GL43C.GL_DYNAMIC_COPY)
@@ -160,6 +208,12 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         /** The side of a work group, in invocations; the same figure is in both `local_size`s. */
         private const val WORK_GROUP_SIDE = 16
 
+        /** The refill's storage binding points, matching `REFILL_SOURCE`'s `layout(binding = ...)` lines. */
+        private const val REFILL_FIRST_BINDING = 0
+        private const val REFILL_BEFORE_BINDING = 1
+        private const val REFILL_AFTER_BINDING = 2
+        private const val REFILL_OUT_BINDING = 3
+
         /** How long a driver may take over one small compute shader before it is given up on. */
         private const val COMPILE_TIMEOUT_SECONDS = 30L
 
@@ -176,7 +230,8 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
             ) {
                 sheet.profileProgram = GlContext.compileCompute(PROFILE_SOURCE)
                 sheet.flowProgram = GlContext.compileCompute(FLOW_SOURCE)
-                sheet.profileProgram != 0 && sheet.flowProgram != 0
+                sheet.refillProgram = GlContext.compileCompute(REFILL_SOURCE)
+                sheet.profileProgram != 0 && sheet.flowProgram != 0 && sheet.refillProgram != 0
             }
             if (compiled != true) return Result(null, "the ice sheet shaders would not compile")
             return Result(sheet, null)
@@ -312,6 +367,40 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                     }
                 }
                 receiver[cell] = best;
+            }
+        """.trimIndent()
+
+        /**
+         * The refill: the first thickness plus what the cuts took out of the bed under it, and
+         * never less than nothing; zero where the first thickness was zero.
+         *
+         * `IceSheet.thicknessOverCutBed` in the same operations in the same order, every one
+         * `precise`, so a driver free to fuse the multiply and the add does not walk away from it.
+         */
+        private val REFILL_SOURCE = """
+            #version 430
+            layout(local_size_x = 16, local_size_y = 16) in;
+
+            layout(std430, binding = 0) readonly buffer First { float first[]; };
+            layout(std430, binding = 1) readonly buffer Before { float before[]; };
+            layout(std430, binding = 2) readonly buffer After { float after[]; };
+            layout(std430, binding = 3) writeonly buffer Out { float thickness[]; };
+
+            uniform int uWidth;
+            uniform int uHeight;
+            uniform float uMetresPerFieldUnit;
+
+            void main() {
+                int x = int(gl_GlobalInvocationID.x);
+                int y = int(gl_GlobalInvocationID.y);
+                if (x >= uWidth || y >= uHeight) return;
+                int cell = y * uWidth + x;
+                float firstHere = first[cell];
+                if (firstHere <= 0.0) { thickness[cell] = 0.0; return; }
+                precise float taken = before[cell] - after[cell];
+                precise float takenMetres = taken * uMetresPerFieldUnit;
+                precise float refilled = max(firstHere + takenMetres, 0.0);
+                thickness[cell] = refilled;
             }
         """.trimIndent()
     }

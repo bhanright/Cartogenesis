@@ -50,9 +50,16 @@ import kotlin.math.sqrt
  * Ice flows down the slope of *its own surface*, which falls away from the divide in every
  * direction; [flowReceivers] is the steepest descent of it.
  *
+ * ### Over the bed the ice has cut
+ *
+ * The profile is drawn first over the uncut bed, because the surface flow and the outlets it
+ * feeds are what decide where the bed is cut. The cuts then lower the bed under the sheet, and
+ * [thicknessOverCutBed] fills what they took with ice, so the surface stays the profile's and the
+ * load is the ice that is there.
+ *
  * ### Where it runs
  *
- * The profile and the surface flow are per-cell arithmetic over grid fields, so both go through
+ * The profile, the surface flow and the refill are per-cell arithmetic over grid fields, so all three go through
  * [IceSheetAccelerator] with this object's own code as the reference and `GpuIceSheetTest` on the
  * desktop measuring the two against each other on [IceSheetParity]'s fixture. The profile's shape
  * is one table ([VIALOV_SHAPE]) both read, so the device does the same arithmetic in the same
@@ -447,6 +454,36 @@ object IceSheet {
                 (surface - bedRelative[cell] * metresPerFieldUnit).coerceAtLeast(0f)
             }
         }
+    }
+
+    /**
+     * The thickness over the bed the ice has cut, in meters per cell: the same surface as
+     * [firstThicknessMetres] stood at over [bedBeforeCutsRelative], less the bed now standing at
+     * [bedAfterCutsRelative], and never less than nothing. Where the first thickness was zero, a
+     * nunatak or ground off the sheet, it stays zero, so the sheet's extent is the one [profile]
+     * drew.
+     *
+     * A sheet's surface is set by the flux through it, not by the bed under it. Ice under a
+     * positive balance flows down its own surface, so a closed hollow in that surface would take ice
+     * from every side and pass none on, and continuity fills it: the redistribution of mass on a
+     * sheet is a diffusion (Gudmundsson 2003, *J. Geophys. Res.* 108(B5), 2253), which leaves no
+     * pit standing. A bowl cut in the bed under a kilometer or more of ice therefore fills with ice
+     * and the surface over it stands where the profile put it. Both beds are in the elevation
+     * field's units, [metresPerFieldUnit] turning them into meters, and the arrays are row-major,
+     * one entry per cell.
+     *
+     * The processor's reference the accelerator is measured against: one subtraction, one
+     * multiply, one add and a floor per cell, in that order on every device.
+     */
+    fun thicknessOverCutBed(
+        firstThicknessMetres: FloatArray,
+        bedBeforeCutsRelative: FloatArray,
+        bedAfterCutsRelative: FloatArray,
+        metresPerFieldUnit: Float
+    ): FloatArray = FloatArray(firstThicknessMetres.size) { cell ->
+        val first = firstThicknessMetres[cell]
+        if (first <= 0f) 0f
+        else (first + (bedBeforeCutsRelative[cell] - bedAfterCutsRelative[cell]) * metresPerFieldUnit).coerceAtLeast(0f)
     }
 
     /**

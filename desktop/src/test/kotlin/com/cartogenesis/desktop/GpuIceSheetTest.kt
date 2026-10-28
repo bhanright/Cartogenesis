@@ -68,6 +68,27 @@ class GpuIceSheetTest {
         )
     }
 
+    /**
+     * The refill, held to the same bar as the thickness: a subtraction, a multiply, an add and a
+     * floor, each of which may round its last bit the other way and nothing more.
+     */
+    @Test
+    fun `the card fills the cut bed with the same ice the processor does`() {
+        val probe = GpuIceSheet.createOrNull()
+        val accelerator = probe.accelerator
+        assumeTrue(accelerator != null, "no graphics device: ${probe.unavailableBecause}")
+        val fixture = IceSheetParity.fixture()
+        val onTheCard = runBlocking { fixture.askDeviceToRefill(accelerator!!) }
+        assumeTrue(onTheCard != null, "the device declined the job")
+        val gap = fixture.refillGapShare(onTheCard!!)
+        println("REFILL PARITY the refilled thickness is at worst %.2e of the thickest ice apart".format(gap))
+        assertTrue(
+            gap <= THICKNESS_PARITY,
+            "the card's refilled thickness is ${"%.2e".format(gap)} of the thickest ice off the" +
+                " processor's, over the ${"%.0e".format(THICKNESS_PARITY)} a float's own precision explains"
+        )
+    }
+
     private companion object {
         /**
          * How far the card's thickness may sit from the processor's, as a share of the thickest

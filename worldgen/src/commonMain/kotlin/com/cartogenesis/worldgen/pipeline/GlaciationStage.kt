@@ -34,10 +34,11 @@ internal data class GlacialMass(
      */
     val iceDepressionMetres: Float,
     /**
-     * The sheet's own thickness at every cell, in metres, and zero off the sheet regime — the
-     * Vialov profile [IceSheet] draws, which is what the load, the surface and the outlet cuts are
-     * all measured from. An observer for the guards; the pipeline reads the *surface* instead, off
-     * the elevation field.
+     * The sheet's own thickness at every cell, in metres, and zero off the sheet regime: the
+     * Vialov profile [IceSheet] draws, over the bed as the stage cut it
+     * ([IceSheet.thicknessOverCutBed]), which is what the load and the surface are measured from.
+     * The outlet cuts read the profile over the uncut bed, before there was a cut to fill. An
+     * observer for the guards; the pipeline reads the *surface* instead, off the elevation field.
      */
     val iceThicknessMetres: FloatArray,
     /** How far each frozen cell stands from the nearest ice margin, in kilometers. */
@@ -863,7 +864,17 @@ object GlaciationStage {
         // a year. The load is handed to the same flexure the hydraulic rounds use; what the map
         // shows of the rebound is the ground the *former* ice has already let go, since only the
         // ice that is still here is weighed. See `IsostasyConfig.iceLoad` and docs/DESIGN_LEDGER.md, S2.
-        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, iceThicknessMetres)
+        //
+        // The ice that is here is the profile's surface over the bed as cut, not over the bed the
+        // profile was drawn on: what the scour, the outlets and the till moved under the sheet is
+        // filled with ice or displaces it ([IceSheet.thicknessOverCutBed]), so the bowls stay in the
+        // bed and leave the surface. The first thickness steered the flow and the outlets above,
+        // which is why it was drawn on the uncut bed; this one is what weighs on the crust and what
+        // goes on the map.
+        val cutBedThicknessMetres = deviceForTheSheet?.thicknessOverCutBed(
+            cellsAcross, cellsDown, iceThicknessMetres, relative, carved, config.scale.highestLandMetres
+        ) ?: IceSheet.thicknessOverCutBed(iceThicknessMetres, relative, carved, config.scale.highestLandMetres)
+        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, cutBedThicknessMetres)
 
         // And the ice itself, last of all: the surface the rest of the pipeline reads is the top
         // of the sheet, not the rock under it.
@@ -886,15 +897,15 @@ object GlaciationStage {
         var iceSurfaceCells = 0
         val metresPerFieldUnit = config.scale.highestLandMetres
         for (cell in 0 until cellCount) {
-            if (!sheet[cell] || iceThicknessMetres[cell] <= 0f) continue
-            carved[cell] += iceThicknessMetres[cell] / metresPerFieldUnit
+            if (!sheet[cell] || cutBedThicknessMetres[cell] <= 0f) continue
+            carved[cell] += cutBedThicknessMetres[cell] / metresPerFieldUnit
             iceSurfaceCells++
         }
 
         onBudget?.invoke(
             GlacialMass(
                 iceDepressionMetres = iceDepression,
-                iceThicknessMetres = iceThicknessMetres,
+                iceThicknessMetres = cutBedThicknessMetres,
                 marginDistanceKm = marginDistanceKm,
                 domeMetresOfMargin = domeMetresOfMargin,
                 divideKmOfMargin = divideKmOfMargin,

@@ -429,6 +429,16 @@
   1,784 m of ice, which the plate carries too at a 67 km flexural parameter on 78 km cells. One
   cell's own column is Airy's figure only under a load even across the plate's reach; the clause
   wants the load the plate feels there, not the cell's. 2026-10-28, TH1-3d.
+- **Lakes on the ice by the poles (TH1-3d, measured; recorded in `SheetLakeTest`).** With the
+  bowls filled and the enclosed ground covered, 147 lake cells stand on the ice of 493,064 on the
+  standard four and the site's world at 1,024 rows (8c091190: 1,297, the site's 947 among them).
+  Seed 42's 114 lie within four degrees of the north pole on 2,700 m of ice at one level, 2,131 m,
+  and are gone with the ice load off: the bend is deepest by the pole, where `Isostasy.Flexure`
+  mirrors the load across the map's edge, and the surface, which sinks by the bend, holds a hollow
+  there. Continuity would fill it as it fills the bowls; the bend near a pole is the globe's work
+  (beside `HISTORY_LINES_AT_THE_POLES`). Seed 99's 26 by (785, 76) keep 10 with the load off, on ice
+  of 300 m with a few cells under 100 m, not traced; one of seed 7's lakes laps a sheet cell from
+  the valley glaciers' ground. 2026-10-28, TH1-3d.
 - **The sheet mask's edge runs along a row again (TH1-2c, recorded under the geometry guard's
   `ICE_EDGE_ALONG_A_ROW` name; TH1-1c or the next ice chunk).** `IceSheetTest`, "the sheet mask's
   edge follows the ground": the largest sheet's longest straight run lies along bearing 0, 38 cells on

@@ -234,11 +234,11 @@ internal object SedimentFill {
                 val ratePassed = passedOn / ageMyr
                 if (downstream >= 0) rateIntoSea[downstream] += ratePassed
                 else if (downstream != -basin - 1) rateIntoBasin[-downstream - 1] += ratePassed
-            } else if (owed > 0.0 && basin < closedBasinCount) {
+            } else if (owed > 0.0 && basin < closedBasinCount && owed < grainToLevel(cells, ground, level[cells[0]], metresPerField, table)) {
                 // A lake it has not filled: what the rivers bring settles out over the lake's floor
                 // and is swept into its deep water, so the floor fills deepest first and flat, and
                 // the lake keeps its own shore, standing shallower. Laid as a plain from the outlet
-                // instead, the water it left was a disc round the outlet, a round lake in every
+                // instead, the water it left was a disc around the outlet, a round lake in every
                 // basin the sediment half filled.
                 var low = cells.minOf { ground[it] }
                 var high = level[cells[0]]
@@ -253,15 +253,18 @@ internal object SedimentFill {
             } else if (owed > 0.0) {
                 // A cratonic sea it has not filled: the plain built out from the land lowered by as
                 // much as leaves room for what it was owed, so the sea it keeps is the part nearest
-                // the open sea, as a coastal plain progrades over a sag.
+                // the open sea, as a coastal plain progrades over a sag. A closed basin owed more
+                // than its lake holds is full to its spill and its plain built partly above it: the
+                // plain lowered the same way, its own cells floored at the spill.
+                val floor = if (basin < closedBasinCount) level[cells[0]] else Float.NEGATIVE_INFINITY
                 var low = 0f
                 var high = plain.deepestFill(ground)
                 repeat(BASIN_LEVEL_BISECTIONS) {
                     val middle = (low + high) / 2f
-                    if (plain.grainBelow(middle, ground, depositGrain, metresPerField, table) > owed) low = middle else high = middle
+                    if (plain.grainBelow(middle, ground, depositGrain, metresPerField, table, floor) > owed) low = middle else high = middle
                 }
-                basinsKept += plain.grainBelow(high, ground, depositGrain, metresPerField, table)
-                plain.lay(high, ground, depositGrain, metresPerField, table)
+                basinsKept += plain.grainBelow(high, ground, depositGrain, metresPerField, table, floor)
+                plain.lay(high, ground, depositGrain, metresPerField, table, floor)
             }
             laidBasin[basin] = true
         }
@@ -492,26 +495,34 @@ internal object SedimentFill {
      * A basin's filled plain: the cells its sediment's surface stands over, ascending, and that
      * surface on each, in the height field's units.
      */
-    private class Plain(val cells: IntArray, val surface: FloatArray) {
+    private class Plain(val cells: IntArray, val surface: FloatArray, val own: BooleanArray) {
 
         /**
          * The grain it takes to raise every cell below the surface less [drop] to it, meters on a
          * cell, under water: what the cell needs over the ground, less what [depositGrain] already
          * holds there from a basin laid before.
          */
-        fun grainBelow(drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise): Double {
+        fun grainBelow(
+            drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise,
+            floor: Float = Float.NEGATIVE_INFINITY
+        ): Double {
             var grain = 0.0
-            for ((index, cell) in cells.withIndex()) grain += grainAt(index, cell, drop, ground, depositGrain, metresPerField, table)
+            for ((index, cell) in cells.withIndex()) grain += grainAt(index, cell, drop, floor, ground, depositGrain, metresPerField, table)
             return grain
         }
 
-        /** Lays the surface less [drop] into [depositGrain]. */
-        fun lay(drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise) {
-            for ((index, cell) in cells.withIndex()) depositGrain[cell] += grainAt(index, cell, drop, ground, depositGrain, metresPerField, table)
+        /** Lays the surface less [drop], the basin's own cells no lower than [floor], into [depositGrain]. */
+        fun lay(
+            drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise,
+            floor: Float = Float.NEGATIVE_INFINITY
+        ) {
+            for ((index, cell) in cells.withIndex()) depositGrain[cell] += grainAt(index, cell, drop, floor, ground, depositGrain, metresPerField, table)
         }
 
-        private fun grainAt(index: Int, cell: Int, drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise): Double {
-            val top = surface[index] - drop
+        private fun grainAt(
+            index: Int, cell: Int, drop: Float, floor: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
+        ): Double {
+            val top = if (own[index]) maxOf(surface[index] - drop, floor) else surface[index] - drop
             if (ground[cell] >= top) return 0.0
             return (table.grainForRise((top - ground[cell]) * metresPerField) - depositGrain[cell]).coerceAtLeast(0.0)
         }
@@ -637,11 +648,15 @@ internal object SedimentFill {
             val sinuosity = if (straight > 0.0) (alongPaths / straight).coerceAtLeast(1.0) else 1.0
             val plainCells = claimed.toIntArray()
             plainCells.sort()
-            return Plain(plainCells, FloatArray(plainCells.size) {
-                val cell = plainCells[it]
-                val root = rootOf[cell]
-                surfaceAt[root] + ((surfaceAt[cell] - surfaceAt[root]) / sinuosity).toFloat()
-            })
+            return Plain(
+                plainCells,
+                FloatArray(plainCells.size) {
+                    val cell = plainCells[it]
+                    val root = rootOf[cell]
+                    surfaceAt[root] + ((surfaceAt[cell] - surfaceAt[root]) / sinuosity).toFloat()
+                },
+                BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
+            )
         }
 
         /** The cell's ground with what the basins laid before have put on it, in the height field's units. */

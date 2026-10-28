@@ -99,7 +99,7 @@
   **TH1-3b:** a plain's surface is now its drainage drawn on its own floor, lowest first, and graded
   from the outlet at the plains' rise over the network's sinuosity, backfilling the mouths of the
   valleys that drain onto it (`SedimentFill.Plains`); seed 42's ruled river is gone, the lace of
-  lakes round the plains went with the dams, and the ice's edge on the site's northern plain bends
+  lakes around the plains went with the dams, and the ice's edge on the site's northern plain bends
   with the plain's drainage. Where a plain's floor is featureless its tree is too, and its rivers run
   long and smooth. 2026-10-27, TH1-3b.
 - **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill

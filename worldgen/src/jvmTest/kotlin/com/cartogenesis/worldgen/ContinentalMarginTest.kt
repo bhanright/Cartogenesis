@@ -11,10 +11,10 @@ import org.junit.Assert.assertTrue
  * The continental margins as Earth's: the shelf, the slope and the rise read by [MarginInstrument]
  * off the standard four at 512 rows and off ETOPO5 averaged onto the same grid, each world's figure
  * held, at the median over the four, within the spread of Earth's six continents read the same way
- * (docs/DESIGN_LEDGER.md, TH1-3). The shelf's median width, its spread along the coast and the rise
- * hold; its share narrower than 40 km and the slope are recorded failing, the worlds' margins
- * narrower in more places and steeper than Earth's (docs/TODO.md), and the margins' profiles by
- * kind are printed beside Earth's.
+ * (docs/DESIGN_LEDGER.md, TH1-3). The shelf's median width, its share narrower than 40 km (armed
+ * in TH1-3b), its spread along the coast and the rise hold; the slope is recorded failing, the
+ * worlds' slopes steeper than Earth's (docs/TODO.md), and the margins' profiles by kind are printed
+ * beside Earth's.
  *
  * The shelf is the margins' sediment now, laid against the sea from the rivers that bring it, so
  * its width is an outcome: wide where a large river meets shallow basement, narrow where little
@@ -68,20 +68,20 @@ class ContinentalMarginTest {
         val complaints = ArrayList<String>()
         hold(complaints, "shelf width's spread along the coast", median(readings.map { it.widthSpread }), EARTH_SPREAD_LEAST, EARTH_SPREAD_MOST)
         hold(complaints, "rise", median(readings.map { it.riseGradient }), EARTH_RISE_LEAST, EARTH_RISE_MOST)
+        hold(complaints, "shelf width, km,", median(readings.map { it.medianWidthKm }), EARTH_SHELF_KM_LEAST, EARTH_SHELF_KM_MOST)
+        hold(complaints, "share of narrow shelf", median(readings.map { it.narrowShare }), EARTH_NARROW_LEAST, EARTH_NARROW_MOST)
         val active = median(readings.map { it.activeMeanKm })
         val passive = median(readings.map { it.passiveMeanKm })
         if (!(passive > active)) complaints.add("the passive margins' shelves, $passive km, are no wider than the active margins', $active km")
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
 
-        // The shelf's width and the slope, held to Earth's continents: the narrow share and the
-        // slope recorded failing, the worlds' margins narrower in more places and steeper than
+        // The slope, held to Earth's continents, recorded failing: the worlds' slopes steeper than
         // Earth's at this grid, their profiles printed above against Earth's (docs/TODO.md, TH1-3).
-        KnownFailures.expect("TH1-3: the margins stand narrower and steeper than Earth's continents'", MARGIN_SIGNATURE) {
-            val narrowAndSteep = ArrayList<String>()
-            hold(narrowAndSteep, "shelf width, km,", median(readings.map { it.medianWidthKm }), EARTH_SHELF_KM_LEAST, EARTH_SHELF_KM_MOST)
-            hold(narrowAndSteep, "share of narrow shelf", median(readings.map { it.narrowShare }), EARTH_NARROW_LEAST, EARTH_NARROW_MOST)
-            hold(narrowAndSteep, "slope, degrees,", median(readings.map { it.slopeDegrees }), EARTH_SLOPE_DEGREES_LEAST, EARTH_SLOPE_DEGREES_MOST)
-            if (narrowAndSteep.isNotEmpty()) throw RecordedViolation(narrowAndSteep.joinToString("; "), narrowAndSteep.joinToString("; "))
+        // The shelf's narrow share, recorded with it until TH1-3b, is armed above.
+        KnownFailures.expect("TH1-3: the margins stand steeper than Earth's continents'", MARGIN_SIGNATURE) {
+            val steep = ArrayList<String>()
+            hold(steep, "slope, degrees,", median(readings.map { it.slopeDegrees }), EARTH_SLOPE_DEGREES_LEAST, EARTH_SLOPE_DEGREES_MOST)
+            if (steep.isNotEmpty()) throw RecordedViolation(steep.joinToString("; "), steep.joinToString("; "))
         }
     }
 
@@ -115,9 +115,8 @@ class ContinentalMarginTest {
     }
 
     private companion object {
-        /** The recorded failure of the width and slope clauses, as their messages read. */
-        const val MARGIN_SIGNATURE =
-            "share of narrow shelf 0.30 outside Earth's continents' 0.027 to 0.288; slope, degrees, 1.99 outside Earth's continents' 0.270 to 1.580"
+        /** The recorded failure of the slope clause, as its message reads. */
+        const val MARGIN_SIGNATURE = "slope, degrees, 1.90 outside Earth's continents' 0.270 to 1.580"
 
         const val EARTH_SHELF_KM_LEAST = 78.0
         const val EARTH_SHELF_KM_MOST = 161.0

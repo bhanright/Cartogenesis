@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
  * (West Siberia, the Amazon lowland, the Indo-Gangetic Plain, the Mississippi embayment) carry
  * meander lakes and oxbows far smaller than a cell of this grid. Until TH1-3b the plain was laid
  * only over its basin's cells, its edge rising past the floors of the valleys that drained onto it,
- * and a lake stood in each: a lace of small lakes round the plains.
+ * and a lake stood in each: a lace of small lakes around the plains.
  *
  * Earth's figure is Messager, Lehner, Grill, Nedeva and Schmitt's (*Estimating the volume and age
  * of water stored in global lakes using a geo-statistical approach*, Nature Communications 7,

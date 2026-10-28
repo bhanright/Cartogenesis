@@ -3264,7 +3264,7 @@ object PlateStage {
 
     /**
      * Sharp-crested profile, for features that really are narrow: rifts, ridges at spreading
-     * centres, transform scarps, an island arc's forearc, and the trenches of the one-profile
+     * centers, transform scarps, an island arc's forearc, and the trenches of the one-profile
      * control. A trench's outer wall is the plate bent at its break ([brokenPlateDeflection]).
      */
     private fun sharpFalloff(distance: Float, range: Float): Float {

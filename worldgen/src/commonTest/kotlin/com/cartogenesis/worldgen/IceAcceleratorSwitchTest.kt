@@ -46,9 +46,11 @@ class IceAcceleratorSwitchTest {
             "seed ${config.seed} at ${config.width} grew no sheet for the device to draw"
         )
 
-        // The device's answer is the ice the stage went on with, cell for cell, and it reached
-        // the map: the ground under the sheet stands where the sentinel put it, not where the
-        // processor's profile would have.
+        // The device's answers are the ice the stage went on with, cell for cell, and they reached
+        // the map: the profile's sentinel was handed to the refill, the refill's answer is the
+        // thickness the stage reports, and the ground under the sheet stands where they put it,
+        // not where the processor's profile would have.
+        assertEquals(1, device.refills, "the refill was asked of the device ${device.refills} time(s), not once")
         val ice = assertNotNull(capture.ice, "the accelerated world carries no ice")
         var sheetCells = 0
         var movedCells = 0
@@ -56,8 +58,12 @@ class IceAcceleratorSwitchTest {
             if (!device.lastSheet[cell]) continue
             sheetCells++
             assertEquals(
-                SENTINEL_THICKNESS_METRES, ice.iceThicknessMetres[cell],
-                "cell $cell's thickness is not the device's answer"
+                SENTINEL_THICKNESS_METRES, device.lastFirstThickness[cell],
+                "cell $cell's first thickness handed to the refill is not the device's profile"
+            )
+            assertEquals(
+                device.lastRefill[cell], ice.iceThicknessMetres[cell],
+                "cell $cell's thickness is not the device's refill"
             )
             val processorGround = onTheProcessor.sea.relativeElevation.data[cell]
             if (onTheDevice.sea.relativeElevation.data[cell] != processorGround) movedCells++
@@ -86,10 +92,12 @@ class IceAcceleratorSwitchTest {
         )
 
         val callsWhileOn = device.calls
+        val refillsWhileOn = device.refills
         val turnedOff = WorldGenerationEngine.generate(
             config, previous = turnedOn, iceAccelerator = device
         )
         assertEquals(callsWhileOn, device.calls, "turning acceleration off still asked the device")
+        assertEquals(refillsWhileOn, device.refills, "turning acceleration off still asked the device to refill")
         assertContentEquals(
             onTheProcessor.sea.relativeElevation.data, turnedOff.sea.relativeElevation.data,
             "turning acceleration off kept the device's ice instead of the processor's"
@@ -131,6 +139,27 @@ class IceAcceleratorSwitchTest {
                 cellHeightInCellWidths
             )
             return IceSheetAccelerator.Sheet(thickness, flow)
+        }
+
+        var refills = 0
+        var lastFirstThickness = FloatArray(0)
+        var lastRefill = FloatArray(0)
+
+        /** The processor's own refill, over whatever first thickness it is handed, kept to compare. */
+        override suspend fun thicknessOverCutBed(
+            cellsAcross: Int,
+            cellsDown: Int,
+            firstThicknessMetres: FloatArray,
+            bedBeforeCutsRelative: FloatArray,
+            bedAfterCutsRelative: FloatArray,
+            metresPerFieldUnit: Float
+        ): FloatArray {
+            refills++
+            lastFirstThickness = firstThicknessMetres.copyOf()
+            lastRefill = IceSheet.thicknessOverCutBed(
+                firstThicknessMetres, bedBeforeCutsRelative, bedAfterCutsRelative, metresPerFieldUnit
+            )
+            return lastRefill
         }
     }
 

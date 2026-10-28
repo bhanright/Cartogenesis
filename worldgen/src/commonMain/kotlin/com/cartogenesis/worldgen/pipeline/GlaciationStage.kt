@@ -34,10 +34,11 @@ internal data class GlacialMass(
      */
     val iceDepressionMetres: Float,
     /**
-     * The sheet's own thickness at every cell, in metres, and zero off the sheet regime — the
-     * Vialov profile [IceSheet] draws, which is what the load, the surface and the outlet cuts are
-     * all measured from. An observer for the guards; the pipeline reads the *surface* instead, off
-     * the elevation field.
+     * The sheet's own thickness at every cell, in metres, and zero off the sheet regime: the
+     * Vialov profile [IceSheet] draws, over the bed as the stage cut it
+     * ([IceSheet.thicknessOverCutBed]), which is what the load and the surface are measured from.
+     * The outlet cuts read the profile over the uncut bed, before there was a cut to fill. An
+     * observer for the guards; the pipeline reads the *surface* instead, off the elevation field.
      */
     val iceThicknessMetres: FloatArray,
     /** How far each frozen cell stands from the nearest ice margin, in kilometers. */
@@ -384,19 +385,6 @@ object GlaciationStage {
         val order =
             FlowRouting.drainageOrder(cellsAcross, cellsDown, isLand, directions, sea.landCellCount)
 
-        // How much frozen ground drains through each cell — the ice's own catchment, as distinct
-        // from the water's. Accumulated along [FlowRouting.drainageOrder] rather than with
-        // [FlowRouting.accumulate], for the reason that order exists: the height-sorted walk can
-        // hand a cell its load after it has already been passed, and a lost contribution here is a
-        // glacier that stops for no reason.
-        val ice = FloatArray(cellCount)
-        for (cell in 0 until cellCount) if (frozen[cell]) ice[cell] = 1f
-        for (rank in order.indices) {
-            val cell = order[rank]
-            val receiver = directions[cell]
-            if (receiver >= 0 && isLand[receiver]) ice[receiver] += ice[cell]
-        }
-
         // The elevation range within a couple of trough-widths, which is the question "is there a
         // valley here?" asked of every cell at once. Water counts at the waterline rather than at
         // its own depth, so a coast standing over deep ocean does not read as relief it does not
@@ -418,211 +406,17 @@ object GlaciationStage {
         // multiplied by that range, which was near 1 by construction and is why nobody noticed it
         // was a measurement.
         val channelThreshold = carving.valleyRelief
-        var channelledCells = 0
         val channelled = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
-            if (isLand[cell] && relief[cell] >= channelThreshold) {
-                channelled[cell] = true
-                if (frozen[cell]) channelledCells++
-            }
+            if (isLand[cell] && relief[cell] >= channelThreshold) channelled[cell] = true
         }
 
         // Frozen catchments in cells of this grid: see [GlaciationConfig.minCatchmentKm2].
         val minCatchmentCells = (glaciation.minCatchmentKm2 / config.squareKilometresPerCell).toFloat()
         val fullCatchmentCells = (glaciation.fullCatchmentKm2 / config.squareKilometresPerCell).toFloat()
-        val glacier = BooleanArray(cellCount)
-        val strength = FloatArray(cellCount)
-        // Cells travelled since the ice left frozen ground. A snout sits below its own snowline —
-        // that is what an ablation zone is — so the trough is allowed this far past the mask and
-        // not one cell further.
-        val runOut = IntArray(cellCount) { Int.MAX_VALUE }
-
-        // Which ice field each cell's ice came out of, and how big that field is. A glacier has to
-        // be one of the few paths draining *its own* ice field, not merely a large number against
-        // the planet's total: see [GlaciationConfig.trunkCatchment].
-        val field = frozenFields(cellsAcross, cellsDown, frozen)
-        val fieldOf = IntArray(cellCount) { field.id[it] }
-        for (rank in order.indices) {
-            val cell = order[rank]
-            val receiver = directions[cell]
-            if (fieldOf[cell] >= 0 && receiver >= 0 && isLand[receiver] &&
-                fieldOf[receiver] < 0
-            ) {
-                fieldOf[receiver] = fieldOf[cell]
-            }
-        }
-
-        // Everything that could carry a trough: enough ice, close enough to the frozen ground, and
-        // standing in channelled country. Whether it actually does is the length test below.
-        stopIfAsked()
-        val candidate = BooleanArray(cellCount)
-        for (rank in order.indices) {
-            val cell = order[rank]
-            if (frozen[cell]) runOut[cell] = 0
-            val catchmentCells = ice[cell]
-            val fieldId = fieldOf[cell]
-            val fieldShare = if (fieldId >= 0) ice[cell] / field.size[fieldId].toFloat() else 0f
-            if (catchmentCells >= minCatchmentCells && fieldShare >= glaciation.trunkCatchment &&
-                runOut[cell] <= carving.runOutCells && channelled[cell]
-            ) {
-                candidate[cell] = true
-            }
-            // Propagated for every cell that the ice has reached rather than only for the ones
-            // that qualified, so a trough interrupted by one flat or thin-iced cell can still find
-            // its snout on the other side.
-            val receiver = directions[cell]
-            if (runOut[cell] != Int.MAX_VALUE && receiver >= 0 && isLand[receiver]) {
-                val nextRunOut = if (frozen[receiver]) 0 else runOut[cell] + 1
-                if (nextRunOut < runOut[receiver]) runOut[receiver] = nextRunOut
-            }
-        }
-
-        // How long the channelled path through each candidate is, head to snout. A trough is a long
-        // landform; twenty cells of upstream ice in a hollow on a plain is not one, and before this
-        // test existed every such hollow was carved a full U-valley and dammed at both ends.
-        //
-        // Their *shape* is carried along with them, because a length alone cannot tell a valley
-        // from a ruled line: the head the longest upstream chain starts at, the snout it ends at,
-        // and the ground distance walked between them. A path that runs dead straight at one of the
-        // eight D8 bearings has walked exactly the straight-line distance, and that is the comb of
-        // parallel gullies down a range front — see [GlaciationConfig.minSinuosity].
-        stopIfAsked()
-        val upstream = IntArray(cellCount)
-        val upLength = FloatArray(cellCount)
-        val head = IntArray(cellCount) { -1 }
-        for (rank in order.indices) {
-            val cell = order[rank]
-            if (!candidate[cell]) continue
-            if (upstream[cell] == 0) {
-                upstream[cell] = 1
-                head[cell] = cell
-            }
-            val receiver = directions[cell]
-            if (receiver >= 0 && candidate[receiver] && upstream[cell] + 1 > upstream[receiver]) {
-                upstream[receiver] = upstream[cell] + 1
-                val stepCells =
-                    if (isDiagonal(cell, receiver, cellsAcross)) DIAGONAL_STEP_CELLS else 1f
-                upLength[receiver] = upLength[cell] + stepCells
-                head[receiver] = head[cell]
-            }
-        }
-        val downstream = IntArray(cellCount)
-        val downLength = FloatArray(cellCount)
-        val snout = IntArray(cellCount) { -1 }
-        for (rank in order.indices.reversed()) {
-            val cell = order[rank]
-            if (!candidate[cell]) continue
-            downstream[cell] = 1
-            downLength[cell] = 0f
-            snout[cell] = cell
-            val receiver = directions[cell]
-            if (receiver >= 0 && candidate[receiver] && downstream[receiver] + 1 > downstream[cell]) {
-                downstream[cell] = downstream[receiver] + 1
-                val stepCells =
-                    if (isDiagonal(cell, receiver, cellsAcross)) DIAGONAL_STEP_CELLS else 1f
-                downLength[cell] = downLength[receiver] + stepCells
-                snout[cell] = snout[receiver]
-            }
-        }
-
-        var glacierCells = 0
-        for (cell in 0 until cellCount) {
-            if (!candidate[cell]) continue
-            if (upstream[cell] + downstream[cell] - 1 < carving.minTroughLengthCells) continue
-            val wander = sinuosity(
-                head[cell], snout[cell], upLength[cell] + downLength[cell], cellsAcross
-            )
-            if (wander < glaciation.minSinuosity) {
-                continue
-            }
-            glacier[cell] = true
-            glacierCells++
-            // Ice thickness, as a proxy: a glacier draining twenty times the ground is not twenty
-            // times as deep, so the root rather than the share itself.
-            //
-            // Floored, and the floor is load-bearing. Everything this stage cuts is scaled by this
-            // number, the over-deepening included, and an over-deepening scaled to a fifth is a
-            // basin shallower than [LakesConfig.minDepth] — which is to say a basin that the river
-            // stage will not see as a lake, on a glacier that was carved anyway.
-            strength[cell] = sqrt(ice[cell] / fullCatchmentCells).coerceIn(MIN_THICKNESS, 1f)
-        }
-
-        // No two glaciers of the same bearing within a trough of each other. Ice that close together
-        // is one glacier, and a rank of them is the comb.
-        stopIfAsked()
-        val suppressed = suppressParallel(
-            glaciation,
-            carving, cellsAcross, cellsDown, glacier, directions, ice, strength, order
-        )
-        glacierCells -= suppressed.cells
-
-        // The other regime's ground, settled here rather than after the carving because the water
-        // budget below is measured against it. Everything frozen that the valley machinery was not
-        // allowed to touch is under sheet ice, and sheet ice does not follow the drainage net — so
-        // nothing the scour reads is `directions`, `order` or `ice`. That is the whole point: there
-        // is no flow grid in it to show through.
-        var sheetCells = 0
-        val sheet = BooleanArray(cellCount)
-        for (cell in 0 until cellCount) {
-            if (frozen[cell] && !channelled[cell] && !glacier[cell]) {
-                sheet[cell] = true
-                sheetCells++
-            }
-        }
-
-        // The sheet as a body rather than a mask: how far each cell of the ice stands from the
-        // margin, how thick its body's Vialov profile makes it there, and which way the *surface*
-        // of that profile falls. See [IceSheet] for the equation.
-        //
-        // The distance is measured over the whole frozen body, because a sheet's margin is where
-        // the ice ends and not where this stage's own regime split falls; the thickness is kept
-        // only over the sheet regime, because ice confined between rock walls is a valley glacier
-        // with its own thickness ([GlaciationConfig.valleyIceThicknessMetres]) and is not a
-        // kilometre-thick plateau standing over the landscape.
-        stopIfAsked()
         // The side of the square with one cell's area, which is the span the profile is averaged
         // over: see [IceSheet.profileMetres] for why it is not the cell's width.
         val cellSpanKm = sqrt(config.squareKilometresPerCell).toFloat()
-        val marginCells = IceSheet.marginCells(config, frozen)
-        // The geometric distance, for the tally and for each body's divide: what reads it asks
-        // how big a body of ice is.
-        val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
-        val domes = bodyDomes(config, sea, field, frozen, marginDistanceKm, snowBalance)
-        val domeMetresOfMargin = FloatArray(cellCount)
-        val divideKmOfMargin = FloatArray(cellCount)
-        for (cell in 0 until cellCount) {
-            if (!marginCells[cell]) continue
-            // A margin cell between two bodies rises the larger one's profile.
-            val column = cell % cellsAcross
-            val row = cell / cellsAcross
-            var widest = -1
-            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) { neighbour ->
-                val body = field.id[neighbour]
-                if (body >= 0 && (widest < 0 || domes.divideKm[body] > domes.divideKm[widest])) widest = body
-            }
-            if (widest < 0) continue
-            domeMetresOfMargin[cell] = domes.domeMetres[widest]
-            divideKmOfMargin[cell] = domes.divideKm[widest]
-        }
-        val margin = IceSheet.marginDistanceKm(
-            config, frozen, marginCells, relative, config.scale.highestLandMetres,
-            domeMetresOfMargin, divideKmOfMargin, cellSpanKm, marginDistanceKm
-        )
-
-        // And which of that ice is a *sheet*. The profile is a sheet's and only a sheet's, so a
-        // frozen body smaller than [IceSheet.SMALLEST_SHEET_SQUARE_KM] is left as the frozen
-        // ground it was: no thickness, no surface, no load and no outlet. Measured on the whole
-        // frozen body rather than on the sheet regime's share of it, because what glaciology's
-        // definition is about is the mass of ice, not which part of it this stage is carving by
-        // which rule. See that constant for the render this clause was written from.
-        val smallestSheetCells = IceSheet.SMALLEST_SHEET_SQUARE_KM / config.squareKilometresPerCell
-        val sheetBody = BooleanArray(cellCount)
-        for (cell in 0 until cellCount) {
-            if (!sheet[cell]) continue
-            val body = field.id[cell]
-            if (body >= 0 && field.size[body] >= smallestSheetCells) sheetBody[cell] = true
-        }
-
         // The one graphics switch the interface offers lives in the erosion section and governs
         // every stage that can leave the processor, as it does the ocean's. Asked here rather than
         // by each caller, because a device the host merely *has* is not one the reader chose: a
@@ -630,21 +424,267 @@ object GlaciationStage {
         // with the switch off the seed has to make the processor's world on every machine.
         val deviceForTheSheet =
             if (config.erosion.acceleration == Acceleration.GPU) accelerator else null
-        val accelerated = deviceForTheSheet?.sheet(
-            cellsAcross, cellsDown, margin.distanceKm, margin.nearestCell, relative, sheetBody,
-            domeMetresOfMargin, divideKmOfMargin, config.scale.highestLandMetres,
-            config.cellHeightInCellWidths.toFloat(), cellSpanKm
-        )
-        val iceThicknessMetres = accelerated?.thicknessMetres
-            ?: IceSheet.profile(
-                margin, relative, sheetBody, domeMetresOfMargin, divideKmOfMargin,
-                config.scale.highestLandMetres, cellSpanKm
+        // Which glacier, sheet and profile a mask of frozen ground makes. A function of the mask
+        // alone, run again each time the sheet's margin advances below, so every regime, body and
+        // statistic is the frozen ground's as it stands.
+        val temperatureForDomes = ClimateStage.buildTemperature(config, sea).data
+        suspend fun draw(frozen: BooleanArray): DrawnIce {
+            // How much frozen ground drains through each cell — the ice's own catchment, as distinct
+            // from the water's. Accumulated along [FlowRouting.drainageOrder] rather than with
+            // [FlowRouting.accumulate], for the reason that order exists: the height-sorted walk can
+            // hand a cell its load after it has already been passed, and a lost contribution here is a
+            // glacier that stops for no reason.
+            val ice = FloatArray(cellCount)
+            for (cell in 0 until cellCount) if (frozen[cell]) ice[cell] = 1f
+            for (rank in order.indices) {
+                val cell = order[rank]
+                val receiver = directions[cell]
+                if (receiver >= 0 && isLand[receiver]) ice[receiver] += ice[cell]
+            }
+
+            var channelledCells = 0
+            for (cell in 0 until cellCount) if (frozen[cell] && channelled[cell]) channelledCells++
+
+            val glacier = BooleanArray(cellCount)
+            val strength = FloatArray(cellCount)
+            // Cells travelled since the ice left frozen ground. A snout sits below its own snowline —
+            // that is what an ablation zone is — so the trough is allowed this far past the mask and
+            // not one cell further.
+            val runOut = IntArray(cellCount) { Int.MAX_VALUE }
+
+            // Which ice field each cell's ice came out of, and how big that field is. A glacier has to
+            // be one of the few paths draining *its own* ice field, not merely a large number against
+            // the planet's total: see [GlaciationConfig.trunkCatchment].
+            val field = frozenFields(cellsAcross, cellsDown, frozen)
+            val fieldOf = IntArray(cellCount) { field.id[it] }
+            for (rank in order.indices) {
+                val cell = order[rank]
+                val receiver = directions[cell]
+                if (fieldOf[cell] >= 0 && receiver >= 0 && isLand[receiver] &&
+                    fieldOf[receiver] < 0
+                ) {
+                    fieldOf[receiver] = fieldOf[cell]
+                }
+            }
+
+            // Everything that could carry a trough: enough ice, close enough to the frozen ground, and
+            // standing in channelled country. Whether it actually does is the length test below.
+            stopIfAsked()
+            val candidate = BooleanArray(cellCount)
+            for (rank in order.indices) {
+                val cell = order[rank]
+                if (frozen[cell]) runOut[cell] = 0
+                val catchmentCells = ice[cell]
+                val fieldId = fieldOf[cell]
+                val fieldShare = if (fieldId >= 0) ice[cell] / field.size[fieldId].toFloat() else 0f
+                if (catchmentCells >= minCatchmentCells && fieldShare >= glaciation.trunkCatchment &&
+                    runOut[cell] <= carving.runOutCells && channelled[cell]
+                ) {
+                    candidate[cell] = true
+                }
+                // Propagated for every cell that the ice has reached rather than only for the ones
+                // that qualified, so a trough interrupted by one flat or thin-iced cell can still find
+                // its snout on the other side.
+                val receiver = directions[cell]
+                if (runOut[cell] != Int.MAX_VALUE && receiver >= 0 && isLand[receiver]) {
+                    val nextRunOut = if (frozen[receiver]) 0 else runOut[cell] + 1
+                    if (nextRunOut < runOut[receiver]) runOut[receiver] = nextRunOut
+                }
+            }
+
+            // How long the channelled path through each candidate is, head to snout. A trough is a long
+            // landform; twenty cells of upstream ice in a hollow on a plain is not one, and before this
+            // test existed every such hollow was carved a full U-valley and dammed at both ends.
+            //
+            // Their *shape* is carried along with them, because a length alone cannot tell a valley
+            // from a ruled line: the head the longest upstream chain starts at, the snout it ends at,
+            // and the ground distance walked between them. A path that runs dead straight at one of the
+            // eight D8 bearings has walked exactly the straight-line distance, and that is the comb of
+            // parallel gullies down a range front — see [GlaciationConfig.minSinuosity].
+            stopIfAsked()
+            val upstream = IntArray(cellCount)
+            val upLength = FloatArray(cellCount)
+            val head = IntArray(cellCount) { -1 }
+            for (rank in order.indices) {
+                val cell = order[rank]
+                if (!candidate[cell]) continue
+                if (upstream[cell] == 0) {
+                    upstream[cell] = 1
+                    head[cell] = cell
+                }
+                val receiver = directions[cell]
+                if (receiver >= 0 && candidate[receiver] && upstream[cell] + 1 > upstream[receiver]) {
+                    upstream[receiver] = upstream[cell] + 1
+                    val stepCells =
+                        if (isDiagonal(cell, receiver, cellsAcross)) DIAGONAL_STEP_CELLS else 1f
+                    upLength[receiver] = upLength[cell] + stepCells
+                    head[receiver] = head[cell]
+                }
+            }
+            val downstream = IntArray(cellCount)
+            val downLength = FloatArray(cellCount)
+            val snout = IntArray(cellCount) { -1 }
+            for (rank in order.indices.reversed()) {
+                val cell = order[rank]
+                if (!candidate[cell]) continue
+                downstream[cell] = 1
+                downLength[cell] = 0f
+                snout[cell] = cell
+                val receiver = directions[cell]
+                if (receiver >= 0 && candidate[receiver] && downstream[receiver] + 1 > downstream[cell]) {
+                    downstream[cell] = downstream[receiver] + 1
+                    val stepCells =
+                        if (isDiagonal(cell, receiver, cellsAcross)) DIAGONAL_STEP_CELLS else 1f
+                    downLength[cell] = downLength[receiver] + stepCells
+                    snout[cell] = snout[receiver]
+                }
+            }
+
+            var glacierCells = 0
+            for (cell in 0 until cellCount) {
+                if (!candidate[cell]) continue
+                if (upstream[cell] + downstream[cell] - 1 < carving.minTroughLengthCells) continue
+                val wander = sinuosity(
+                    head[cell], snout[cell], upLength[cell] + downLength[cell], cellsAcross
+                )
+                if (wander < glaciation.minSinuosity) {
+                    continue
+                }
+                glacier[cell] = true
+                glacierCells++
+                // Ice thickness, as a proxy: a glacier draining twenty times the ground is not twenty
+                // times as deep, so the root rather than the share itself.
+                //
+                // Floored, and the floor is load-bearing. Everything this stage cuts is scaled by this
+                // number, the over-deepening included, and an over-deepening scaled to a fifth is a
+                // basin shallower than [LakesConfig.minDepth] — which is to say a basin that the river
+                // stage will not see as a lake, on a glacier that was carved anyway.
+                strength[cell] = sqrt(ice[cell] / fullCatchmentCells).coerceIn(MIN_THICKNESS, 1f)
+            }
+
+            // No two glaciers of the same bearing within a trough of each other. Ice that close together
+            // is one glacier, and a rank of them is the comb.
+            stopIfAsked()
+            val suppressed = suppressParallel(
+                glaciation,
+                carving, cellsAcross, cellsDown, glacier, directions, ice, strength, order
             )
-        val surfaceFlow = accelerated?.flowReceiver
-            ?: IceSheet.flowReceivers(
-                cellsAcross, cellsDown, relative, iceThicknessMetres, sheetBody,
-                config.scale.highestLandMetres, config.cellHeightInCellWidths.toFloat()
+            glacierCells -= suppressed.cells
+
+            // The other regime's ground, settled here rather than after the carving because the water
+            // budget below is measured against it. Everything frozen that the valley machinery was not
+            // allowed to touch is under sheet ice, and sheet ice does not follow the drainage net — so
+            // nothing the scour reads is `directions`, `order` or `ice`. That is the whole point: there
+            // is no flow grid in it to show through.
+            var sheetCells = 0
+            val sheet = BooleanArray(cellCount)
+            for (cell in 0 until cellCount) {
+                if (frozen[cell] && !channelled[cell] && !glacier[cell]) {
+                    sheet[cell] = true
+                    sheetCells++
+                }
+            }
+
+            // The sheet as a body rather than a mask: how far each cell of the ice stands from the
+            // margin, how thick its body's Vialov profile makes it there, and which way the *surface*
+            // of that profile falls. See [IceSheet] for the equation.
+            //
+            // The distance is measured over the whole frozen body, because a sheet's margin is where
+            // the ice ends and not where this stage's own regime split falls; the thickness is kept
+            // only over the sheet regime, because ice confined between rock walls is a valley glacier
+            // with its own thickness ([GlaciationConfig.valleyIceThicknessMetres]) and is not a
+            // kilometre-thick plateau standing over the landscape.
+            stopIfAsked()
+            val marginCells = IceSheet.marginCells(config, frozen)
+            // The geometric distance, for the tally and for each body's divide: what reads it asks
+            // how big a body of ice is.
+            val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
+            val domes = bodyDomes(config, field, frozen, marginDistanceKm, snowBalance, temperatureForDomes)
+            val domeMetresOfMargin = FloatArray(cellCount)
+            val divideKmOfMargin = FloatArray(cellCount)
+            for (cell in 0 until cellCount) {
+                if (!marginCells[cell]) continue
+                // A margin cell between two bodies rises the larger one's profile.
+                val column = cell % cellsAcross
+                val row = cell / cellsAcross
+                var widest = -1
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) { neighbour ->
+                    val body = field.id[neighbour]
+                    if (body >= 0 && (widest < 0 || domes.divideKm[body] > domes.divideKm[widest])) widest = body
+                }
+                if (widest < 0) continue
+                domeMetresOfMargin[cell] = domes.domeMetres[widest]
+                divideKmOfMargin[cell] = domes.divideKm[widest]
+            }
+            val margin = IceSheet.marginDistanceKm(
+                config, frozen, marginCells, relative, config.scale.highestLandMetres,
+                domeMetresOfMargin, divideKmOfMargin, cellSpanKm, marginDistanceKm
             )
+
+            // And which of that ice is a *sheet*. The profile is a sheet's and only a sheet's, so a
+            // frozen body smaller than [IceSheet.SMALLEST_SHEET_SQUARE_KM] is left as the frozen
+            // ground it was: no thickness, no surface, no load and no outlet. Measured on the whole
+            // frozen body rather than on the sheet regime's share of it, because what glaciology's
+            // definition is about is the mass of ice, not which part of it this stage is carving by
+            // which rule. See that constant for the render this clause was written from.
+            val smallestSheetCells = IceSheet.SMALLEST_SHEET_SQUARE_KM / config.squareKilometresPerCell
+            val sheetBody = BooleanArray(cellCount)
+            for (cell in 0 until cellCount) {
+                if (!sheet[cell]) continue
+                val body = field.id[cell]
+                if (body >= 0 && field.size[body] >= smallestSheetCells) sheetBody[cell] = true
+            }
+
+            val accelerated = deviceForTheSheet?.sheet(
+                cellsAcross, cellsDown, margin.distanceKm, margin.nearestCell, relative, sheetBody,
+                domeMetresOfMargin, divideKmOfMargin, config.scale.highestLandMetres,
+                config.cellHeightInCellWidths.toFloat(), cellSpanKm
+            )
+            val iceThicknessMetres = accelerated?.thicknessMetres
+                ?: IceSheet.profile(
+                    margin, relative, sheetBody, domeMetresOfMargin, divideKmOfMargin,
+                    config.scale.highestLandMetres, cellSpanKm
+                )
+            val surfaceFlow = accelerated?.flowReceiver
+                ?: IceSheet.flowReceivers(
+                    cellsAcross, cellsDown, relative, iceThicknessMetres, sheetBody,
+                    config.scale.highestLandMetres, config.cellHeightInCellWidths.toFloat()
+                )
+
+            return DrawnIce(
+                ice, channelledCells, glacier, strength, glacierCells, suppressed, sheet, sheetCells,
+                marginDistanceKm, domeMetresOfMargin, divideKmOfMargin, sheetBody, iceThicknessMetres, surfaceFlow
+            )
+        }
+
+        var drawn = draw(frozen)
+        // Ground the snow balance left bare inside a sheet, which the ice flowing into it covers:
+        // see [freezeEnclosedGround]. Only a mask struck on the snow balance has a balance to weigh
+        // the inflow against.
+        if (snowBalance != null) {
+            val coveredCells = freezeEnclosedGround(
+                cellsAcross, cellsDown, isLand, frozen, snowBalance.data, relative,
+                drawn.sheetBody, drawn.iceThicknessMetres, drawn.surfaceFlow, config.scale.highestLandMetres
+            )
+            if (coveredCells > 0) {
+                frozenCount += coveredCells
+                stopIfAsked()
+                drawn = draw(frozen)
+            }
+        }
+        val ice = drawn.ice
+        val channelledCells = drawn.channelledCells
+        val glacier = drawn.glacier
+        val strength = drawn.strength
+        val glacierCells = drawn.glacierCells
+        val suppressed = drawn.suppressed
+        val sheet = drawn.sheet
+        val sheetCells = drawn.sheetCells
+        val marginDistanceKm = drawn.marginDistanceKm
+        val domeMetresOfMargin = drawn.domeMetresOfMargin
+        val divideKmOfMargin = drawn.divideKmOfMargin
+        val iceThicknessMetres = drawn.iceThicknessMetres
+        val surfaceFlow = drawn.surfaceFlow
 
         // How much standing water this world's ice is allowed, in cells, and how small and how
         // large one body of it may be. All three are map fractions, so the same world at 512, 1024
@@ -863,7 +903,17 @@ object GlaciationStage {
         // a year. The load is handed to the same flexure the hydraulic rounds use; what the map
         // shows of the rebound is the ground the *former* ice has already let go, since only the
         // ice that is still here is weighed. See `IsostasyConfig.iceLoad` and docs/DESIGN_LEDGER.md, S2.
-        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, iceThicknessMetres)
+        //
+        // The ice that is here is the profile's surface over the bed as cut, not over the bed the
+        // profile was drawn on: what the scour, the outlets and the till moved under the sheet is
+        // filled with ice or displaces it ([IceSheet.thicknessOverCutBed]), so the bowls stay in the
+        // bed and leave the surface. The first thickness steered the flow and the outlets above,
+        // which is why it was drawn on the uncut bed; this one is what weighs on the crust and what
+        // goes on the map.
+        val cutBedThicknessMetres = deviceForTheSheet?.thicknessOverCutBed(
+            cellsAcross, cellsDown, iceThicknessMetres, relative, carved, config.scale.highestLandMetres
+        ) ?: IceSheet.thicknessOverCutBed(iceThicknessMetres, relative, carved, config.scale.highestLandMetres)
+        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, cutBedThicknessMetres)
 
         // And the ice itself, last of all: the surface the rest of the pipeline reads is the top
         // of the sheet, not the rock under it.
@@ -886,15 +936,15 @@ object GlaciationStage {
         var iceSurfaceCells = 0
         val metresPerFieldUnit = config.scale.highestLandMetres
         for (cell in 0 until cellCount) {
-            if (!sheet[cell] || iceThicknessMetres[cell] <= 0f) continue
-            carved[cell] += iceThicknessMetres[cell] / metresPerFieldUnit
+            if (!sheet[cell] || cutBedThicknessMetres[cell] <= 0f) continue
+            carved[cell] += cutBedThicknessMetres[cell] / metresPerFieldUnit
             iceSurfaceCells++
         }
 
         onBudget?.invoke(
             GlacialMass(
                 iceDepressionMetres = iceDepression,
-                iceThicknessMetres = iceThicknessMetres,
+                iceThicknessMetres = cutBedThicknessMetres,
                 marginDistanceKm = marginDistanceKm,
                 domeMetresOfMargin = domeMetresOfMargin,
                 divideKmOfMargin = divideKmOfMargin,
@@ -1802,11 +1852,12 @@ object GlaciationStage {
      */
     private fun bodyDomes(
         config: WorldGenConfig,
-        sea: SeaLevelResult,
         field: FrozenFields,
         frozen: BooleanArray,
         marginDistanceKm: FloatArray,
-        snowBalance: FloatField?
+        snowBalance: FloatField?,
+        /** The climate's annual air temperature before the ice, degrees, one entry per cell. */
+        temperature: FloatArray
     ): BodyDomes {
         val divideKm = FloatArray(field.count)
         val divideCell = IntArray(field.count) { -1 }
@@ -1820,7 +1871,6 @@ object GlaciationStage {
             }
             snowSum[body] += (snowBalance?.data?.get(cell) ?: IceSheet.EARTH_SHEET_ACCUMULATION_MM).coerceAtLeast(0f)
         }
-        val temperature = ClimateStage.buildTemperature(config, sea).data
         val domeMetres = FloatArray(field.count) { body ->
             if (divideCell[body] < 0) 0f else IceSheet.domeMetres(
                 divideKm[body],
@@ -1832,6 +1882,157 @@ object GlaciationStage {
             )
         }
         return BodyDomes(domeMetres, divideKm)
+    }
+
+    /**
+     * What one mask of frozen ground makes of the ice: the valley glaciers and their catchments,
+     * the sheet regime and its bodies, and the sheet's profile and surface flow. Every array is
+     * row-major, one entry per cell; see the stage for each one's meaning.
+     */
+    private class DrawnIce(
+        val ice: FloatArray,
+        val channelledCells: Int,
+        val glacier: BooleanArray,
+        val strength: FloatArray,
+        val glacierCells: Int,
+        val suppressed: Suppression,
+        val sheet: BooleanArray,
+        val sheetCells: Int,
+        val marginDistanceKm: FloatArray,
+        val domeMetresOfMargin: FloatArray,
+        val divideKmOfMargin: FloatArray,
+        val sheetBody: BooleanArray,
+        val iceThicknessMetres: FloatArray,
+        val surfaceFlow: IntArray
+    )
+
+    /**
+     * Freezes the bare ground a sheet encloses wherever the ice flowing into it outlasts its melt,
+     * in place, and returns how many cells it froze.
+     *
+     * A sheet's margin lies where the ice arriving has melted (Weertman 1961, *J. Geophys. Res.* 66;
+     * Cuffey and Paterson 2010, chapter 8), not on the snow balance's zero line, which is where its
+     * accumulation ends. Continuity says where: the flux through a cell is the balance summed over
+     * every cell upstream of it along the surface flow, the discrete form the stage's own catchments
+     * take. A piece of bare land the sheet closes round on every side is where the ice flows from
+     * every side, the lowest ground of its surface, so a piece whose melt, its negative balance
+     * summed, is less than the flux delivered into it is under the ice. Most such pieces are a cell
+     * or a few where the balance dipped through its floor ([SnowBalance.SMALLEST_MEANINGFUL_BALANCE_MM])
+     * inside a polar desert, and left as a margin they were round funnels in the dome that the river
+     * stage filled with lakes.
+     *
+     * The outer margin's advance into its ablation zone, by the same law, did not settle within the
+     * round and is recorded (docs/DESIGN_LEDGER.md, TH1-3d B; docs/TODO.md).
+     */
+    private fun freezeEnclosedGround(
+        cellsAcross: Int,
+        cellsDown: Int,
+        isLand: BooleanArray,
+        frozen: BooleanArray,
+        balanceMm: FloatArray,
+        bedRelative: FloatArray,
+        onTheSheet: BooleanArray,
+        thicknessMetres: FloatArray,
+        surfaceFlow: IntArray,
+        metresPerFieldUnit: Float
+    ): Int {
+        val cellCount = cellsAcross * cellsDown
+        val delivered = iceDeliveredOffTheSheet(
+            cellsAcross, cellsDown, balanceMm, bedRelative, onTheSheet, thicknessMetres, surfaceFlow, metresPerFieldUnit
+        ) ?: return 0
+        // The pieces of bare land, eight-connected as the frozen fields are, each kept only if
+        // every neighbour it has outside itself is frozen and one of them is on the sheet.
+        val piece = IntArray(cellCount) { -1 }
+        val queue = IntArray(cellCount)
+        var frozenOver = 0
+        for (start in 0 until cellCount) {
+            if (frozen[start] || !isLand[start] || piece[start] >= 0) continue
+            piece[start] = start
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            var enclosed = true
+            var besideTheSheet = false
+            var inflow = 0.0
+            var melt = 0.0
+            while (head < tail) {
+                val cell = queue[head++]
+                inflow += delivered[cell]
+                melt += (-balanceMm[cell]).coerceAtLeast(0f).toDouble()
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbour ->
+                    when {
+                        frozen[neighbour] -> if (onTheSheet[neighbour]) besideTheSheet = true
+                        !isLand[neighbour] -> enclosed = false
+                        piece[neighbour] < 0 -> {
+                            piece[neighbour] = start
+                            queue[tail++] = neighbour
+                        }
+                    }
+                }
+            }
+            if (!enclosed || !besideTheSheet || inflow <= melt) continue
+            for (index in 0 until tail) frozen[queue[index]] = true
+            frozenOver += tail
+        }
+        return frozenOver
+    }
+
+    /**
+     * The ice each cell off the sheet is handed by the sheet, in millimeters of water a year summed
+     * over cells, or null where there is no sheet.
+     *
+     * Each cell of [onTheSheet] is accumulated in the order its surface falls ([bedRelative] plus
+     * [thicknessMetres] over [metresPerFieldUnit]): its own [balanceMm] added to what flowed into
+     * it, and a flux that has fallen to nothing carries nothing on, since ice cannot carry a
+     * deficit. What a cell still carries goes to its [surfaceFlow] receiver, and is counted here
+     * where that receiver is off the sheet.
+     */
+    private fun iceDeliveredOffTheSheet(
+        cellsAcross: Int,
+        cellsDown: Int,
+        balanceMm: FloatArray,
+        bedRelative: FloatArray,
+        onTheSheet: BooleanArray,
+        thicknessMetres: FloatArray,
+        surfaceFlow: IntArray,
+        metresPerFieldUnit: Float
+    ): DoubleArray? {
+        val cellCount = cellsAcross * cellsDown
+        var sheetCells = 0
+        for (cell in 0 until cellCount) if (onTheSheet[cell]) sheetCells++
+        if (sheetCells == 0) return null
+        // Highest surface first, the cell index breaking a tie, so the walk is the same on every run.
+        val keys = LongArray(sheetCells)
+        var next = 0
+        for (cell in 0 until cellCount) {
+            if (!onTheSheet[cell]) continue
+            val surface = bedRelative[cell] + thicknessMetres[cell] / metresPerFieldUnit
+            keys[next++] = (descendingKey(surface).toLong() shl 32) or cell.toLong()
+        }
+        keys.sort()
+        val flux = DoubleArray(cellCount)
+        val delivered = DoubleArray(cellCount)
+        for (key in keys) {
+            val cell = (key and 0xFFFFFFFFL).toInt()
+            val here = (flux[cell] + balanceMm[cell]).coerceAtLeast(0.0)
+            val receiver = surfaceFlow[cell]
+            if (here <= 0.0 || receiver < 0) continue
+            if (onTheSheet[receiver]) flux[receiver] += here else delivered[receiver] += here
+        }
+        return delivered
+    }
+
+    /**
+     * A float's order reversed as an unsigned 32-bit key, so the highest sorts first: the bits of a
+     * non-negative float rise with it and a negative one's fall, so the sign decides which way each
+     * is flipped.
+     */
+    private fun descendingKey(value: Float): Int {
+        val bits = value.toRawBits()
+        val ascending = if (bits < 0) bits.inv() else bits or Int.MIN_VALUE
+        // Unsigned ascending, flipped to descending, then moved into the signed range a Long's high
+        // half sorts by.
+        return ascending.inv() xor Int.MIN_VALUE
     }
 
     /** What the parallel rule threw away, for the tally. */

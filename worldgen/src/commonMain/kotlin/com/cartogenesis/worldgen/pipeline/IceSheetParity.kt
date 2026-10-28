@@ -69,6 +69,52 @@ class IceSheetParity private constructor() {
         metresPerFieldUnit, cellHeightInCellWidths
     )
 
+    /**
+     * The bed after the stage's cuts, in the elevation field's units: [bedRelative] lowered on
+     * [SHARE_CUT] of the cells by up to [DEEPEST_CUT_SHARE_OF_RULER], as a scour basin or an outlet
+     * lowers it, and raised on [SHARE_RAISED] of them by up to [HIGHEST_TILL_SHARE_OF_RULER], as
+     * till at a snout raises it. Drawn after everything above, so the profile's fixture is the one
+     * it always was.
+     */
+    val bedAfterCutsRelative = FloatArray(cellCount) { cell ->
+        val draw = random.nextFloat()
+        val amount = random.nextFloat()
+        when {
+            draw < SHARE_CUT -> bedRelative[cell] - amount * DEEPEST_CUT_SHARE_OF_RULER
+            draw < SHARE_CUT + SHARE_RAISED -> bedRelative[cell] + amount * HIGHEST_TILL_SHARE_OF_RULER
+            else -> bedRelative[cell]
+        }
+    }
+
+    /** The processor's thickness over the cut bed, in metres, per cell: the refill's reference. */
+    val processorRefilledMetres = IceSheet.thicknessOverCutBed(
+        processorThicknessMetres, bedRelative, bedAfterCutsRelative, metresPerFieldUnit
+    )
+
+    /**
+     * Hands [device] the refill exactly as the glaciation stage would, over the processor's own
+     * first thickness, so what is compared is the refill's arithmetic alone.
+     */
+    suspend fun askDeviceToRefill(device: IceSheetAccelerator): FloatArray? =
+        device.thicknessOverCutBed(
+            cellsAcross, cellsDown, processorThicknessMetres, bedRelative, bedAfterCutsRelative, metresPerFieldUnit
+        )
+
+    /**
+     * The largest difference between [onTheDevice] and the processor's refill on any cell, as a
+     * share of the processor's thickest refilled ice.
+     */
+    fun refillGapShare(onTheDevice: FloatArray): Float {
+        var worstMetres = 0f
+        var thickestMetres = 0f
+        for (cell in 0 until cellCount) {
+            val apart = abs(onTheDevice[cell] - processorRefilledMetres[cell])
+            if (apart > worstMetres) worstMetres = apart
+            if (processorRefilledMetres[cell] > thickestMetres) thickestMetres = processorRefilledMetres[cell]
+        }
+        return if (thickestMetres <= 0f) 0f else worstMetres / thickestMetres
+    }
+
     /** Hands [device] this fixture exactly as the glaciation stage would hand it a world's. */
     suspend fun askDevice(device: IceSheetAccelerator): IceSheetAccelerator.Sheet? =
         device.sheet(
@@ -139,6 +185,17 @@ class IceSheetParity private constructor() {
 
         /** One frozen cell in twenty left bare, so the margins are ragged, not straight rows. */
         private const val SHARE_LEFT_OFF_THE_SHEET = 0.05f
+
+        /**
+         * The cut bed's cells: a quarter lowered by up to a twentieth of the ruler, a few hundred
+         * meters, as deep as the stage's scour and outlets cut, and one in twenty raised by up to
+         * a hundredth, a till ridge's height, so the refill meets ice filled in, ice displaced and
+         * ice displaced to nothing.
+         */
+        private const val SHARE_CUT = 0.25f
+        private const val DEEPEST_CUT_SHARE_OF_RULER = 0.05f
+        private const val SHARE_RAISED = 0.05f
+        private const val HIGHEST_TILL_SHARE_OF_RULER = 0.01f
 
         /** The fixture's ice surface before its dome lifts it, degrees: a polar plateau's. */
         private const val FIXTURE_SURFACE_C = -30f

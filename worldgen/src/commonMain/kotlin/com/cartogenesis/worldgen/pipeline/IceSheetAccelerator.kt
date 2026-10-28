@@ -1,9 +1,10 @@
 package com.cartogenesis.worldgen.pipeline
 
 /**
- * Somewhere other than the CPU to draw an ice sheet's profile and the flow down its surface.
+ * Somewhere other than the CPU to draw an ice sheet's profile and the flow down its surface, and
+ * to fill with ice what the stage then cuts out of the bed under it.
  *
- * Rule 8's case exactly: both halves are per-cell arithmetic over grid-sized float buffers with no
+ * Rule 8's case exactly: every pass is per-cell arithmetic over grid-sized float buffers with no
  * iteration and no neighbourhood wider than one cell. The profile is a table read at a distance field;
  * the flow is the steepest of eight differences. At 2048 that is thirty-two million table reads
  * and thirty-two million differences, which a card does in the time the upload takes and a CPU
@@ -61,4 +62,22 @@ interface IceSheetAccelerator {
         cellHeightInCellWidths: Float,
         cellSpanKm: Float
     ): Sheet?
+
+    /**
+     * The thickness over the bed the ice has cut, in meters per cell, as
+     * [IceSheet.thicknessOverCutBed] computes it, or null if this accelerator cannot do the job,
+     * in which case the caller falls back to that function.
+     *
+     * [firstThicknessMetres] is what [sheet] answered, [bedBeforeCutsRelative] the bed it was
+     * drawn over and [bedAfterCutsRelative] the bed after the stage's cuts, all row-major over
+     * [cellsAcross] by [cellsDown] cells and none of them modified.
+     */
+    suspend fun thicknessOverCutBed(
+        cellsAcross: Int,
+        cellsDown: Int,
+        firstThicknessMetres: FloatArray,
+        bedBeforeCutsRelative: FloatArray,
+        bedAfterCutsRelative: FloatArray,
+        metresPerFieldUnit: Float
+    ): FloatArray?
 }

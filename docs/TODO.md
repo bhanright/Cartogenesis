@@ -426,6 +426,63 @@
   (891 to 900) stepping one row down from its east end: two runs along a row meeting at a one-row step,
   which is what the detector reads as a crease. Why the fan lies in strands is not traced. Rule 13.
   2026-10-26, TH1-2c.
+- **A sheet's outer margin stops at the snow balance's zero line (TH1-3d B2, attempted; not
+  settled).** The sheet is the frozen ground, land whose provisional balance is positive, so it has
+  no ablation zone: the ice ends where its accumulation ends, and on the site's northern plain,
+  where the climate's latitude-only terms put that line on one row, its edge runs along the rows
+  (the southernmost sheet row per column 101 to 111 over a thousand columns at 1,024 rows; the
+  northern sheet's longest outline run 37 cells against 63.5 allowed). Earth's margins lie where
+  the arriving ice has melted (Weertman 1961; Cuffey and Paterson 2010, chapter 8). Tried: the
+  stage's own continuity, the balance summed down the surface flow, each pass freezing the bare land
+  the outflowing edge cells' ice reaches among their eight neighbours and drawing the ice again
+  (`GlaciationStage`'s regime split, bodies, profile and flow). On the site world at 1,024 rows it
+  did not settle: 5,413 cells on the first pass, then 2,143 falling to 211, and still 313 on the
+  32nd, the stage taking 76.5 s against 5.5. The balance it spends is the bare ground's, and over the
+  polar deserts beside the sheets that is a hair under nothing, so continuity carries the ice on
+  across them a ring a pass. What it wants: the balance read on the ice's own surface, higher and
+  colder than the bare ground (`SnowBalance`, with the dome's lapse), so the ablation zone is the
+  surface's; and the advance solved in one sweep down the ground beyond the edge (the flux spread
+  to every lower neighbour, so the ring follows the outline rather than a flow grid's bearings)
+  rather than a ring a pass, with its card path. Kept from it: ground the sheet closes round is
+  covered where the ice flowing in outlasts its melt (`freezeEnclosedGround`), which took the site's
+  round pool. A symmetric plain under a line-like dome can still give a straight margin; the root is
+  the climate's latitude-only terms. Rule 13. 2026-10-28, TH1-3d.
+- **A bare cell on a sheet's edge is a round notch in it (TH1-3d, seen; not fixed).** The surface is
+  the lower envelope of the profiles rising from every margin cell, so a single bare cell standing
+  into the ice is a point the profile rises from in every direction: a half-disc notch in the ice,
+  seen on the site's northern edge near (1,040, 95) at 1,024 rows. Enclosed, the same cell was the
+  site's round pool, now covered; on the edge, only the outer margin's advance above covers it.
+  Rule 13. 2026-10-28, TH1-3d.
+- **The thin line of water along the site's northern ice edge (TH1-3d, seen; not traced).** Short
+  lakes one cell wide lie along the ice's edge on the northern plain, in the ground the load's bend
+  presses down beyond the margin. Unchanged by TH1-3d. 2026-10-28, TH1-3d.
+- **Coastal lowlands level to a meter over Uyuni's area many times (TH1-3d, found; not traced).**
+  `GlacialBasinShapeTest`'s slab clause, not run since TH1-3, finds land within a meter of one
+  height over 290 to 717 cells at 1,024 rows (seed 7: 717 cells, 274,540 km2, from (98, 721) at 1.8
+  m above the stand), against Uyuni's 27; recorded at 32 cells. Read on 8c091190 the same: none of
+  seed 7's 717 cells is frozen or moved by the ice, so the ice did not make it; it is low ground
+  standing at the stand, the likeliest the laid sediment's plains or the margin's fill (TH1-3 and
+  after). The clause also prints its cell's column and row by the grid's height where its width is
+  twice that, so (98, 1442) is (98, 721). 2026-10-28, TH1-3d.
+- **`IsostasyTest`'s ice bed read the plain cut's ice against the world's bend (TH1-3d, measured;
+  recorded).** The clause took its thickness from the stage run on the plain cut of the eroded
+  height while the bend it read was the engine's world's, on the sea with the sediment laid in it:
+  TH1-3c armed it at 0.271 with 1,576 m of plain-cut ice at the cell that sank furthest, where the
+  world's own ice there is 1,499 m. Read on the world's own ground (TH1-3d), 8c091190 reads 0.285
+  and TH1-3d 0.286 against Airy's 0.278: seed 7 at 256 rows, the cell (11, 234) a cell west of
+  1,784 m of ice, which the plate carries too at a 67 km flexural parameter on 78 km cells. One
+  cell's own column is Airy's figure only under a load even across the plate's reach; the clause
+  wants the load the plate feels there, not the cell's. 2026-10-28, TH1-3d.
+- **Lakes on the ice by the poles (TH1-3d, measured; recorded in `SheetLakeTest`).** With the
+  bowls filled and the enclosed ground covered, 147 lake cells stand on the ice of 493,064 on the
+  standard four and the site's world at 1,024 rows (8c091190: 1,297, the site's 947 among them).
+  Seed 42's 114 lie within four degrees of the north pole on 2,700 m of ice at one level, 2,131 m,
+  and are gone with the ice load off: the bend is deepest by the pole, where `Isostasy.Flexure`
+  mirrors the load across the map's edge, and the surface, which sinks by the bend, holds a hollow
+  there. Continuity would fill it as it fills the bowls; the bend near a pole is the globe's work
+  (beside `HISTORY_LINES_AT_THE_POLES`). Seed 99's 26 by (785, 76) keep 10 with the load off, on ice
+  of 300 m with a few cells under 100 m, not traced; one of seed 7's lakes laps a sheet cell from
+  the valley glaciers' ground. 2026-10-28, TH1-3d.
 - **The sheet mask's edge runs along a row again (TH1-2c, recorded under the geometry guard's
   `ICE_EDGE_ALONG_A_ROW` name; TH1-1c or the next ice chunk).** `IceSheetTest`, "the sheet mask's
   edge follows the ground": the largest sheet's longest straight run lies along bearing 0, 38 cells on

@@ -61,6 +61,6 @@ class OpenOceanShelfTest {
          * (docs/TODO.md).
          */
         const val OPEN_OCEAN_FINDING = "TH1-3c: islands' shelves run out along ridges' crests"
-        const val OPEN_OCEAN_SIGNATURE = "water under 200 m on ocean crust beyond a margin's reach 0.0008 of the sphere"
+        const val OPEN_OCEAN_SIGNATURE = "water under 200 m on ocean crust beyond a margin's reach 0.0009 of the sphere"
     }
 }

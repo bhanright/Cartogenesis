@@ -61,7 +61,7 @@
   edge on a clock of its own, any front may take a cell a spent shelf waits on (a pool kept off them
   built out over the deep water beyond and stood off its coast across a moat), and the trench's
   line is closed (`ShelfLobeTest`). Water under 200 m on ocean crust beyond 259 km of the crust:
-  0.00075 of the sphere pooled over the four at 512 rows (TH1-3c 0.0025; Earth 0.00045), still
+  0.00095 of the sphere pooled over the four at 512 rows (TH1-3c 0.0025; Earth 0.00045), still
   recorded: islands' shelves along crests and pools' bands on coasts whose crust is narrow (the
   entries below). 2026-10-28, TH1-3d.
 - **Chains of round drowned pits along the site world's valleys (TH1-3b, seen and traced in part;
@@ -96,11 +96,13 @@
   mid-ocean island, seed 1066's central ridge). Taking it needs the topset's flux solved, a
   per-cell diffusion over each shelf with its card path (docs/CONVENTIONS.md), not a weight on the
   march. 2026-10-28, TH1-3c. **TH1-3d:** each take now pays for the foreset it casts, flanks and all
-  (`SedimentFill.Foreset`), and the tongues barely moved: seed 42's island tongue and seed 1066's
-  central ridge read TONGUE_LENGTHS at 1,024 rows (the next entry but one says why the flanks
-  shorten a shelf only through its supply). Recorded in `ShelfLobeTest`: open-ocean shallows more
-  drawn out than Earth's most drawn-out island shelf (4.63 lengths of its width at 512 rows) TONGUE_SHARE
-  of the sphere pooled over the four (TH1-3c TONGUE_BASE; Earth none). **For the next shelf chunk,
+  (`SedimentFill.Foreset`), and the tongues did not move: seed 42's island tongue runs 113 cells
+  from its island's coast at 1,024 rows on both trees (its piece 4,561 cells at TH1-3c, 3,577 now),
+  and seed 1066's central line runs 167 cells through itself on both, touching no coast (read off
+  the elevation renders; the next entry but one says why the flanks shorten a shelf only through
+  its supply). Recorded in `ShelfLobeTest`: open-ocean shallows more drawn out than Earth's most
+  drawn-out island shelf (4.63 lengths of its width at 512 rows) 0.00064 of the sphere pooled over
+  the four (TH1-3c TONGUE_BASE; Earth none). **For the next shelf chunk,
   the topset's flux solved:** the sediment flux over each shelf's topset as a diffusion from its
   mouths (sources at the mouths, the shelf's open edge where the flux leaves for the foreset), an
   iterative per-cell solve over every shelf at once, so a pass over the whole map with its card

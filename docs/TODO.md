@@ -44,8 +44,8 @@
   anywhere the sea reaches. 2026-10-27, TH1-3b. **TH1-3c:** measured, the cheapest room was not the
   whole of it: the shelves that met pooled what they had, so on seed 1234 one shelf of 15,297 mouths
   filled 95,338 cells and laid every shallow cell its ocean crust holds. Each mouth now builds its
-  own shelf, its front advancing at the flux it is given over the foreset it must build (Kostic and
-  Parker's front, `SedimentFill.fillTheShelf`), and fronts that meet stand side by side; a shelf shut
+  own shelf, its front advancing at the flux it is given over the foreset it must build (the delta
+  front's condition in Parker's DeltaBW model, `SedimentFill.fillTheShelf`), and fronts that meet stand side by side; a shelf shut
   in passes what it has into the shelves it met. Water under 200 m on ocean crust beyond 259 km of
   the crust: 0.0035, 0.0045, 0.0011 and 0.0006 of the sphere on 42, 7, 1234 and 99 at 512 rows
   (TH1-3b 0.018, 0.021, 0.0125, 0.0094; Earth 0.00045 through `OpenOceanShelfTest`'s instrument).

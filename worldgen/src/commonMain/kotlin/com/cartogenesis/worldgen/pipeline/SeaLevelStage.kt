@@ -72,9 +72,9 @@ object SeaLevelStage {
 
     /**
      * The most times the sediment is laid again against the stand its last laying gave
-     * ([layAndCut]). A ceiling: each laying moves the stand back by about a third of the last one's
-     * move the other way (seed 42 at 512 rows: 37 m, then -11), so a few take it under
-     * [relaidShorelineMetres].
+     * ([layAndCut]). A ceiling: each laying moves the stand back by a third to nearly all of the last
+     * one's move the other way, and laid halfway between the two each round takes it under
+     * [relaidShorelineMetres] in a few (docs/DESIGN_LEDGER.md, TH1-3 and TH1-3c).
      */
     private const val MAX_RELAYING_ROUNDS = 6
 
@@ -238,12 +238,26 @@ object SeaLevelStage {
         val shelfOnly = SedimentFill.apply(config, erosion, plates, provisional.shorelineHeight, oceanMaskOf(provisional), withFront = false)
         var level = oceanHoldingTheWater(shelfOnly.height, config).shorelineHeight
         var fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
+        // The stand the sediment is laid against is the fixed point of this laying, and a laying
+        // moves the stand back against its own move (a higher sea floods coastal lows the next laying
+        // fills as plains, which hold less of the water), by a third of it on one world and by nearly
+        // all of it on another. Each laying is halfway between the last level and the stand it gave,
+        // and once two layings have put the fixed point between them, halfway between those: the
+        // laying's answer jumps by a few meters as a river's mouth crosses a cell, so the bracket,
+        // not the last move, is what says the level is found.
+        val toleranceField = (relaidShorelineMetres(config) / config.scale.reliefSpanMetres).toFloat()
+        var below = Float.NaN
+        var above = Float.NaN
         for (round in 0 until MAX_RELAYING_ROUNDS) {
             val stand = oceanHoldingTheWater(fill.height, config).shorelineHeight
             val movedMetres = (stand - level) * config.scale.reliefSpanMetres
             SedimentFill.trace?.invoke("laying round $round moved the stand $movedMetres m")
             if (kotlin.math.abs(movedMetres) <= relaidShorelineMetres(config)) break
-            level = stand
+            if (stand > level) below = level else above = level
+            level = if (below.isNaN() || above.isNaN()) (level + stand) / 2f else {
+                if (above - below <= toleranceField) break
+                (below + above) / 2f
+            }
             fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         }
         return Laid(apply(fill.height, config), fill, provisional.shorelineHeight)

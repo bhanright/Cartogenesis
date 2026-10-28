@@ -273,6 +273,10 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.DrownedCrustTest",
         "com.cartogenesis.worldgen.FilledPlainCourseTest",
         "com.cartogenesis.worldgen.FilledPlainLakeTest",
+        // TH1-3c: the shallows on the open ocean's crust on the standard four, and deep water the
+        // land closes round on the standard four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.OpenOceanShelfTest",
+        "com.cartogenesis.worldgen.DrownedPitTest",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet feeds its outlets, and what they cut is reported",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet mask's edge follows the ground",

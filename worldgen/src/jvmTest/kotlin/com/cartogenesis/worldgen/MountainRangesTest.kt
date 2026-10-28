@@ -90,6 +90,15 @@ class MountainRangesTest : BorrowsSharedWorlds() {
      * [RangeInstrument.MARGIN_REACH_KM] (the far edge of the Andes' thrust belt behind its trench).
      * Earth's share is read the same way on Heuret and Lallemand's (2005) Table 1: of its 38
      * segments where a continent's plate advances, 35 ([EARTH_ADVANCING_MARGINS_WITH_RANGE]).
+     *
+     * A range's height is read against the datum the world's land floats at
+     * ([RangeInstrument.heightAboveFloatingDatum]), which is Earth's rule: Earth's ranges were read
+     * against its sea, and its sea stands at the datum its continents float at. A world's sea stands
+     * where its water fills its basins, hundreds of meters above or below that datum, so read
+     * against its shoreline the clause measured the water as much as the ranges: between TH1-3 and
+     * TH1-3b the four's margins read 0.650 and then 0.548 against the shoreline, the whole fall the
+     * sea standing 176 m higher against the land on seed 42, while against the floating datum the
+     * ranges stood as before (docs/DESIGN_LEDGER.md, TH1-3c). The shoreline's reading is printed beside.
      */
     @Test
     fun `the advancing margins carry young ranges as Earth's do`() {
@@ -101,11 +110,19 @@ class MountainRangesTest : BorrowsSharedWorlds() {
         val ranges = ArrayList<RangeInstrument.Range>()
         for (seed in SharedWorlds.STANDARD_SEEDS) {
             val world = worldOf(seed)
-            val margins = RangeInstrument.advancingMargins(world, TectonicHistory.run(world.config))
+            val history = TectonicHistory.run(world.config)
+            val margins = RangeInstrument.advancingMargins(world, history, RangeInstrument.heightAboveFloatingDatum(world))
+            val againstShore = RangeInstrument.advancingMargins(world, history)
             withRange += margins.withRange
             advancing += margins.points
-            println("MARGINS seed $seed: %d of %d advancing continental trench points with a young range within reach (%.2f)"
-                .format(Locale.ROOT, margins.withRange, margins.points, margins.withRange.toDouble() / margins.points))
+            println(
+                ("MARGINS seed $seed: %d of %d advancing continental trench points with a young range within reach (%.2f) against the" +
+                    " floating datum %+.0f m; against the shoreline, %+.0f m from the datum, %d (%.2f)").format(
+                    Locale.ROOT, margins.withRange, margins.points, margins.withRange.toDouble() / margins.points,
+                    RangeInstrument.floatingDatumMeters(world), world.config.scale.altitudeAtField(world.sea.shorelineHeight),
+                    againstShore.withRange, againstShore.withRange.toDouble() / againstShore.points
+                )
+            )
             val elevation = RangeInstrument.elevationMeters(world)
             for (cell in elevation.indices) {
                 if (!world.sea.isLand[cell]) continue

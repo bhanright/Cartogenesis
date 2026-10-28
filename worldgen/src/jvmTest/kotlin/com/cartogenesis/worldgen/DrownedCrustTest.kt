@@ -102,8 +102,12 @@ class DrownedCrustTest {
     }
 
     private companion object {
-        /** The failure recorded on TH1-3b's worlds: the bands outside Earth's whole. */
-        const val DROWNED_SIGNATURE = "dry 0.752 against Earth's 0.718 +- 0.032; under 200-500 m 0.026 against Earth's 0.043 +- 0.006; under 500-1,000 m 0.021 against Earth's 0.038 +- 0.003"
+        /**
+         * The failure recorded on TH1-3c's worlds: the bands outside Earth's whole. Until TH1-3c the
+         * shelves the margins' fill laid along ridges and arcs stood above 2,000 m and were read as
+         * crust under 0 to 200 m, which then read Earth's (docs/DESIGN_LEDGER.md, TH1-3c).
+         */
+        const val DROWNED_SIGNATURE = "dry 0.773 against Earth's 0.718 +- 0.032; under 0-200 m 0.093 against Earth's 0.124 +- 0.023; under 200-500 m 0.024 against Earth's 0.043 +- 0.006; under 500-1,000 m 0.032 against Earth's 0.038 +- 0.003"
 
         val BAND_NAMES = listOf("dry", "under 0-200 m", "under 200-500 m", "under 500-1,000 m", "under 1,000-2,000 m")
 

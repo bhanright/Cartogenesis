@@ -41,11 +41,12 @@ import kotlin.math.tan
  * downstream, Bohacs's overfilled lake basin (AAPG Bulletin 84, 1999), as Michigan's cratonic
  * basin is filled.
  *
- * **The margin.** What reaches the sea fills the cheapest room first: each river mouth's sediment
- * raises the sea floor round it to the shelf's level, the shallowest water first, so it spreads
- * along a coast before it builds out into deep water, and the shelf's width is wherever the supply
- * runs out against the depth of the basement the history left. Where it would cross a trench it
- * cannot: the trench takes it down with the slab. Each shelf's front is the slope and rise its
+ * **The margin.** Each river mouth's sediment raises the sea floor round it to the shelf's level,
+ * its front advancing as a delta's does, at the flux it is given over the foreset it must build, so
+ * it runs along a shallow coast before it builds out into deep water and goes no further than its
+ * supply carries it ([fillTheShelf]); the shelf's width is wherever the supply runs out against the
+ * depth of the basement the history left. Where it would cross a trench it cannot: the trench takes
+ * it down with the slab. Each shelf's front is the slope and rise its
  * sediment stands at seaward of the break, the continental slope's gradient over the slope's width
  * and the rise's beyond it, slid from the shelf's edge as the shelf's own sediment slides
  * down it ([slumpTheFronts]), so the shelf's width is what is left once its front stands, and
@@ -228,12 +229,17 @@ internal object SedimentFill {
                 // What a full basin passes on, as the rate that carries it over the basin's age.
                 val passedOn = owed - roomToSpill
                 basinsPassedOn += passedOn
-                val downstream =
-                    if (basin >= closedBasinCount) seaBeside(cellsAcross, cellsDown, cells, basinOf, isOcean)
-                    else sinkOf(spillwayOf(cells[0], basinOf, parent), basinOf, isOcean, parent, avoid = basin)
                 val ratePassed = passedOn / ageMyr
-                if (downstream >= 0) rateIntoSea[downstream] += ratePassed
-                else if (downstream != -basin - 1) rateIntoBasin[-downstream - 1] += ratePassed
+                if (basin >= closedBasinCount) {
+                    // A full cratonic sea passes its overflow out along the whole of its join with
+                    // the margins' sea, not at one cell of it.
+                    val beside = seaBeside(cellsAcross, cellsDown, cells, basinOf, isOcean)
+                    for (cell in beside) rateIntoSea[cell] += ratePassed / beside.size
+                } else {
+                    val downstream = sinkOf(spillwayOf(cells[0], basinOf, parent), basinOf, isOcean, parent, avoid = basin)
+                    if (downstream >= 0) rateIntoSea[downstream] += ratePassed
+                    else if (downstream != -basin - 1) rateIntoBasin[-downstream - 1] += ratePassed
+                }
             } else if (owed > 0.0 && basin < closedBasinCount && owed < grainToLevel(cells, ground, level[cells[0]], metresPerField, table)) {
                 // A lake it has not filled: what the rivers bring settles out over the lake's floor
                 // and is swept into its deep water, so the floor fills deepest first and flat, and
@@ -293,7 +299,7 @@ internal object SedimentFill {
         val shelfMetres = shelfLevelMetres(config, shorelineMetres)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
-        val leftOver = fillTheShelf(cellsAcross, cellsDown, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
+        val leftOver = fillTheShelf(cellsAcross, cellsDown, config.cellWidthKm * METRES_PER_KILOMETRE, config.cellHeightKm * METRES_PER_KILOMETRE, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, trench, owner, leftOver, marginGrain)
         if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, shelfMetres, owner, marginGrain, table)
         val subducted = subductedAtMouths
@@ -303,6 +309,7 @@ internal object SedimentFill {
             depositGrain[cell] += marginGrain[cell]
         }
 
+        trace?.invoke("laid: margins received $marginsReceived kept $marginsKept subducted $subducted; basins received $basinsReceived kept $basinsKept passed $basinsPassedOn, $basinsFilled of $basinCount full")
         val height = FloatField(cellsAcross, cellsDown)
         val depositMetres = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
@@ -401,11 +408,11 @@ internal object SedimentFill {
 
     /**
      * The sea's cratonic basins, numbered from [firstBasin]: each connected run of sea standing on
-     * crust that is wholly continental and was never stretched, its cells in ascending order;
-     * [basinOf] gets each cell's basin. A sea on stretched crust is a margin's, which the shelf
-     * grades, and so is the sea over the crust's edge, where the continent gives way to the ocean
-     * floor and the ground stands as deep as the mixture makes it; a sea on a craton is a sag the
-     * sea has reached, and fills as a basin does.
+     * crust that is wholly continental and was never stretched, with every other piece of sea it
+     * shuts in, its cells in ascending order; [basinOf] gets each cell's basin. A sea on stretched
+     * crust is a margin's, which the shelf grades, and so is the sea over the crust's edge, where
+     * the continent gives way to the ocean floor and the ground stands as deep as the mixture makes
+     * it; a sea on a craton is a sag the sea has reached, and fills as a basin does.
      */
     private fun labelCratonicSeas(
         cellsAcross: Int,
@@ -417,7 +424,40 @@ internal object SedimentFill {
     ): List<IntArray> {
         val share = plates.continentalShare.data
         val riftAge = plates.riftAgeMyr.data
-        fun cratonic(cell: Int) = isOcean[cell] && share[cell] >= WHOLLY_CONTINENTAL && riftAge[cell] < 0f
+        // The margins' sea: the sea that is not a craton's, all of it joined, round the world ocean's
+        // floor. The history leaves stray points of ocean floor along old sutures, each a round dip
+        // of the crust map under wholly continental and a hole in the ground as deep as an ocean's,
+        // and where a sag's sea floods one it lies inside the sag's sea, joined to the ocean's only
+        // across it: it has no margin of its own, and fills with the sag rather than standing as a
+        // pit in its plain. So every piece of the sea that is not a craton's, but the largest, is the
+        // sag's it lies in.
+        val notCratonic = BooleanArray(isOcean.size) { isOcean[it] && (share[it] < WHOLLY_CONTINENTAL || riftAge[it] >= 0f) }
+        val piece = IntArray(isOcean.size) { -1 }
+        val pieceSizes = ArrayList<Int>()
+        val queue = IntArray(isOcean.size)
+        for (start in isOcean.indices) {
+            if (!notCratonic[start] || piece[start] >= 0) continue
+            val label = pieceSizes.size
+            var head = 0
+            var tail = 0
+            piece[start] = label
+            queue[tail++] = start
+            while (head < tail) {
+                val cell = queue[head++]
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
+                    if (notCratonic[next] && piece[next] < 0) {
+                        piece[next] = label
+                        queue[tail++] = next
+                    }
+                }
+            }
+            pieceSizes.add(tail)
+        }
+        var largest = -1
+        for (label in pieceSizes.indices) if (largest < 0 || pieceSizes[label] > pieceSizes[largest]) largest = label
+        val margin = BooleanArray(isOcean.size) { piece[it] == largest && largest >= 0 }
+        trace?.invoke("the sea not a craton's in ${pieceSizes.size} pieces, the largest ${if (largest >= 0) pieceSizes[largest] else 0} cells; the others' sizes ${pieceSizes.filterIndexed { label, _ -> label != largest }.sortedDescending().take(8)}")
+        fun cratonic(cell: Int) = isOcean[cell] && !margin[cell]
         val seas = ArrayList<IntArray>()
         val stack = IntArray(isOcean.size)
         val found = ArrayList<Int>()
@@ -443,17 +483,16 @@ internal object SedimentFill {
         return seas
     }
 
-    /** The first sea cell beside a cratonic sea that is not in it: where a full one passes its overflow. */
-    private fun seaBeside(cellsAcross: Int, cellsDown: Int, cells: IntArray, basinOf: IntArray, isOcean: BooleanArray): Int {
+    /** The sea cells beside a cratonic sea that are not in it, ascending: where a full one passes its overflow. */
+    private fun seaBeside(cellsAcross: Int, cellsDown: Int, cells: IntArray, basinOf: IntArray, isOcean: BooleanArray): IntArray {
         val basin = basinOf[cells[0]]
-        var beside = -1
+        val beside = HashSet<Int>()
         for (cell in cells) {
             FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
-                if (isOcean[next] && basinOf[next] != basin && (beside < 0 || next < beside)) beside = next
+                if (isOcean[next] && basinOf[next] != basin) beside.add(next)
             }
-            if (beside >= 0) return beside
         }
-        return -basin - 1
+        return beside.toIntArray().also { it.sort() }
     }
 
     /**
@@ -742,24 +781,35 @@ internal object SedimentFill {
         shorelineMetres - config.sea.shelfDepthMetres
 
     /**
-     * Fills the sea floor round the sources to the shelf's level, the cheapest room first, and returns
-     * what no room could take, by the shelf that holds it: each entry is a shelf's own (its root
-     * source's), zero elsewhere; [owner] is left holding each filled cell's shelf, and
-     * [shelfOfSource] each source's, the shelf it pooled into whether or not its own cell was filled.
+     * Fills the sea floor round the sources to the shelf's level and returns what no room could take,
+     * by the shelf that holds it: each entry is a shelf's own (its root source's), zero elsewhere;
+     * [owner] is left holding each filled cell's shelf, and [shelfOfSource] each source's, the shelf
+     * it pooled into whether or not its own cell was filled.
      *
-     * Each source starts a shelf of its own with its own [budget], and the room a cell offers is the
-     * grain it takes to raise it to the shelf, so the shallowest water near a mouth fills first and
-     * a source's sediment runs along its coast before it builds out over deep water. Two shelves that
-     * meet become one and pool what they have left: sediment on a shelf is not its river's once it
-     * is there, and over a margin's age the waves and the currents carry it along the whole shelf
-     * it lies on. A shelf that has spent what it had keeps the edge it reached, its cells waiting, so
-     * that one which meets it later and pools its own sediment into it builds out from all of it.
-     * A trench cell offers no room: what reaches it goes down. The sea is one water body, so a shelf
-     * is left holding sediment only where nothing but trenches lies beyond it.
+     * Each source builds a shelf of its own out from its mouth with its own [budget]. Its front
+     * advances as a delta's does, at the sediment flux it is given over the height of the foreset it
+     * must build to move forward, which is the grain it takes to raise the floor in front of it to the
+     * shelf (Kostic and Parker 2003, the front's condition in Parker's DeltaBW model): fast across
+     * shallow water and slowly into deep, and faster from a larger river. So each cell's arrival is
+     * that grain over the source's supply integrated along the way out from the mouth, by fast
+     * marching's update so the fronts have no preferred bearing (docs/CONVENTIONS.md, rule 13), and
+     * the cells fill in the order the fronts arrive. A shelf builds near its own mouth and runs along
+     * its coast where the water is shallow; it reaches a ridge's crest or an arc's only by building
+     * out across the deep water between, which no supply pays for.
+     *
+     * Where two fronts meet they stand side by side, each keeping its own sediment, so a large river
+     * builds a wide shelf off its mouth and a coast that only small streams reach keeps a narrow one.
+     * A shelf shut in by the others, with nowhere left to build, passes what it has left through them:
+     * it pools into the shelves it met, which build out with it from their own edges, so nothing is
+     * dropped. A shelf that has spent what it had keeps the edge it reached, its cells waiting for
+     * such sediment. A trench cell offers no room: what reaches it goes down. The sea is one water
+     * body, so a shelf is left holding sediment only where nothing but trenches lies beyond it.
      */
     private fun fillTheShelf(
         cellsAcross: Int,
         cellsDown: Int,
+        cellWidthMetres: Double,
+        cellHeightMetres: Double,
         groundMetres: DoubleArray,
         isOcean: BooleanArray,
         trench: BooleanArray,
@@ -774,6 +824,9 @@ internal object SedimentFill {
         val cellCount = groundMetres.size
         val filled = BooleanArray(cellCount)
         val remaining = budget.copyOf()
+        // Each shelf's supply, which sets how fast its front moves: a root's own, or what the shelves
+        // pooled into it bring together.
+        val supply = budget.copyOf()
         // Each source's shelf, as a union-find over the sources' own cells.
         val shelfOf = IntArray(cellCount) { it }
         fun rootOf(source: Int): Int {
@@ -788,70 +841,125 @@ internal object SedimentFill {
             return root
         }
         val heap = LongMinHeap(cellsAcross * 4)
-        // What this filling has laid on each cell, and by shelf the cells its frontier reached when it
-        // had nothing left to pay for them: they wait for the shelf to be given more by another
-        // that meets it, and are taken up again then.
+        // What this filling has laid on each cell, and by shelf the cells its front reached when it
+        // had nothing left to pay for them: they wait for sediment pooled into the shelf, and are
+        // taken up again then.
         val laid = DoubleArray(cellCount)
         val waiting = HashMap<Int, ArrayList<Int>>()
-        fun roomAt(cell: Int): Double {
+        val waits = BooleanArray(cellCount)
+        // The shelves each shelf's front has met.
+        val met = HashMap<Int, HashSet<Int>>()
+        fun columnGrain(cell: Int): Double {
             val riseMetres = shelfMetres - groundMetres[cell]
-            return (if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres)) - laid[cell]
+            return if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres)
         }
-        fun join(first: Int, second: Int): Int {
-            val a = rootOf(first)
-            val b = rootOf(second)
-            if (a == b) return a
-            // The lower index keeps the shelf, so the pooling is the same on every run.
-            val (kept, joined) = if (a < b) a to b else b to a
-            shelfOf[joined] = kept
-            remaining[kept] += remaining[joined]
-            remaining[joined] = 0.0
-            val keptWaiting = waiting.remove(kept)
-            val joinedWaiting = waiting.remove(joined)
-            val cells = (keptWaiting ?: ArrayList()).apply { if (joinedWaiting != null) addAll(joinedWaiting) }
-            if (remaining[kept] > 0.0) {
-                for (cell in cells) heap.push(FlowRouting.encode(roomAt(cell).toFloat(), cell))
-            } else if (cells.isNotEmpty()) {
-                waiting[kept] = cells
+        fun roomAt(cell: Int): Double = columnGrain(cell) - laid[cell]
+        // Each cell's arrival on the fronts' clock: the grain before it over the supply that builds it,
+        // integrated along the way, in meters of ground.
+        val arrival = FloatArray(cellCount) { FastMarchingDistance.UNREACHED }
+        val leanedOn = IntArray(1)
+        fun key(at: Float, cell: Int): Long = (at.toRawBits().toLong() shl 32) or cell.toLong()
+        val diagonalMetres = hypot(cellWidthMetres, cellHeightMetres)
+        // The front reaches a neighbor by fast marching's update from the filled cells beside it, or,
+        // where the sea joins the two only at a corner, by the corner's own step, so a shelf crosses
+        // every passage the sea does and the grid shuts no source in with its sediment. The nearer
+        // front takes a cell; one a shelf already holds waiting stays that shelf's.
+        fun offer(next: Int, from: Int, shelf: Int) {
+            if (!isOcean[next] || trench[next] || filled[next] || waits[next]) return
+            val root = rootOf(shelf)
+            val slowness = if (supply[root] > 0.0) columnGrain(next) / supply[root] else Double.POSITIVE_INFINITY
+            var at = FastMarchingDistance.arrivalFrom(
+                next, cellsAcross, cellsDown, arrival, filled, cellWidthMetres * slowness, cellHeightMetres * slowness, leanedOn
+            )
+            if (at == FastMarchingDistance.UNREACHED) at = (arrival[from] + diagonalMetres * slowness).toFloat()
+            if (at < arrival[next]) {
+                arrival[next] = at
+                owner[next] = root
+                heap.push(key(at, next))
             }
-            return kept
+        }
+        // A shelf meets another wherever a cell it fills or waits on stands beside one the other holds.
+        fun meetAround(cell: Int, shelf: Int) {
+            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
+                if ((filled[next] || waits[next]) && owner[next] >= 0) {
+                    val other = rootOf(owner[next])
+                    if (other != shelf) {
+                        met.getOrPut(shelf) { HashSet() }.add(other)
+                        met.getOrPut(other) { HashSet() }.add(shelf)
+                    }
+                }
+            }
         }
         for (cell in 0 until cellCount) {
             if (sources[cell] <= 0.0 || trench[cell] || !isOcean[cell]) continue
             owner[cell] = cell
-            heap.push(FlowRouting.encode(roomAt(cell).toFloat(), cell))
+            arrival[cell] = 0f
+            heap.push(key(0f, cell))
         }
-        while (!heap.isEmpty()) {
-            val cell = FlowRouting.decodeIndex(heap.pop())
-            if (filled[cell]) continue
-            val shelf = rootOf(owner[cell])
-            val room = roomAt(cell)
-            if (room > 0.0 && remaining[shelf] < room) {
-                // What the shelf has left goes on the cell, and the cell waits for more. Ground
-                // already at the shelf's level costs nothing and is taken whatever the shelf holds.
-                laid[cell] += remaining[shelf]
-                depositGrain[cell] += remaining[shelf]
-                remaining[shelf] = 0.0
-                waiting.getOrPut(shelf) { ArrayList() }.add(cell)
-                continue
-            }
-            filled[cell] = true
-            if (room > 0.0) {
-                laid[cell] += room
-                depositGrain[cell] += room
-                remaining[shelf] -= room
-            }
-            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
-                if (!isOcean[next] || trench[next]) return@forEachNeighbour
-                when {
-                    owner[next] < 0 -> {
-                        owner[next] = rootOf(shelf)
-                        heap.push(FlowRouting.encode(roomAt(next).toFloat(), next))
+        while (true) {
+            while (!heap.isEmpty()) {
+                val entry = heap.pop()
+                val cell = (entry and CELL_INDEX_MASK).toInt()
+                if (filled[cell] || Float.fromBits((entry ushr 32).toInt()) > arrival[cell]) continue
+                val shelf = rootOf(owner[cell])
+                val room = roomAt(cell)
+                if (room > 0.0 && remaining[shelf] < room) {
+                    // What the shelf has left goes on the cell, and the cell waits for more. Ground
+                    // already at the shelf's level costs nothing and is taken whatever the shelf holds.
+                    laid[cell] += remaining[shelf]
+                    depositGrain[cell] += remaining[shelf]
+                    remaining[shelf] = 0.0
+                    if (!waits[cell]) {
+                        waits[cell] = true
+                        waiting.getOrPut(shelf) { ArrayList() }.add(cell)
+                        meetAround(cell, shelf)
                     }
-                    // A cell another shelf has filled or reached: the two shelves meet.
-                    rootOf(owner[next]) != rootOf(shelf) -> join(shelf, owner[next])
+                    continue
+                }
+                filled[cell] = true
+                waits[cell] = false
+                if (room > 0.0) {
+                    laid[cell] += room
+                    depositGrain[cell] += room
+                    remaining[shelf] -= room
+                }
+                meetAround(cell, shelf)
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next -> offer(next, cell, shelf) }
+            }
+            // The shelves shut in with sediment left pool it into those they met, which build on, and
+            // so on until the sediment has somewhere to go or no shelf it met is left to take it.
+            var resumed = false
+            while (!resumed) {
+                var pooled = false
+                val shutIn = remaining.indices.filter { shelfOf[it] == it && remaining[it] > 0.0 && met[it]?.isNotEmpty() == true }
+                for (shelf in shutIn) {
+                    for (other in met[shelf].orEmpty().toList()) {
+                        val first = rootOf(shelf)
+                        val second = rootOf(other)
+                        if (first == second) continue
+                        // The lower index keeps the shelf, so the pooling is the same on every run.
+                        val kept = minOf(first, second)
+                        val joined = maxOf(first, second)
+                        shelfOf[joined] = kept
+                        remaining[kept] += remaining[joined]
+                        remaining[joined] = 0.0
+                        supply[kept] += supply[joined]
+                        waiting.remove(joined)?.let { waiting.getOrPut(kept) { ArrayList() }.addAll(it) }
+                        met.remove(joined)?.let { met.getOrPut(kept) { HashSet() }.addAll(it) }
+                        pooled = true
+                    }
+                }
+                if (!pooled) break
+                for ((shelf, cells) in waiting) {
+                    if (shelfOf[shelf] != shelf || remaining[shelf] <= 0.0) continue
+                    for (cell in cells) {
+                        if (filled[cell]) continue
+                        heap.push(key(arrival[cell], cell))
+                        resumed = true
+                    }
                 }
             }
+            if (!resumed) break
         }
         // Every filled cell to its shelf's final root, every source to the shelf it pooled into, and
         // what each root still holds.
@@ -1096,6 +1204,9 @@ internal object SedimentFill {
             return table[low] + share * (table[low + 1] - table[low])
         }
     }
+
+    /** The low half of a heap entry, where the cell's index is kept. */
+    private const val CELL_INDEX_MASK = 0xFFFF_FFFFL
 
     /** The continental share at which a cell's crust is the continent's, as the plate stage reads it. */
     private const val CONTINENTAL_SHARE = 0.5f

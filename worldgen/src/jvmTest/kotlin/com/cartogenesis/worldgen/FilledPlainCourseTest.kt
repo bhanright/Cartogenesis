@@ -81,7 +81,7 @@ class FilledPlainCourseTest {
 
     private companion object {
         /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course. */
-        const val COURSE_SIGNATURE = "8.99 against 5.90"
+        const val COURSE_SIGNATURE = "9.71 against 5.72"
 
         /** The application's grid, where the ruled course on seed 42's plain was seen. */
         const val ROWS = 1_024

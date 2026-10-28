@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
 import com.cartogenesis.worldgen.pipeline.CrustHistory
@@ -113,6 +114,59 @@ internal object RangeInstrument {
         return Pooled(ranges.size, length, values)
     }
 
+    /**
+     * The datum [world]'s land floats at, meters against the isostatic datum (zero meters, where a
+     * standard continental column stands at the declared freeboard). The erosion stage's flexure
+     * answers the land's unloading with its mean taken out, so it moves the whole surface evenly by
+     * that mean, the continents and the ocean floor together (docs/TODO.md, the erosion stage's
+     * even sinking), and the column the plate stage stood at the datum stands that much lower. The
+     * move is read where nothing else changes the ground between the plate stage and the eroded
+     * one: ocean floor with no continent in its crust, beyond [FAR_FLOOR_KM] of any crust.
+     */
+    fun floatingDatumMeters(world: WorldMap): Double {
+        val config = world.config
+        val scale = config.scale
+        val share = world.plates.continentalShare.data
+        val cellCount = share.size
+        val distance = FloatArray(cellCount) { if (share[it] >= CRUST_SHARE) 0f else JumpFloodDistance.INFINITE }
+        val nearest = IntArray(cellCount) { if (share[it] >= CRUST_SHARE) it else -1 }
+        JumpFloodDistance.run(config.width, config.height, distance, nearest, config.cellHeightInCellWidths)
+        var moved = 0.0
+        var weight = 0.0
+        for (cell in 0 until cellCount) {
+            if (share[cell] > OCEAN_FLOOR_SHARE || distance[cell] * config.cellWidthKm <= FAR_FLOOR_KM) continue
+            val area = kotlin.math.cos(Math.PI / 2 - (cell / config.width + 0.5) / config.height * Math.PI)
+            moved += area * (scale.altitudeAtField(world.erosion.height.data[cell]) - scale.altitudeAtField(world.plates.height.data[cell]))
+            weight += area
+        }
+        return if (weight > 0.0) moved / weight else 0.0
+    }
+
+    /**
+     * Each cell's ground above [floatingDatumMeters], meters, none below it: where the shoreline
+     * stands plays no part, as on Earth, whose sea stands at the datum its continents float at.
+     */
+    fun heightAboveFloatingDatum(world: WorldMap): DoubleArray {
+        val datum = floatingDatumMeters(world)
+        val shore = world.config.scale.altitudeAtField(world.sea.shorelineHeight).toDouble()
+        val elevation = elevationMeters(world)
+        return DoubleArray(elevation.size) { max(shore + elevation[it] - datum, 0.0) }
+    }
+
+    /**
+     * Far from any crust, km: past seven flexural lengths of the erosion stage's elastic plate
+     * (`Isostasy.Flexure.flexuralParameterMetres`, 67.5 km for the default plate, 30 km thick at
+     * 70 GPa under no fill), where its bending under a load at the crust's edge, which falls as
+     * `exp(-x / alpha)`, is under a thousandth of its value there.
+     */
+    const val FAR_FLOOR_KM = 500.0
+
+    /** The crust map's share at and above which a cell is the continent's, as the plate stage reads it. */
+    private const val CRUST_SHARE = 0.5f
+
+    /** The crust map's share at and under which a cell is ocean floor with no continent in its mixture. */
+    private const val OCEAN_FLOOR_SHARE = 0.05f
+
     /** The world's land elevation, meters: above the shoreline on land, below it at sea. */
     fun elevationMeters(world: WorldMap): DoubleArray {
         val scale = world.config.scale
@@ -174,12 +228,21 @@ internal object RangeInstrument {
      * smooths it, within [MARGIN_REACH_KM] on the sphere.
      */
     fun advancingMargins(world: WorldMap, history: CrustHistory): Margins {
+        val elevation = elevationMeters(world)
+        val land = world.sea.isLand
+        return advancingMargins(world, history, DoubleArray(elevation.size) { if (land[it]) max(elevation[it], 0.0) else 0.0 })
+    }
+
+    /**
+     * [advancingMargins] with the ground read off [groundMeters], one entry per cell, the height a
+     * range is held to: [heightAboveFloatingDatum] for Earth's rule, the land above the shoreline
+     * for the reading until TH1-3c.
+     */
+    fun advancingMargins(world: WorldMap, history: CrustHistory, groundMeters: DoubleArray): Margins {
         val config = world.config
         val width = config.width
         val height = config.height
-        val elevation = elevationMeters(world)
-        val land = world.sea.isLand
-        val ground = DoubleArray(width * height) { if (land[it]) max(elevation[it], 0.0) else 0.0 }
+        val ground = groundMeters
         val smooth = blur(ground, width, height, max(1, pythonRound(SMOOTHING_KM / config.cellWidthKm)))
         val sphere = history.sphere
         val radiusKm = sphere.radiusKm

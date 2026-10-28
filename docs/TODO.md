@@ -41,7 +41,18 @@
   a river's sediment builds out from its mouth and what passes the shelf's edge runs down the slope
   to the deepest floor near it, as turbidites fill the abyssal plains. The fill wants a transport
   distance from the mouth, or the slope's own gravity flows, in place of the cheapest room
-  anywhere the sea reaches. 2026-10-27, TH1-3b.
+  anywhere the sea reaches. 2026-10-27, TH1-3b. **TH1-3c:** measured, the cheapest room was not the
+  whole of it: the shelves that met pooled what they had, so on seed 1234 one shelf of 15,297 mouths
+  filled 95,338 cells and laid every shallow cell its ocean crust holds. Each mouth now builds its
+  own shelf, its front advancing at the flux it is given over the foreset it must build (Kostic and
+  Parker's front, `SedimentFill.fillTheShelf`), and fronts that meet stand side by side; a shelf shut
+  in passes what it has into the shelves it met. Water under 200 m on ocean crust beyond 259 km of
+  the crust: 0.0035, 0.0045, 0.0011 and 0.0006 of the sphere on 42, 7, 1234 and 99 at 512 rows
+  (TH1-3b 0.018, 0.021, 0.0125, 0.0094; Earth 0.00045 through `OpenOceanShelfTest`'s instrument).
+  What is left is islands' shelves run out along the crests they stand on, sediment-built
+  (shallow before the sediment: 0.00015 and 0.00001 on 42 and 7), not the arcs' own relief: a
+  front fed evenly along its whole length runs fastest where the water is shallowest, and a crest's
+  is. Recorded in `OpenOceanShelfTest`; the next entry is what would take them.
 - **Chains of round drowned pits along the site world's valleys (TH1-3b, seen and traced in part;
   not changed).** The five round "lakes" in the site world's western valley (TH1-3) and the new
   chains of them along two river courses through its central desert are not lakes: none of their
@@ -54,7 +65,52 @@
   its pits fall under the stand. A basin nested in a plain and spilling lower than the plain's
   surface is laid after the plain, which does not claim a basin not yet laid, so the pit is left
   open inside the filled plain; on Earth a plain's rivers fill the lows within it. Not measured
-  apart from that reading of the code. 2026-10-28, TH1-3b.
+  apart from that reading of the code. 2026-10-28, TH1-3b. **TH1-3c, traced and fixed:** none of the three
+  candidates. Every pit cell's crust is mixed (continental share 0.05 to 0.99, median 0.77, on no
+  stretched crust), against 1.00 on all 7,456 cells of the filled plain round them: each pit is a
+  stray point of the history's ocean floor along an old suture, a round dip in the crust map as deep
+  as an ocean's on the plate stage's ground. The sag's sea took them as the margins' sea (only
+  wholly continental crust was a cratonic sea's), which the shelf grades to 130 m under the stand
+  from the few mouths that reach it, so the sag filled to a plain round them and left them standing
+  under it (29 m of sediment on the median against 802 on the plain). Now every piece of sea that
+  is not a craton's but the largest is the sag's it lies in (`SedimentFill.labelCratonicSeas`), and
+  fills with it: the chains are plain. Guard: `DrownedPitTest`. 2026-10-28, TH1-3c.
+- **A shelf's front is fed as evenly along a narrow tongue as along a broad lobe (TH1-3c, measured;
+  recorded in `OpenOceanShelfTest`).** `SedimentFill.fillTheShelf` advances each front at its
+  supply over the foreset in front of it, the same flux at every point of it. On a diffusive topset
+  the flux reaching a front is what the topset carries there, and a tongue of shelf along a crest
+  loses what it carries over both its flanks: in a strip of width w with its sides open to the
+  slope, the flux along it falls as exp(-pi x / w), so a tongue cannot run more than a few of its
+  own widths. An island's shelf on a ridge's crest still runs out 200 to 300 km along it (seed 42's
+  mid-ocean island, seed 1066's central ridge). Taking it needs the topset's flux solved, a
+  per-cell diffusion over each shelf with its card path (docs/CONVENTIONS.md), not a weight on the
+  march. 2026-10-28, TH1-3c.
+- **The history leaves stray points of ocean floor inside the continents (TH1-3c, measured; not
+  changed).** Every world's crust map holds 83 to 153 pieces of ocean floor besides the world
+  ocean's, most of them under 30,000 km2 (one to five of the history's 80 km points; seed 42: 104
+  under 10,000 km2, 38 under 30,000), each on the plate stage's ground a round hole 3 to 5 km deep
+  (the probe's `trapped`). The fill now takes those a sag's sea floods as the sag's own; those on
+  dry land are closed basins the fill fills from their catchment; but the crust map's round dips
+  are themselves rule 13's circles, and they come from the history's closing oceans, whose last
+  points the slab does not take. 2026-10-28, TH1-3c.
+- **The stand's laying jitters by a few meters (TH1-3c, measured; bracketed).** The sediment a
+  margin receives is the rate its river brings times the age of the sea cell it reaches, rift age or
+  the ocean floor's beside it, so a mouth that moves by a cell as the stand moves can change its
+  margin's age many times over; on seed 42 at 512 rows the stand swung between two levels 9 to 11 m
+  apart from laying to laying. A full cratonic sea's overflow now leaves along the whole of its
+  join with the margins' sea, not at its first cell, and the stand is found by bracketing
+  (`SeaLevelStage.layAndCut`). A margin's age read off its coast rather than off one cell would
+  take the jitter itself. 2026-10-28, TH1-3c.
+- **Earth's widest shelves are flooded platforms (TH1-3c, measured; not changed).** On ETOPO5 at 512
+  rows 0.41 of Earth's shelf area within 60 degrees of the equator lies in shelves wider than 300
+  km (its continents 0.10, Africa, to 0.54, Asia), the Siberian, Sunda, Patagonian and North Sea
+  shelves, continental crust under the sea for hundreds of kilometers. The worlds' shelves now
+  read Earth's at the median and in the narrow share and sit inside Earth's continents in the upper
+  tail, at its low end (0.14 to 0.35 of their shelf in shelves wider than 300 km; the coast's 90th
+  percentile 196 to 306 km against Earth's continents' 166 to 692): their crust is drier than
+  Earth's (`DrownedCrustTest`), the back-arcs' heat first among the causes, and a platform kept dry
+  is no shelf. Earth drawn through the Natural style at 1,024 rows shows its wide shelves wide, so
+  the palette is not what read narrow. 2026-10-28, TH1-3c.
 - **A rift lake eight Tanganyikas across on seed 1234 (TH1-3b, measured; recorded in
   `ExtendedProvinceTest`).** At 1,024 rows seed 1234 holds a lake of 1,008 cells, about 256,000 km2,
   in a rift still opening (its rift age nil, its crust wholly stretched), with five islets; Earth's
@@ -71,6 +127,14 @@
   115 points lost the trench takes about 36, the sea's rise from the quiet land's sediment about 43,
   and the rest of the change about 36, not separated. The ranges there stand about the threshold
   (TH1-2c's finding), so any rise of the sea against the land takes some. 2026-10-28, TH1-3b.
+  **TH1-3c, all 115 accounted for:** read against the datum the land floats at (the isostatic datum
+  moved by the erosion stage's even sinking, read on the far ocean floor), seed 42's margins carry a
+  young range at 370 of 608 points on 143d2bf1 and 384 on 6d12122b, and the plate stage's relief at
+  588 and 589: the ranges did not fall. All 115 points, the trench's 36 and the unseparated 36
+  among them, are the sea standing 176 m higher against the land (-287 to -111 m from the datum);
+  the trench's share was its own water's rise of 71 m. The clause now reads the ranges against the
+  floating datum, Earth's rule (`RangeInstrument.heightAboveFloatingDatum`): 0.715 pooled on
+  143d2bf1 and 0.726 on 6d12122b, still under the bar 0.834 (Earth 0.921), recorded as before. 2026-10-28, TH1-3c.
 - **The erosion stage sinks the ocean floor by 300 to 400 m (TH1-3b, measured; the water's place
   against the datum).** Between the plate stage and the eroded ground the ocean floor more than 500 km
   from any crust drops 387 m on seed 42 at 512 rows (381 on 7, 294 on 1234, 337 on 99), with no

@@ -51,6 +51,24 @@ object FastMarchingDistance {
         label: IntArray
     ) = march(cellsAcross, cellsDown, distance, permitted, cellWidth, cellHeight, slowness, label)
 
+    /**
+     * The arrival at [cell] that one eikonal update gives from its [settled] neighbors across and
+     * along, [stepAcross] and [stepAlong] being what one step costs there each way ([runWeighted]'s
+     * slowness times the cell's size): for a caller that runs a march of its own and settles its
+     * cells by rules of its own, so its fronts keep this march's freedom from the grid's bearings.
+     * [leanedOn] is scratch, one entry, as [upwind] uses it.
+     */
+    fun arrivalFrom(
+        cell: Int,
+        cellsAcross: Int,
+        cellsDown: Int,
+        arrival: FloatArray,
+        settled: BooleanArray,
+        stepAcross: Double,
+        stepAlong: Double,
+        leanedOn: IntArray
+    ): Float = upwind(cell, cellsAcross, cellsDown, arrival, settled, stepAcross, stepAlong, leanedOn)
+
     private fun march(
         cellsAcross: Int,
         cellsDown: Int,

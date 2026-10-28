@@ -412,7 +412,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // (docs/TODO.md).
         KnownFailures.expect(
             "TH1-3: the planet's water stands hundreds of meters under the datum",
-            "seed 7: -409 m"
+            "seed 7: -432 m"
         ) {
             if (abs(furthest.second) > SHORELINE_RESIDUAL_BAR_METRES) {
                 throw RecordedViolation(
@@ -774,7 +774,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // H1's ground under the coupled climate, whose rain takes more off the belts: the setting is
         // the generator's to re-derive, not this merge's (docs/DESIGN_LEDGER.md, M1; docs/TODO.md).
         // Moved at TH1-3, the rounds grading to the sea the planet's water holds: 1.045 implied.
-        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.030 implied") {
+        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.019 implied") {
             if (abs(implied - tectonics.collisionUpliftMmPerYear) > UPLIFT_RATE_TOLERANCE_MM_PER_YEAR) {
                 throw RecordedViolation(
                     "the collision uplift rate is not Earth's surface uplift plus what this model's own rivers take off a " +
@@ -1043,19 +1043,16 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // 0.278; armed at TH1-2, whose cap's bed stands inside it (docs/DESIGN_LEDGER.md, TH1-2).
         // Recorded again at TH1-2c, whose cap's bed sinks 5% past Airy's own share, 0.293 against 0.278
         // (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        // Moved at TH1-3 to 0.305.
-        KnownFailures.expect("TH1-2c: the bed under the cap sinks past Airy's own share", "0.290") {
-            if (realized !in (airyRatio * CAP_SHARE_OF_AIRY_FLOOR)..airyRatio.toDouble()) {
-                throw RecordedViolation(
-                    "the bed under the cap sank ${"%.0f".format(deepestUnderIce)} m under" +
-                        " ${"%.0f".format(thicknessThere)} m of ice, a ratio of ${"%.3f".format(realized)}," +
-                        " which is not between ${"%.3f".format(airyRatio * CAP_SHARE_OF_AIRY_FLOOR)} and" +
-                        " ${"%.3f".format(airyRatio)} - Airy's `iceDensity / mantleDensity` and the share" +
-                        " of it a plate of this stiffness lets through",
-                    "%.3f".format(java.util.Locale.ROOT, realized)
-                )
-            }
-        }
+        // Moved at TH1-3 to 0.305, and at TH1-3b to 0.290. Armed at TH1-3c, whose cap's bed stands
+        // inside it again, 0.271 against 0.278 (docs/DESIGN_LEDGER.md, TH1-3c).
+        assertTrue(
+            "the bed under the cap sank ${"%.0f".format(deepestUnderIce)} m under" +
+                " ${"%.0f".format(thicknessThere)} m of ice, a ratio of ${"%.3f".format(realized)}," +
+                " which is not between ${"%.3f".format(airyRatio * CAP_SHARE_OF_AIRY_FLOOR)} and" +
+                " ${"%.3f".format(airyRatio)} - Airy's `iceDensity / mantleDensity` and the share" +
+                " of it a plate of this stiffness lets through",
+            realized in (airyRatio * CAP_SHARE_OF_AIRY_FLOOR)..airyRatio.toDouble()
+        )
         // Recorded at K2 at 69 m of 433, and armed again at H1 at 62 m of 239: the moat is about as
         // deep as it was, and what moved is seed 7's thickest ice, 860 m against 1,558, so this
         // passes on a smaller sheet rather than a deeper moat (docs/DESIGN_LEDGER.md, K2 and H1).

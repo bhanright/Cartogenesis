@@ -54,7 +54,7 @@ class RiftSillGeometryTest {
         val config = CalibrationPlanet.of(WorldGenConfig.forRows(SEED, ROWS))
         val plates = PlateStage.generate(config, TerrainStage.generate(config))
         val report = PlateStage.presentRiftSegments(config)
-        val frame = GridFrame(config.width, config.height, config.cellWidthKm, config.cellHeightKm)
+        val frame = GridFrame.of(config)
         val failures = ArrayList<String>()
         val (northSouth, eastWest) = riftsByBearing(config, report)
         println("RIFT SILLS seed $SEED: north-south pairs $northSouth, east-west pairs $eastWest")

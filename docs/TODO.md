@@ -98,7 +98,51 @@
   62 steps along a row at 64 S (939, 437), a climate band on flat ground at one latitude, as on the
   site world's plain (TH1-3b); seed 7's coast runs east-west 1.54 times as often as at other
   bearings. None comes from code TH1-3c changed; the flat filled plains (TH1-3) are the likeliest
-  cause of the biome edge and of seed 7's coasts, not traced. 2026-10-28, TH1-3c.
+  cause of the biome edge and of seed 7's coasts, not traced. 2026-10-28, TH1-3c. **At TH1-3d** the
+  guard reads a world on the globe (the entry below): six of the eight are gone and two remain, each
+  with its cause. Seed 7's coast reads 1.07 times as often east-west as its neighbors (1.54 before):
+  the projection alone, since a row near a pole is `cos(latitude)` of the equator's ground; the
+  clause is insufficient again (313 blocks of the 458 it needs). Seed 7's floodplain deposits'
+  crease (73, 2), ice occupancy's side (97, 4, 129 steps along a row at 89 N) and isobaths' crease
+  (349, 22), and seed 1234's isobaths' crease (633, 3): rows within three to eight degrees of a pole,
+  where a run of many cells is little ground; all clean. Seed 1234's biome edge (939, 437), 62 steps
+  along a row at 64 S, is 27 of the equator's steps on the ground against the smooth bar of 61:
+  clean, and its cause is the climate's, the entries "The fronts along a row after the circulation by
+  longitude" and "The desert and the dry belt are ruled along rows by two latitude-only fields".
+  Seed 42's two arcs remain as the sheet's arcs only (the ice surface's 14.3 cells' radius over 126
+  degrees at (800, 32), the contours' 14.6 over 127 at (801, 33); their ground arcs are gone): the
+  polar dome round on the grid, "The pipeline's distances are the sheet's near a pole" below. Two
+  creases are new under the frame on seed 42, each a line turning back on itself through 180
+  degrees within ten degrees of a pole: the terrain contours' at (318, 26), 6.62 against the bar
+  of 6.15, and the scour basins' at (950, 489), 6.43. Not traced; the likeliest cause is that a cut
+  a few columns wide there is narrower on the ground than the simplification's tolerance (a column
+  at 82 degrees is 5.4 km against 43 km), so its two sides read as one line doubling back.
+  2026-10-28, TH1-3d.
+- **Rule 13 reads a world on the globe (TH1-3d, a fix to the measurement).** The geometry guard's
+  frame (`GridFrame`) held one cell width for every row, so near a pole an outline natural on the
+  ground read `1 / cos(latitude)` times as wide as it is, 3.9 times at 75 degrees, its edges running
+  along the rows. Every length, bearing and shape the detectors read is now the ground's: a map
+  kilometer east scaled by the cosine of its latitude, a run straightened and a ring or an arc
+  fitted on the plane tangent at its middle (stereographic, which keeps angles and circles), the
+  grid's diagonal set at its latitude's bearing; what is the sheet's question stays on the sheet
+  (whether a vertex lies on a row, the arcs fitted in cells, the combs). The units the bars are in
+  stay the equator's, where the natural controls are drawn. `GeometryControlTest` draws sixteen
+  natural islands on the ground at 75 degrees north and south: read flat they are flagged (a
+  straight run of 65.1 cell widths along a row against the bar of 51.3) and on the globe nothing
+  flags them, while a rectangle stamped in cells there is still caught by its square corners. The
+  census at 512 rows: 68 violations at TH1-3c, 5 with the frame (64 gone, one new); every world
+  needs its census re-recorded. 2026-10-28, TH1-3d.
+- **The pipeline's distances are the sheet's near a pole (TH1-3d, recorded; the globe's work).**
+  `JumpFloodDistance` and `FastMarchingDistance` take one cell width for every row, and their
+  callers measure with them on the sheet: `IceSheet.nearestMarginKm`, whose KDoc says "on the
+  ground", `SedimentFill`'s margin ages and its fronts, `PlateStage`'s distances, `GlaciationStage`'s
+  distance to the ice. So seed 42's polar ice dome at 512 rows, one Vialov profile on its distance
+  to the margin, is round on the grid about (800, 32) and 5.4 times as tall as wide on the ground at
+  79 degrees north, and the census's sheet arcs in its ice surface and the contours beside it are
+  that circle (`GeometryFindings.DISTANCES_ON_THE_SHEET_AT_THE_POLES`, beside the history's lines at
+  the poles). The ice's entry "The ice after C1b2" noted the same of the sheets' reach. A distance on
+  the globe needs each row's own cell width in the flood and the march, which is the globe's work
+  and not a guard's. 2026-10-28, TH1-3d.
 - **Active margins' shelves stand as wide as passive ones (TH1-3c, measured; the direction held in
   `ContinentalMarginTest`).** The four's active margins' shelves now average 100 to 133 km and their
   passive ones 103 to 160, 1.00 to 1.20 times as wide by world (TH1-3b wider on all four; Earth 2.8

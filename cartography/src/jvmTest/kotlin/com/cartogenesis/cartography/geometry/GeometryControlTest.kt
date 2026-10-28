@@ -39,10 +39,13 @@ class GeometryControlTest {
 
     private companion object {
         /**
-         * The default world's grid at 512 rows: 12,000 km by 6,000 km over 1024 by 512 square
-         * cells of 11.7 km, the grid the per-merge census reads.
+         * The default world's grid at 512 rows: the Earth's 40,075 km by 20,038 km over 1024 by 512
+         * cells of 39.1 km, square at the equator, the grid the per-merge census reads. Laid flat:
+         * the controls here are drawn on a plane of those cells, as the natural controls that set
+         * the bars are, and read as they are drawn. The globe's frame is shown separately (the
+         * natural islands drawn at 75 degrees).
          */
-        val FRAME = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512))
+        val FRAME = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512)).flat()
 
         /**
          * The census the per-merge tier runs: four worlds, the layers `MapLayers` lists, and
@@ -51,6 +54,19 @@ class GeometryControlTest {
          */
         val JUDGE = Judge.forCensus(4)
         val FAMILY = JUDGE.familySize
+
+        /**
+         * The polar control's latitude, in degrees: 75, where a cell is 0.26 of the equator's wide
+         * on the ground, as the rows round the census's polar flags are (6 to 32 of 512 at 78 to
+         * 89 degrees).
+         */
+        const val POLAR_LATITUDE_DEGREES = 75.0
+
+        /**
+         * How many islands the polar control draws: sixteen, eight round each pole a world's width
+         * over eight apart (1,300 km at 75 degrees), each at most 520 km in radius.
+         */
+        const val POLAR_ISLANDS = 16
 
         /** The audit tier's census, seven worlds, whose bars sit a little higher. */
         val AUDIT_JUDGE = Judge.forCensus(7)
@@ -99,6 +115,64 @@ class GeometryControlTest {
         assertEquals(0.5, halfHeight.cellHeightKm / halfHeight.cellWidthKm, 1e-12)
         assertEquals(26.565, halfHeight.diagonalDegrees, 1e-3)
         assertEquals(153.435, halfHeight.gridBearings[3], 1e-3)
+
+        // On the globe: a row's cell is the cosine of its latitude as wide on the ground, its
+        // diagonal steeper by as much, and a point laid on a tangent plane comes back where it was.
+        val globe = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512))
+        val at75NorthKm = 15.0 / 180.0 * globe.poleToPoleKm
+        assertEquals(cos(Math.toRadians(75.0)), globe.eastScaleAt(at75NorthKm), 1e-12, "a row's cell at 75 N")
+        assertEquals(1.0, globe.eastScaleAt(globe.poleToPoleKm / 2), 1e-12, "a row's cell at the equator")
+        assertEquals(Math.toDegrees(kotlin.math.atan(1 / cos(Math.toRadians(75.0)))), globe.gridBearingsAt(at75NorthKm)[1], 1e-9)
+        assertEquals(1.0, globe.flat().eastScaleAt(at75NorthKm), 0.0, "a flat frame knows no latitude")
+        val plane = LocalPlane.atMap(globe, 1000.0, at75NorthKm)
+        val point = DoubleArray(3)
+        globe.unitVector(1300.0, at75NorthKm + 200.0, point)
+        val (backX, backY) = plane.mapPosition(plane.eastKm(point[0], point[1], point[2]), plane.southKm(point[0], point[1], point[2]), 1000.0)
+        assertEquals(1300.0, backX, 1e-6)
+        assertEquals(at75NorthKm + 200.0, backY, 1e-6)
+    }
+
+    /**
+     * Natural islands drawn on the ground at 75 degrees north and south, read by the globe's frame
+     * and by the same frame laid flat, as the guard read every world before it knew the globe.
+     *
+     * On the sheet each island is 3.9 times as wide as on the ground, its axis east-west and its
+     * shores running along the rows; read flat, that is the grid's geometry. Read on the ground it
+     * is what it was drawn as, a natural island, and nothing may flag it (TH1-3d).
+     */
+    @Test
+    fun `natural islands near the poles are natural on the ground`() {
+        val globe = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512))
+        val islands = (0 until POLAR_ISLANDS).map { index ->
+            val north = index % 2 == 0
+            Controls.naturalIslandOnTheGlobe(
+                globe, 600L + index,
+                radiusKm = (6.0 + index % 8) * globe.cellHeightKm,
+                centreXKm = (index / 2 + 0.5) * globe.worldWidthKm / (POLAR_ISLANDS / 2),
+                latitudeDegrees = if (north) POLAR_LATITUDE_DEGREES else -POLAR_LATITUDE_DEGREES,
+                rotationDegrees = index * 23.0
+            )
+        }
+        val outlines = islands.flatMap { Contours.ofMask(it, globe) }
+        val onTheGround = GeometryGuard.read(Layer("islands at 75 degrees", outlines), globe, JUDGE)
+        val onTheSheet = GeometryGuard.read(Layer("islands at 75 degrees", outlines), globe.flat(), JUDGE)
+        println(row("islands at 75 deg, read on the ground", onTheGround))
+        println(row("islands at 75 deg, read flat", onTheSheet))
+        for ((name, reading) in listOf("ground" to onTheGround, "flat" to onTheSheet)) for (detector in Detector.entries) {
+            println("POLAR CONTROL $name ${detector.name}: ${reading.outcome(detector)} ${reading.describe(detector)}")
+        }
+        assertTrue(flagged(onTheSheet).isNotEmpty(), "the islands at 75 degrees read flat are not flagged, so they are no control")
+        assertTrue(flagged(onTheGround).isEmpty(), "natural islands at 75 degrees flagged on the ground by ${flagged(onTheGround)}")
+
+        // And the frame is no loosening for a stamp: a rectangle stamped in cells at 75 degrees,
+        // 60 by 30 cells, a quarter as wide on the ground as on the sheet, keeps its square corners
+        // there, where the grid made them.
+        val polarRow = (90.0 - POLAR_LATITUDE_DEGREES) / 180.0 * globe.cellsDown
+        val stamp = Controls.rectangle(globe, 60.0, 30.0, globe.cellsAcross / 2.0, polarRow)
+        val stampReading = GeometryGuard.read(Layer("rectangle at 75 degrees", Contours.ofMask(stamp, globe)), globe, JUDGE)
+        println(row("rectangle 60x30 cells at 75 deg, on the ground", stampReading))
+        assertTrue(Detector.RIGHT_ANGLES in flagged(stampReading),
+            "a rectangle stamped in cells at 75 degrees is not caught on the ground: ${stampReading.describe(Detector.RIGHT_ANGLES)}")
     }
 
     @Test
@@ -456,7 +530,7 @@ class GeometryControlTest {
                 rotationDegrees = rotation, isotropicInCells = inCells)
             for (outline in Contours.ofMask(mask, FRAME)) {
                 if (!outline.closed) continue
-                val (xs, ys) = Arcs.resample(outline, stepKm)
+                val (xs, ys) = Arcs.resample(outline, stepKm, FRAME)
                 if (xs.size < 8 * stride) continue
                 indicators.add(DoubleArray(xs.size) { at ->
                     val to = (at + stride) % xs.size

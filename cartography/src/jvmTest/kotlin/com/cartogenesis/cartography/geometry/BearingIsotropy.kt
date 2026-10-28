@@ -25,6 +25,10 @@ import kotlin.random.Random
  * sampling spread — its lower confidence bound, at the census's corrected level, is above 1.
  * Significance alone would, over a whole world's coast, reject real geography.
  *
+ * Every bearing is the ground's ([GridFrame]): on the globe a chord's east step is scaled by the
+ * cosine of its latitude, and the grid bearing it is set against is the grid's there, whose
+ * diagonal rises toward north-south near a pole ([GridFrame.gridBearingsAt]).
+ *
  * The bearings are read off chords of one fixed length laid along each line ([measureChords]):
  * every line sampled every half a cell's height, each sample standing for that much line, and its
  * bearing the chord to the sample [chordKm] further on. A chord's two ends each lie within half a
@@ -152,8 +156,9 @@ internal object BearingIsotropy {
         runs.map { run ->
             Piece(
                 run.bearingDegrees, run.lengthKm,
-                Math.toDegrees(kotlin.math.atan(frame.cellAcrossKm(run.bearingDegrees) / run.lengthKm)),
-                (run.outline.toLong() shl 32) or (run.order / BLOCK_RUNS).toLong()
+                Math.toDegrees(kotlin.math.atan(frame.cellAcrossKm(run.bearingDegrees, run.midYKm) / run.lengthKm)),
+                (run.outline.toLong() shl 32) or (run.order / BLOCK_RUNS).toLong(),
+                frame.diagonalDegreesAt(run.midYKm)
             )
         },
         frame, familySize, seed, tracedTwice
@@ -176,11 +181,14 @@ internal object BearingIsotropy {
     ): List<Result> {
         val stepKm = 0.5 * minOf(frame.cellWidthKm, frame.cellHeightKm)
         val stride = kotlin.math.ceil(chordKm / stepKm).toInt()
-        // Every chord's bearing and length, outline by outline, in order along each.
-        class Chord(val bearingDegrees: Double, val lengthKm: Double, val at: Int)
+        // Every chord's bearing and length on the ground and where down the map its middle lies,
+        // outline by outline, in order along each.
+        class Chord(val bearingDegrees: Double, val lengthKm: Double, val at: Int, val middleYKm: Double) {
+            val diagonalDegrees = frame.diagonalDegreesAt(middleYKm)
+        }
         val chordsOf = ArrayList<Pair<Int, List<Chord>>>()
         outlines.forEachIndexed { index, outline ->
-            val (xs, ys) = Arcs.resample(outline, stepKm)
+            val (xs, ys) = Arcs.resample(outline, stepKm, frame)
             val count = xs.size
             if (count <= stride) return@forEachIndexed
             val last = if (outline.closed) count else count - stride
@@ -188,11 +196,11 @@ internal object BearingIsotropy {
             for (at in 0 until last) {
                 val to = (at + stride) % count
                 if (!outline.closed && to <= at) continue
-                val dx = xs[to] - xs[at]
                 val dy = ys[to] - ys[at]
+                val dx = frame.groundEastKm(xs[to] - xs[at], ys[at], ys[to])
                 val length = lengthOf(dx, dy)
                 if (length <= 0.0) continue
-                chords.add(Chord(frame.bearingDegrees(dx, dy), length, at))
+                chords.add(Chord(frame.bearingDegrees(dx, dy), length, at, 0.5 * (ys[at] + ys[to])))
             }
             chordsOf.add(index to chords)
         }
@@ -202,7 +210,8 @@ internal object BearingIsotropy {
         // shorter than that would make its bootstrap spread too narrow.
         val inABin = chordsOf.map { (_, chords) ->
             DoubleArray(chords.size) { at ->
-                if (frame.gridBearings.any { frame.bearingGapDegrees(chords[at].bearingDegrees, it) <= BIN_HALF_WIDTH_DEGREES }) 1.0 else 0.0
+                val chord = chords[at]
+                if (frame.gridBearings.indices.any { frame.bearingGapDegrees(chord.bearingDegrees, gridBearing(it, chord.diagonalDegrees)) <= BIN_HALF_WIDTH_DEGREES }) 1.0 else 0.0
             }
         }
         val blockChords = correlationLengthChords(inABin, stride)
@@ -211,8 +220,9 @@ internal object BearingIsotropy {
             pieces.add(
                 Piece(
                     chord.bearingDegrees, stepKm,
-                    Math.toDegrees(kotlin.math.atan(frame.cellAcrossKm(chord.bearingDegrees) / chord.lengthKm)),
-                    (index.toLong() shl 32) or (chord.at / (stride * blockChords)).toLong()
+                    Math.toDegrees(kotlin.math.atan(frame.cellAcrossKm(chord.bearingDegrees, chord.middleYKm) / chord.lengthKm)),
+                    (index.toLong() shl 32) or (chord.at / (stride * blockChords)).toLong(),
+                    chord.diagonalDegrees
                 )
             )
         }
@@ -259,7 +269,26 @@ internal object BearingIsotropy {
     fun chordKm(frame: GridFrame): Double =
         maxOf(frame.cellWidthKm, frame.cellHeightKm) / tan(Math.toRadians(BIN_HALF_WIDTH_DEGREES))
 
-    private class Piece(val bearingDegrees: Double, val lengthKm: Double, val uncertaintyDegrees: Double, val block: Long)
+    /**
+     * One reading of a bearing: a chord or a run, the line's length it stands for, how far either
+     * way its ends let its bearing lie, its bootstrap block, and the grid diagonal's ground bearing
+     * where it lies.
+     */
+    private class Piece(
+        val bearingDegrees: Double,
+        val lengthKm: Double,
+        val uncertaintyDegrees: Double,
+        val block: Long,
+        val diagonalDegrees: Double
+    )
+
+    /** The grid bearing [index], in [GridFrame.gridBearings]' order, where the grid's diagonal lies at [diagonalDegrees]. */
+    private fun gridBearing(index: Int, diagonalDegrees: Double): Double = when (index) {
+        0 -> 0.0
+        1 -> diagonalDegrees
+        2 -> 90.0
+        else -> 180.0 - diagonalDegrees
+    }
 
     private fun measurePieces(
         pieces: List<Piece>,
@@ -275,7 +304,6 @@ internal object BearingIsotropy {
         // the bootstrap, which took them as independent, is too narrow by the square root of two.
         val duplication = if (tracedTwice) 2 else 1
         return frame.gridBearings.indices.map { index ->
-            val gridBearing = frame.gridBearings[index]
             val shortest = shortestResolvedRunKm(frame, index)
             // Central and flank length per block.
             val central = HashMap<Long, Double>()
@@ -284,7 +312,7 @@ internal object BearingIsotropy {
             for (piece in pieces) {
                 // Where the piece's bearing lies against the grid's, signed, and how far either way its
                 // two ends let it lie: its length is spread evenly over that interval.
-                var offset = (piece.bearingDegrees - gridBearing) % 180.0
+                var offset = (piece.bearingDegrees - gridBearing(index, piece.diagonalDegrees)) % 180.0
                 if (offset > 90.0) offset -= 180.0
                 if (offset < -90.0) offset += 180.0
                 val uncertainty = piece.uncertaintyDegrees
@@ -329,7 +357,8 @@ internal object BearingIsotropy {
                 ratio >= EFFECT_RATIO && lower > 1.0 -> Outcome.VIOLATION
                 else -> Outcome.CLEAN
             }
-            Result(index, gridBearing, centralKm / duplication, flankKm / duplication, ratio, lower, blocks.size / duplication, minimum, outcome)
+            Result(index, frame.gridBearings[index], centralKm / duplication, flankKm / duplication, ratio, lower, blocks.size / duplication, minimum, outcome)
+
         }
     }
 }

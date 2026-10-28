@@ -22,6 +22,13 @@ import kotlin.math.sqrt
  * kilometres at radial angle `a`: that is what "within a cell" means on a grid whose cell is
  * twice as wide as it is tall.
  *
+ * On the globe the ground frame's fit is made on the plane tangent at the window's middle
+ * ([LocalPlane]): stereographic, which takes a circle on the sphere to a circle, so a disc round on
+ * the ground near a pole fits as round as one at the equator, where read in map kilometers it was
+ * an ellipse `1 / cos(latitude)` times as wide as tall. The cell a point's departure is judged in is
+ * the cell there, `cos(latitude)` of the equator's wide, turned on the plane as the meridians turn.
+ * The sheet's fit stays in cells: a disc stamped in cells is round on the sheet at any latitude.
+ *
  * A stretch is an arc when it covers at least [MINIMUM_COVERAGE_DEGREES] of its circle, its radius
  * is at least [MINIMUM_RADIUS_CELLS], and its points lie within [MAXIMUM_RMS_CELLS] of the circle
  * on average and [MAXIMUM_DEVIATION_CELLS] at worst. Windows of several lengths are slid along each
@@ -71,7 +78,7 @@ internal object Arcs {
     /** How many arcs about one centre make concentric rings rather than a circle drawn twice. */
     const val CONCENTRIC_RINGS = 3
 
-    /** Where along the outline the points are taken, in cells of the smaller side. */
+    /** Where along the outline the points are taken, in cells of the smaller side, on the ground. */
     private const val SAMPLE_SPACING_CELLS = 0.5
 
     /** The window lengths slid along an outline, in samples. */
@@ -114,15 +121,15 @@ internal object Arcs {
     fun measure(outlines: List<Outline>, frame: GridFrame): Result {
         val arcs = ArrayList<Arc>()
         outlines.forEachIndexed { index, outline ->
-            val samples = resample(outline, SAMPLE_SPACING_CELLS * minOf(frame.cellWidthKm, frame.cellHeightKm))
+            val samples = resample(outline, SAMPLE_SPACING_CELLS * minOf(frame.cellWidthKm, frame.cellHeightKm), frame)
             if (samples.first.size < WINDOWS.first()) return@forEachIndexed
             for (fitFrame in Frame.entries) arcs.addAll(arcsOf(samples, outline.closed, index, fitFrame, frame))
         }
         return Result(arcs, concentric(arcs))
     }
 
-    /** Points every [spacingKm] along an outline, in kilometres. */
-    fun resample(outline: Outline, spacingKm: Double): Pair<DoubleArray, DoubleArray> {
+    /** Points every [spacingKm] of ground along an outline, at their places in map kilometers. */
+    fun resample(outline: Outline, spacingKm: Double, frame: GridFrame): Pair<DoubleArray, DoubleArray> {
         val xs = DoubleArrayBuilder()
         val ys = DoubleArrayBuilder()
         val count = outline.vertexCount
@@ -134,7 +141,9 @@ internal object Arcs {
             val ay = outline.yKm[vertex]
             val bx = outline.xKm[next]
             val by = outline.yKm[next]
-            val length = lengthOf(bx - ax, by - ay)
+            // The step's length on the ground; the points are spaced along it as on the sheet, since
+            // within one traced segment the latitude barely moves.
+            val length = frame.groundLengthKm(bx - ax, by - ay, ay)
             var at = carried
             while (at < length) {
                 xs.add(ax + (bx - ax) * at / length)
@@ -153,9 +162,10 @@ internal object Arcs {
         fitFrame: Frame,
         grid: GridFrame
     ): List<Arc> {
-        // Into the frame the fit is done in: kilometres, or cells.
+        // Into the frame the fit is done in: kilometers, or cells.
         val xs: DoubleArray
         val ys: DoubleArray
+        if (fitFrame == Frame.GROUND && grid.onTheGlobe) return arcsOnTheGlobe(samples, closed, outline, grid)
         if (fitFrame == Frame.GROUND) {
             xs = samples.first
             ys = samples.second
@@ -190,6 +200,90 @@ internal object Arcs {
         return found
     }
 
+    /**
+     * The ground frame's arcs on the globe: each window laid on the plane tangent at its middle and
+     * fitted there, its centre carried back to the map. The same windows, strides and covering as
+     * [arcsOf]'s.
+     */
+    private fun arcsOnTheGlobe(
+        samples: Pair<DoubleArray, DoubleArray>,
+        closed: Boolean,
+        outline: Int,
+        grid: GridFrame
+    ): List<Arc> {
+        val mapXs = samples.first
+        val mapYs = samples.second
+        val count = mapXs.size
+        val vectors = grid.unitVectors(mapXs, mapYs)
+        val found = ArrayList<Arc>()
+        val covered = BooleanArray(count)
+        val planeXs = DoubleArray(WINDOWS.last())
+        val planeYs = DoubleArray(WINDOWS.last())
+        // Each point's cell, east and south on the ground, in kilometers, and the way east points
+        // on the window's plane: the cell is [GridFrame.eastScaleAt] of the equator's wide.
+        val cellEastKm = DoubleArray(WINDOWS.last())
+        val eastTurnX = DoubleArray(WINDOWS.last())
+        val eastTurnY = DoubleArray(WINDOWS.last())
+        val step = DoubleArray(3)
+        for (window in WINDOWS.reversed()) {
+            if (window > count) continue
+            val stride = maxOf(1, window / 4)
+            val starts = if (closed) count else count - window + 1
+            var start = 0
+            while (start < starts) {
+                if (covered[start]) { start += stride; continue }
+                val plane = LocalPlane.atMiddleOf(grid, vectors, start, start + window - 1, count)
+                for (offset in 0 until window) {
+                    val at = (start + offset) % count
+                    val v = 3 * at
+                    planeXs[offset] = plane.eastKm(vectors[v], vectors[v + 1], vectors[v + 2])
+                    planeYs[offset] = plane.southKm(vectors[v], vectors[v + 1], vectors[v + 2])
+                }
+                val cells = { offset: Int ->
+                    // Filled only for a window that reaches the final reading.
+                    val at = (start + offset) % count
+                    cellEastKm[offset] = grid.cellWidthKm * grid.eastScaleAt(mapYs[at])
+                    grid.unitVector(mapXs[at] + EAST_PROBE_KM, mapYs[at], step)
+                    val towardEast = plane.eastKm(step[0], step[1], step[2]) - planeXs[offset]
+                    val towardSouth = plane.southKm(step[0], step[1], step[2]) - planeYs[offset]
+                    val length = lengthOf(towardEast, towardSouth)
+                    eastTurnX[offset] = if (length > 0.0) towardEast / length else 1.0
+                    eastTurnY[offset] = if (length > 0.0) towardSouth / length else 0.0
+                }
+                val fit = fitWindow(planeXs, planeYs, 0, window, window, Frame.GROUND, grid, LocalCells(cellEastKm, eastTurnX, eastTurnY, cells))
+                if (fit != null) {
+                    for (offset in 0 until window) covered[(start + offset) % count] = true
+                    val middleX = mapXs[(start + window / 2) % count]
+                    val (centreX, centreY) = plane.mapPosition(fit.centreX, fit.centreY, middleX)
+                    found.add(
+                        Arc(Frame.GROUND, outline, centreX / grid.cellWidthKm, centreY / grid.cellHeightKm,
+                            fit.radiusCells, fit.coverageDegrees, fit.rmsCells)
+                    )
+                }
+                start += stride
+            }
+        }
+        return found
+    }
+
+    /**
+     * The cells along a window on the globe, filled point by point by [fill] when a window reaches
+     * its final reading: each cell's east-west size on the ground, and the unit way east points on
+     * the window's plane.
+     */
+    private class LocalCells(
+        val eastKm: DoubleArray,
+        val eastX: DoubleArray,
+        val eastY: DoubleArray,
+        val fill: (Int) -> Unit
+    )
+
+    /**
+     * How far east, in map kilometers, a point is moved to find which way east points on a plane:
+     * a meter, far under any cell and far over the arithmetic's grain at a world's size.
+     */
+    private const val EAST_PROBE_KM = 1e-3
+
     private class Fit(
         val centreX: Double,
         val centreY: Double,
@@ -205,7 +299,8 @@ internal object Arcs {
         window: Int,
         count: Int,
         fitFrame: Frame,
-        grid: GridFrame
+        grid: GridFrame,
+        localCells: LocalCells? = null
     ): Fit? {
         var meanX = 0.0
         var meanY = 0.0
@@ -299,6 +394,7 @@ internal object Arcs {
             centreY -= (jy * jxx - jx * jxy) / det
         }
         // Coverage: the angle the window's points sweep about the centre, unwrapped.
+        if (localCells != null) for (step in 0 until window) localCells.fill(step)
         var swept = 0.0
         var previousAngle = Double.NaN
         var sumSquares = 0.0
@@ -316,11 +412,20 @@ internal object Arcs {
             }
             previousAngle = angle
             val distance = sqrt(dx * dx + dy * dy)
-            val cellAlongRadius = if (fitFrame == Frame.GROUND && distance > 0) {
+            val cellAlongRadius = if (fitFrame == Frame.GROUND && distance > 0 && localCells != null) {
+                // The radius in the cell's own east and north, the plane's east turned to the
+                // meridians' there; north is east turned a right angle, the projection being conformal.
+                val ux = dx / distance
+                val uy = dy / distance
+                val alongEast = ux * localCells.eastX[at] + uy * localCells.eastY[at]
+                val alongNorth = ux * localCells.eastY[at] - uy * localCells.eastX[at]
+                sqrt(alongEast * alongEast * localCells.eastKm[at] * localCells.eastKm[at] + alongNorth * alongNorth * grid.cellHeightKm * grid.cellHeightKm)
+            } else if (fitFrame == Frame.GROUND && distance > 0) {
                 val ux = dx / distance
                 val uy = dy / distance
                 sqrt(ux * ux * grid.cellWidthKm * grid.cellWidthKm + uy * uy * grid.cellHeightKm * grid.cellHeightKm)
             } else 1.0
+
             val departure = abs(distance - radius) / cellAlongRadius
             sumSquares += departure * departure
             if (departure > worst) worst = departure

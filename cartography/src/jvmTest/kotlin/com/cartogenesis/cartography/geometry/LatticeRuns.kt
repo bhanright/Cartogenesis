@@ -3,7 +3,8 @@ package com.cartogenesis.cartography.geometry
 /**
  * A stretch of a traced line lying along one of the grid's own lines: a row, a column or a
  * diagonal. [first] and [last] are vertex indices of the line it came from, [lengthKm] the
- * distance between them and [steps] that distance in steps of the grid along its bearing.
+ * distance between them on the ground and [steps] that distance in the equator's steps of the grid
+ * along its bearing ([latticeSpacingAlong]).
  */
 internal class Stretch(
     val bearingIndex: Int,
@@ -31,6 +32,12 @@ internal class Stretch(
  * square to it on the sheet ([GridFrame.perpendicularPairs]), both at least [CORNER_STEPS] steps
  * of the grid long. A corner pair is a stretch with such a corner at each end: a stamp's side with
  * its two corners.
+ *
+ * Whether a vertex lies on a grid line is the sheet's question and is asked in cells; how long the
+ * stretch is, is the ground's. On the globe a stretch along a row near a pole crosses many cells
+ * of little ground: a natural line running east there stays on one row for `1 / cos(latitude)`
+ * times the cells it would at the equator and for the same ground, so it is counted by its ground,
+ * in the equator's steps, as the natural controls that set the bar are.
  */
 internal object LatticeRuns {
 
@@ -86,7 +93,8 @@ internal object LatticeRuns {
                 if (!seen.add(from % count)) return
                 val a = from % count
                 val b = to % count
-                val lengthKm = lengthOf(outline.xKm[b] - outline.xKm[a], outline.yKm[b] - outline.yKm[a])
+                val lengthKm = frame.groundLengthKm(outline.xKm[b] - outline.xKm[a], outline.yKm[b] - outline.yKm[a], outline.yKm[a])
+
                 val steps = lengthKm / frame.latticeSpacingAlong(bearing)
                 if (steps >= minimumSteps) stretches.add(Stretch(bearing, a, b, lengthKm, steps))
             }

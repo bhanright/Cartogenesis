@@ -95,7 +95,19 @@ internal object SedimentFill {
         val height: FloatField,
         /** The sediment's thickness on each cell, meters, compacted. */
         val depositMetres: FloatArray,
-        val books: Books
+        val books: Books,
+        /** The sea the sediment was laid against, one entry per cell, row-major: true where it is sea. */
+        val seaLaidAgainst: BooleanArray = BooleanArray(0),
+        /** The cells a trench takes sediment from, one entry per cell, row-major ([trenchCells]). */
+        val trench: BooleanArray = BooleanArray(0),
+        /**
+         * Which shelf took each cell the margins' fill raised to the shelf's level, as the fill took
+         * it: the river mouth whose front reached it, or, where shelves had pooled what they had, the
+         * mouth that names the pool at that moment ([fillTheShelf]); -1 on every cell no front took.
+         * One entry per cell, row-major. The instruments read a shelf's provenance here, since the
+         * shelves' final owners collapse every pool into one.
+         */
+        val shelfSource: IntArray = IntArray(0)
     )
 
     /**
@@ -299,7 +311,8 @@ internal object SedimentFill {
         val shelfMetres = shelfLevelMetres(config, shorelineMetres)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
-        val leftOver = fillTheShelf(cellsAcross, cellsDown, config.cellWidthKm * METRES_PER_KILOMETRE, config.cellHeightKm * METRES_PER_KILOMETRE, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), table)
+        val shelfSource = IntArray(cellCount) { -1 }
+        val leftOver = fillTheShelf(cellsAcross, cellsDown, config.cellWidthKm * METRES_PER_KILOMETRE, config.cellHeightKm * METRES_PER_KILOMETRE, groundMetres, isOcean, trench, shelfMetres, budget, budget, marginGrain, owner, IntArray(cellCount), shelfSource, table)
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, trench, owner, leftOver, marginGrain)
         if (withFront) slumpTheFronts(config, groundMetres, isOcean, trench, shelfMetres, owner, marginGrain, table)
         val subducted = subductedAtMouths
@@ -326,7 +339,8 @@ internal object SedimentFill {
             Books(
                 deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare + quietPerMyr, routedPerMyr, basinsReceived, basinsKept, basinsPassedOn,
                 marginsReceived, marginsKept, subducted, basinsFilled, basinCount
-            )
+            ),
+            isOcean, trench, shelfSource
         )
     }
 
@@ -783,8 +797,9 @@ internal object SedimentFill {
     /**
      * Fills the sea floor round the sources to the shelf's level and returns what no room could take,
      * by the shelf that holds it: each entry is a shelf's own (its root source's), zero elsewhere;
-     * [owner] is left holding each filled cell's shelf, and [shelfOfSource] each source's, the shelf
-     * it pooled into whether or not its own cell was filled.
+     * [owner] is left holding each filled cell's shelf, [shelfOfSource] each source's, the shelf
+     * it pooled into whether or not its own cell was filled, and [takenBy] the shelf that took each
+     * filled cell at the moment it took it.
      *
      * Each source builds a shelf of its own out from its mouth with its own [budget]. Its front
      * advances as a delta's does, at the sediment flux it is given over the height of the foreset it
@@ -821,6 +836,7 @@ internal object SedimentFill {
         depositGrain: DoubleArray,
         owner: IntArray,
         shelfOfSource: IntArray,
+        takenBy: IntArray,
         table: GrainRise
     ): DoubleArray {
         val cellCount = groundMetres.size
@@ -851,6 +867,7 @@ internal object SedimentFill {
         val waits = BooleanArray(cellCount)
         // The shelves each shelf's front has met.
         val met = HashMap<Int, HashSet<Int>>()
+        var poolingRound = 0
         fun columnGrain(cell: Int): Double {
             val riseMetres = shelfMetres - groundMetres[cell]
             return if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres)
@@ -920,6 +937,7 @@ internal object SedimentFill {
                 }
                 filled[cell] = true
                 waits[cell] = false
+                takenBy[cell] = shelf
                 if (room > 0.0) {
                     laid[cell] += room
                     depositGrain[cell] += room
@@ -932,6 +950,7 @@ internal object SedimentFill {
             // so on until the sediment has somewhere to go or no shelf it met is left to take it.
             var resumed = false
             while (!resumed) {
+                poolingRound++
                 var pooled = false
                 val shutIn = remaining.indices.filter { shelfOf[it] == it && remaining[it] > 0.0 && met[it]?.isNotEmpty() == true }
                 for (shelf in shutIn) {
@@ -943,6 +962,7 @@ internal object SedimentFill {
                         val kept = minOf(first, second)
                         val joined = maxOf(first, second)
                         shelfOf[joined] = kept
+                        trace?.invoke("pooled shelf $joined into $kept, pooling round $poolingRound")
                         remaining[kept] += remaining[joined]
                         remaining[joined] = 0.0
                         supply[kept] += supply[joined]

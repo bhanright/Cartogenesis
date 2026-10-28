@@ -85,6 +85,20 @@
   mid-ocean island, seed 1066's central ridge). Taking it needs the topset's flux solved, a
   per-cell diffusion over each shelf with its card path (docs/CONVENTIONS.md), not a weight on the
   march. 2026-10-28, TH1-3c.
+- **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
+  has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
+  with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as
+  drawn by the south pole, its ice as drawn, its ice surface's crease, seed 99's square corners)
+  and one new, seed 42's ice surface arc. Six lie within twelve degrees of the north pole (rows 2 to
+  32 of 512): seed 42's arcs in its ice surface (radius 18.6 cells, 122 degrees, at (839, 30)) and
+  its terrain contours (14.5 cells, 147 degrees, at (801, 32)) are the round edge of its polar ice
+  dome and the bed pressed under it (one Vialov dome a body, the ice's own entry above); seed 7's
+  floodplain deposits (73, 2), ice occupancy (97, 4) and isobaths (349, 22) and seed 1234's isobaths
+  (633, 3) crease or run along the rows where the history's lines do. Seed 1234's biome edge runs
+  62 steps along a row at 64 S (939, 437), a climate band on flat ground at one latitude, as on the
+  site world's plain (TH1-3b); seed 7's coast runs east-west 1.54 times as often as at other
+  bearings. None comes from code TH1-3c changed; the flat filled plains (TH1-3) are the likeliest
+  cause of the biome edge and of seed 7's coasts, not traced. 2026-10-28, TH1-3c.
 - **Active margins' shelves stand as wide as passive ones (TH1-3c, measured; the direction held in
   `ContinentalMarginTest`).** The four's active margins' shelves now average 100 to 133 km and their
   passive ones 103 to 160, 1.00 to 1.20 times as wide by world (TH1-3b wider on all four; Earth 2.8

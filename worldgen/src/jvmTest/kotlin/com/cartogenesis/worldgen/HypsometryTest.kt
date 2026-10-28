@@ -213,8 +213,8 @@ class HypsometryTest : BorrowsSharedWorlds() {
     }
 
     private companion object {
-        /** The shelf clause's failure recorded at TH1-3c, as its message reads. */
-        const val SHELF_SIGNATURE = "water shallower than 500 m is 0.152 of the land's area against Earth's 0.250 +- 0.057"
+        /** The shelf clause's failure recorded at TH1-3c and again at TH1-3d part A, as its message reads. */
+        const val SHELF_SIGNATURE = "water shallower than 500 m is 0.155 of the land's area against Earth's 0.250 +- 0.057"
 
         /** The tops of the bands Earth's figures are tabulated in, in metres; the last is open. */
         val BAND_TOPS_METRES = floatArrayOf(500f, 1_000f, 2_000f)

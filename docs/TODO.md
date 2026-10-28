@@ -85,6 +85,14 @@
   mid-ocean island, seed 1066's central ridge). Taking it needs the topset's flux solved, a
   per-cell diffusion over each shelf with its card path (docs/CONVENTIONS.md), not a weight on the
   march. 2026-10-28, TH1-3c.
+- **Active margins' shelves stand as wide as passive ones (TH1-3c, measured; the direction held in
+  `ContinentalMarginTest`).** The four's active margins' shelves now average 100 to 133 km and their
+  passive ones 103 to 160, 1.00 to 1.20 times as wide by world (TH1-3b wider on all four; Earth 2.8
+  by Harris and others, 3.7 to 4.2 through the margin instrument). An active coast's short steep
+  rivers bring much sediment, and each mouth's front now builds out off its own coast at the delta's
+  rate, where the cheapest room used to carry it elsewhere. Earth's active shelves stay narrow
+  because their forearcs subside and erode and their sediment bypasses the shelf down canyons to the
+  trench; the fill has the trench take only what reaches it. 2026-10-28, TH1-3c.
 - **The history leaves stray points of ocean floor inside the continents (TH1-3c, measured; not
   changed).** Every world's crust map holds 83 to 153 pieces of ocean floor besides the world
   ocean's, most of them under 30,000 km2 (one to five of the history's 80 km points; seed 42: 104
@@ -110,7 +118,11 @@
   percentile 196 to 306 km against Earth's continents' 166 to 692): their crust is drier than
   Earth's (`DrownedCrustTest`), the back-arcs' heat first among the causes, and a platform kept dry
   is no shelf. Earth drawn through the Natural style at 1,024 rows shows its wide shelves wide, so
-  the palette is not what read narrow. 2026-10-28, TH1-3c.
+  the palette is not what read narrow. Two guards TH1-3b passed counted the ridges' platforms as
+  the continents' drowned rim and fall back now the margins keep their sediment: `HypsometryTest`'s
+  water under 500 m, 0.152 of the land's area against Earth's 0.250 +- 0.057 (TH1-3b 0.199, armed;
+  recorded again), and `DrownedCrustTest`'s crust under 0 to 200 m, 0.093 against 0.124 +- 0.023
+  (TH1-3b 0.124). 2026-10-28, TH1-3c.
 - **A rift lake eight Tanganyikas across on seed 1234 (TH1-3b, measured; recorded in
   `ExtendedProvinceTest`).** At 1,024 rows seed 1234 holds a lake of 1,008 cells, about 256,000 km2,
   in a rift still opening (its rift age nil, its crust wholly stretched), with five islets; Earth's

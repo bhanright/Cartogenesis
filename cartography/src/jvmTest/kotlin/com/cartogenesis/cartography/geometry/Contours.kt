@@ -5,7 +5,11 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
- * One traced line, in kilometres on the ground.
+ * One traced line, its vertices in map kilometers: where the sheet puts them, on the equator's
+ * ruler east and a meridian's south. On the globe a map kilometer east is `cos(latitude)` of one on
+ * the ground, and whatever is read off the line as a length, a bearing or a shape is read through
+ * its [GridFrame] on the ground ([lengthKm] takes the frame for that reason); off the globe the two
+ * are one.
  *
  * `x` runs east from the western edge of the map and `y` south from its northern edge, and a line
  * that crosses the east-west seam is carried on across it rather than cut, so `x` may run past
@@ -32,17 +36,23 @@ internal class Outline(
     /** A ring that encloses something: closed, and not a belt. */
     val isRing: Boolean get() = closed && !belt
 
-    fun lengthKm(): Double {
+    /** The line's length on the ground, in kilometers, segment by segment through [frame]. */
+    fun lengthKm(frame: GridFrame): Double {
         var total = 0.0
         val last = if (closed) vertexCount else vertexCount - 1
         for (vertex in 0 until last) {
             val next = (vertex + 1) % vertexCount
-            total += hypot(xKm[next] - xKm[vertex], yKm[next] - yKm[vertex])
+            total += if (frame.onTheGlobe) frame.groundLengthKm(xKm[next] - xKm[vertex], yKm[next] - yKm[vertex], yKm[vertex])
+            else hypot(xKm[next] - xKm[vertex], yKm[next] - yKm[vertex])
         }
         return total
     }
 
-    /** The shoelace area, in square kilometres, signed by the ring's direction. Zero if not a ring. */
+    /**
+     * The shoelace area of the line on the sheet, in square map kilometers, signed by the ring's
+     * direction; zero if not a ring. Over a cell's map area it counts the cells a ring holds; its
+     * area on the ground is [ComponentShapes]'s, read on a tangent plane.
+     */
     fun signedAreaKm2(): Double {
         if (!isRing) return 0.0
         var twice = 0.0
@@ -60,6 +70,18 @@ internal class Outline(
             DoubleArray(vertexCount) { yKm[it] / frame.cellHeightKm }
 
     fun centroidKm(): Pair<Double, Double> = xKm.average() to yKm.average()
+
+    /**
+     * The line laid on the plane tangent to the globe at its middle ([LocalPlane]), x east and y
+     * south in kilometers on the ground; off the globe the line as it stands.
+     */
+    fun onTangentPlane(frame: GridFrame): Pair<DoubleArray, DoubleArray> {
+        if (!frame.onTheGlobe) return xKm to yKm
+        val vectors = frame.unitVectors(xKm, yKm)
+        val plane = LocalPlane.atMiddleOf(frame, vectors, 0, vertexCount - 1, vertexCount)
+        return DoubleArray(vertexCount) { plane.eastKm(vectors[3 * it], vectors[3 * it + 1], vectors[3 * it + 2]) } to
+            DoubleArray(vertexCount) { plane.southKm(vectors[3 * it], vectors[3 * it + 1], vectors[3 * it + 2]) }
+    }
 }
 
 /**

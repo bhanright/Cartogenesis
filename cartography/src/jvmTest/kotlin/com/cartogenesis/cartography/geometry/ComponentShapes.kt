@@ -21,6 +21,10 @@ import kotlin.math.sqrt
  * window is only the unit of place. So one long grid-aligned reach cannot hide inside a long
  * natural river or a continent's coast: every window is held to the same bar, the natural controls'
  * own maximum over one window ([NaturalTails]), whatever the size of the thing it is a window of.
+ *
+ * All of it on the ground ([GridFrame]): a window's length, a run's and a crease's arms are ground
+ * kilometers, and a ring's area and rectangle are read on the plane tangent to the globe at its
+ * middle ([Outline.onTangentPlane]), set against the grid's bearings there.
  */
 internal object ComponentShapes {
 
@@ -144,22 +148,24 @@ internal object ComponentShapes {
             if (!outline.isRing) return@forEachIndexed
             val signed = outline.signedAreaKm2()
             if (signed * Contours.OUTER_RING_SIGN <= 0.0) return@forEachIndexed
-            val areaKm2 = abs(signed)
-            val areaCells = areaKm2 / (frame.cellWidthKm * frame.cellHeightKm)
+            // How many cells the ring holds is the sheet's count; its area is the ground's.
+            val areaCells = abs(signed) / (frame.cellWidthKm * frame.cellHeightKm)
             val (centreX, centreY) = outline.centroidKm()
             // On the ground, as G2 asks: the smallest rectangle is not the same rectangle once the
-            // cells are stretched to their true shape.
-            val rectangle = MinimumRectangle.of(outline.xKm, outline.yKm)
+            // cells are stretched to their true shape, nor once the rows near a pole are shrunk to theirs.
+            val (groundXs, groundYs) = outline.onTangentPlane(frame)
+            val areaKm2 = if (frame.onTheGlobe) abs(shoelaceKm2(groundXs, groundYs)) else abs(signed)
+            val rectangle = MinimumRectangle.of(groundXs, groundYs)
             val cellsAcrossNarrowSide = if (rectangle.area <= 0.0) 0.0
-            else rectangle.shortSide / frame.cellAcrossKm(rectangle.angleDegrees)
+            else rectangle.shortSide / frame.cellAcrossKm(rectangle.angleDegrees, centreY)
             val measured = areaCells >= MINIMUM_AREA_CELLS &&
                 cellsAcrossNarrowSide >= MINIMUM_WIDTH_CELLS &&
                 outline.vertexCount >= MINIMUM_VERTICES
             // Aligned when the long side lies within one cell of skew, over its own length, of a
             // grid bearing — the raster's own resolution of the rectangle's angle.
-            val tolerated = Math.toDegrees(atan(frame.cellAcrossKm(rectangle.angleDegrees) / rectangle.longSide.coerceAtLeast(1e-9)))
+            val tolerated = Math.toDegrees(atan(frame.cellAcrossKm(rectangle.angleDegrees, centreY) / rectangle.longSide.coerceAtLeast(1e-9)))
                 .coerceAtLeast(MINIMUM_ALIGNMENT_DEGREES)
-            val offGrid = frame.gridBearings.minOf { frame.bearingGapDegrees(rectangle.angleDegrees, it) }
+            val offGrid = frame.gridBearingsAt(centreY).minOf { frame.bearingGapDegrees(rectangle.angleDegrees, it) }
             rings.add(
                 Ring(
                     index, areaKm2, areaCells, centreX, centreY, measured,
@@ -175,6 +181,16 @@ internal object ComponentShapes {
         return rings
     }
 
+    /** A polygon's shoelace area, signed by its direction, in the square of its units. */
+    private fun shoelaceKm2(xs: DoubleArray, ys: DoubleArray): Double {
+        var twice = 0.0
+        for (vertex in xs.indices) {
+            val next = (vertex + 1) % xs.size
+            twice += xs[vertex] * ys[next] - xs[next] * ys[vertex]
+        }
+        return twice / 2.0
+    }
+
     /** Every window of every line of [outlines], rings and open lines alike, measured. */
     fun windows(outlines: List<Outline>, frame: GridFrame): List<Window> {
         val tolerance = StraightRuns.toleranceKm(frame)
@@ -185,13 +201,13 @@ internal object ComponentShapes {
             val count = outline.vertexCount
             if (count < 2) return@forEachIndexed
             val wraps = outline.isRing
-            // How far along the line each vertex lies, in km.
+            // How far along the line each vertex lies, in kilometers on the ground.
             val along = DoubleArray(count)
             for (vertex in 1 until count) {
                 along[vertex] = along[vertex - 1] +
-                    lengthOf(outline.xKm[vertex] - outline.xKm[vertex - 1], outline.yKm[vertex] - outline.yKm[vertex - 1])
+                    frame.groundLengthKm(outline.xKm[vertex] - outline.xKm[vertex - 1], outline.yKm[vertex] - outline.yKm[vertex - 1], outline.yKm[vertex - 1])
             }
-            val total = along[count - 1] + if (wraps) lengthOf(outline.xKm[0] - outline.xKm[count - 1], outline.yKm[0] - outline.yKm[count - 1]) else 0.0
+            val total = along[count - 1] + if (wraps) frame.groundLengthKm(outline.xKm[0] - outline.xKm[count - 1], outline.yKm[0] - outline.yKm[count - 1], outline.yKm[count - 1]) else 0.0
             if (total <= 0.0) return@forEachIndexed
             // Whole windows of one length, the nearest whole number of them to the line's length.
             val slots = Math.round(total / windowKm).toInt().coerceAtLeast(1)
@@ -307,9 +323,9 @@ internal object ComponentShapes {
 
     /** The turn from one run's direction to the next's along the line, in degrees on the ground, 0 to 180. */
     fun turnDegrees(first: Run, second: Run): Double {
-        val ax = first.toXKm - first.fromXKm
+        val ax = first.groundDxKm
         val ay = first.toYKm - first.fromYKm
-        val bx = second.toXKm - second.fromXKm
+        val bx = second.groundDxKm
         val by = second.toYKm - second.fromYKm
         val cosine = ((ax * bx + ay * by) / (lengthOf(ax, ay) * lengthOf(bx, by))).coerceIn(-1.0, 1.0)
         return Math.toDegrees(acos(cosine))
@@ -336,7 +352,11 @@ internal fun cellOf(at: Pair<Double, Double>, frame: GridFrame): Pair<Int, Int> 
     return column.toInt() to (at.second / frame.cellHeightKm).toInt()
 }
 
-/** The spacing of the lattice *along* a grid bearing: one step of the grid in that direction. */
+/**
+ * The spacing of the lattice *along* a grid bearing: one step of the grid in that direction, at the
+ * equator, the unit a step is counted in at every latitude ([GridFrame]).
+ */
+
 internal fun GridFrame.latticeSpacingAlong(bearingIndex: Int): Double = when (bearingIndex) {
     0 -> cellWidthKm
     2 -> cellHeightKm

@@ -262,8 +262,8 @@ internal object GeometryGuard {
     fun read(layer: Layer, frame: GridFrame, judge: Judge): LayerReading {
         val outlines = layer.outlines
         val duplication = if (layer.tracedTwice) 2 else 1
-        val outlineKm = outlines.sumOf { it.lengthKm() } / duplication
-        val longestKm = outlines.maxOfOrNull { it.lengthKm() } ?: 0.0
+        val outlineKm = outlines.sumOf { it.lengthKm(frame) } / duplication
+        val longestKm = outlines.maxOfOrNull { it.lengthKm(frame) } ?: 0.0
         val verdicts = HashMap<Detector, Verdict>()
 
         verdicts[Detector.FACING] = layer.facing?.let { facing ->
@@ -382,7 +382,7 @@ internal object GeometryGuard {
                     "$found (the rough natural controls fit none)")
             } else {
                 val rate = RateTest.of(
-                    outlines.indices.map { perLine[it] to outlines[it].lengthKm() / frame.cellWidthKm }, duplication,
+                    outlines.indices.map { perLine[it] to outlines[it].lengthKm(frame) / frame.cellWidthKm }, duplication,
                     tails.arcsPer1000CellWidths, judge.z, arcKm / frame.cellWidthKm, 11L
                 )
                 val text = "$found; isolated arcs against the smooth controls: $rate"
@@ -440,7 +440,7 @@ internal object GeometryGuard {
             bars.runCellWidths * frame.cellWidthKm,
             2 * maxOf(bars.creaseStrength * 8 * StraightRuns.toleranceKm(frame) / PI, ComponentShapes.CREASE_ARM_CELL_WIDTHS * frame.cellWidthKm)
         )
-        val lineKm = outlines.map { it.lengthKm() }
+        val lineKm = outlines.map { it.lengthKm(frame) }
         val places = windows.count { lineKm[it.outline] >= reachKm } + rings.count { it.measured }
         return LayerReading(layer.name, frame, outlineKm, isotropy, combs, places, verdicts, combEligibility)
     }

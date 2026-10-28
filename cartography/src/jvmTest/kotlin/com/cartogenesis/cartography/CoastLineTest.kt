@@ -138,7 +138,8 @@ class CoastLineTest : BorrowsSharedWorlds() {
     @Test
     fun `the drawn coast's operator fits no arc to a natural shoreline, and finds a stamped disc`() {
         val config = WorldGenConfig.forRows(seed = 0L, rows = ROWS)
-        val frame = GridFrame.of(config)
+        // Flat: the natural coasts here are drawn on a plane of the map's cells.
+        val frame = GridFrame.of(config).flat()
         val geometry = SheetGeometry.of(config.scale, frame.cellsAcross, frame.cellsDown)
         val pane = MapSheet.onScreen(MapLayers.PANE_PIXELS_ACROSS / geometry.widthPixels)
         var natural = 0
@@ -151,7 +152,7 @@ class CoastLineTest : BorrowsSharedWorlds() {
             val level = values.sorted()[((1.0 - NATURAL_COVER) * (values.size - 1)).toInt()]
             val meters = FloatArray(values.size) { values[it] - level }
             val drawn = drawnOutlines(meters, frame, geometry, pane)
-            lengthCellWidths += drawn.sumOf { it.lengthKm() } / frame.cellWidthKm
+            lengthCellWidths += drawn.sumOf { it.lengthKm(frame) } / frame.cellWidthKm
             natural += Arcs.perLine(Arcs.measure(drawn, frame), drawn.size).sum()
         }
         // A disc of land on the ground, its altitude falling away from its center as a cone does.

@@ -227,7 +227,7 @@ internal class NaturalTails private constructor(
                 windows.addAll(whole)
                 rings.addAll(partRings)
                 arcs += partArcs
-                cellWidths += outlines.sumOf { it.lengthKm() } / canvas.cellWidthKm
+                cellWidths += outlines.sumOf { it.lengthKm(canvas) } / canvas.cellWidthKm
             }
             return NaturalTails(
                 fill = FillTail(rings.map { it.fill }),

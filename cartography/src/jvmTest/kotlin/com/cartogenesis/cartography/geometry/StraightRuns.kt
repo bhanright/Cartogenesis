@@ -6,7 +6,7 @@ import kotlin.math.sin
 
 /**
  * One straight run of a traced line: the chord Douglas-Peucker keeps between two vertices it did
- * not remove, in kilometres, with its undirected ground bearing.
+ * not remove, its ends in map kilometers, with its length and undirected bearing on the ground.
  *
  * [outline] names the line it came from and [order] its place along it, so runs that follow one
  * another can be told from runs that merely lie near each other.
@@ -20,14 +20,21 @@ internal class Run(
     val order: Int,
     /** The vertices of its line the run starts and ends at. */
     val fromVertex: Int = 0,
-    val toVertex: Int = 0
+    val toVertex: Int = 0,
+    /**
+     * How long a map kilometer east is on the ground along the run ([GridFrame.eastScaleAt] at its
+     * middle): 1 off the globe.
+     */
+    eastScale: Double = 1.0
 ) {
-    val lengthKm: Double = lengthOf(toXKm - fromXKm, toYKm - fromYKm)
+    /** The run's east step on the ground, in kilometers. */
+    val groundDxKm: Double = (toXKm - fromXKm) * eastScale
+    val lengthKm: Double = lengthOf(groundDxKm, toYKm - fromYKm)
     var bearingDegrees: Double = 0.0
         private set
 
     fun withBearing(frame: GridFrame): Run {
-        bearingDegrees = frame.bearingDegrees(toXKm - fromXKm, toYKm - fromYKm)
+        bearingDegrees = frame.bearingDegrees(groundDxKm, toYKm - fromYKm)
         return this
     }
 
@@ -37,7 +44,7 @@ internal class Run(
      */
     fun offsetAcrossKm(bearingDegrees: Double): Double {
         val radians = Math.toRadians(bearingDegrees)
-        val dx = toXKm - fromXKm
+        val dx = groundDxKm
         val dy = toYKm - fromYKm
         return abs(-dx * sin(radians) + dy * cos(radians))
     }
@@ -59,6 +66,11 @@ internal class Run(
  * of one cell width and a tenth is therefore the least at which any straight stretch of ground
  * comes out as one run, its bearing the line's and not the steps'. `GeometryControlTest` shows
  * straight edges at arbitrary bearings coming out as one run within a degree.
+ *
+ * On the globe each stretch Douglas-Peucker tests is laid on the plane tangent at its chord's middle
+ * ([LocalPlane]), so a run is straight on the ground and its vertices' offsets are kilometers on the
+ * ground. The tolerance stays the equator's cell, the larger of a cell's sides anywhere, since a
+ * cell off the equator is as tall and narrower.
  */
 internal object StraightRuns {
 
@@ -84,6 +96,12 @@ internal object StraightRuns {
         if (count < 2) return emptyList()
         val xs = outline.xKm
         val ys = outline.yKm
+        val vectors = if (frame.onTheGlobe) frame.unitVectors(xs, ys) else null
+        // How far apart two vertices lie: on the sheet off the globe, and on the globe by the chord
+        // through the sphere, which orders distances as the ground does.
+        fun apart(a: Int, b: Int): Double =
+            if (vectors == null) lengthOf(xs[a] - xs[b], ys[a] - ys[b])
+            else lengthOf(lengthOf(vectors[3 * a] - vectors[3 * b], vectors[3 * a + 1] - vectors[3 * b + 1]), vectors[3 * a + 2] - vectors[3 * b + 2])
         val kept: List<Int>
         if (outline.closed) {
             // A ring has no ends, so it is cut at two vertices far apart and each half simplified
@@ -92,13 +110,13 @@ internal object StraightRuns {
             var far = 0
             var farthest = -1.0
             for (vertex in 0 until count) {
-                val distance = lengthOf(xs[vertex] - xs[0], ys[vertex] - ys[0])
+                val distance = apart(vertex, 0)
                 if (distance > farthest) { farthest = distance; far = vertex }
             }
             var other = 0
             farthest = -1.0
             for (vertex in 0 until count) {
-                val distance = lengthOf(xs[vertex] - xs[far], ys[vertex] - ys[far])
+                val distance = apart(vertex, far)
                 if (distance > farthest) { farthest = distance; other = vertex }
             }
             val first = minOf(far, other)
@@ -111,22 +129,22 @@ internal object StraightRuns {
             keep[0] = true
             keep[split] = true
             keep[count] = true
-            simplify(xs, ys, order, 0, split, toleranceKm, keep)
-            simplify(xs, ys, order, split, count, toleranceKm, keep)
+            simplify(xs, ys, vectors, frame, order, 0, split, toleranceKm, keep)
+            simplify(xs, ys, vectors, frame, order, split, count, toleranceKm, keep)
             kept = (0..count).filter { keep[it] }.map { order[it] }
         } else {
             val order = IntArray(count) { it }
             val keep = BooleanArray(count)
             keep[0] = true
             keep[count - 1] = true
-            simplify(xs, ys, order, 0, count - 1, toleranceKm, keep)
+            simplify(xs, ys, vectors, frame, order, 0, count - 1, toleranceKm, keep)
             kept = (0 until count).filter { keep[it] }
         }
         val runs = ArrayList<Run>(kept.size)
         for (at in 0 until kept.size - 1) {
             val from = kept[at]
             val to = kept[at + 1]
-            runs.add(Run(xs[from], ys[from], xs[to], ys[to], index, at, from, to).withBearing(frame))
+            runs.add(Run(xs[from], ys[from], xs[to], ys[to], index, at, from, to, frame.eastScaleAt(0.5 * (ys[from] + ys[to]))).withBearing(frame))
         }
         return runs
     }
@@ -138,6 +156,8 @@ internal object StraightRuns {
     private fun simplify(
         xs: DoubleArray,
         ys: DoubleArray,
+        vectors: DoubleArray?,
+        frame: GridFrame,
         order: IntArray,
         first: Int,
         last: Int,
@@ -151,16 +171,37 @@ internal object StraightRuns {
             val end = stack.removeLast()
             val start = stack.removeLast()
             if (end <= start + 1) continue
-            val ax = xs[order[start]]
-            val ay = ys[order[start]]
-            val bx = xs[order[end]]
-            val by = ys[order[end]]
             var farthest = toleranceKm
             var farthestAt = -1
-            for (position in start + 1 until end) {
-                val distance = distanceToSegmentKm(xs[order[position]], ys[order[position]], ax, ay, bx, by)
-                if (distance > farthest) { farthest = distance; farthestAt = position }
+            if (vectors == null) {
+                val ax = xs[order[start]]
+                val ay = ys[order[start]]
+                val bx = xs[order[end]]
+                val by = ys[order[end]]
+                for (position in start + 1 until end) {
+                    val distance = distanceToSegmentKm(xs[order[position]], ys[order[position]], ax, ay, bx, by)
+                    if (distance > farthest) { farthest = distance; farthestAt = position }
+                }
+            } else {
+                // The stretch on the plane tangent at its chord's middle.
+                val a = 3 * order[start]
+                val b = 3 * order[end]
+                val plane = LocalPlane.at(frame, vectors[a] + vectors[b], vectors[a + 1] + vectors[b + 1], vectors[a + 2] + vectors[b + 2])
+                val ax = plane.eastKm(vectors[a], vectors[a + 1], vectors[a + 2])
+                val ay = plane.southKm(vectors[a], vectors[a + 1], vectors[a + 2])
+                val bx = plane.eastKm(vectors[b], vectors[b + 1], vectors[b + 2])
+                val by = plane.southKm(vectors[b], vectors[b + 1], vectors[b + 2])
+                for (position in start + 1 until end) {
+                    val at = 3 * order[position]
+                    val distance = distanceToSegmentKm(
+                        plane.eastKm(vectors[at], vectors[at + 1], vectors[at + 2]),
+                        plane.southKm(vectors[at], vectors[at + 1], vectors[at + 2]),
+                        ax, ay, bx, by
+                    )
+                    if (distance > farthest) { farthest = distance; farthestAt = position }
+                }
             }
+
             if (farthestAt < 0) continue
             keep[farthestAt] = true
             stack.addLast(start)

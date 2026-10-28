@@ -44,12 +44,17 @@ internal object ComponentAxes {
             )
     }
 
-    /** The major axis of a ring on the ground, in degrees, and its elongation; null if degenerate. */
-    fun axisOf(outline: Outline): Pair<Double, Double>? {
+    /**
+     * The major axis of a ring on the ground, in degrees, and its elongation; null if degenerate.
+     * On the globe the ring is read on the plane tangent at its middle, whose east is the ground's
+     * there ([Outline.onTangentPlane]).
+     */
+    fun axisOf(outline: Outline, frame: GridFrame): Pair<Double, Double>? {
         val count = outline.vertexCount
         if (!outline.isRing || count < 3) return null
-        val originX = outline.xKm[0]
-        val originY = outline.yKm[0]
+        val (xs, ys) = outline.onTangentPlane(frame)
+        val originX = xs[0]
+        val originY = ys[0]
         var twiceArea = 0.0
         var sumX = 0.0
         var sumY = 0.0
@@ -58,10 +63,10 @@ internal object ComponentAxes {
         var sumXY = 0.0
         for (vertex in 0 until count) {
             val next = (vertex + 1) % count
-            val x0 = outline.xKm[vertex] - originX
-            val y0 = outline.yKm[vertex] - originY
-            val x1 = outline.xKm[next] - originX
-            val y1 = outline.yKm[next] - originY
+            val x0 = xs[vertex] - originX
+            val y0 = ys[vertex] - originY
+            val x1 = xs[next] - originX
+            val y1 = ys[next] - originY
             val cross = x0 * y1 - x1 * y0
             twiceArea += cross
             sumX += (x0 + x1) * cross
@@ -91,12 +96,14 @@ internal object ComponentAxes {
     fun measure(outlines: List<Outline>, rings: List<ComponentShapes.Ring>, frame: GridFrame, familySize: Int): List<Result> {
         val z = Statistics.zFor(familySize)
         val minimum = BearingIsotropy.minimumBlocks(z)
-        val axes = rings.filter { it.measured }.mapNotNull { ring -> axisOf(outlines[ring.index]) }
-            .filter { it.second >= ELONGATION_FOR_AN_AXIS }.map { it.first }
+        // Each axis with the latitude its ring lies at, whose grid bearings it is set against.
+        val axes = rings.filter { it.measured }.mapNotNull { ring -> axisOf(outlines[ring.index], frame)?.let { Triple(it.first, it.second, ring.centreYKm) } }
+            .filter { it.second >= ELONGATION_FOR_AN_AXIS }.map { it.first to it.third }
         val half = BearingIsotropy.BIN_HALF_WIDTH_DEGREES
         return frame.gridBearings.indices.map { index ->
             val grid = frame.gridBearings[index]
-            val gaps = axes.map { frame.bearingGapDegrees(it, grid) }
+            val gaps = axes.map { (axis, yKm) -> frame.bearingGapDegrees(axis, frame.gridBearingAt(index, yKm)) }
+
             val central = gaps.count { it <= half }
             val flanks = gaps.count { it > half && it <= 3 * half }
             val ratio = (central + 1.0) / ((flanks + 2.0) / 2.0)

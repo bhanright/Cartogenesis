@@ -195,6 +195,49 @@ internal object Controls {
         }
     }
 
+    /**
+     * A natural island drawn on the ground of the globe [frame] stands for, centered at
+     * [centreXKm] east on the map and [latitudeDegrees] north: the [naturalIsland] bump and its
+     * roughness laid out in kilometers on the ground about that point, each cell taken where its
+     * center falls on the plane tangent there.
+     *
+     * The plane is the orthographic one, a cell's unit vector resolved on the tangent point's east
+     * and north (Snyder 1987, chapter 20), and not the guard's own stereographic plane
+     * ([LocalPlane]), so the shape owes the reader nothing. Within the 700 km of its middle that an
+     * island here reaches it is the ground to 0.6 percent (its radial scale `cos c` at `c` = 0.11
+     * of a radian on an Earth of 6,371 km). On the sheet the island is `1 / cos(latitude)` times as
+     * wide as it is on the ground, as Earth's polar lands are on an equirectangular map.
+     */
+    fun naturalIslandOnTheGlobe(
+        frame: GridFrame,
+        seed: Long,
+        radiusKm: Double,
+        centreXKm: Double,
+        latitudeDegrees: Double,
+        rotationDegrees: Double = 0.0,
+        finestWavelengthKm: Double = 2.0 * maxOf(frame.cellWidthKm, frame.cellHeightKm),
+        roughnessOverRadius: Double = ROUGHNESS_OVER_RADIUS
+    ): BooleanArray {
+        require(frame.onTheGlobe) { "an island on the globe needs the globe's frame" }
+        val noise = IsotropicNoise(seed, finestWavelengthKm, 2.0 * radiusKm, rotationDegrees)
+        val latitude = Math.toRadians(latitudeDegrees)
+        val longitude = centreXKm / frame.radiusKm
+        // The tangent point, its east and its north on the unit sphere.
+        val centre = doubleArrayOf(cos(latitude) * cos(longitude), cos(latitude) * sin(longitude), sin(latitude))
+        val east = doubleArrayOf(-sin(longitude), cos(longitude), 0.0)
+        val north = doubleArrayOf(-sin(latitude) * cos(longitude), -sin(latitude) * sin(longitude), cos(latitude))
+        val point = DoubleArray(3)
+        return BooleanArray(frame.cellCount) { cell ->
+            frame.unitVector((frame.columnOf(cell) + 0.5) * frame.cellWidthKm, (frame.rowOf(cell) + 0.5) * frame.cellHeightKm, point)
+            val facing = point[0] * centre[0] + point[1] * centre[1] + point[2] * centre[2]
+            if (facing <= 0.0) return@BooleanArray false
+            val dx = frame.radiusKm * (point[0] * east[0] + point[1] * east[1])
+            val dy = -frame.radiusKm * (point[0] * north[0] + point[1] * north[1] + point[2] * north[2])
+            val radial = 1.0 - (dx * dx + dy * dy) / (radiusKm * radiusKm)
+            radial + roughnessOverRadius * noise.at(dx, dy) > 0.0
+        }
+    }
+
     /** How rough a natural island is at its own scale, in units of the bump's height. */
     const val ROUGHNESS_OVER_RADIUS = 0.6
 

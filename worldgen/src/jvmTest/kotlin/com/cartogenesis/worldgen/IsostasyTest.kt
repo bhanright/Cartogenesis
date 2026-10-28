@@ -412,7 +412,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // (docs/TODO.md).
         KnownFailures.expect(
             "TH1-3: the planet's water stands hundreds of meters under the datum",
-            "seed 7: -599 m"
+            "seed 7: -409 m"
         ) {
             if (abs(furthest.second) > SHORELINE_RESIDUAL_BAR_METRES) {
                 throw RecordedViolation(
@@ -774,7 +774,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // H1's ground under the coupled climate, whose rain takes more off the belts: the setting is
         // the generator's to re-derive, not this merge's (docs/DESIGN_LEDGER.md, M1; docs/TODO.md).
         // Moved at TH1-3, the rounds grading to the sea the planet's water holds: 1.045 implied.
-        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.045 implied") {
+        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.030 implied") {
             if (abs(implied - tectonics.collisionUpliftMmPerYear) > UPLIFT_RATE_TOLERANCE_MM_PER_YEAR) {
                 throw RecordedViolation(
                     "the collision uplift rate is not Earth's surface uplift plus what this model's own rivers take off a " +
@@ -912,7 +912,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         )
         // Moved at TH1-3, the sea where the water fills the basins and the basins filled: the moat
         // 342 m under the belt.
-        KnownFailures.expect("TH1-2c: on the history's seed 42 the foreland's moat lies at the window's edge", "moat at 1125-1313 km, 342 m under the belt, rising 0 m beyond it") {
+        KnownFailures.expect("TH1-2c: on the history's seed 42 the foreland's moat lies at the window's edge", "moat at 1125-1313 km, 352 m under the belt, rising 0 m beyond it") {
             if (beyondTheMoat - inTheForeland < MIN_FOREBULGE_METRES) {
                 throw RecordedViolation(
                     "the ground beyond the moat does not come back up, so what was measured is a slope" +
@@ -1044,7 +1044,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // Recorded again at TH1-2c, whose cap's bed sinks 5% past Airy's own share, 0.293 against 0.278
         // (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
         // Moved at TH1-3 to 0.305.
-        KnownFailures.expect("TH1-2c: the bed under the cap sinks past Airy's own share", "0.305") {
+        KnownFailures.expect("TH1-2c: the bed under the cap sinks past Airy's own share", "0.290") {
             if (realized !in (airyRatio * CAP_SHARE_OF_AIRY_FLOOR)..airyRatio.toDouble()) {
                 throw RecordedViolation(
                     "the bed under the cap sank ${"%.0f".format(deepestUnderIce)} m under" +

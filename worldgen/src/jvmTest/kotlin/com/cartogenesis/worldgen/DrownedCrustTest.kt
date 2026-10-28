@@ -103,7 +103,7 @@ class DrownedCrustTest {
 
     private companion object {
         /** The failure recorded on TH1-3b's worlds: the bands outside Earth's whole. */
-        const val DROWNED_SIGNATURE = "pending"
+        const val DROWNED_SIGNATURE = "dry 0.752 against Earth's 0.718 +- 0.032; under 200-500 m 0.026 against Earth's 0.043 +- 0.006; under 500-1,000 m 0.021 against Earth's 0.038 +- 0.003"
 
         val BAND_NAMES = listOf("dry", "under 0-200 m", "under 200-500 m", "under 500-1,000 m", "under 1,000-2,000 m")
 

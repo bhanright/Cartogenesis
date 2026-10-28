@@ -188,9 +188,11 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         // 1.03 million km2 the ocean cannot reach, carrying 14 islets, which the margins' and basins'
         // sediment left unfilled (TH1-1c's site world, on the crust its 0.62 sea drew, held a
         // 794,000 km2 lake with 4); the standard four hold none past the bar (docs/TODO.md).
+        // At TH1-3b the quiet land's sediment fills the site's body to its spill, and seed 1234 at
+        // this grid holds one in its place, 256,174 km2 with 5 islets (docs/TODO.md).
         KnownFailures.expect(
-            "TH1-3: the site's world keeps an inland body the sediment did not fill, and it is islanded",
-            "site world: 1029829 km2 with 13.6 per million km2"
+            "TH1-3b: an inland body the sediment did not fill is islanded",
+            "seed 1234: 256174 km2 with 19.5 per million km2"
         ) {
             if (complaints.isNotEmpty()) {
                 throw RecordedViolation(

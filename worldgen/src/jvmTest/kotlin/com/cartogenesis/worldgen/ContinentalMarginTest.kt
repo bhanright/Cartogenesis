@@ -116,7 +116,7 @@ class ContinentalMarginTest {
 
     private companion object {
         /** The recorded failure of the slope clause, as its message reads. */
-        const val MARGIN_SIGNATURE = "slope, degrees, 1.90 outside Earth's continents' 0.270 to 1.580"
+        const val MARGIN_SIGNATURE = "slope, degrees, 1.89 outside Earth's continents' 0.270 to 1.580"
 
         const val EARTH_SHELF_KM_LEAST = 78.0
         const val EARTH_SHELF_KM_MOST = 161.0

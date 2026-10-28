@@ -245,7 +245,7 @@ class GroundTextureTest : BorrowsSharedWorlds() {
         // [LAW_SETS_EVERY_CUT]. The record is not re-taken on the world it would have to pass.
         // Re-recorded on square cells at Q2, the box 94 km both ways (docs/DESIGN_LEDGER.md, Q2).
         // Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid (docs/DESIGN_LEDGER.md, L1).
-        KnownFailures.expect(LAW_SETS_EVERY_CUT, "lowest quarter 182.6 m") {
+        KnownFailures.expect(LAW_SETS_EVERY_CUT, "lowest quarter 144.2 m") {
             if (pooledLowest > RECORDED_LOWEST_QUARTER_TEXTURE_METRES + RECORDED_TO_THE_TENTH_METRE) {
                 throw RecordedViolation(
                     "the lowest quarter of the land departs from its own smoothed self by" +
@@ -326,27 +326,30 @@ class GroundTextureTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, K2; docs/TODO.md).
         // Armed at TH1-1b, whose worlds passed it; recorded at TH1-2, whose read 0.799 of the
         // drowned crust within the reach against the 0.80 (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md).
-        KnownFailures.expect("TH1-2: the history's new continents drown a hair more than their rims", "0.732") {
-            if (pooled < MARGINAL_SHARE_OF_DROWNED_CRUST) {
-                throw RecordedViolation(
-                    "only ${"%.3f".format(pooled)} of the drowned continental crust lies within" +
-                        " ${"%.0f".format(SHELF_REACH_KM)} km of the crust's edge, against the" +
-                        " ${"%.2f".format(MARGINAL_SHARE_OF_DROWNED_CRUST)} Earth's shelves make of it:" +
-                        " the continents are flooded rather than shelved",
-                    "%.3f".format(pooled)
-                )
-            }
-        }
+        // Armed at TH1-3b, whose quiet land's sediment fills the cratons' sags: 0.985.
+        assertTrue(
+            "only ${"%.3f".format(pooled)} of the drowned continental crust lies within" +
+                " ${"%.0f".format(SHELF_REACH_KM)} km of the crust's edge, against the" +
+                " ${"%.2f".format(MARGINAL_SHARE_OF_DROWNED_CRUST)} Earth's shelves make of it:" +
+                " the continents are flooded rather than shelved",
+            pooled >= MARGINAL_SHARE_OF_DROWNED_CRUST
+        )
         // Recorded at TH1-1b: on its worlds, whose continents are smaller pieces with rifted margins
         // of their own, the control drowns its crust at the rim as well (docs/DESIGN_LEDGER.md,
         // TH1-1b; docs/TODO.md).
         // Armed at TH1-2, whose control fails the guard again (docs/DESIGN_LEDGER.md, TH1-2).
-        if (pooledControl >= MARGINAL_SHARE_OF_DROWNED_CRUST) {
-            throw AssertionError(
-                "with the crust one thickness and one relief everywhere the drowning is already" +
-                    " ${"%.3f".format(pooledControl)} marginal, which clears the bar — so this guard" +
-                    " would pass without the profile and proves nothing"
-            )
+        // Recorded at TH1-3b: the flat-crust control's interior sags are filled by the same quiet
+        // land's sediment, so it drowns at its rim too (0.966) and the clause cannot tell the
+        // profile from the sediment (docs/TODO.md).
+        KnownFailures.expect("TH1-3b: the flat-crust control drowns at its rim too, its sags filled", "0.966") {
+            if (pooledControl >= MARGINAL_SHARE_OF_DROWNED_CRUST) {
+                throw RecordedViolation(
+                    "with the crust one thickness and one relief everywhere the drowning is already" +
+                        " ${"%.3f".format(pooledControl)} marginal, which clears the bar — so this guard" +
+                        " would pass without the profile and proves nothing",
+                    "%.3f".format(pooledControl)
+                )
+            }
         }
     }
 

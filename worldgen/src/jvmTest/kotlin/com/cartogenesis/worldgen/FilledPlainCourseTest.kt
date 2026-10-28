@@ -56,8 +56,9 @@ class FilledPlainCourseTest {
         println("PLAIN COURSES pooled: %.2f ruled runs per thousand cells of course on the filled plains, %.2f elsewhere".format(Locale.ROOT, plainRate, elsewhereRate))
         assertTrue("no course crosses a filled plain, so there is nothing to measure", plainCourse > 0)
         // Recorded, not armed: the ruled course on seed 42's plain is gone with the graded plain,
-        // but the routing still draws straighter runs over any smooth ground than over rough, by
-        // the same ratio before TH1-3b as after it (docs/TODO.md).
+        // but the plains still carry half as many ruled runs again as the land elsewhere, 8.99
+        // against 5.90 a thousand cells (TH1-3: 10.17 against 7.10), the plain's surface graded
+        // along a tree the priority flood draws one grid step at a time (docs/TODO.md).
         KnownFailures.expect("TH1-3b: the rivers on the filled plains run straighter than elsewhere", COURSE_SIGNATURE) {
             if (plainRate > elsewhereRate) {
                 val found = "%.2f against %.2f".format(Locale.ROOT, plainRate, elsewhereRate)
@@ -80,7 +81,7 @@ class FilledPlainCourseTest {
 
     private companion object {
         /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course. */
-        const val COURSE_SIGNATURE = "pending"
+        const val COURSE_SIGNATURE = "8.99 against 5.90"
 
         /** The application's grid, where the ruled course on seed 42's plain was seen. */
         const val ROWS = 1_024

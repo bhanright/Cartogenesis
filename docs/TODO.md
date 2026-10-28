@@ -15,7 +15,7 @@
   floor beyond their crust's edge, where Earth's shelves stand on its stretched crust. Earth's figures
   on ETOPO5 at 512 rows, the crust read to the 2,000 m isobath: 0.718 dry and 0.124, 0.043, 0.038 and
   0.078 under 0 to 200, 200 to 500, 500 to 1,000 and 1,000 to 2,000 m; its water under 200 m between 50
-  and 300 km from land 0.0277 of the sphere (the broad shelves) against seed 42's 0.0137 (TH1-3:
+  and 300 km from land 0.0277 of the sphere (the broad shelves) against seed 42's 0.0138 (TH1-3:
   0.0084). Recorded in `DrownedCrustTest`. 2026-10-27, TH1-3b.
 - **The worlds' trenches run three to four times Earth's length below 6 km (TH1-3b, measured).** A
   trench's outer wall is now the broken plate's bend (`PlateStage.brokenPlateDeflection`), and the
@@ -30,6 +30,18 @@
   water to 6 km on TH1-3's finished ground moved its crust 0.05 to 0.18 drier on the static reading,
   but regenerated with the bent wall the land moved with the sea (the rounds grade the land to the
   stand they see), and the crust's dry share moved by under a hundredth. 2026-10-27, TH1-3b.
+- **The margins' sediment builds shelves along ridges and arcs far from the coast (TH1-3b, seen and
+  measured; not changed).** `SedimentFill.fillTheShelf` fills the sea floor round each mouth the
+  cheapest room first, and the cheapest room beyond a narrow shelf is often a ridge's crest or an
+  arc's, so a shelf that reaches one runs along it: on seed 42 an island's shelf runs some 400 km
+  along what the elevation view shows as a ridge's crest, a flat light-blue platform in open ocean. The water under 200 m on ocean crust (the
+  crust map's continental share under 0.05) is 0.0216, 0.0280, 0.0152 and 0.0114 of the sphere on
+  seeds 42, 7, 1234 and 99 at 512 rows, 0.23 to 0.45 of all their water that shallow (TH1-3: 0.0135,
+  0.0186, 0.0048 and 0.0079), the quiet land's sediment adding to it. Earth's ridges carry no shelf:
+  a river's sediment builds out from its mouth and what passes the shelf's edge runs down the slope
+  to the deepest floor near it, as turbidites fill the abyssal plains. The fill wants a transport
+  distance from the mouth, or the slope's own gravity flows, in place of the cheapest room
+  anywhere the sea reaches. 2026-10-27, TH1-3b.
 - **The erosion stage sinks the ocean floor by 300 to 400 m (TH1-3b, measured; the water's place
   against the datum).** Between the plate stage and the eroded ground the ocean floor more than 500 km
   from any crust drops 387 m on seed 42 at 512 rows (381 on 7, 294 on 1234, 337 on 99), with no
@@ -83,7 +95,17 @@
   laid out to the slope's width rather than to the crust's edge, the reading moved by a fifth of a
   degree, steeper, while the shelf's median widened from 71 to 94 km and the rise came to Earth's.
   2026-10-27, TH1-3. **TH1-3b:** the margins stand high because the back-arcs' heat lifts them (the
-  entry at the top), and the quiet land's sediment widened the shelves. 2026-10-27, TH1-3b.
+  entry at the top), and the quiet land's sediment widened the shelves: the narrow share is 0.213
+  on the four's median and armed, the shelf's median 99 km. The slope reads 1.89 degrees. Read like
+  for like, Pratson and Haxby's regional 1.9 degrees spans the slope's own 45.7 km, about a cell at
+  512 rows, so the grid carries it as measured; a front with Earth's rise beyond it (the slope's
+  foot at 1,645 m, then 1 in 125) reads 0.75 degrees through this instrument, inside Earth's
+  continents. The worlds read 1.80 to 1.90 on the coasts with the margins' sediment within two
+  cells and 1.67 to 1.95 on those without (seed 42: 1.90 and 1.89), so the imposed gradient is not
+  what reads steep: the passive profiles deepen 299, 1,228, 2,344 and 2,983 m over their first four
+  50 km bands on seed 42 against Earth's 185, 784, 1,473 and 2,034, the rise Earth builds as a
+  turbidite apron hundreds of kilometers wide is not built here, and the 3,000 m isobath stands a
+  cell or two past the slope's foot. 2026-10-27, TH1-3b.
 - **The filled plains are smooth (TH1-3, seen and measured; graded along their own drainage at
   TH1-3b).**
   A basin its sediment fills is laid as a plain rising from its outlet at 0.095 m/km, a few meters
@@ -101,14 +123,50 @@
   valleys that drain onto it (`SedimentFill.Plains`); seed 42's ruled river is gone, the lace of
   lakes around the plains went with the dams, and the ice's edge on the site's northern plain bends
   with the plain's drainage. Where a plain's floor is featureless its tree is too, and its rivers run
-  long and smooth. 2026-10-27, TH1-3b.
+  long and smooth. The till was not the plains': the iced and the bare worlds lay the same sediment,
+  since it is laid before the ice, and on TH1-3's worlds none of the cells read as till lay on fill.
+  It was the guard's bed, which subtracted ice the stage made on the plain cut of the eroded height
+  rather than on the engine's sea with the sediment in it (`sheetThicknessMetres`); the cells it
+  raised stood 245 to 360 m above the bare world's, an ice sheet's thickness and not a moraine's.
+  Read on the world's own ice the till is nil at Earth's water and 0.11% at 0.6 of it, and
+  `GlaciationLatticeTest` arms it. 2026-10-27, TH1-3b.
+- **The rivers on the filled plains run straight more often than elsewhere (TH1-3b, measured;
+  recorded in `FilledPlainCourseTest`).** Counted on the standard four and the site's world at
+  1,024 rows, a course holds one bearing for seven steps 8.99 times per thousand cells on the filled
+  plains and 5.90 elsewhere (TH1-3: 10.17 against 7.10, the same ratio near one and a half). Seed
+  42's ruled river across its southern plain is gone with the graded plain, but the plain's
+  surface is graded along a drainage tree that a priority flood draws over the floor one of eight
+  neighbors at a time, so where the floor is nearly flat the tree's paths, and the surface's fall
+  along them, can hold a grid bearing for many cells, and the facet routing follows the fall. That
+  cause is the likeliest and is not measured apart. A plain's own channel belts and levees, which
+  Earth's carry and these do not, are what turn Earth's rivers there. 2026-10-27, TH1-3b.
+- **The flat-crust control drowns at its rim too (TH1-3b, measured; recorded in
+  `GroundTextureTest`).** The quiet land's sediment fills the cratons' sags on the control as on
+  the worlds, so its drowned crust lies within 800 km of the crust's edge as the worlds' does
+  (0.966 against 0.985, the bar 0.80) and the clause, armed, can no longer tell the crust's profile
+  from the sediment. A control with the sags left open, or one read inland of the reach, would
+  bite again. 2026-10-27, TH1-3b.
+- **Other guards read a sea without the sediment (TH1-3b, found; not changed).** Since TH1-3 the
+  engine's sea is `SeaLevelStage.apply(erosion, plates, config)`, the sediment laid and the water
+  stood over it, but `GlacialBasinShapeTest`, `IceSheetTest`, `IsostasyTest`'s stripped range,
+  `WaterlineBasinTest` and `SnowBalanceAuditTest` still rebuild their sea from
+  `SeaLevelStage.apply(world.erosion.height, config)`, the plain cut of the eroded height, which
+  stands the sea lower by what the sediment displaces (100 to 240 m at TH1-3) and leaves the basins
+  unfilled. TH1-3b moved the two ice helpers
+  (`sheetThicknessMetres`, `reportBudget`) to the engine's sea, which took `GlaciationLatticeTest`'s
+  till away; what the others read on the wrong sea is not measured. 2026-10-27, TH1-3b.
 - **A filled basin's age is the median age of the crust under it (TH1-3, a stand-in).** The fill
   gives a basin its catchment's rate over the basin's age, and nothing in the history dates a sag:
   the median crust age makes a craton's sags billions of years old, where Earth's intracratonic
   basins (Michigan, Hudson Bay, Williston) began subsiding near 500 Ma on far older crust, and a
   rift's basin the rift's age. Since most sags fill either way the answer rarely changes; the
   partially filled ones (seed 22's) would. The history could date a sag by when its crust last
-  cooled or was loaded. 2026-10-26, TH1-3.
+  cooled or was loaded. 2026-10-26, TH1-3. **TH1-3b:** with the quiet land's 12 m/Myr over such an
+  age, a basin's catchment owes it kilometers of rock a cell, so nearly every closed basin fills to
+  its spill: the filled plains carry 0.94 lakes a million km2 at 1,024 rows against Earth's land's
+  9.1 (their area under lakes is Earth's, 1.06% against 1.07%, `FilledPlainLakeTest`). Earth's
+  closed basins stay open where they keep subsiding or are young; dating the sags would decide
+  which. 2026-10-27, TH1-3b.
 - **The continental rise's gradient has no primary source (TH1-3).** `SeaConfig.continentalRiseGradient`
   is 1 in 125, ETOPO5's median gradient between the 3,000 and 4,000 m isobaths at 39 km cells, which
   the margins' design read as the rise. The rise guard reads Earth's figure back through the same

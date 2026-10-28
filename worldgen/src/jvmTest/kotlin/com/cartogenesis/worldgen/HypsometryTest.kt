@@ -49,15 +49,9 @@ class HypsometryTest : BorrowsSharedWorlds() {
         // Recorded again at TH1-2, whose belts are the history's crust: too little of the land stands
         // above 2 km, 2.9% against Earth's 11.3% (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Moved
         // at TH1-3 to 0.200 between 1 and 2 km, the shields flatter and the sea where the water fills
-        // the basins.
-        KnownFailures.expect("TH1-2: on the history's worlds too little of the land stands above 2 km", "1-2 km 0.200") {
-            if (others.isNotEmpty()) {
-                throw RecordedViolation(
-                    "the land is not spread over altitude as Earth's is: " + others.joinToString("; "),
-                    others.joinToString("; ") { it.orEmpty().substringBefore(" of the land") }
-                )
-            }
-        }
+        // the basins. Armed at TH1-3b, whose filled plains and quiet land's sediment stand the sea
+        // nearer the continents' datum: 0.595, 0.180, 0.175 and 0.050 of the land in the four bands.
+        assertTrue("the land is not spread over altitude as Earth's is: " + others.joinToString("; "), others.isEmpty())
     }
 
     /**
@@ -82,12 +76,10 @@ class HypsometryTest : BorrowsSharedWorlds() {
     fun `the continents stand on shelves Earth's width`() {
         val pooled = pooledOver { WorldGenConfig.forRows(it, SharedWorlds.DETAIL_ROWS) }
         val complaint = shelfComplaint(pooled)
-        // Recorded at TH1-3, whose shelves are the margins' sediment rather than a wedge laid round
-        // every coast: the worlds' margins are narrower and steeper than Earth's (docs/TODO.md;
-        // `ContinentalMarginTest`).
-        KnownFailures.expect("TH1-3: the margins stand narrower and steeper than Earth's continents'", "water shallower than 500 m is 0.141 of the land's area against Earth's 0.250 +- 0.057") {
-            if (complaint != null) throw RecordedViolation(complaint, complaint)
-        }
+        // Recorded at TH1-3, whose shelves are the margins' sediment rather than a wedge laid around
+        // every coast, at 0.141 of the land's area. Armed at TH1-3b, whose quiet land feeds the
+        // margins too: 0.199 (docs/DESIGN_LEDGER.md, TH1-3 and TH1-3b).
+        assertTrue(complaint ?: "", complaint == null)
     }
 
     /**

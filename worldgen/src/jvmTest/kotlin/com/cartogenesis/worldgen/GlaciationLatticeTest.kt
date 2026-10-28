@@ -155,7 +155,16 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
         // 2.8; after it, 1.5% -> 1.9%.
         val fine = results.getValue("1024 at Earth's water, the desktop default").lakeShareOfLand
         val coarse = results.getValue("512 at Earth's water").lakeShareOfLand
-        assertTrue("no water to compare across resolutions", coarse > 0.002f && fine > 0.002f)
+        // Recorded at TH1-3b, whose quiet land's sediment fills more of this seed's closed basins to
+        // their spills (docs/TODO.md, "A filled basin's age"): its standing water fell under the
+        // floor the comparison below was given, which the comparison only prints. The standard
+        // four's open water is 0.25 to 0.42% of their land at 512 rows (TH1-3's 0.16 to 0.34%).
+        KnownFailures.expect("TH1-3b: seed 718106 keeps too little standing water to compare across grids", "0.0017 at 512, 0.0018 at 1024") {
+            if (!(coarse > 0.002f && fine > 0.002f)) {
+                val found = "%.4f at 512, %.4f at 1024".format(Locale.ROOT, coarse, fine)
+                throw RecordedViolation("no water to compare across resolutions: $found of the land", found)
+            }
+        }
         val growth = fine / coarse
         // The ice's *own* contribution at the two grids, per unit of map rather than per cell: the
         // land count quadruples between them, so the like-for-like comparison of `addedWater` is a

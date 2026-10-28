@@ -953,11 +953,12 @@ internal object SedimentFill {
         // What taking a cell costs: its column, and the foreset it casts round it.
         fun costOf(cell: Int): Double = roomAt(cell) + foreset.grainCastBy(cell, filled)
         // Each cell's arrival on its front's clock: what taking it costs over the supply that builds
-        // it, integrated along the way, in meters of ground. A pool's clock starts again when it
-        // resumes ([restartedAt], by root), and its cells from before stand at that start.
+        // it, integrated along the way, in meters of ground. A pool's clock starts again from
+        // nothing at its own cells, every front having stopped by then and every cell beside its
+        // old cells being its own or another's already: a pool's supply is the sum of many, so its
+        // steps are small, and added to the clock it stopped at they were lost in a float's last
+        // place and the cells filled in the order of their index, a rectangle.
         val arrival = FloatArray(cellCount) { FastMarchingDistance.UNREACHED }
-        val restartedAt = DoubleArray(cellCount)
-        var clock = 0.0
         fun key(at: Float, cell: Int): Long = (at.toRawBits().toLong() shl 32) or cell.toLong()
         val diagonalMetres = hypot(cellWidthMetres, cellHeightMetres)
         // The front reaches a neighbor by fast marching's update from the cells of its own shelf
@@ -969,13 +970,12 @@ internal object SedimentFill {
             if (!isOcean[next] || blocked[next] || filled[next] || waits[next]) return
             val root = rootOf(shelf)
             val slowness = if (supply[root] > 0.0) costOf(next) / supply[root] else Double.POSITIVE_INFINITY
-            val start = restartedAt[root]
             var at = FastMarchingDistance.arrivalFromNeighbours(next, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
-                if (filled[near] && rootOf(owner[near]) == root) maxOf(arrival[near].toDouble(), start) else Double.POSITIVE_INFINITY
+                if (filled[near] && rootOf(owner[near]) == root) arrival[near].toDouble() else Double.POSITIVE_INFINITY
             }
             if (at == Double.POSITIVE_INFINITY) {
                 if (crossesTrenchAtCorner(from, next, cellsAcross, isOcean, blocked)) return
-                at = maxOf(arrival[from].toDouble(), start) + diagonalMetres * slowness
+                at = arrival[from] + diagonalMetres * slowness
             }
             val atFloat = at.toFloat()
             if (atFloat < arrival[next]) {
@@ -1009,7 +1009,6 @@ internal object SedimentFill {
                 val cell = (entry and CELL_INDEX_MASK).toInt()
                 val at = Float.fromBits((entry ushr 32).toInt())
                 if (filled[cell] || at > arrival[cell]) continue
-                clock = maxOf(clock, at.toDouble())
                 val shelf = rootOf(owner[cell])
                 val room = roomAt(cell)
                 val cost = costOf(cell)
@@ -1065,14 +1064,19 @@ internal object SedimentFill {
                     }
                 }
                 if (!pooled) break
-                // Each pool that has sediment to build with starts again from every cell its members
-                // waited on, all at once, now.
+                // Each pool that has sediment to build with starts again from its whole edge at once:
+                // every cell its members waited on, each reached from the pool's own cells, which
+                // stand at the new clock's start.
                 for ((shelf, cells) in waiting) {
                     if (shelfOf[shelf] != shelf || remaining[shelf] <= 0.0) continue
-                    restartedAt[shelf] = clock
                     for (cell in cells) {
                         if (filled[cell]) continue
-                        arrival[cell] = clock.toFloat()
+                        val slowness = costOf(cell) / supply[shelf]
+                        var at = FastMarchingDistance.arrivalFromNeighbours(cell, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
+                            if (filled[near] && rootOf(owner[near]) == shelf) 0.0 else Double.POSITIVE_INFINITY
+                        }
+                        if (at == Double.POSITIVE_INFINITY) at = diagonalMetres * slowness
+                        arrival[cell] = at.toFloat()
                         heap.push(key(arrival[cell], cell))
                         resumed = true
                     }

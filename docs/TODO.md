@@ -42,6 +42,35 @@
   to the deepest floor near it, as turbidites fill the abyssal plains. The fill wants a transport
   distance from the mouth, or the slope's own gravity flows, in place of the cheapest room
   anywhere the sea reaches. 2026-10-27, TH1-3b.
+- **Chains of round drowned pits along the site world's valleys (TH1-3b, seen and traced in part;
+  not changed).** The five round "lakes" in the site world's western valley (TH1-3) and the new
+  chains of them along two river courses through its central desert are not lakes: none of their
+  cells is a lake's, and every one is sea joined to the open ocean, 734 to 1,303 cells of it in the
+  three boxes read at 1,024 rows, on no rift crust, under 500 to 700 m of the margins' and basins'
+  sediment on the mean. They are closed pits in the eroded ground below the stand, joined to the sea
+  along their valleys (the cut that drains a drowned basin's outlet once, `SeaLevelStage`, is the
+  likeliest join), and drawn as sea. TH1-3b's
+  plains stand the interior lower and flatter and the sea 160 m higher on that world, and more of
+  its pits fall under the stand. A basin nested in a plain and spilling lower than the plain's
+  surface is laid after the plain, which does not claim a basin not yet laid, so the pit is left
+  open inside the filled plain; on Earth a plain's rivers fill the lows within it. Not measured
+  apart from that reading of the code. 2026-10-28, TH1-3b.
+- **A rift lake eight Tanganyikas across on seed 1234 (TH1-3b, measured; recorded in
+  `ExtendedProvinceTest`).** At 1,024 rows seed 1234 holds a lake of 1,008 cells, about 256,000 km2,
+  in a rift still opening (its rift age nil, its crust wholly stretched), with five islets; Earth's
+  largest rift lakes are 32,900 km2 (Tanganyika) and 31,500 (Baikal). A basin its sediment does not
+  fill is now filled flat from its floor and keeps its own shore, where TH1-3 lowered a plain from
+  the outlet and left the water a disc around it, and a basin as young as an active rift is owed
+  little. The lake's level is its spill, so the flat fill is right for it; what is not Earth's is a
+  rift basin 800 by 600 km whose floor stood that far under its spill. 2026-10-28, TH1-3b.
+- **Fewer young ranges stand behind seed 42's advancing margins (TH1-3b, measured; not held).**
+  `MountainRangesTest`'s share fell from 0.650 to 0.548 pooled, seed 42 from 0.569 (346 of 608
+  points at 512 rows) to 0.380 (231), the other three within a hundredth. Apportioned on seed 42:
+  TH1-3's code with TH1-3b's trench alone reads 0.510 (310 points) with its sea 71 m higher; TH1-3b
+  with its water lowered until its shoreline stands where TH1-3's did reads 0.451 (274); so of the
+  115 points lost the trench takes about 36, the sea's rise from the quiet land's sediment about 43,
+  and the rest of the change about 36, not separated. The ranges there stand about the threshold
+  (TH1-2c's finding), so any rise of the sea against the land takes some. 2026-10-28, TH1-3b.
 - **The erosion stage sinks the ocean floor by 300 to 400 m (TH1-3b, measured; the water's place
   against the datum).** Between the plate stage and the eroded ground the ocean floor more than 500 km
   from any crust drops 387 m on seed 42 at 512 rows (381 on 7, 294 on 1234, 337 on 99), with no

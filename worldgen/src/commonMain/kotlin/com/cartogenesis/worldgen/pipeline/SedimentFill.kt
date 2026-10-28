@@ -871,12 +871,15 @@ internal object SedimentFill {
      *
      * **The whole foreset.** Parker's condition holds for the foreset's whole face, and a front on
      * a map has more than one: a lobe's interior builds none, a tongue builds one on each flank as
-     * well as at its tip. So taking a cell costs its column to the shelf and what its foreset adds
-     * to the foreset already standing ([Foreset]): the continental slope's gradient cast down from
-     * the cell to the floor round it, the highest any taken cell casts standing on each cell, laid
-     * as the front advances. A cell the foreset has already raised costs that much less to take, so
-     * on a straight front the two terms sum to the column and the front moves as it did; a tongue
-     * pays for both its flanks and stops sooner.
+     * well as at its tip. So taking a cell costs the shelf its column and what its foreset adds to
+     * the foreset already standing ([Foreset]): the continental slope's gradient cast down from the
+     * cell to the floor round it, the highest any taken cell casts standing on each cell, laid as
+     * the front advances. A cell the foreset has already raised costs that much less to take, so on
+     * a straight front the two sum to the column; a tongue pays for both its flanks out of the
+     * supply it runs on. The front's speed is the supply over the column still to build at a cell,
+     * its column less the foreset standing there: what a cell's own foreset would add, read from
+     * cones cast from the cells' middles, is larger ahead of a front at a diagonal than ahead of one
+     * along a row, and in the speed it drew octagons (docs/DESIGN_LEDGER.md, TH1-3d).
      *
      * **The trench.** No front takes a cell of [blocked], the trench's axis line and the deep water
      * a trench takes sediment from, and none steps, meets another shelf or casts its foreset across
@@ -891,7 +894,10 @@ internal object SedimentFill {
      * pool's front starts again from the whole of its edge at once, on a clock of its own: on the
      * clock its members kept, the pool built round whichever cell of it was reached first, a disc
      * in the open sea (docs/DESIGN_LEDGER.md, TH1-3d). A shelf that has spent what it had keeps the
-     * edge it reached, its cells waiting for such sediment. The sea is one water body, so a shelf is
+     * edge it reached, its cells waiting for sediment: its own, if it pools, or any front's that
+     * reaches them, since unfilled water at a shelf's edge takes whatever sediment comes; a pool
+     * kept off its spent neighbors' edges built out over the deep water beyond them and stood off
+     * its own coast across a moat. The sea is one water body, so a shelf is
      * left holding sediment only where nothing but trenches lies beyond it.
      */
     private fun fillTheShelf(
@@ -950,10 +956,10 @@ internal object SedimentFill {
             val riseMetres = shelfMetres - groundMetres[cell]
             return if (riseMetres <= 0.0) 0.0 else table.grainForRise(riseMetres) - foreset.laid[cell]
         }
-        // What taking a cell costs: its column, and the foreset it casts round it.
+        // What taking a cell costs the shelf: its column, and the foreset it casts round it.
         fun costOf(cell: Int): Double = roomAt(cell) + foreset.grainCastBy(cell, filled)
-        // Each cell's arrival on its front's clock: what taking it costs over the supply that builds
-        // it, integrated along the way, in meters of ground. A pool's clock starts again from
+        // Each cell's arrival on its front's clock: the column still to build there over the supply
+        // that builds it, integrated along the way, in meters of ground. A pool's clock starts again from
         // nothing at its own cells, every front having stopped by then and every cell beside its
         // old cells being its own or another's already: a pool's supply is the sum of many, so its
         // steps are small, and added to the clock it stopped at they were lost in a float's last
@@ -965,11 +971,13 @@ internal object SedimentFill {
         // beside it, or, where the sea joins the two only at a corner, by the corner's own step, so a
         // shelf crosses every passage the sea does and the grid shuts no source in with its
         // sediment, but no corner the trench closes. The nearer front takes a cell; one a shelf
-        // already holds waiting stays that shelf's.
+        // waits on stays that shelf's while the shelf has sediment coming to take it up, and is
+        // any front's once the shelf has spent what it had.
         fun offer(next: Int, from: Int, shelf: Int) {
-            if (!isOcean[next] || blocked[next] || filled[next] || waits[next]) return
+            if (!isOcean[next] || blocked[next] || filled[next]) return
+            if (waits[next] && remaining[rootOf(owner[next])] > 0.0) return
             val root = rootOf(shelf)
-            val slowness = if (supply[root] > 0.0) costOf(next) / supply[root] else Double.POSITIVE_INFINITY
+            val slowness = if (supply[root] > 0.0) roomAt(next) / supply[root] else Double.POSITIVE_INFINITY
             var at = FastMarchingDistance.arrivalFromNeighbours(next, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
                 if (filled[near] && rootOf(owner[near]) == root) arrival[near].toDouble() else Double.POSITIVE_INFINITY
             }
@@ -978,7 +986,9 @@ internal object SedimentFill {
                 at = arrival[from] + diagonalMetres * slowness
             }
             val atFloat = at.toFloat()
-            if (atFloat < arrival[next]) {
+            // A spent shelf's waiting cell was reached on that shelf's clock, which says nothing now.
+            if (atFloat < if (waits[next]) FastMarchingDistance.UNREACHED else arrival[next]) {
+                waits[next] = false
                 arrival[next] = atFloat
                 owner[next] = root
                 heap.push(key(atFloat, next))
@@ -1070,8 +1080,9 @@ internal object SedimentFill {
                 for ((shelf, cells) in waiting) {
                     if (shelfOf[shelf] != shelf || remaining[shelf] <= 0.0) continue
                     for (cell in cells) {
-                        if (filled[cell]) continue
-                        val slowness = costOf(cell) / supply[shelf]
+                        // A cell another front has since reached is that front's.
+                        if (filled[cell] || !waits[cell] || rootOf(owner[cell]) != shelf) continue
+                        val slowness = roomAt(cell) / supply[shelf]
                         var at = FastMarchingDistance.arrivalFromNeighbours(cell, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
                             if (filled[near] && rootOf(owner[near]) == shelf) 0.0 else Double.POSITIVE_INFINITY
                         }

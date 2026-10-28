@@ -632,7 +632,11 @@ internal object SedimentFill {
                     val surface = here + riseOver(cell, next)
                     val inBasin = basinOf[next] == basin
                     val laidOrNoBasin = basinOf[next] < 0 || laidBasin[basinOf[next]]
-                    val backfilled = laidOrNoBasin && !isOcean[next] && standingAt(next) < surface
+                    // Only a valley whose water runs onto this cell: the ground beyond a closed
+                    // basin's spillway falls away from the plain and drains to the sea, and a plain
+                    // that took it would bury the whole country downstream to the spill's height.
+                    val drainsHere = parent[next] == cell
+                    val backfilled = laidOrNoBasin && drainsHere && !isOcean[next] && standingAt(next) < surface
                     if (inBasin || backfilled) claim(next, surface, rootOf[cell], pathMetres[cell] + stepMetres(cell, next))
                 }
             }

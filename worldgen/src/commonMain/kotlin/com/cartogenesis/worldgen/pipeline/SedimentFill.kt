@@ -789,9 +789,9 @@ internal object SedimentFill {
      * Each source builds a shelf of its own out from its mouth with its own [budget]. Its front
      * advances as a delta's does, at the sediment flux it is given over the height of the foreset it
      * must build to move forward, which is the grain it takes to raise the floor in front of it to the
-     * shelf (the delta front's shock condition in Parker's DeltaBW model, as the Community Surface
-     * Dynamics Modeling System documents it: the front moves at the flux over its break over the
-     * foreset's height and the deposit's solid share): fast across shallow water and slowly into
+     * shelf (the delta front's shock condition in Parker's DeltaBW model, as its documentation
+     * states it: the front moves at the flux over its break over the foreset's height and the
+     * deposit's solid share): fast across shallow water and slowly into
      * deep, and faster from a larger river. So each cell's arrival is
      * that grain over the source's supply integrated along the way out from the mouth, by fast
      * marching's update so the fronts have no preferred bearing (docs/CONVENTIONS.md, rule 13), and

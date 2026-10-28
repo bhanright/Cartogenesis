@@ -69,6 +69,51 @@ object FastMarchingDistance {
         leanedOn: IntArray
     ): Float = upwind(cell, cellsAcross, cellsDown, arrival, settled, stepAcross, stepAlong, leanedOn)
 
+    /**
+     * [arrivalFrom] with each neighbor's arrival read through [arrivalOf], which gives a neighbor's
+     * arrival where the caller's front stands on it and [Double.POSITIVE_INFINITY] where it does not:
+     * for a march whose fronts each lean only on cells of their own, on a clock of their own. The
+     * neighbors read are the four across and along, as [arrivalFrom] reads them. Returns
+     * [Double.POSITIVE_INFINITY] where no neighbor is the front's.
+     */
+    inline fun arrivalFromNeighbours(
+        cell: Int,
+        cellsAcross: Int,
+        cellsDown: Int,
+        stepAcross: Double,
+        stepAlong: Double,
+        arrivalOf: (Int) -> Double
+    ): Double {
+        val row = cell / cellsAcross
+        val column = cell - row * cellsAcross
+        val east = row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1
+        val west = row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1
+        val across = minOf(arrivalOf(east), arrivalOf(west))
+        val along = minOf(
+            if (row > 0) arrivalOf(cell - cellsAcross) else Double.POSITIVE_INFINITY,
+            if (row + 1 < cellsDown) arrivalOf(cell + cellsAcross) else Double.POSITIVE_INFINITY
+        )
+        return upwindSolution(across, along, stepAcross, stepAlong)
+    }
+
+    /**
+     * The eikonal update from the nearer settled neighbor across, at [across], and the nearer
+     * along, at [along], either infinite where none is settled: the two-sided solution of
+     * `((d - a)/Δx)² + ((d - b)/Δy)² = 1` where both are settled and it comes out no nearer than
+     * either, the one-sided one otherwise.
+     */
+    fun upwindSolution(across: Double, along: Double, cellWidth: Double, cellHeight: Double): Double {
+        val oneSided = minOf(across + cellWidth, along + cellHeight)
+        if (across == Double.POSITIVE_INFINITY || along == Double.POSITIVE_INFINITY) return oneSided
+        val widthSquared = cellWidth * cellWidth
+        val heightSquared = cellHeight * cellHeight
+        val discriminant = widthSquared + heightSquared - (across - along) * (across - along)
+        if (discriminant < 0.0) return oneSided
+        val twoSided = (across * heightSquared + along * widthSquared + cellWidth * cellHeight * sqrt(discriminant)) /
+            (widthSquared + heightSquared)
+        return if (twoSided >= maxOf(across, along)) twoSided else oneSided
+    }
+
     private fun march(
         cellsAcross: Int,
         cellsDown: Int,

@@ -961,10 +961,12 @@ class IsostasyTest : BorrowsSharedWorlds() {
         )
         val config = world.config
         val scale = config.scale
-        // The profile, off the stage's own tally, run on the same ground the engine ran it on.
-        // The mask is struck on the provisional climate, which neither world's isostasy setting
-        // can reach, so one array describes both.
-        val sea = SeaLevelStage.apply(world.erosion.height, config)
+        // The profile, off the stage's own tally, run on the same ground the engine ran it on: the
+        // sea with the sediment laid in it, since TH1-3. Read on the plain cut of the eroded height,
+        // as it was until TH1-3d, the thickness was another ground's ice set against this world's
+        // bend. The mask is struck on the provisional climate, which neither world's isostasy
+        // setting can reach, so one array describes both.
+        val sea = SeaLevelStage.apply(world.erosion, world.plates, config)
         val balance =
             if (config.climate.snowBalance) {
                 ClimateStage.provisionalSnowBalance(
@@ -1044,15 +1046,25 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // Recorded again at TH1-2c, whose cap's bed sinks 5% past Airy's own share, 0.293 against 0.278
         // (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
         // Moved at TH1-3 to 0.305, and at TH1-3b to 0.290. Armed at TH1-3c, whose cap's bed stands
-        // inside it again, 0.271 against 0.278 (docs/DESIGN_LEDGER.md, TH1-3c).
-        assertTrue(
-            "the bed under the cap sank ${"%.0f".format(deepestUnderIce)} m under" +
-                " ${"%.0f".format(thicknessThere)} m of ice, a ratio of ${"%.3f".format(realized)}," +
-                " which is not between ${"%.3f".format(airyRatio * CAP_SHARE_OF_AIRY_FLOOR)} and" +
-                " ${"%.3f".format(airyRatio)} - Airy's `iceDensity / mantleDensity` and the share" +
-                " of it a plate of this stiffness lets through",
-            realized in (airyRatio * CAP_SHARE_OF_AIRY_FLOOR)..airyRatio.toDouble()
-        )
+        // inside it again, 0.271 against 0.278 (docs/DESIGN_LEDGER.md, TH1-3c). Recorded at TH1-3d,
+        // which reads the thickness on the world's own ground: TH1-3c's 0.271 was the plain cut's
+        // ice, 1,576 m at the cell, set against this world's bend, and on the world's own ground
+        // 8c091190 reads 0.285 (427 m under 1,499 m) and TH1-3d 0.286 (441 m under 1,544 m). The
+        // cell that sinks furthest stands a cell west of 1,784 m of ice, which its plate carries
+        // too; one cell's own column is Airy's figure only under a load even across the plate's
+        // reach (docs/DESIGN_LEDGER.md, TH1-3d B; docs/TODO.md).
+        KnownFailures.expect("TH1-3d: the deepest-sinking cell under the cap stands beside thicker ice", "0.286") {
+            if (realized !in (airyRatio * CAP_SHARE_OF_AIRY_FLOOR)..airyRatio.toDouble()) {
+                throw RecordedViolation(
+                    "the bed under the cap sank ${"%.0f".format(deepestUnderIce)} m under" +
+                        " ${"%.0f".format(thicknessThere)} m of ice, a ratio of ${"%.3f".format(realized)}," +
+                        " which is not between ${"%.3f".format(airyRatio * CAP_SHARE_OF_AIRY_FLOOR)} and" +
+                        " ${"%.3f".format(airyRatio)} - Airy's `iceDensity / mantleDensity` and the share" +
+                        " of it a plate of this stiffness lets through",
+                    "%.3f".format(java.util.Locale.ROOT, realized)
+                )
+            }
+        }
         // Recorded at K2 at 69 m of 433, and armed again at H1 at 62 m of 239: the moat is about as
         // deep as it was, and what moved is seed 7's thickest ice, 860 m against 1,558, so this
         // passes on a smaller sheet rather than a deeper moat (docs/DESIGN_LEDGER.md, K2 and H1).

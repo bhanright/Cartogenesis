@@ -85,16 +85,14 @@ class IceSheetTest : BorrowsSharedWorlds() {
         // there is the opposite miss). See docs/DESIGN_LEDGER.md, Fix 2 and C1b. Recorded at TH1-2,
         // whose site world 718106 carries a sheet again, 1,642 m thick over 509 km
         // (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Moved at TH1-1c, on whose worlds the site
-        // world's sheet stands 1,654 m thick over 525 km.
-        KnownFailures.expect("TH1-2: the site world's sheet stands thinner than Greenland's divide", "seed 718106 at 1654 m over 525 km") {
-            if (thin.isNotEmpty()) {
-                throw RecordedViolation(
-                    "sheets whose middles stand $CONTINENTAL_MARGIN_KM km or more from their margins are thinner " +
-                        "than the $CONTINENTAL_THICKNESS_FLOOR_M m Greenland's divide stands at: ${thin.joinToString()}",
-                    thin.joinToString()
-                )
-            }
-        }
+        // world's sheet stands 1,654 m thick over 525 km, and 1,963 m over 587 km on TH1-3c's.
+        // Armed at TH1-3d, whose sheet fills the bed its scour lowered under the divide with ice:
+        // 2,092 m over 587 km (docs/DESIGN_LEDGER.md, TH1-3d B).
+        assertTrue(
+            "sheets whose middles stand $CONTINENTAL_MARGIN_KM km or more from their margins are thinner " +
+                "than the $CONTINENTAL_THICKNESS_FLOOR_M m Greenland's divide stands at: ${thin.joinToString()}",
+            thin.isEmpty()
+        )
     }
 
     /**
@@ -631,13 +629,12 @@ class IceSheetTest : BorrowsSharedWorlds() {
             val down = config.height
             val metres = config.scale.highestLandMetres
             val thickness = measured.mass!!.iceThicknessMetres
-            // The dome itself, in metres: the ground the profile was measured over plus the ice
-            // standing on it. Not the finished elevation field, which carries the stage's own
-            // carving under the ice as well, and a trough cut into one cell of a bed is not a
-            // step in the surface of the ice over it. That the carving shows through the ice at
-            // all is a separate finding; see docs/TODO.md.
-            val bed = measured.bed.relativeElevation.data
-            val surface = FloatArray(bed.size) { bed[it] * metres + thickness[it] }
+            // The dome itself, in metres: the finished elevation field, the ice's surface where
+            // it stands. Since TH1-3d the thickness is the profile's surface over the bed as the
+            // stage cut it, so the carving under the ice no longer shows through it and the field
+            // is the dome pressed down by the load's smooth bend (docs/DESIGN_LEDGER.md, TH1-3d B).
+            val drawn = measured.carved.relativeElevation.data
+            val surface = FloatArray(drawn.size) { drawn[it] * metres }
             // The steepest any body's profile climbs over its first cell of ice.
             var stepCeiling = 0f
             for (cell in thickness.indices) {

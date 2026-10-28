@@ -52,7 +52,18 @@
   What is left is islands' shelves run out along the crests they stand on, sediment-built
   (shallow before the sediment: 0.00015 and 0.00001 on 42 and 7), not the arcs' own relief: a
   front fed evenly along its whole length runs fastest where the water is shallowest, and a crest's
-  is. Recorded in `OpenOceanShelfTest`; the next entry is what would take them.
+  is. Recorded in `OpenOceanShelfTest`; the next entry is what would take them. **TH1-3d:** most of
+  what was left was pools. A shelf shut in passes what it has to the shelves it met, and the pool
+  built on the clock its members had kept, so it spent everything round whichever of its cells
+  that clock reached first: seed 7's round disc off its northern peninsula at 1,024 rows was 4,866
+  cells a pool of 955 shelves along 240 rows of coast took, beside the trench's end and not across
+  it, and pools took 73% of that world's shelf on ocean crust. A pool now starts again from its whole
+  edge on a clock of its own, any front may take a cell a spent shelf waits on (a pool kept off them
+  built out over the deep water beyond and stood off its coast across a moat), and the trench's
+  line is closed (`ShelfLobeTest`). Water under 200 m on ocean crust beyond 259 km of the crust:
+  0.00095 of the sphere pooled over the four at 512 rows (TH1-3c 0.0025; Earth 0.00045), still
+  recorded: islands' shelves along crests and pools' bands on coasts whose crust is narrow (the
+  entries below). 2026-10-28, TH1-3d.
 - **Chains of round drowned pits along the site world's valleys (TH1-3b, seen and traced in part;
   not changed).** The five round "lakes" in the site world's western valley (TH1-3) and the new
   chains of them along two river courses through its central desert are not lakes: none of their
@@ -84,7 +95,54 @@
   own widths. An island's shelf on a ridge's crest still runs out 200 to 300 km along it (seed 42's
   mid-ocean island, seed 1066's central ridge). Taking it needs the topset's flux solved, a
   per-cell diffusion over each shelf with its card path (docs/CONVENTIONS.md), not a weight on the
-  march. 2026-10-28, TH1-3c.
+  march. 2026-10-28, TH1-3c. **TH1-3d:** each take now pays for the foreset it casts, flanks and all
+  (`SedimentFill.Foreset`), and the tongues did not move: seed 42's island tongue runs 113 cells
+  from its island's coast at 1,024 rows on both trees (its piece 4,561 cells at TH1-3c, 3,577 now),
+  and seed 1066's central line runs 167 cells through itself on both, touching no coast (read off
+  the elevation renders; the next entry but one says why the flanks shorten a shelf only through
+  its supply). Recorded in `ShelfLobeTest`: open-ocean shallows more drawn out than Earth's most
+  drawn-out island shelf (4.63 lengths of its width at 512 rows) 0.00064 of the sphere pooled over
+  the four (TH1-3c 0.0012; Earth none). **For the next shelf chunk,
+  the topset's flux solved:** the sediment flux over each shelf's topset as a diffusion from its
+  mouths (sources at the mouths, the shelf's open edge where the flux leaves for the foreset), an
+  iterative per-cell solve over every shelf at once, so a pass over the whole map with its card
+  path behind the accelerator seam (docs/CONVENTIONS.md, the GPU rule) and a parity test at a stated
+  tolerance; the front at each point of the edge then advances at the flux that reaches it, which
+  takes a tongue's supply off its flanks and weights a pool's edge by its distance from the mouths
+  (the next entry). The diffusive delta's literature is to be read before it is built. 2026-10-28,
+  TH1-3d.
+- **A pool spreads what it is passed along its whole edge alike (TH1-3d, measured; not changed).**
+  A pool starts again from every cell its members waited on at the same rate, as if the sediment
+  passed to it reached every point of its edge alike, where Earth's shelves are fed most near the
+  mouths that feed them; so what a coast's shut-in shelves pass on stands as a band of one cost
+  round the pool's edge, an arc offset from the coast (seed 42's east coast at 1,024 rows), and where
+  the crust is narrow the band runs beyond a margin's 259 km of it and counts in
+  `OpenOceanShelfTest` and `ShelfLobeTest`. The topset's flux (the entry above) would weight the
+  edge by its distance from the mouths. 2026-10-28, TH1-3d.
+- **The foreset's own cost is not in a front's speed (TH1-3d, measured; not changed).** The fill
+  charges each take what its foreset adds to the foreset already standing, the union of cones cast
+  from the cells' middles. Put into the front's speed as well, as Parker's condition over the whole
+  foreset asks, the increment read ahead of a front at a diagonal came out larger than ahead of one
+  along a row (the cones of a staircase leave deeper hollows between them than those of a straight
+  row), and the lobes came out octagons, flat along the rows and columns and cut at 45 degrees
+  (seed 1066's south coast at 1,024 rows, rule 13). So a front's speed is its supply over the
+  column still to build at a cell, its column less the foreset standing there, and a tongue's
+  flanks shorten its shelf only through what they take from its supply. A measure of a cell's
+  exposure that does not see the grid (cones cast from the cells' whole areas, or a distance field
+  from the shelf's edge) would let the flanks into the speed. 2026-10-28, TH1-3d.
+- **A narrow channel on seed 99 stays deep since TH1-3d (TH1-3d A, measured in part; `DrownedPitTest`
+  fails).** Deep water the land closes round reads 0.000061 of the land pooled over the four and
+  the site at 1,024 rows (TH1-3c 0.000047; Earth 0.000050): seed 99 0.000038 to 0.000093, seed 7
+  0.000052 to 0.000069, seed 42 0.000087 to 0.000088. On seed 99 the new deep water is one channel
+  one or two cells wide through the land at rows 466 to 495, columns 1,036 to 1,050, 200 to 290 m
+  deep, on wholly continental crust 37 to 51 cells from any plate boundary. On 8c091190 the fronts
+  of two mouths (rows 447 and 507) filled it to the shelf; now no front reaches it and not a grain
+  is laid there, though the fill counts it as sea. Neither the trench's line (none near) nor the
+  foreset's partial take (laid as a cone at the mouth instead, seed 99 read 0.000090). Likeliest,
+  not traced to the end: the laying's stand, 5.8 m lower on that world as the trench takes more,
+  closes a sill at the channel's mouth (cells 3 and 38 m deep on the final map), and the channel
+  falls to a sag's sea (`SedimentFill.labelCratonicSeas`), whose plain keeps the water nearest
+  its outlet. 2026-10-28, TH1-3d.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as

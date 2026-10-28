@@ -18,7 +18,8 @@ import kotlin.test.Test
  * Until TH1-3c each mouth's sediment filled the cheapest room anywhere its shelf reached, and the
  * shelves that met pooled what they had, so a continent's rivers built platforms along ridges'
  * crests thousands of kilometers away: 0.0094 to 0.021 of the sphere on the four, against Earth's
- * figure under a twentieth of that.
+ * figure under a twentieth of that. Until TH1-3d a pool spent what it was passed round whichever of
+ * its cells its members' clock reached first, as discs in the open sea: 0.0025 pooled.
  */
 class OpenOceanShelfTest {
 
@@ -54,10 +55,12 @@ class OpenOceanShelfTest {
         const val EARTH_SHARE_OF_SPHERE = 0.00045
 
         /**
-         * Recorded at TH1-3c: an island's shelf still runs out along the crest it stands on, its front
-         * fed as evenly along a narrow tongue as along a broad lobe (docs/TODO.md).
+         * Recorded at TH1-3c and again at TH1-3d: an island's shelf still runs out along the crest it
+         * stands on, its front fed as evenly along a narrow tongue as along a broad lobe, and a pool
+         * spreads what it is passed along its whole edge alike, past a narrow crust's margin
+         * (docs/TODO.md).
          */
         const val OPEN_OCEAN_FINDING = "TH1-3c: islands' shelves run out along ridges' crests"
-        const val OPEN_OCEAN_SIGNATURE = "water under 200 m on ocean crust beyond a margin's reach 0.0025 of the sphere"
+        const val OPEN_OCEAN_SIGNATURE = "water under 200 m on ocean crust beyond a margin's reach 0.0009 of the sphere"
     }
 }

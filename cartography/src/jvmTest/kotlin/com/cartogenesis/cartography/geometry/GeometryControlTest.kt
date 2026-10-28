@@ -163,6 +163,16 @@ class GeometryControlTest {
         }
         assertTrue(flagged(onTheSheet).isNotEmpty(), "the islands at 75 degrees read flat are not flagged, so they are no control")
         assertTrue(flagged(onTheGround).isEmpty(), "natural islands at 75 degrees flagged on the ground by ${flagged(onTheGround)}")
+
+        // And the frame is no loosening for a stamp: a rectangle stamped in cells at 75 degrees,
+        // 60 by 30 cells, a quarter as wide on the ground as on the sheet, keeps its square corners
+        // there, where the grid made them.
+        val polarRow = (90.0 - POLAR_LATITUDE_DEGREES) / 180.0 * globe.cellsDown
+        val stamp = Controls.rectangle(globe, 60.0, 30.0, globe.cellsAcross / 2.0, polarRow)
+        val stampReading = GeometryGuard.read(Layer("rectangle at 75 degrees", Contours.ofMask(stamp, globe)), globe, JUDGE)
+        println(row("rectangle 60x30 cells at 75 deg, on the ground", stampReading))
+        assertTrue(Detector.RIGHT_ANGLES in flagged(stampReading),
+            "a rectangle stamped in cells at 75 degrees is not caught on the ground: ${stampReading.describe(Detector.RIGHT_ANGLES)}")
     }
 
     @Test

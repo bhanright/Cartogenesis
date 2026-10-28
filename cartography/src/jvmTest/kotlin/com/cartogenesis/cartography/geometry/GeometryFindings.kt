@@ -240,6 +240,21 @@ internal object GeometryFindings {
      */
     const val HISTORY_LINES_AT_THE_POLES = "near a pole the history's lines run along the map's rows"
 
+    /**
+     * Near a pole the pipeline measures its distances on the sheet, so what it draws round there
+     * is round on the grid and narrow on the ground. `JumpFloodDistance` and `FastMarchingDistance`
+     * take one cell width for every row (`IceSheet`'s distance to its margin, `SedimentFill`'s
+     * margin ages and fronts, `PlateStage`'s distances), where a row's cell is the cosine of its
+     * latitude as wide on the ground. Seed 42's polar ice dome at 512 rows, one Vialov profile on
+     * its body's distance to the margin, is a circle 18.6 cells in radius about (839, 30), 79
+     * degrees north, on the sheet: the ice surface's arc and the bed's beneath it, the terrain
+     * contours' arc about (801, 32). On the ground it is 5.4 times as tall as wide (one over the cosine of 79.3 degrees). Since TH1-3d
+     * the guard reads the ground ([GridFrame]); the sheet's circle is still the sheet's, fitted in
+     * cells, and stays flagged until the distances are the globe's, which is the globe's work
+     * (docs/TODO.md, "The pipeline's distances are the sheet's near a pole").
+     */
+    const val DISTANCES_ON_THE_SHEET_AT_THE_POLES = "near a pole the pipeline measures its distances on the sheet"
+
     /** A plate boundary bends in a circular arc to within a quarter of a cell. */
     const val PLATE_BOUNDARY_ARC = "a plate boundary bends in a circular arc"
 

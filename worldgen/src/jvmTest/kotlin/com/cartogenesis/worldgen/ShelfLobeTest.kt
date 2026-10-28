@@ -13,10 +13,10 @@ import org.junit.Assert.assertTrue
  *
  * Until TH1-3d the margins' fill stopped its fronts at the cells a trench takes sediment from,
  * which have gaps wherever the crust map counts a cell continental, and let a front step across a
- * corner the trench's cells closed; fronts crossed the trench there. On 8c091190 0.0050 of the
+ * corner the trench's cells closed; fronts crossed the trench there. On 8c091190 0.0048 of the
  * four's shelf on ocean crust stood across a trench from every mouth of its shelf (seed 7 0.0007,
- * seed 42 0.0138), 203 to 644 of each world's trench-line cells taken; and 0.00121 of the sphere
- * of open-ocean shallows stood in pieces more drawn out than any of Earth's island shelves.
+ * seed 42 0.0129), 25 to 59 of each world's trench-line cells taken; and 0.0012 of the sphere of
+ * open-ocean shallows stood in pieces more drawn out than any of Earth's island shelves.
  */
 class ShelfLobeTest {
 

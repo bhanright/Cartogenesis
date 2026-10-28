@@ -881,8 +881,8 @@ internal object SedimentFill {
      * move forward (the delta front's shock condition in Parker's DeltaBW model, as its documentation
      * states it: the front moves at the flux over its break over the foreset's height and the
      * deposit's solid share): fast across shallow water and slowly into deep, and faster from a
-     * larger river. So each cell's arrival is what taking it costs over the source's supply,
-     * integrated along the way out from the mouth, by fast marching's update so the fronts have no
+     * larger river. So each cell's arrival is the column still to build there over the source's
+     * supply, integrated along the way out from the mouth, by fast marching's update so the fronts have no
      * preferred bearing (docs/CONVENTIONS.md, rule 13), and the cells fill in the order the fronts
      * arrive. A shelf builds near its own mouth and runs along its coast where the water is
      * shallow; it reaches a ridge's crest or an arc's only by building out across the deep water
@@ -900,8 +900,8 @@ internal object SedimentFill {
      * cones cast from the cells' middles, is larger ahead of a front at a diagonal than ahead of one
      * along a row, and in the speed it drew octagons (docs/DESIGN_LEDGER.md, TH1-3d).
      *
-     * **The trench.** No front takes a cell of [blocked], the trench's axis line and the deep water
-     * a trench takes sediment from, and none steps, meets another shelf or casts its foreset across
+     * **The trench.** No front takes a cell of [blocked], the trench's line ([trenchBarrier]) and the
+     * deep water a trench takes sediment from ([trenchCells]), and none steps, meets another shelf or casts its foreset across
      * a corner the trench closes ([crossesTrenchAtCorner]): the line runs from cell to cell across
      * corners as often as across sides, and Earth's outer rises carry no river's shelf.
      *
@@ -959,7 +959,7 @@ internal object SedimentFill {
         }
         val heap = LongMinHeap(cellsAcross * 4)
         // By shelf, the cells its front reached when it had nothing left to pay for them: they wait
-        // for sediment pooled into the shelf, and are taken up again then.
+        // for sediment, pooled into the shelf and taken up again then, or any front's.
         val waiting = HashMap<Int, ArrayList<Int>>()
         val waits = BooleanArray(cellCount)
         // The shelves each shelf's front has met.

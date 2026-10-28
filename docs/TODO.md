@@ -102,7 +102,7 @@
   the elevation renders; the next entry but one says why the flanks shorten a shelf only through
   its supply). Recorded in `ShelfLobeTest`: open-ocean shallows more drawn out than Earth's most
   drawn-out island shelf (4.63 lengths of its width at 512 rows) 0.00064 of the sphere pooled over
-  the four (TH1-3c TONGUE_BASE; Earth none). **For the next shelf chunk,
+  the four (TH1-3c 0.0012; Earth none). **For the next shelf chunk,
   the topset's flux solved:** the sediment flux over each shelf's topset as a diffusion from its
   mouths (sources at the mouths, the shelf's open edge where the flux leaves for the foreset), an
   iterative per-cell solve over every shelf at once, so a pass over the whole map with its card
@@ -130,6 +130,19 @@
   flanks shorten its shelf only through what they take from its supply. A measure of a cell's
   exposure that does not see the grid (cones cast from the cells' whole areas, or a distance field
   from the shelf's edge) would let the flanks into the speed. 2026-10-28, TH1-3d.
+- **A narrow channel on seed 99 stays deep since TH1-3d (TH1-3d A, measured in part; `DrownedPitTest`
+  fails).** Deep water the land closes round reads 0.000061 of the land pooled over the four and
+  the site at 1,024 rows (TH1-3c 0.000047; Earth 0.000050): seed 99 0.000038 to 0.000093, seed 7
+  0.000052 to 0.000069, seed 42 0.000087 to 0.000088. On seed 99 the new deep water is one channel
+  one or two cells wide through the land at rows 466 to 495, columns 1,036 to 1,050, 200 to 290 m
+  deep, on wholly continental crust 37 to 51 cells from any plate boundary. On 8c091190 the fronts
+  of two mouths (rows 447 and 507) filled it to the shelf; now no front reaches it and not a grain
+  is laid there, though the fill counts it as sea. Neither the trench's line (none near) nor the
+  foreset's partial take (laid as a cone at the mouth instead, seed 99 read 0.000090). Likeliest,
+  not traced to the end: the laying's stand, 5.8 m lower on that world as the trench takes more,
+  closes a sill at the channel's mouth (cells 3 and 38 m deep on the final map), and the channel
+  falls to a sag's sea (`SedimentFill.labelCratonicSeas`), whose plain keeps the water nearest
+  its outlet. 2026-10-28, TH1-3d.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as

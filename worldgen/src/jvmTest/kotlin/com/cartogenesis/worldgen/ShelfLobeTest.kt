@@ -13,9 +13,10 @@ import org.junit.Assert.assertTrue
  *
  * Until TH1-3d the margins' fill stopped its fronts at the cells a trench takes sediment from,
  * which have gaps wherever the crust map counts a cell continental, and let a front step across a
- * corner the trench's cells closed; fronts crossed the trench there, and 0.07 to 1.4% of each
- * world's shelf on ocean crust stood across a trench from every mouth that built it (seeds 7 and
- * 42), with 203 to 644 of the trench's own boundary cells taken.
+ * corner the trench's cells closed; fronts crossed the trench there. On 8c091190 0.0050 of the
+ * four's shelf on ocean crust stood across a trench from every mouth of its shelf (seed 7 0.0007,
+ * seed 42 0.0138), 203 to 644 of each world's trench-line cells taken; and 0.00121 of the sphere
+ * of open-ocean shallows stood in pieces more drawn out than any of Earth's island shelves.
  */
 class ShelfLobeTest {
 
@@ -106,6 +107,6 @@ class ShelfLobeTest {
          * topset's flux not yet solved (docs/TODO.md).
          */
         const val TONGUE_FINDING = "TH1-3d: islands' shelves run out along ridges' crests"
-        const val TONGUE_SIGNATURE = "open-ocean shallows more drawn out than Earth's island shelves 0.0005 of the sphere"
+        const val TONGUE_SIGNATURE = "open-ocean shallows more drawn out than Earth's island shelves 0.0006 of the sphere"
     }
 }

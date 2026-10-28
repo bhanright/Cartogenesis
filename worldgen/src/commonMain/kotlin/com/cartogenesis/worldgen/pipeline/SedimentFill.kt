@@ -330,10 +330,9 @@ internal object SedimentFill {
         // The farthest a foreset reaches: from the shelf down to the deepest floor a front can face.
         var deepestOpenFloorMetres = shelfMetres
         for (cell in 0 until cellCount) if (isOcean[cell] && !blocked[cell]) deepestOpenFloorMetres = minOf(deepestOpenFloorMetres, groundMetres[cell])
-        val foreset = Foreset(
-            cellsAcross, cellsDown, groundMetres, isOcean, blocked, shelfMetres, slopeGradient,
-            ForesetReach(cellWidthMetres, cellHeightMetres, (shelfMetres - deepestOpenFloorMetres) / slopeGradient), table
-        )
+        val reach = ForesetReach(cellWidthMetres, cellHeightMetres, (shelfMetres - deepestOpenFloorMetres) / slopeGradient)
+        trace?.invoke("foreset reach ${(shelfMetres - deepestOpenFloorMetres) / slopeGradient} m, ${reach.count} cells")
+        val foreset = Foreset(cellsAcross, cellsDown, groundMetres, isOcean, blocked, shelfMetres, slopeGradient, reach, table)
         val marginGrain = DoubleArray(cellCount)
         val owner = IntArray(cellCount) { -1 }
         val shelfSource = IntArray(cellCount) { -1 }
@@ -822,23 +821,43 @@ internal object SedimentFill {
     }
 
     /**
-     * The line a trench draws across the sea floor, which no shelf crosses: every cell of a
-     * subduction boundary, Andean or an island arc's, on both plates and whatever its crust. Earth's
-     * outer rises carry no river's shelf; what reaches a trench goes down it, and the trench's deep
-     * cells take it ([trenchCells]), but those have gaps where the crust map counts a cell
-     * continental, and fronts crossed there. The boundary's cells are those beside another plate
-     * across a side, so the cells of both plates along it make a line two cells thick that no step
-     * across a side crosses, and the fill closes its corners besides ([crossesTrenchAtCorner]). Which
-     * plate went down is the history's, not the map's, so both sides are the line. One entry per
-     * cell, row-major.
+     * The line a trench draws across the sea floor, which no shelf crosses: the cells of a subduction
+     * boundary, Andean or an island arc's, on its ocean side, whatever their crust. Earth's outer
+     * rises carry no river's shelf; what reaches a trench goes down it, and the trench's deep cells
+     * take it ([trenchCells]), but those have gaps where the crust map counts a cell continental.
+     *
+     * The boundary's cells are those beside another plate across a side, and a boundary cell is on
+     * the ocean side where its crust is no more continental than the boundary cell across from it:
+     * continental crust stays up where it meets ocean floor, and which of two ocean floors went down
+     * is the history's, not the map's, so an island arc's line is both its sides. Of any two cells
+     * across the boundary from each other one at least is on the line, so no step across a side
+     * crosses it, and every corner a step could slip through has two of its cells on it, which the
+     * fill closes ([crossesTrenchAtCorner]). One entry per cell, row-major.
      */
     private fun trenchBarrier(plates: PlateResult): BooleanArray {
         val distance = plates.boundaryDistance.data
+        val cellsAcross = plates.boundaryDistance.width
+        val cellsDown = plates.boundaryDistance.height
         val boundaryClass = plates.nearestBoundaryClass
+        val plateId = plates.plateId
+        val share = plates.continentalShare.data
         val andean = BoundaryClass.ANDEAN_MARGIN.ordinal
         val arc = BoundaryClass.ISLAND_ARC.ordinal
+        fun subduction(cell: Int) = distance[cell] == 0f && (boundaryClass[cell] == andean || boundaryClass[cell] == arc)
         return BooleanArray(distance.size) { cell ->
-            distance[cell] == 0f && (boundaryClass[cell] == andean || boundaryClass[cell] == arc)
+            if (!subduction(cell)) return@BooleanArray false
+            // The most continental subduction boundary cell across from this one, on another plate.
+            val row = cell / cellsAcross
+            val column = cell - row * cellsAcross
+            var acrossShare = Float.NEGATIVE_INFINITY
+            fun read(near: Int) {
+                if (plateId[near] != plateId[cell] && subduction(near)) acrossShare = maxOf(acrossShare, share[near])
+            }
+            read(row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1)
+            read(row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1)
+            if (row > 0) read(cell - cellsAcross)
+            if (row + 1 < cellsDown) read(cell + cellsAcross)
+            acrossShare == Float.NEGATIVE_INFINITY || share[cell] <= acrossShare
         }
     }
 

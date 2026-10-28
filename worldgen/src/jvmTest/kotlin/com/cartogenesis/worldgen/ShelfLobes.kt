@@ -36,17 +36,42 @@ internal object ShelfLobes {
     }
 
     /**
-     * The trench's line on [world]: every cell of a subduction boundary, Andean or an island arc's,
-     * on both plates, as the plate stage leaves its boundaries (each cell beside another plate
-     * across a side, at no distance from a boundary). One entry per cell, row-major.
+     * The trench's line on [world]: the cells of a subduction boundary, Andean or an island arc's, on
+     * its ocean side, as the plate stage leaves its boundaries (each cell beside another plate across
+     * a side, at no distance from a boundary): those whose crust is no more continental than that of
+     * the most continental subduction boundary cell across from them, since continental crust stays
+     * up. Of two cells across the boundary from each other one at least is on it. One entry per cell,
+     * row-major.
      */
     fun trenchLine(world: WorldMap): BooleanArray {
-        val distance = world.plates.boundaryDistance.data
-        val boundaryClass = world.plates.nearestBoundaryClass
+        val plates = world.plates
+        val distance = plates.boundaryDistance.data
+        val cellsAcross = world.config.width
+        val cellsDown = world.config.height
+        val boundaryClass = plates.nearestBoundaryClass
+        val share = plates.continentalShare.data
         val andean = BoundaryClass.ANDEAN_MARGIN.ordinal
         val arc = BoundaryClass.ISLAND_ARC.ordinal
-        return BooleanArray(distance.size) { distance[it] == 0f && (boundaryClass[it] == andean || boundaryClass[it] == arc) }
+        fun subduction(cell: Int) = distance[cell] == 0f && (boundaryClass[cell] == andean || boundaryClass[cell] == arc)
+        val line = BooleanArray(distance.size)
+        for (cell in distance.indices) {
+            if (!subduction(cell)) continue
+            val row = cell / cellsAcross
+            val column = cell % cellsAcross
+            var acrossShare = Float.NEGATIVE_INFINITY
+            for ((rowStep, columnStep) in SIDE_STEPS) {
+                val nearRow = row + rowStep
+                if (nearRow < 0 || nearRow >= cellsDown) continue
+                val near = nearRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross
+                if (plates.plateId[near] != plates.plateId[cell] && subduction(near)) acrossShare = maxOf(acrossShare, share[near])
+            }
+            line[cell] = acrossShare == Float.NEGATIVE_INFINITY || share[cell] <= acrossShare
+        }
+        return line
     }
+
+    /** The four steps to a cell's neighbors across its sides, as row and column steps. */
+    private val SIDE_STEPS = listOf(0 to 1, 0 to -1, 1 to 0, -1 to 0)
 
     /**
      * Of the cells [shelfOwner] gives a shelf to that lie on [oceanCrust], how many no path reaches

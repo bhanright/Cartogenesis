@@ -127,34 +127,22 @@ class GlaciationLatticeTest : BorrowsSharedWorlds() {
             }
             if (work.till >= 0.01f) tilled += "on $label the ice laid till on ${"%.2f".format(work.till * 100)}%"
         }
-        // Recorded at TH1-3, on whose worlds this world's flat frozen country is 150,027 cells at
-        // 1,024 rows (52,317 when the clause was set), and whose filled plains carry no relief of
-        // their own; how much of the till lies on them is not traced (docs/TODO.md, "The filled
-        // plains are smooth").
-        KnownFailures.expect(
-            "TH1-3: the ice lays till on the filled plains",
-            "on 1024 at Earth's water, the desktop default the ice laid till on 1.46%; on 512 at Earth's water the ice laid till on 1.30%; on 512 at 0.6 of Earth's water the ice laid till on 2.16%"
-        ) {
-            if (tilled.isNotEmpty()) {
-                throw RecordedViolation(
-                    tilled.joinToString("; ") + " of the flat frozen country: a recessional moraine is a bar across a valley," +
-                        " and every one of them on a plain is a straight line of the lattice",
-                    tilled.joinToString("; ")
-                )
-            }
-        }
-        // Recorded at C1b, whose snow makes the sheets larger and thicker (seed 718106's flat cold
-        // country cut 36 to 45% deep at C1b; docs/DESIGN_LEDGER.md, C1b; docs/TODO.md, "The ice
-        // after C1b").
-        KnownFailures.expect("C1b: the thicker sheets cut a trough's depth into the flat frozen country", "on 1024 at Earth's water, the desktop default the ice cut a trough's depth into 23.1%; on 512 at Earth's water the ice cut a trough's depth into 22.6%; on 512 at 0.6 of Earth's water the ice cut a trough's depth into 42.5%") {
-            if (grooved.isNotEmpty()) {
-                throw RecordedViolation(
-                    grooved.joinToString("; ") + ": flat ground is under a sheet, and a sheet does not drive" +
-                        " a valley down every line of the flow grid",
-                    grooved.joinToString("; ") { it.substringBefore(" of the flat") }
-                )
-            }
-        }
+        // Recorded at TH1-3 as till on the filled plains, and at C1b as troughs cut into the flat
+        // frozen country: both were the bed this guard read, which subtracted ice the stage made on
+        // the sea without the sediment rather than the world's own (see [sheetThicknessMetres]).
+        // Read on the engine's own ice at TH1-3b, the till is 0.00%, 0.00% and 0.11% and the
+        // troughs 4.9%, 6.5% and 14.6% of the flat frozen country, and both clauses are armed
+        // (docs/DESIGN_LEDGER.md, C1b and TH1-3b).
+        assertTrue(
+            tilled.joinToString("; ") + " of the flat frozen country: a recessional moraine is a bar across a valley," +
+                " and every one of them on a plain is a straight line of the lattice",
+            tilled.isEmpty()
+        )
+        assertTrue(
+            grooved.joinToString("; ") + ": flat ground is under a sheet, and a sheet does not drive" +
+                " a valley down every line of the flow grid",
+            grooved.isEmpty()
+        )
 
         // Resolution invariance, which is half the defect. Every length this stage uses is in cells
         // and is doubled by `atResolution`, so a threshold expressed per *cell* admits four times as

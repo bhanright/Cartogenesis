@@ -322,9 +322,16 @@ internal fun glaciatedZone(biome: Biome) =
  * measurement of the ice as much as of the rock. Subtracting this gives the bed back, which is
  * what a guard about the shape of the ground has always meant. Top-level for [reportBudget]'s own
  * reason: `GroundTextureTest` needs it too.
+ *
+ * The ground is the engine's: the sea cut over the eroded ground with the sediment laid on it, as
+ * the engine cuts it ([SeaLevelStage.apply] on the erosion and the plates). From TH1-3 to TH1-3b
+ * this ran the stage on the plain cut of the eroded height, without the sediment and the higher
+ * stand it makes, so the ice it gave back was not the world's: on seed 718106 at 512 rows the bed
+ * it left stood above the bare world's by 245 to 360 m on 1.3% of the flat frozen country,
+ * which `GlaciationLatticeTest` read as till (docs/DESIGN_LEDGER.md, TH1-3b).
  */
 internal fun sheetThicknessMetres(config: WorldGenConfig, world: WorldMap): FloatArray {
-    val sea = SeaLevelStage.apply(world.erosion.height, config)
+    val sea = SeaLevelStage.apply(world.erosion, world.plates, config)
     val balance = if (config.climate.snowBalance) {
         ClimateStage.provisionalSnowBalance(config, sea, OceanStage.withoutCurrents(config, sea))
     } else null
@@ -338,7 +345,8 @@ internal fun sheetThicknessMetres(config: WorldGenConfig, world: WorldMap): Floa
 }
 
 internal fun reportBudget(config: WorldGenConfig, world: WorldMap) {
-    val sea = SeaLevelStage.apply(world.erosion.height, config)
+    // The engine's own sea, the sediment laid ([sheetThicknessMetres]).
+    val sea = SeaLevelStage.apply(world.erosion, world.plates, config)
     // The same provisional snow balance the engine hands the stage (H2), or null for the pre-H2
     // temperature mask, so the tally reported here is the one the world was actually made with.
     val balance = if (config.climate.snowBalance) {

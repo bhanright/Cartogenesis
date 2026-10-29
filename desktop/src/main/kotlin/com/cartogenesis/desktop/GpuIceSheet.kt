@@ -1,5 +1,6 @@
 package com.cartogenesis.desktop
 
+import com.cartogenesis.worldgen.pipeline.DistanceAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheet
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
 import org.lwjgl.opengl.GL43C
@@ -28,6 +29,11 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
     private var profileProgram = 0
     private var flowProgram = 0
     private var refillProgram = 0
+
+    /** The margin's two distances' flood on the same card, or null if its pass would not compile. */
+    private var distanceDevice: GpuDistance? = null
+
+    override val distances: DistanceAccelerator? get() = distanceDevice
 
     override suspend fun sheet(
         cellsAcross: Int,
@@ -234,6 +240,7 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                 sheet.profileProgram != 0 && sheet.flowProgram != 0 && sheet.refillProgram != 0
             }
             if (compiled != true) return Result(null, "the ice sheet shaders would not compile")
+            sheet.distanceDevice = GpuDistance.createOrNull().accelerator
             return Result(sheet, null)
         }
 

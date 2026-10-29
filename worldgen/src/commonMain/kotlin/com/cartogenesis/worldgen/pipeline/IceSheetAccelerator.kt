@@ -72,6 +72,14 @@ interface IceSheetAccelerator {
      * drawn over and [bedAfterCutsRelative] the bed after the stage's cuts, all row-major over
      * [cellsAcross] by [cellsDown] cells and none of them modified.
      */
+    /**
+     * The same device's jump flood on the ground, for the margin's two distances the profile is
+     * drawn from ([IceSheet.nearestMarginKm], [IceSheet.marginDistanceKm]), or null where this
+     * device has none and they are measured on the processor. The ice's weighted flood shares the
+     * Vialov table this seam's profile already reads.
+     */
+    val distances: DistanceAccelerator? get() = null
+
     suspend fun thicknessOverCutBed(
         cellsAcross: Int,
         cellsDown: Int,

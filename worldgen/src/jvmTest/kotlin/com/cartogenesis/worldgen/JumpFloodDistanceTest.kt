@@ -1,8 +1,11 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.math.DistanceTransform
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.GlaciationStage
+import com.cartogenesis.worldgen.pipeline.IceSheet
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -13,6 +16,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -22,9 +26,12 @@ import kotlin.test.assertTrue
  * Three measurements, in order of how much they abstract away:
  *
  *  1. **Exactness.** Jump flooding is only worth the passes if what it produces really is the
- *     Euclidean distance, so it is set against a brute-force nearest-source search: on scattered
- *     random sources, and on sources shaped like the land masks the pipeline floods from, where it
- *     is not exact today (a known failure, recorded where it is asserted).
+ *     distance, so it is set against a brute-force nearest-source search. On the ground, the
+ *     pipeline's flood, against the great circle: scattered sources, sources by and across both
+ *     poles and on the seam, land-shaped masks, the weighted flood the ice is built from, and a
+ *     basin's window against the whole sphere. On the sheet, against Euclid in cells: scattered
+ *     random sources, and sources shaped like land masks, where it is not exact today (a known
+ *     failure, recorded where it is asserted).
  *  2. **A single seed cell.** One source in an empty grid, the iso-contour at a given radius read
  *     at sixteen bearings, and the eighth Fourier harmonic of those sixteen radii relative to their
  *     mean — the same measurement `BoundaryPairTest` uses on hotspot cones. A perfect circle reads
@@ -48,6 +55,32 @@ class JumpFloodDistanceTest : BorrowsSharedWorlds() {
         const val FLOAT_ROUNDING_CELLS = 1e-3
 
         /**
+         * The same on the ground, in the equator's cell widths: a float's rounding of a distance of
+         * half the planet, 20,000 km, is a thousandth of a kilometer, and the coarsest grid here has
+         * cells of 625 km.
+         */
+        const val GROUND_ROUNDING_CELLS = 1e-4
+
+        /** The ground clause's bar: one cell, what one more step of the schedule would have carried. */
+        const val ONE_CELL = 1.0
+
+        /**
+         * The weighted fixture's grid, 256 by 128 cells of 156 km, and its margins: ground from the
+         * waterline to 1,500 m, domes of 1,000 to 3,500 m over divides of 500 to 2,000 km, Earth's
+         * sheets' range (Greenland's 3,200 m over about 500 km, East Antarctica's 4,000 m over
+         * some 1,500), so a profile spans several cells and the winner is not merely the nearest.
+         */
+        const val WEIGHTED_ROWS = 128
+        const val WEIGHTED_HIGHEST_DATUM_METRES = 1_500f
+        const val WEIGHTED_LOWEST_DOME_METRES = 1_000f
+        const val WEIGHTED_HIGHEST_DOME_METRES = 3_500f
+        const val WEIGHTED_SHORTEST_DIVIDE_KM = 500f
+        const val WEIGHTED_LONGEST_DIVIDE_KM = 2_000f
+
+        /** A float's rounding of a surface of a few kilometers, in meters. */
+        const val WEIGHTED_ROUNDING_METRES = 1e-2
+
+        /**
          * The fewest plateau cells the shelf case reads its harmonic over. Sixty-four bearings, and
          * a few dozen cells each before a bin's mean is a mean.
          */
@@ -64,8 +97,336 @@ class JumpFloodDistanceTest : BorrowsSharedWorlds() {
     private val equirectangularCells = 0.5
 
     /**
-     * Exact against brute force on scattered sources, on square cells and on this project's own
-     * 2:1 ones.
+     * The flood the pipeline measures with, on the ground, against a brute-force great-circle
+     * nearest source: on scattered sources, on sources by both poles and across them, on the
+     * east-west seam, and on land-shaped masks reaching the poles, on two grids.
+     *
+     * Jump flooding's exactness is empirical, on the sheet as on the ground (the coastline clause
+     * below is the sheet's known failure), and the polar fold is new, so this clause gates it: it
+     * reports the share of cells handed a source that is not their nearest and holds every cell to
+     * within one cell of the true distance, the bar being a cell because a miss is a source the
+     * halving schedule did not carry to a cell, and a cell's own width is what one more step of it
+     * would have carried. The label must name a source at the reported distance, as on the sheet.
+     */
+    @Test
+    fun `jump flooding on the ground finds the great circle's nearest source, by the poles and across them`() {
+        var cellsRead = 0L
+        var cellsMissed = 0L
+        var worstCells = 0.0
+        var worstAt = ""
+        for (rows in listOf(32, 64)) {
+            val frame = GroundFrame.of(WorldGenConfig.forRows(0L, rows))
+            for ((fixture, sources) in groundFixtures(frame)) {
+                val reading = groundMisses(frame, sources, fixture)
+                cellsRead += reading.cells
+                cellsMissed += reading.misses.size
+                val worst = reading.misses.maxByOrNull { it.errorCells }
+                println(
+                    "JFA ground %d rows, %s: %d sources, %d of %d cells off the great circle's nearest%s".format(
+                        Locale.ROOT, rows, fixture, sources.size, reading.misses.size, reading.cells,
+                        worst?.let { ", worst %.4f cell widths at (%d,%d)".format(Locale.ROOT, it.errorCells, it.column, it.row) } ?: ""
+                    )
+                )
+                if (worst != null && worst.errorCells > worstCells) {
+                    worstCells = worst.errorCells
+                    worstAt = "$rows rows, ${worst.fixture} at (${worst.column},${worst.row})"
+                }
+            }
+        }
+        println(
+            "JFA ground: miss rate %.2e (%d of %d cells), worst %.4f cell widths%s".format(
+                Locale.ROOT, cellsMissed.toDouble() / cellsRead, cellsMissed, cellsRead, worstCells,
+                if (worstAt.isEmpty()) "" else " ($worstAt)"
+            )
+        )
+        assertTrue(worstCells <= ONE_CELL, "the ground's flood was off by $worstCells cell widths at $worstAt")
+    }
+
+    /**
+     * The additively weighted flood on the ground against brute force, on the cost the ice sheet's
+     * surface is built from: each margin cell's ground, plus its body's Vialov profile over the
+     * distance ([IceSheet.profileMetres]), the lowest winning. Margins by both poles and across
+     * them, ground from the waterline to 1,500 m, and domes and divides that vary from body to body.
+     *
+     * Reported, not barred. A weighted flood is not exact, and its four repair passes spread only
+     * winners already held, a cell a pass, so they narrow a miss without proving it gone; and the
+     * card's parity cannot stand in for this, since the card can make the same miss. What a miss
+     * costs is its excess: the surface the flood's winner gives a cell over the lowest any margin
+     * gives it, in meters, and how far apart the two winners' distances are, in kilometers.
+     */
+    @Test
+    fun `the weighted flood on the ground against brute force, by the poles`() {
+        val config = WorldGenConfig.forRows(0L, WEIGHTED_ROWS)
+        val frame = GroundFrame.of(config)
+        val cellCount = frame.cellCount
+        val random = Random(20261029)
+        val frozen = polarIceMask(frame, random)
+        val margin = IceSheet.marginCells(config, frozen)
+        val datumMetres = FloatArray(cellCount) { if (margin[it]) random.nextFloat() * WEIGHTED_HIGHEST_DATUM_METRES else 0f }
+        val domeMetres = FloatArray(cellCount) {
+            if (margin[it]) WEIGHTED_LOWEST_DOME_METRES + random.nextFloat() * (WEIGHTED_HIGHEST_DOME_METRES - WEIGHTED_LOWEST_DOME_METRES) else 0f
+        }
+        val divideKm = FloatArray(cellCount) {
+            if (margin[it]) WEIGHTED_SHORTEST_DIVIDE_KM + random.nextFloat() * (WEIGHTED_LONGEST_DIVIDE_KM - WEIGHTED_SHORTEST_DIVIDE_KM) else 0f
+        }
+        val spanKm = sqrt(config.squareKilometresPerCell).toFloat()
+        fun surfaceMetres(source: Int, km: Float): Double =
+            (datumMetres[source] + IceSheet.profileMetres(km, domeMetres[source], divideKm[source], spanKm)).toDouble()
+        val distance = FloatArray(cellCount) { if (margin[it]) 0f else JumpFloodDistance.INFINITE }
+        val winner = IntArray(cellCount) { if (margin[it]) it else -1 }
+        JumpFloodDistance.run(frame, distance, winner) { source, squaredKm -> surfaceMetres(source, sqrt(squaredKm).toFloat()) }
+
+        val sources = (0 until cellCount).filter { margin[it] }
+        var read = 0
+        var missed = 0
+        var worstExcessMetres = 0.0
+        var worstGapKm = 0.0
+        var worstAt = ""
+        for (cell in 0 until cellCount) {
+            if (!frozen[cell]) continue
+            read++
+            var bestMetres = Double.MAX_VALUE
+            var bestSource = -1
+            for (source in sources) {
+                val metres = surfaceMetres(source, frame.distanceKm(cell, source).toFloat())
+                if (metres < bestMetres) { bestMetres = metres; bestSource = source }
+            }
+            val floodMetres = surfaceMetres(winner[cell], frame.distanceKm(cell, winner[cell]).toFloat())
+            val excess = floodMetres - bestMetres
+            if (excess > WEIGHTED_ROUNDING_METRES) {
+                missed++
+                if (excess > worstExcessMetres) {
+                    worstExcessMetres = excess
+                    worstGapKm = abs(frame.distanceKm(cell, winner[cell]) - frame.distanceKm(cell, bestSource))
+                    worstAt = "(${frame.columnOf(cell)},${frame.rowOf(cell)})"
+                }
+            }
+        }
+        println(
+            ("JFA weighted on the ground, %d rows, %d margin cells: %d of %d ice cells off the lowest surface, miss rate %.2e;" +
+                " the worst %.2f m too high%s, its winner %.1f km from the true one's distance").format(
+                Locale.ROOT, WEIGHTED_ROWS, sources.size, missed, read, missed.toDouble() / read,
+                worstExcessMetres, if (worstAt.isEmpty()) "" else " at $worstAt", worstGapKm
+            )
+        )
+        assertTrue(read > 0 && sources.isNotEmpty(), "the fixture has no ice or no margin")
+    }
+
+    /**
+     * The pole crossed: a source on row 0 is one row's ground from the cell half a turn round on the
+     * same row, since the two stand either side of the pole half a row from it. Measured on the
+     * sheet the same pair is half the map's width apart.
+     */
+    @Test
+    fun `a source on row 0 reads one row's ground at the cell across the pole`() {
+        val frame = GroundFrame.of(WorldGenConfig.forRows(0L, 64))
+        val across = frame.cellsAcross
+        val column = 13
+        for (sourceRow in listOf(0, frame.cellsDown - 1)) {
+            val source = sourceRow * across + column
+            val distance = FloatArray(frame.cellCount) { JumpFloodDistance.INFINITE }
+            val label = IntArray(frame.cellCount) { -1 }
+            distance[source] = 0f
+            label[source] = source
+            JumpFloodDistance.run(frame, distance, label)
+            val acrossThePole = sourceRow * across + (column + across / 2) % across
+            println("JFA pole crossed from row $sourceRow: %.4f km at the cell across the pole, one row is %.4f km".format(Locale.ROOT, distance[acrossThePole], frame.cellHeightKm))
+            assertEquals(frame.cellHeightKm, distance[acrossThePole].toDouble(), frame.cellHeightKm * GROUND_ROUNDING_CELLS, "from row $sourceRow")
+            assertEquals(source, label[acrossThePole])
+            // And the whole field is the great circle from the one source.
+            for (cell in 0 until frame.cellCount) {
+                assertEquals(frame.distanceKm(source, cell), distance[cell].toDouble(), frame.cellWidthKm * GROUND_ROUNDING_CELLS, "cell $cell")
+            }
+        }
+    }
+
+    /**
+     * A basin's flood over its window ([GlaciationStage.rimDistanceKm]) is the whole map's: the
+     * same distance from every basin cell to its nearest cell outside the basin as the flood over
+     * the whole sphere gives, for basins at the middle latitudes, across the east-west seam, beside
+     * a pole, across a pole and wide near a pole. So the window's edges are no rim, the poles are
+     * not the map's edge, and the crop keeps the map's spacing on the ground.
+     */
+    @Test
+    fun `a basin's window measures what the whole sphere measures, across the seam and the poles`() {
+        val frame = GroundFrame.of(WorldGenConfig.forRows(0L, 256))
+        val across = frame.cellsAcross
+        val down = frame.cellsDown
+        val basins = listOf(
+            "middle latitudes" to discOfCells(frame, column = 300, row = 90, radiusKm = 600.0),
+            "across the seam" to discOfCells(frame, column = 2, row = 140, radiusKm = 500.0),
+            "beside the north pole" to discOfCells(frame, column = 77, row = 8, radiusKm = 400.0),
+            "across the north pole" to discOfCells(frame, column = 40, row = 1, radiusKm = 450.0),
+            "beside the south pole" to discOfCells(frame, column = 410, row = down - 6, radiusKm = 300.0),
+            "a ring round the south pole" to ringOfCells(frame, fromRow = down - 9, toRow = down - 4, fromColumn = 0, toColumn = across * 3 / 4),
+            "a long arc at 70 north" to ringOfCells(frame, fromRow = 27, toRow = 30, fromColumn = 100, toColumn = 360)
+        )
+        var worstKm = 0.0
+        var worstAt = ""
+        for ((name, cells) in basins) {
+            val stamp = IntArray(frame.cellCount) { -1 }
+            cells.forEach { stamp[it] = 1 }
+            val windowed = FloatArray(frame.cellCount)
+            GlaciationStage.rimDistanceKm(frame, cells.toIntArray(), cells.size, stamp, 1, windowed)
+            val whole = FloatArray(frame.cellCount) { if (stamp[it] == 1) JumpFloodDistance.INFINITE else 0f }
+            val label = IntArray(frame.cellCount) { if (stamp[it] == 1) -1 else it }
+            JumpFloodDistance.run(frame, whole, label)
+            var basinWorst = 0.0
+            for (cell in cells) basinWorst = maxOf(basinWorst, abs(windowed[cell] - whole[cell]).toDouble())
+            println("JFA basin window, $name: ${cells.size} cells, the window's distance at most %.5f km from the sphere's".format(Locale.ROOT, basinWorst))
+            if (basinWorst > worstKm) { worstKm = basinWorst; worstAt = name }
+        }
+        assertTrue(worstKm <= frame.cellWidthKm * GROUND_ROUNDING_CELLS, "a basin's window stood $worstKm km from the whole sphere's flood ($worstAt)")
+    }
+
+    /**
+     * What the weighted flood costs at the application's grid: one ice margin's flood over 1,024
+     * rows, by both poles, with the great circle's arc taken at every candidate it weighs, against
+     * the plain flood over the same margin. Reported, not asserted.
+     */
+    @Test
+    fun `reports what the weighted flood on the ground costs at 1,024 rows`() {
+        val config = WorldGenConfig.forRows(0L, 1024)
+        val frame = GroundFrame.of(config)
+        val frozen = polarIceMask(frame, Random(7))
+        val margin = IceSheet.marginCells(config, frozen)
+        val dome = FloatArray(frame.cellCount) { if (margin[it]) 3_000f else 0f }
+        val divide = FloatArray(frame.cellCount) { if (margin[it]) 1_200f else 0f }
+        val spanKm = sqrt(config.squareKilometresPerCell).toFloat()
+        val evaluations = java.util.concurrent.atomic.LongAdder()
+        fun weighted(): Double {
+            val distance = FloatArray(frame.cellCount) { if (margin[it]) 0f else JumpFloodDistance.INFINITE }
+            val label = IntArray(frame.cellCount) { if (margin[it]) it else -1 }
+            val started = System.nanoTime()
+            JumpFloodDistance.run(frame, distance, label) { source, squaredKm ->
+                evaluations.increment()
+                IceSheet.profileMetres(sqrt(squaredKm).toFloat(), dome[source], divide[source], spanKm).toDouble()
+            }
+            return (System.nanoTime() - started) / 1e9
+        }
+        fun plain(): Double {
+            val distance = FloatArray(frame.cellCount) { if (margin[it]) 0f else JumpFloodDistance.INFINITE }
+            val label = IntArray(frame.cellCount) { if (margin[it]) it else -1 }
+            val started = System.nanoTime()
+            JumpFloodDistance.run(frame, distance, label)
+            return (System.nanoTime() - started) / 1e9
+        }
+        val plainSeconds = plain()
+        val weightedSeconds = weighted()
+        println(
+            "JFA cost at 1,024 rows: the weighted flood %.2f s, %,d arcs (asin) in it; the plain flood %.2f s; %d cores".format(
+                Locale.ROOT, weightedSeconds, evaluations.sum(), plainSeconds, Runtime.getRuntime().availableProcessors()
+            )
+        )
+    }
+
+    private class GroundReading(val cells: Int, val misses: List<Miss>)
+
+    /**
+     * Every cell [JumpFloodDistance.run] on [frame] answers with a distance off the great circle's
+     * nearest of [sources] by more than float rounding; the truth is brute force over the sources
+     * that can be nearest, a source with all eight of its neighbors on the sphere sources never
+     * being the nearest to anything outside.
+     */
+    private fun groundMisses(frame: GroundFrame, sources: List<Int>, fixture: String): GroundReading {
+        val cellCount = frame.cellCount
+        val isSource = BooleanArray(cellCount).also { mask -> sources.forEach { mask[it] = true } }
+        val distance = FloatArray(cellCount) { if (isSource[it]) 0f else JumpFloodDistance.INFINITE }
+        val label = IntArray(cellCount) { if (isSource[it]) it else -1 }
+        JumpFloodDistance.run(frame, distance, label)
+        val edge = sources.filter { cell ->
+            (-1..1).any { rowStep ->
+                (-1..1).any { columnStep ->
+                    !isSource[frame.cellAt(frame.columnOf(cell), frame.rowOf(cell), columnStep, rowStep)]
+                }
+            }
+        }
+        val misses = ArrayList<Miss>()
+        val toleranceKm = frame.cellWidthKm * GROUND_ROUNDING_CELLS
+        for (cell in 0 until cellCount) {
+            if (isSource[cell]) continue
+            var bestKm = Double.MAX_VALUE
+            for (source in edge) bestKm = minOf(bestKm, frame.distanceKm(cell, source))
+            assertTrue(
+                abs(frame.distanceKm(cell, label[cell]) - distance[cell]) <= toleranceKm,
+                "$fixture, cell $cell: label ${label[cell]} is not at the reported ${distance[cell]} km"
+            )
+            val errorKm = abs(bestKm - distance[cell])
+            if (errorKm > toleranceKm) misses += Miss(fixture, frame.columnOf(cell), frame.rowOf(cell), errorKm / frame.cellWidthKm)
+        }
+        return GroundReading(cellCount - sources.size, misses)
+    }
+
+    /** The ground clause's sources on [frame]: scattered, by the poles, across them, on the seam, and land-shaped. */
+    private fun groundFixtures(frame: GroundFrame): List<Pair<String, List<Int>>> {
+        val across = frame.cellsAcross
+        val down = frame.cellsDown
+        val random = Random(20261029L + down)
+        fun cell(column: Int, row: Int) = row * across + column.mod(across)
+        val fixtures = ArrayList<Pair<String, List<Int>>>()
+        fixtures += "scattered" to List(24) { random.nextInt(frame.cellCount) }.distinct()
+        fixtures += "by the poles" to List(16) {
+            val row = if (it % 2 == 0) random.nextInt(3) else down - 1 - random.nextInt(3)
+            cell(random.nextInt(across), row)
+        }.distinct()
+        fixtures += "across the poles" to List(6) {
+            val column = random.nextInt(across)
+            val row = if (it % 2 == 0) 0 else down - 1
+            listOf(cell(column, row), cell(column + across / 2 + random.nextInt(-2, 3), if (row == 0) 1 else down - 2))
+        }.flatten().distinct()
+        fixtures += "on the seam" to List(12) { cell(if (it % 2 == 0) random.nextInt(2) else across - 1 - random.nextInt(2), random.nextInt(down)) }.distinct()
+        (1L..4L).forEach { seed ->
+            val land = blobMask(across, down, seed)
+            fixtures += "blobs seed $seed" to (0 until frame.cellCount).filter { land[it] }
+        }
+        fixtures += "a polar cap and an island" to (0 until frame.cellCount).filter { cellIndex ->
+            val row = cellIndex / across
+            val column = cellIndex % across
+            row < 3 + (column * 7 / across) % 3 || (row in down / 2 - 2..down / 2 + 2 && column in 10..16)
+        }
+        return fixtures.filter { (_, sources) -> sources.isNotEmpty() && sources.size < frame.cellCount }
+    }
+
+    /**
+     * Ice by both poles and a body on the middle latitudes: a cap over each pole whose edge wanders
+     * by row with the column, and a few blobs, so the margins stand on row 0, across the poles and
+     * along slivers of ground.
+     */
+    private fun polarIceMask(frame: GroundFrame, random: Random): BooleanArray {
+        val across = frame.cellsAcross
+        val down = frame.cellsDown
+        val northEdge = IntArray(across)
+        val southEdge = IntArray(across)
+        var north = down / 10
+        var south = down / 12
+        for (column in 0 until across) {
+            north = (north + random.nextInt(-1, 2)).coerceIn(down / 20, down / 6)
+            south = (south + random.nextInt(-1, 2)).coerceIn(down / 24, down / 7)
+            northEdge[column] = north
+            southEdge[column] = south
+        }
+        val blob = blobMask(across, down, random.nextLong())
+        return BooleanArray(frame.cellCount) { cell ->
+            val row = cell / across
+            val column = cell % across
+            row < northEdge[column] || row >= down - southEdge[column] ||
+                (blob[cell] && row in down / 4 until down / 3)
+        }
+    }
+
+    /** The cells within [radiusKm] of a cell's center on the ground: a basin that is a disc on the sphere. */
+    private fun discOfCells(frame: GroundFrame, column: Int, row: Int, radiusKm: Double): List<Int> {
+        val centre = row * frame.cellsAcross + column
+        return (0 until frame.cellCount).filter { frame.distanceKm(centre, it) <= radiusKm }
+    }
+
+    /** Every cell of rows [fromRow] to [toRow] and columns [fromColumn] until [toColumn]. */
+    private fun ringOfCells(frame: GroundFrame, fromRow: Int, toRow: Int, fromColumn: Int, toColumn: Int): List<Int> =
+        (fromRow..toRow).flatMap { row -> (fromColumn until toColumn).map { row * frame.cellsAcross + it } }
+
+    /**
+     * The sheet's flood exact against brute force on scattered sources, on square cells and on
+     * this project's own 2:1 ones.
      *
      * The row scale is the whole of the anisotropic case: at 1 the flood measures in cells and the
      * brute force does too, and at a half a step down the map is worth half a step across it, in
@@ -76,7 +437,7 @@ class JumpFloodDistanceTest : BorrowsSharedWorlds() {
      * the flood does on the sources the pipeline actually hands it is the case below.
      */
     @Test
-    fun `jump flooding is exact against a brute-force nearest source on scattered sources`() {
+    fun `jump flooding on the sheet is exact against a brute-force nearest source on scattered sources`() {
         // Two shapes, one square and one not, both with a wrapping X axis and a hard Y edge; and
         // two row scales, cells and the 2:1 cells of an equirectangular map.
         listOf(64 to 64, 97 to 53).forEach { (w, h) ->

@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen.pipeline
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.BoxBlur
 import com.cartogenesis.worldgen.math.GaussianBlur
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.Acceleration
@@ -889,13 +890,15 @@ object PlateStage {
 
     /**
      * How far each cell lies from the nearest boundary between two terranes of continental crust,
-     * km on the ground, by jump flooding from the cells beside another terrane; -1 everywhere on a
-     * world with no such boundary.
+     * km on the ground, by the great-circle jump flood from the cells beside another terrane, a
+     * cell's neighbors the sphere's, past a pole included; -1 everywhere on a world with no such
+     * boundary.
      */
     private fun terraneBoundaryKm(config: WorldGenConfig, terrane: IntArray, continentalShare: FloatArray): FloatArray {
         val cellsAcross = config.width
         val cellsDown = config.height
         val cells = cellsAcross * cellsDown
+        val frame = GroundFrame.of(config)
         val distance = FloatArray(cells) { JumpFloodDistance.INFINITE }
         val nearest = IntArray(cells) { -1 }
         var any = false
@@ -904,9 +907,7 @@ object PlateStage {
             val column = cell % cellsAcross
             val row = cell / cellsAcross
             for (step in 0 until 4) {
-                val neighborRow = row + NEIGHBOR_ROW_STEPS[step]
-                if (neighborRow < 0 || neighborRow >= cellsDown) continue
-                val neighbor = neighborRow * cellsAcross + (column + NEIGHBOR_COLUMN_STEPS[step]).mod(cellsAcross)
+                val neighbor = frame.cellAt(column, row, NEIGHBOR_COLUMN_STEPS[step], NEIGHBOR_ROW_STEPS[step])
                 if (continentalShare[neighbor] >= 0.5f && terrane[neighbor] >= 0 && terrane[neighbor] != terrane[cell]) {
                     distance[cell] = 0f
                     nearest[cell] = cell
@@ -916,9 +917,8 @@ object PlateStage {
             }
         }
         if (!any) return FloatArray(cells) { -1f }
-        JumpFloodDistance.run(cellsAcross, cellsDown, distance, nearest, config.cellHeightInCellWidths)
-        val kmPerCellWidth = config.cellWidthKm.toFloat()
-        return FloatArray(cells) { if (distance[it] >= JumpFloodDistance.INFINITE) -1f else distance[it] * kmPerCellWidth }
+        JumpFloodDistance.run(frame, distance, nearest)
+        return FloatArray(cells) { if (distance[it] >= JumpFloodDistance.INFINITE) -1f else distance[it] }
     }
 
     /**
@@ -1034,13 +1034,12 @@ object PlateStage {
      * contour and a distance contour drawn on a map is a visible ring — the annulus S2's earlier
      * passes were called out for.
      *
-     * The distance is Euclidean and in kilometres, by the same jump flood every other distance
-     * field in this stage uses, told how tall a row is so that it propagates a length on the ground
-     * rather than a count of cells. That matters here more than anywhere: a cell of this map is
-     * twice as wide as it is tall, so a reach counted in cells and converted with the cell's width
-     * thickens a craton over half the distance northward that it takes westward — two hundred
-     * kilometres where `TectonicsConfig.cratonReachKm` asks for four hundred — and every continent
-     * comes out with its profile squashed into an ellipse lying east-west.
+     * The distance is the great circle's and in kilometres, by the same jump flood every other
+     * distance field in this stage uses, on the ground ([GroundFrame]) so that it propagates a length
+     * on the ground rather than a count of cells. That matters here more than anywhere: a reach
+     * counted in cells and converted with one cell's width thickens a craton over a different
+     * distance northward than westward, and near a pole, where a row is a fraction of the equator,
+     * every continent comes out with its profile squashed into an ellipse.
      *
      * Internal rather than private so `CratonReachTest` measures the profile the stage actually
      * draws on an edge it can put where it likes, instead of hunting for a straight coast in a
@@ -1051,12 +1050,12 @@ object PlateStage {
         continentalShare: FloatField
     ): FloatArray {
         val cellCount = config.width * config.height
-        val distanceCellWidths = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+        val distanceKm = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
         val nearest = IntArray(cellCount) { -1 }
         var anyEdge = false
         for (cell in 0 until cellCount) {
             if (continentalShare.data[cell] < 0.5f) {
-                distanceCellWidths[cell] = 0f
+                distanceKm[cell] = 0f
                 nearest[cell] = cell
                 anyEdge = true
             }
@@ -1064,15 +1063,12 @@ object PlateStage {
         // A world with no ocean at all has no crustal edge to measure from, and every cell of it is
         // as cratonic as ground gets.
         if (!anyEdge) return FloatArray(cellCount) { 1f }
-        JumpFloodDistance.run(
-            config.width, config.height, distanceCellWidths, nearest, config.cellHeightInCellWidths
-        )
-        val kilometresPerCellWidth = config.cellWidthKm.toFloat()
+        JumpFloodDistance.run(GroundFrame.of(config), distanceKm, nearest)
         val reachKm = config.tectonics.cratonReachKm.toFloat().coerceAtLeast(1e-3f)
         return FloatArray(cellCount) {
-            val distance = distanceCellWidths[it]
+            val distance = distanceKm[it]
             if (distance >= JumpFloodDistance.INFINITE) 1f
-            else 1f - exp(-distance * kilometresPerCellWidth / reachKm)
+            else 1f - exp(-distance / reachKm)
         }
     }
 
@@ -1232,6 +1228,13 @@ object PlateStage {
         return (exp(-turns) * cos(turns)).toFloat()
     }
 
+    /**
+     * Each cell's distance from the nearest of [boundaryCells] and which one it is: the great circle
+     * on the ground ([JumpFloodDistance.run] with the world's [GroundFrame]), handed out in the
+     * equator's cell widths, kilometers over [WorldGenConfig.cellWidthKm], the unit the belt
+     * profiles and their readers were written in, so a belt near a pole is as wide on the ground as
+     * one at the equator.
+     */
     internal fun boundaryDistance(config: WorldGenConfig, boundaryCells: Collection<Int>): BoundaryDistance {
         val cellCount = config.width * config.height
         val distanceCellWidths = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
@@ -1241,10 +1244,14 @@ object PlateStage {
             nearestBoundaryCell[cell] = cell
         }
         if (boundaryCells.isNotEmpty()) {
-            JumpFloodDistance.run(
-                config.width, config.height, distanceCellWidths, nearestBoundaryCell,
-                config.cellHeightInCellWidths
-            )
+            JumpFloodDistance.run(GroundFrame.of(config), distanceCellWidths, nearestBoundaryCell)
+            // The one division the readers' unit takes: the flood answers in kilometers.
+            val cellWidthKm = config.cellWidthKm
+            for (cell in 0 until cellCount) {
+                if (distanceCellWidths[cell] < JumpFloodDistance.INFINITE) {
+                    distanceCellWidths[cell] = (distanceCellWidths[cell] / cellWidthKm).toFloat()
+                }
+            }
         }
         return BoundaryDistance(distanceCellWidths, nearestBoundaryCell)
     }

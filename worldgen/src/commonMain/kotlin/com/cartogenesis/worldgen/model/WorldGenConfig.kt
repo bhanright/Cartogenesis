@@ -3370,8 +3370,9 @@ data class WorldGenConfig(
      * How tall one cell of this grid is as a fraction of how wide it is — a half on a square grid
      * of a world twice as wide as it is tall.
      *
-     * What a distance field measured in cells has to be told before it can claim to measure ground.
-     * See `JumpFloodDistance.run`.
+     * What a distance measured in cells on the sheet has to be told before it can claim to measure
+     * ground, and even then only at the equator: a row's own step east is narrower by the cosine of
+     * its latitude. The pipeline's distances are measured on the sphere (`GroundFrame`).
      */
     val cellHeightInCellWidths: Double get() = cellHeightKm / cellWidthKm
 

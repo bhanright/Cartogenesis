@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.Acceleration
@@ -230,6 +231,9 @@ object GlaciationStage {
     internal class Carving(config: WorldGenConfig) {
 
         private val scale = config.scale
+
+        /** The ground under the grid, which the basins' floors are measured on ([rimDistanceKm]). */
+        val ground: GroundFrame = GroundFrame.of(config)
         private val glaciation = config.glaciation
         private val squareKilometresPerCell = config.squareKilometresPerCell
 
@@ -424,6 +428,7 @@ object GlaciationStage {
         // with the switch off the seed has to make the processor's world on every machine.
         val deviceForTheSheet =
             if (config.erosion.acceleration == Acceleration.GPU) accelerator else null
+        val deviceForTheDistances = deviceForTheSheet?.distances
         // Which glacier, sheet and profile a mask of frozen ground makes. A function of the mask
         // alone, run again each time the sheet's margin advances below, so every regime, body and
         // statistic is the frozen ground's as it stands.
@@ -598,17 +603,22 @@ object GlaciationStage {
             val marginCells = IceSheet.marginCells(config, frozen)
             // The geometric distance, for the tally and for each body's divide: what reads it asks
             // how big a body of ice is.
-            val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
+            val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells, deviceForTheDistances)
             val domes = bodyDomes(config, field, frozen, marginDistanceKm, snowBalance, temperatureForDomes)
             val domeMetresOfMargin = FloatArray(cellCount)
             val divideKmOfMargin = FloatArray(cellCount)
             for (cell in 0 until cellCount) {
                 if (!marginCells[cell]) continue
-                // A margin cell between two bodies rises the larger one's profile.
+                // A margin cell between two bodies rises the larger one's profile. Its neighbors are the
+                // sphere's, so a margin on row 0 sees the ice across the pole from it, as
+                // [IceSheet.marginCells] did when it named the cell a margin.
                 val column = cell % cellsAcross
                 val row = cell / cellsAcross
                 var widest = -1
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) { neighbour ->
+                for (rowStep in -1..1) for (columnStep in -1..1) {
+                    if (rowStep == 0 && columnStep == 0) continue
+                    val neighbour = carving.ground.cellAt(column, row, columnStep, rowStep)
+                    if (neighbour < 0) continue
                     val body = field.id[neighbour]
                     if (body >= 0 && (widest < 0 || domes.divideKm[body] > domes.divideKm[widest])) widest = body
                 }
@@ -618,7 +628,7 @@ object GlaciationStage {
             }
             val margin = IceSheet.marginDistanceKm(
                 config, frozen, marginCells, relative, config.scale.highestLandMetres,
-                domeMetresOfMargin, divideKmOfMargin, cellSpanKm, marginDistanceKm
+                domeMetresOfMargin, divideKmOfMargin, cellSpanKm, marginDistanceKm, deviceForTheDistances
             )
 
             // And which of that ice is a *sheet*. The profile is a sheet's and only a sheet's, so a
@@ -1057,20 +1067,21 @@ object GlaciationStage {
         // hundred kilometres instead spreads over the whole map as a metre or two of tilt. The
         // taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the number —
         // and leaves the ground beyond it exactly where the ice found it.
-        val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+        val distanceToIceKm = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
         val nearestIce = IntArray(cellCount) { -1 }
         for (cell in 0 until cellCount) {
             if (!frozen[cell]) continue
-            distanceToIce[cell] = 0f
+            distanceToIceKm[cell] = 0f
             nearestIce[cell] = cell
         }
-        JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
-        val reachCells = (
-            FLEXURAL_PARAMETERS_OF_REACH * Isostasy.Flexure(config).flexuralParameterMetres /
-                (config.cellWidthKm * 1_000.0)
-            ).toFloat().coerceAtLeast(1f)
+        // On the ground: on the sheet a cell's own count stood for the distance, so near a pole
+        // the fade reached 1 / cos(latitude) too far east and west of the ice.
+        JumpFloodDistance.run(GroundFrame.of(config), distanceToIceKm, nearestIce)
+        val reachKm = (
+            FLEXURAL_PARAMETERS_OF_REACH * Isostasy.Flexure(config).flexuralParameterMetres / 1_000.0
+            ).toFloat().coerceAtLeast(config.cellHeightKm.toFloat())
         for (cell in 0 until cellCount) {
-            val fade = (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f)
+            val fade = (1f - distanceToIceKm[cell] / reachKm).coerceIn(0f, 1f)
             load[cell] = (load[cell] - farField) * fade
         }
 
@@ -1516,9 +1527,7 @@ object GlaciationStage {
                 continue
             }
 
-            rimDistanceCells(
-                cellsAcross, cellsDown, regionList, regionCount, region, segmentId, rimDistance
-            )
+            rimDistanceKm(carving.ground, regionList, regionCount, region, segmentId, rimDistance)
             cutBowl(
                 cellsAcross, cellsDown, regionList, regionCount, region, segmentId, basinDepth,
                 isLand, carved, rimDistance
@@ -1628,34 +1637,72 @@ object GlaciationStage {
     }
 
     /**
-     * Euclidean distance, in cells, from each cell of a basin to the nearest cell outside it.
+     * The great-circle distance on the ground, in kilometers, from each cell of a basin to the
+     * nearest cell outside it.
      *
      * The field the floor is shaped by, and the reason it is Euclidean rather than a walk inward
      * from the rim: a four-connected walk measures the Manhattan metric, whose contours are
-     * diamonds, so a floor cut from one has facets at 45 degrees however round the basin is.
+     * diamonds, so a floor cut from one has facets at 45 degrees however round the basin is. On the
+     * ground and not in cells, because near a pole a cell is a sliver: counted in cells, a bowl
+     * there is a trench down the meridians.
      *
-     * Measured by [JumpFloodDistance] over a window around the basin and not over the whole map,
-     * because a basin holds at most [GlaciationConfig.maxLakeShareOfSurface] of ground and a 2048 grid is
-     * four million cells. The window is padded on every side by a quarter of the basin's longer
-     * side plus one, because the flood's x axis wraps: a cell of the basin lies at most half the
-     * basin's shorter side from its own rim — walk toward the nearest edge of the basin's box and
-     * you have left the basin before you cross it — so a pad that wide leaves every wrapped-around
-     * rim cell further off than the true one, and the wrap cannot win.
+     * Measured by [JumpFloodDistance.runOnWindow] over a window round the basin and not over the
+     * whole map, because a basin holds at most [GlaciationConfig.maxLakeShareOfSurface] of ground and
+     * a 2048 grid is four million cells. The window is a crop: its columns keep the map's longitudes,
+     * so its spacing on the ground, and do not wrap round it. It must hold every cell that could be
+     * a basin cell's nearest rim ([windowAround]); the window's own edges are no rim, only the map's
+     * cells beyond the basin are. Near a pole the window is whole rows of the map, which continue
+     * across the pole as the ground does, so a basin reaching a pole is bounded by the ground beyond
+     * it and not by the map's edge.
      *
-     * @param stamp marks the basin's own cells with [marker]. Everything else is rim, the ground
-     *   beyond the poles included, since a basin reaching the top of the map is bounded by it
-     *   exactly as one reaching a hillside is.
+     * @param stamp marks the basin's own cells with [marker]. Every other cell is rim.
      * @param rimDistance receives the distance at each of [cells] and is read nowhere else.
      */
-    private fun rimDistanceCells(
-        cellsAcross: Int,
-        cellsDown: Int,
+    internal fun rimDistanceKm(
+        frame: GroundFrame,
         cells: IntArray,
         count: Int,
         stamp: IntArray,
         marker: Int,
         rimDistance: FloatArray
     ) {
+        val cellsAcross = frame.cellsAcross
+        val window = windowAround(frame, cells, count)
+        val distance = FloatArray(window.cellCount)
+        val nearestRim = IntArray(window.cellCount)
+        for (windowCell in 0 until window.cellCount) {
+            val insideBasin = stamp[window.mapCellOf(windowCell)] == marker
+            distance[windowCell] = if (insideBasin) JumpFloodDistance.INFINITE else 0f
+            nearestRim[windowCell] = if (insideBasin) -1 else windowCell
+        }
+        JumpFloodDistance.runOnWindow(window, distance, nearestRim)
+        for (index in 0 until count) {
+            val cell = cells[index]
+            val windowRow = cell / cellsAcross - window.firstRow
+            val windowColumn = (cell % cellsAcross - window.firstColumn).mod(cellsAcross)
+            rimDistance[cell] = distance[windowRow * window.columns + windowColumn]
+        }
+    }
+
+    /**
+     * The window round a basin's [cells] that holds every cell any of them could have for its
+     * nearest rim.
+     *
+     * A basin cell's rim is never farther than the shorter way out of the basin's box: down its
+     * column to the box's nearer edge and one row on, or along its row to the nearer side and one
+     * column on, which is at most `(height + 1) / 2` rows, or `(width + 1) / 2` columns at the
+     * widest row's step, on the ground. Along a column that holds only where the box stands clear
+     * of both poles (past one, the next row is across the pole and may be the basin's own), so a
+     * box on a pole walks to its far edge. The window reaches that far past the box every way on
+     * the ground: as many rows, and columns enough that two cells of the window's rows that far
+     * apart in longitude are farther apart than the reach even on its most poleward row, where the
+     * columns are narrowest (`h >= cos^2(phi) sin^2(dLambda / 2)`). A window that would reach a
+     * pole, or need more columns than the map has, is the whole band of rows instead, across the
+     * pole where it reaches one.
+     */
+    private fun windowAround(frame: GroundFrame, cells: IntArray, count: Int): JumpFloodDistance.Window {
+        val cellsAcross = frame.cellsAcross
+        val cellsDown = frame.cellsDown
         // Column offsets are all taken from one anchor, so a basin straddling the date line is one
         // box rather than two at opposite edges of the map.
         val anchorColumn = cells[0] % cellsAcross
@@ -1674,33 +1721,34 @@ object GlaciationStage {
         }
         val boxWidth = rightOffset - leftOffset + 1
         val boxHeight = bottomRow - topRow + 1
-        val pad = maxOf(boxWidth, boxHeight) / 4 + 1
-        val windowWidth = boxWidth + 2 * pad
-        val windowHeight = boxHeight + 2 * pad
-        val distance = FloatArray(windowWidth * windowHeight)
-        val nearestRim = IntArray(windowWidth * windowHeight)
-        for (windowRow in 0 until windowHeight) {
-            val row = topRow - pad + windowRow
-            for (windowColumn in 0 until windowWidth) {
-                val windowCell = windowRow * windowWidth + windowColumn
-                var insideBasin = false
-                if (row >= 0 && row < cellsDown) {
-                    var column = (anchorColumn + leftOffset - pad + windowColumn) % cellsAcross
-                    if (column < 0) column += cellsAcross
-                    insideBasin = stamp[row * cellsAcross + column] == marker
-                }
-                distance[windowCell] = if (insideBasin) JumpFloodDistance.INFINITE else 0f
-                nearestRim[windowCell] = if (insideBasin) -1 else windowCell
-            }
+        val boxTouchesAPole = topRow == 0 || bottomRow == cellsDown - 1
+        val downTheColumnKm =
+            (if (boxTouchesAPole) boxHeight + 1 else (boxHeight + 1) / 2 + 1) * frame.cellHeightKm
+        var widestStepKm = 0.0
+        for (row in topRow..bottomRow) widestStepKm = maxOf(widestStepKm, frame.eastWestStepKm[row])
+        val alongTheRowKm =
+            if (boxWidth >= cellsAcross) Double.POSITIVE_INFINITY else ((boxWidth + 1) / 2 + 1) * widestStepKm
+        val reachKm = minOf(downTheColumnKm, alongTheRowKm)
+
+        val padRows = kotlin.math.ceil(reachKm / frame.cellHeightKm).toInt() + 1
+        val firstRow = topRow - padRows
+        val lastRow = bottomRow + padRows
+        fun band(): JumpFloodDistance.Window {
+            val from = maxOf(0, firstRow)
+            return JumpFloodDistance.Window(frame, 0, from, cellsAcross, minOf(cellsDown - 1, lastRow) - from + 1)
         }
-        JumpFloodDistance.run(windowWidth, windowHeight, distance, nearestRim)
-        for (index in 0 until count) {
-            val cell = cells[index]
-            val windowColumn =
-                offsetFrom(anchorColumn, cell % cellsAcross, cellsAcross) - leftOffset + pad
-            val windowRow = cell / cellsAcross - topRow + pad
-            rimDistance[cell] = distance[windowRow * windowWidth + windowColumn]
-        }
+        if (firstRow < 0 || lastRow >= cellsDown) return band()
+        var leastCos = 1.0
+        for (row in firstRow..lastRow) leastCos = minOf(leastCos, frame.cosLatitude[row])
+        // The fewest columns apart two of the window's rows' cells must be to stand past the reach.
+        val sinHalfReach = kotlin.math.sin(reachKm / (2.0 * frame.radiusKm)) / leastCos
+        if (sinHalfReach >= 1.0) return band()
+        val gapColumns = kotlin.math.ceil(kotlin.math.asin(sinHalfReach) * cellsAcross / kotlin.math.PI).toInt() + 1
+        val columns = boxWidth + 2 * gapColumns
+        if (columns >= cellsAcross) return band()
+        return JumpFloodDistance.Window(
+            frame, (anchorColumn + leftOffset - gapColumns).mod(cellsAcross), firstRow, columns, lastRow - firstRow + 1
+        )
     }
 
     /** How far east [column] lies of [anchorColumn], taking the short way round the world. */
@@ -2855,7 +2903,7 @@ object GlaciationStage {
             // a filament, and one measured 17 cells long and one wide on seed 7 at 1024: a line of
             // water drawn along nothing, which is the artefact this whole stage keeps producing.
             if (isStraightBar(kept, count, cellsAcross)) continue
-            rimDistanceCells(cellsAcross, cellsDown, kept, count, blob, blobId, rimDistance)
+            rimDistanceKm(carving.ground, kept, count, blob, blobId, rimDistance)
             cells += cutBowl(
                 cellsAcross, cellsDown, kept, count, blob, blobId, depth, isLand, carved, rimDistance
             )

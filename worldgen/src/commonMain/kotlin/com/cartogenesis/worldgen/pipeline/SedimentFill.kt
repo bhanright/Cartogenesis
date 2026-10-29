@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.math.FastMarchingDistance
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
@@ -338,7 +339,7 @@ internal object SedimentFill {
         val shelfSource = IntArray(cellCount) { -1 }
         val shelfTakenByPool = BooleanArray(cellCount)
         val leftOver = fillTheShelf(
-            cellsAcross, cellsDown, cellWidthMetres, cellHeightMetres, isOcean, blocked, foreset,
+            GroundFrame.of(config), isOcean, blocked, foreset,
             budget, budget, marginGrain, owner, IntArray(cellCount), shelfSource, shelfTakenByPool
         )
         subductedAtMouths += spillOverTheEdge(cellsAcross, cellsDown, isOcean, blocked, owner, leftOver, marginGrain)
@@ -776,7 +777,7 @@ internal object SedimentFill {
         val share = plates.continentalShare.data
         val riftAge = plates.riftAgeMyr.data
         val floorAge = plates.seafloorAgeMyr.data
-        // The nearest ocean floor to every cell, by the same Euclidean jump flood the rest of the
+        // The nearest ocean floor to every cell, by the same great-circle jump flood the rest of the
         // stage measures with.
         val distance = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
         val nearestFloor = IntArray(cellCount) { -1 }
@@ -786,7 +787,7 @@ internal object SedimentFill {
                 nearestFloor[cell] = cell
             }
         }
-        JumpFloodDistance.run(cellsAcross, cellsDown, distance, nearestFloor, config.cellHeightInCellWidths)
+        JumpFloodDistance.run(GroundFrame.of(config), distance, nearestFloor)
         return DoubleArray(cellCount) { cell ->
             when {
                 !isOcean[cell] -> 0.0
@@ -920,10 +921,7 @@ internal object SedimentFill {
      * left holding sediment only where nothing but trenches lies beyond it.
      */
     private fun fillTheShelf(
-        cellsAcross: Int,
-        cellsDown: Int,
-        cellWidthMetres: Double,
-        cellHeightMetres: Double,
+        frame: GroundFrame,
         isOcean: BooleanArray,
         blocked: BooleanArray,
         foreset: Foreset,
@@ -935,6 +933,7 @@ internal object SedimentFill {
         takenBy: IntArray,
         takenByPool: BooleanArray
     ): DoubleArray {
+        val cellsAcross = frame.cellsAcross
         val groundMetres = foreset.groundMetres
         val shelfMetres = foreset.shelfMetres
         val table = foreset.table
@@ -985,24 +984,24 @@ internal object SedimentFill {
         // place and the cells filled in the order of their index, a rectangle.
         val arrival = FloatArray(cellCount) { FastMarchingDistance.UNREACHED }
         fun key(at: Float, cell: Int): Long = (at.toRawBits().toLong() shl 32) or cell.toLong()
-        val diagonalMetres = hypot(cellWidthMetres, cellHeightMetres)
         // The front reaches a neighbor by fast marching's update from the cells of its own shelf
         // beside it, or, where the sea joins the two only at a corner, by the corner's own step, so a
         // shelf crosses every passage the sea does and the grid shuts no source in with its
         // sediment, but no corner the trench closes. The nearer front takes a cell; one a shelf
         // waits on stays that shelf's while the shelf has sediment coming to take it up, and is
-        // any front's once the shelf has spent what it had.
-        fun offer(next: Int, from: Int, shelf: Int) {
+        // any front's once the shelf has spent what it had. Every step is the sphere's, a pole
+        // crossed as the ground crosses it ([forEachNeighbourOnTheSphere]).
+        fun offer(next: Int, from: Int, columnStep: Int, rowStep: Int, shelf: Int) {
             if (!isOcean[next] || blocked[next] || filled[next]) return
             if (waits[next] && remaining[rootOf(owner[next])] > 0.0) return
             val root = rootOf(shelf)
             val slowness = if (supply[root] > 0.0) roomAt(next) / supply[root] else Double.POSITIVE_INFINITY
-            var at = FastMarchingDistance.arrivalFromNeighbours(next, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
+            var at = FastMarchingDistance.arrivalFromNeighbours(next, frame, METRES_PER_KILOMETRE * slowness) { near ->
                 if (filled[near] && rootOf(owner[near]) == root) arrival[near].toDouble() else Double.POSITIVE_INFINITY
             }
             if (at == Double.POSITIVE_INFINITY) {
-                if (crossesTrenchAtCorner(from, next, cellsAcross, isOcean, blocked)) return
-                at = arrival[from] + diagonalMetres * slowness
+                if (crossesTrenchAtCorner(frame, from, columnStep, rowStep, isOcean, blocked)) return
+                at = arrival[from] + frame.distanceKm(from, next) * METRES_PER_KILOMETRE * slowness
             }
             val atFloat = at.toFloat()
             // A spent shelf's waiting cell was reached on that shelf's clock, which says nothing now.
@@ -1016,8 +1015,8 @@ internal object SedimentFill {
         // A shelf meets another wherever a cell it fills or waits on stands beside one the other holds,
         // but not across a corner the trench closes.
         fun meetAround(cell: Int, shelf: Int) {
-            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
-                if ((filled[next] || waits[next]) && owner[next] >= 0 && !crossesTrenchAtCorner(cell, next, cellsAcross, isOcean, blocked)) {
+            forEachNeighbourOnTheSphere(frame, cell) { next, columnStep, rowStep ->
+                if ((filled[next] || waits[next]) && owner[next] >= 0 && !crossesTrenchAtCorner(frame, cell, columnStep, rowStep, isOcean, blocked)) {
                     val other = rootOf(owner[next])
                     if (other != shelf) {
                         met.getOrPut(shelf) { HashSet() }.add(other)
@@ -1064,7 +1063,7 @@ internal object SedimentFill {
                 for (index in 0 until foreset.castCount) lay(foreset.castCells[index], foreset.castGrain[index])
                 if (cost > 0.0) remaining[shelf] -= cost
                 meetAround(cell, shelf)
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next -> offer(next, cell, shelf) }
+                forEachNeighbourOnTheSphere(frame, cell) { next, columnStep, rowStep -> offer(next, cell, columnStep, rowStep, shelf) }
             }
             // The shelves shut in with sediment left pool it into those they met, which build on, and
             // so on until the sediment has somewhere to go or no shelf it met is left to take it.
@@ -1102,10 +1101,13 @@ internal object SedimentFill {
                         // A cell another front has since reached is that front's.
                         if (filled[cell] || !waits[cell] || rootOf(owner[cell]) != shelf) continue
                         val slowness = roomAt(cell) / supply[shelf]
-                        var at = FastMarchingDistance.arrivalFromNeighbours(cell, cellsAcross, cellsDown, cellWidthMetres * slowness, cellHeightMetres * slowness) { near ->
+                        var at = FastMarchingDistance.arrivalFromNeighbours(cell, frame, METRES_PER_KILOMETRE * slowness) { near ->
                             if (filled[near] && rootOf(owner[near]) == shelf) 0.0 else Double.POSITIVE_INFINITY
                         }
-                        if (at == Double.POSITIVE_INFINITY) at = diagonalMetres * slowness
+                        if (at == Double.POSITIVE_INFINITY) {
+                            // Reached at a corner alone: a diagonal step on this cell's row.
+                            at = hypot(frame.eastWestStepKm[frame.rowOf(cell)], frame.cellHeightKm) * METRES_PER_KILOMETRE * slowness
+                        }
                         arrival[cell] = at.toFloat()
                         heap.push(key(arrival[cell], cell))
                         resumed = true
@@ -1141,6 +1143,52 @@ internal object SedimentFill {
         val shutBesideFrom = blocked[besideFrom] || !isOcean[besideFrom]
         val shutBesideTo = blocked[besideTo] || !isOcean[besideTo]
         return shutBesideFrom && shutBesideTo && (blocked[besideFrom] || blocked[besideTo])
+    }
+
+    /**
+     * [crossesTrenchAtCorner] for the step of [columnStep] columns and [rowStep] rows from [from], on
+     * the sphere: the two cells beside the step are the one along the row and the one along the
+     * meridian, which past a pole is across it ([GroundFrame.cellAt]), so a corner step over a
+     * pole is closed by the trench as one anywhere else is.
+     */
+    internal fun crossesTrenchAtCorner(
+        frame: GroundFrame,
+        from: Int,
+        columnStep: Int,
+        rowStep: Int,
+        isOcean: BooleanArray,
+        blocked: BooleanArray
+    ): Boolean {
+        if (columnStep == 0 || rowStep == 0) return false
+        val column = frame.columnOf(from)
+        val row = frame.rowOf(from)
+        val besideAlongTheRow = frame.cellAt(column, row, columnStep, 0)
+        val besideAlongTheMeridian = frame.cellAt(column, row, 0, rowStep)
+        val shutAlongTheRow = blocked[besideAlongTheRow] || !isOcean[besideAlongTheRow]
+        val shutAlongTheMeridian = blocked[besideAlongTheMeridian] || !isOcean[besideAlongTheMeridian]
+        return shutAlongTheRow && shutAlongTheMeridian && (blocked[besideAlongTheRow] || blocked[besideAlongTheMeridian])
+    }
+
+    /**
+     * The eight cells round [cell] on the sphere, in the order [FlowRouting.forEachNeighbour] walks
+     * them, each with the step that reaches it: columns wrap, and past a pole the step lands half a
+     * turn round ([GroundFrame.cellAt]), so a cell on row 0 has eight neighbors as every other does.
+     * The shelves' march walks this rather than the flow's, which stops at the map's edge; that one
+     * stays as it is, since the whole of flow routing reads it.
+     */
+    internal inline fun forEachNeighbourOnTheSphere(
+        frame: GroundFrame,
+        cell: Int,
+        action: (next: Int, columnStep: Int, rowStep: Int) -> Unit
+    ) {
+        val column = frame.columnOf(cell)
+        val row = frame.rowOf(cell)
+        for (rowStep in -1..1) {
+            for (columnStep in -1..1) {
+                if (columnStep == 0 && rowStep == 0) continue
+                action(frame.cellAt(column, row, columnStep, rowStep), columnStep, rowStep)
+            }
+        }
     }
 
     /**
@@ -1369,8 +1417,7 @@ internal object SedimentFill {
         val cellsAcross = config.width
         val cellsDown = config.height
         val cellCount = groundMetres.size
-        val cellWidthMetres = config.cellWidthKm * METRES_PER_KILOMETRE
-        val cellHeightMetres = config.cellHeightKm * METRES_PER_KILOMETRE
+        val frame = GroundFrame.of(config)
         val slopeGradient = tan(config.sea.continentalSlopeDegrees * PI / DEGREES_PER_HALF_TURN).toFloat()
         val riseGradient = config.sea.continentalRiseGradient
         val surface = DoubleArray(cellCount) { groundMetres[it] + table.riseForGrain(marginGrain[it]) }
@@ -1381,9 +1428,7 @@ internal object SedimentFill {
         // The slope's gradient over the shelf and out to the slope's width from its edge, the rise's
         // beyond: the distance from the shelf on the ground, by fast marching.
         val fromShelfMetres = FloatArray(cellCount) { if (onShelf[it]) 0f else FastMarchingDistance.UNREACHED }
-        FastMarchingDistance.run(
-            cellsAcross, cellsDown, fromShelfMetres, BooleanArray(cellCount) { onShelf[it] || open[it] }, cellWidthMetres, cellHeightMetres
-        )
+        FastMarchingDistance.run(frame, fromShelfMetres, BooleanArray(cellCount) { onShelf[it] || open[it] }, METRES_PER_KILOMETRE)
         val slopeWidthMetres = config.sea.continentalSlopeWidthKm * METRES_PER_KILOMETRE
         val gradient = FloatArray(cellCount) { if (fromShelfMetres[it] <= slopeWidthMetres) slopeGradient else riseGradient }
 
@@ -1393,7 +1438,7 @@ internal object SedimentFill {
             if (!onShelf[cell]) continue
             var floorSum = 0.0
             var floorCount = 0
-            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
+            forEachNeighbourOnTheSphere(frame, cell) { next, _, _ ->
                 if (open[next]) {
                     floorSum += surface[next]
                     floorCount++
@@ -1406,10 +1451,10 @@ internal object SedimentFill {
         val outward = FloatArray(cellCount) { if (onShelf[it]) 0f else FastMarchingDistance.UNREACHED }
         val outwardFrom = IntArray(cellCount) { if (onShelf[it]) it else -1 }
         val outwardPermitted = BooleanArray(cellCount) { onShelf[it] || open[it] }
-        FastMarchingDistance.runWeighted(cellsAcross, cellsDown, outward, outwardPermitted, cellWidthMetres, cellHeightMetres, gradient, outwardFrom)
+        FastMarchingDistance.runWeighted(frame, outward, outwardPermitted, gradient, outwardFrom, METRES_PER_KILOMETRE)
         val inward = FloatArray(cellCount) { if (onShelf[it] && !halfLevel[it].isNaN()) 0f else FastMarchingDistance.UNREACHED }
         val inwardFrom = IntArray(cellCount) { if (onShelf[it] && !halfLevel[it].isNaN()) it else -1 }
-        FastMarchingDistance.runWeighted(cellsAcross, cellsDown, inward, onShelf, cellWidthMetres, cellHeightMetres, gradient, inwardFrom)
+        FastMarchingDistance.runWeighted(frame, inward, onShelf, gradient, inwardFrom, METRES_PER_KILOMETRE)
 
         // Every cell a front may touch, by shelf: the shelf's own cells and the open sea its edge reaches.
         val cellsOf = HashMap<Int, ArrayList<Int>>()

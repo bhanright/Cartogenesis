@@ -252,6 +252,11 @@ internal object GeometryFindings {
      * the guard reads the ground ([GridFrame]); the sheet's circle is still the sheet's, fitted in
      * cells, and stays flagged until the distances are the globe's, which is the globe's work
      * (docs/TODO.md, "The pipeline's distances are the sheet's near a pole").
+     *
+     * Since TH1-3e1 they are: the floods and the marches measure the great circle and cross the
+     * poles ([com.cartogenesis.worldgen.math.GroundFrame]), and at 512 rows the census finds no arc
+     * in seed 42's ice surface or its contours. No record names this finding; it stays until the
+     * re-record has read every world on the ground's distances (docs/DESIGN_LEDGER.md, TH1-3e1).
      */
     const val DISTANCES_ON_THE_SHEET_AT_THE_POLES = "near a pole the pipeline measures its distances on the sheet"
 

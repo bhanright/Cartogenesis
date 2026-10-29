@@ -25,8 +25,8 @@ import kotlin.math.sqrt
  * ran `1 / cos(latitude)` too slowly east to west, and a passage across a pole was no passage.
  *
  * It stays on the processor. A heap march settles one cell at a time in the order of its distance,
- * which is sequential by construction; what is per-cell about it is the update, three square roots
- * a cell, which a card would wait on the heap for (docs/DESIGN_LEDGER.md, TH1-3e1, for its cost).
+ * which is sequential by construction; what is per-cell about it is the update, a few products and
+ * a square root, which a card would wait on the heap for (docs/DESIGN_LEDGER.md, TH1-3e1).
  */
 object FastMarchingDistance {
 

@@ -2327,7 +2327,7 @@ object GlaciationStage {
     private fun stampClaim(
         cellsAcross: Int,
         cellsDown: Int,
-        center: Int,
+        centre: Int,
         radius: Float,
         orientX: Float,
         orientY: Float,
@@ -2335,8 +2335,8 @@ object GlaciationStage {
         claimX: FloatArray,
         claimY: FloatArray
     ) {
-        val centreColumn = center % cellsAcross
-        val centreRow = center / cellsAcross
+        val centreColumn = centre % cellsAcross
+        val centreRow = centre / cellsAcross
         val span = radius.toInt() + 1
         val radiusSquared = radius * radius
         for (rowOffset in -span..span) {
@@ -3052,7 +3052,7 @@ object GlaciationStage {
     private fun swath(
         cellsAcross: Int,
         cellsDown: Int,
-        center: Int,
+        centre: Int,
         flow: Long,
         radius: Float,
         flatShare: Float,
@@ -3064,8 +3064,8 @@ object GlaciationStage {
     ) {
         val axisX = unpackX(flow)
         val axisY = unpackY(flow)
-        val centreColumn = center % cellsAcross
-        val centreRow = center / cellsAcross
+        val centreColumn = centre % cellsAcross
+        val centreRow = centre / cellsAcross
         val span = radius.toInt() + 1
         val flat = radius * flatShare.coerceIn(0f, 0.9f)
         val wall = (radius - flat).coerceAtLeast(1e-4f)
@@ -3125,7 +3125,7 @@ object GlaciationStage {
     }
 
     /**
-     * Lowers a disc toward [floorValue] on a parabola: the floor at the center, the original ground
+     * Lowers a disc toward [floorValue] on a parabola: the floor at the centre, the original ground
      * untouched at the rim.
      *
      * The cross-section this leaves is the U, and it is written as a minimum against [carved] so
@@ -3136,7 +3136,7 @@ object GlaciationStage {
     private fun bowl(
         cellsAcross: Int,
         cellsDown: Int,
-        center: Int,
+        centre: Int,
         radius: Float,
         flatShare: Float,
         floorValue: Float,
@@ -3145,8 +3145,8 @@ object GlaciationStage {
         original: FloatArray,
         carved: FloatArray
     ) {
-        val centreColumn = center % cellsAcross
-        val centreRow = center / cellsAcross
+        val centreColumn = centre % cellsAcross
+        val centreRow = centre / cellsAcross
         val span = radius.toInt() + 1
         val flat = radius * flatShare.coerceIn(0f, 0.9f)
         val wall = (radius - flat).coerceAtLeast(1e-4f)
@@ -3187,7 +3187,7 @@ object GlaciationStage {
     private fun bar(
         cellsAcross: Int,
         cellsDown: Int,
-        center: Int,
+        centre: Int,
         flow: Long,
         radius: Float,
         height: Float,
@@ -3197,8 +3197,8 @@ object GlaciationStage {
         if (height <= 0f) return
         val axisX = unpackX(flow)
         val axisY = unpackY(flow)
-        val centreColumn = center % cellsAcross
-        val centreRow = center / cellsAcross
+        val centreColumn = centre % cellsAcross
+        val centreRow = centre / cellsAcross
         val span = radius.toInt() + 1
         for (rowOffset in -span..span) {
             val neighbourRow = centreRow + rowOffset
@@ -3294,7 +3294,7 @@ object GlaciationStage {
     /**
      * How far past an ice sheet's margin its own bend is carried, in flexural parameters.
      *
-     * Three, where a plate's answer to a load has fallen to a few per cent of its peak: a line
+     * Three, where a plate's answer to a load has fallen to a few percent of its peak: a line
      * load's bend on a continuous plate, `exp(-x / alpha) (cos(x / alpha) + sin(x / alpha))` of its
      * peak, crosses zero at three quarters of pi flexural parameters and has its forebulge, 4.3% of
      * the peak and upward, at pi, so the fade, which falls linearly to nothing here, cuts most of the

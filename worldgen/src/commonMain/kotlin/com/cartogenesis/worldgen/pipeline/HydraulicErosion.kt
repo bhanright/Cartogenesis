@@ -30,7 +30,7 @@ internal data class RoundMass(
      *
      * The coupling, in two numbers. In a belt at steady state the first is spent against the
      * incision and the second holds most of it back, which is why a range does not grow by five
-     * millimetres a year for four million years. The bend is summed unsigned because it is the
+     * millimeters a year for four million years. The bend is summed unsigned because it is the
      * plate's tilt that answers the rivers: the load's mean over the planet's ground comes out
      * before the plate bends ([Isostasy.Flexure]), so the bend's mean over the ground is nothing
      * and its signed sum over the map's cells, which give a polar row's slivers a whole cell's

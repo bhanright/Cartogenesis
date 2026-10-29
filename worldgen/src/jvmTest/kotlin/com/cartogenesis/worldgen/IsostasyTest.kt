@@ -293,7 +293,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         }
 
         // Thirty-three cells at 256 by 256 are 5,170 km across and 2,580 km down at the equator,
-        // seventy-six flexural parameters by thirty-eight, and under three per cent of the planet's
+        // seventy-six flexural parameters by thirty-eight, and under three percent of the planet's
         // ground, so the mean that comes out before the plate bends is a small part of the load. One
         // cell is 157 km by 78, two flexural parameters by one.
         val broad = deflectionUnder(16)
@@ -1387,10 +1387,10 @@ class IsostasyTest : BorrowsSharedWorlds() {
          * The least the row beside the stripe may bend for the far pole's reading to mean anything,
          * in metres.
          *
-         * Airy's answer for a kilometre of continental rock is 860 m, and a one-row stripe is a
+         * Airy's answer for a kilometer of continental rock is 860 m, and a one-row stripe is a
          * disc round the pole a little over half a flexural parameter in radius at 512 rows, so the
          * plate holds most of it up; the row beside it reads 102 m (the clause's own KDoc). Ten
-         * metres is well under that and well over nothing, and all this clause needs of it is that
+         * meters is well under that and well over nothing, and all this clause needs of it is that
          * the denominator is a real deflection.
          */
         const val MIN_STRIPE_DEFLECTION_METRES = 10.0
@@ -1401,7 +1401,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
          * The physics says none at all. A line load on an elastic plate falls off as
          * `exp(-distance / flexuralParameter)`, the parameter is 67 km at Te 30 km, and the two
          * polar rows are 19,998 km apart — 296 parameters, so `exp(-296)` is about `1e-129` of the
-         * near row. Nothing near that is representable beside a hundred-metre reading: a
+         * near row. Nothing near that is representable beside a hundred-meter reading: a
          * float resolves it to about `6e-8` of itself, and the transform's own round trip leaves a
          * few parts in `1e-15`. So the bar is the arithmetic's floor rather than the physics' —
          * a millionth, about sixteen float steps beside the near row — and everything above it is

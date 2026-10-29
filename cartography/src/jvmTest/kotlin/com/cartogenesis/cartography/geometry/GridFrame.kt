@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography.geometry
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.PI
 import kotlin.math.abs
@@ -129,9 +130,14 @@ internal class GridFrame(
     /**
      * How long a map kilometer east is on the ground at [yKm] down the map: the cosine of the
      * latitude there, which is the sine of the colatitude `pi y / poleToPoleKm`. 1 off the globe.
+     *
+     * Read from the generator's own frame ([GroundFrame.cosLatitudeAtRowPosition], at the row
+     * position [yKm] stands at), so the guard measures a row's ground by the figure the generator
+     * builds it with: at a row's center the two are the same bits.
      */
     fun eastScaleAt(yKm: Double): Double =
-        if (!onTheGlobe) 1.0 else sin(PI * (yKm / poleToPoleKm).coerceIn(0.0, 1.0))
+        if (!onTheGlobe) 1.0
+        else GroundFrame.cosLatitudeAtRowPosition((yKm / cellHeightKm).coerceIn(0.0, cellsDown.toDouble()), cellsDown)
 
     /**
      * The east part, on the ground, of a step of [dxKm] map kilometers east between rows at

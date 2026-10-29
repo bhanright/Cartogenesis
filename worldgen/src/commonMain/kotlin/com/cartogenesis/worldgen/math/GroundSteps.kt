@@ -16,19 +16,35 @@ import kotlin.math.sqrt
  * The unit stays the cell width, so a slope east-west is what it always was and a stage's
  * coefficients, calibrated in cell widths, keep their meaning; only the ratio between the axes is
  * the ground's.
+ *
+ * A step east or west is the equator's unless the steps are a row's ([atRow]): on a row at latitude
+ * `phi` it is `cos(phi)` of a cell width, because the row is a parallel that much shorter than the
+ * equator. The steps a world's configuration hands out ([com.cartogenesis.worldgen.model.WorldGenConfig.groundSteps])
+ * are the equator's on every row; a stage that walks near a pole asks for its row's.
  */
 class GroundSteps(
     /** `cellHeightKm / cellWidthKm`: a half on this project's square grids. */
-    val cellHeightInCellWidths: Double
+    val cellHeightInCellWidths: Double,
+    /**
+     * How long a step east or west is, in the equator's cell widths: 1 at the equator, the
+     * cosine of the row's latitude on a row's own steps ([atRow]).
+     */
+    val eastWestInCellWidths: Double = 1.0,
+    /**
+     * The rows from pole to pole, which [atRow] reads the latitude by; 0 for steps that were not
+     * told the grid and so cannot be asked for a row's.
+     */
+    private val cellsDown: Int = 0
 ) {
     /** A step along a row, to the east or the west. */
-    val eastWest: Float = 1f
+    val eastWest: Float = eastWestInCellWidths.toFloat()
 
     /** A step along a column, to the north or the south. */
     val northSouth: Float = cellHeightInCellWidths.toFloat()
 
     /** A step to a diagonal neighbour. */
-    val diagonal: Float = sqrt(1.0 + cellHeightInCellWidths * cellHeightInCellWidths).toFloat()
+    val diagonal: Float =
+        sqrt(eastWestInCellWidths * eastWestInCellWidths + cellHeightInCellWidths * cellHeightInCellWidths).toFloat()
 
     /** The length of a step of [columnStep] columns and [rowStep] rows, each -1, 0 or 1. */
     fun of(columnStep: Int, rowStep: Int): Float = when {
@@ -53,7 +69,25 @@ class GroundSteps(
 
     /** The length of a step of [columnStep] columns and [rowStep] rows of any size, in cell widths. */
     fun lengthOf(columnStep: Double, rowStep: Double): Double {
+        val acrossCellWidths = columnStep * eastWestInCellWidths
         val downCellWidths = rowStep * cellHeightInCellWidths
-        return sqrt(columnStep * columnStep + downCellWidths * downCellWidths)
+        return sqrt(acrossCellWidths * acrossCellWidths + downCellWidths * downCellWidths)
+    }
+
+    /**
+     * The steps on [row]'s own parallel: east and west `cos(phi)` of a cell width at the row's
+     * center latitude ([GroundFrame.cosLatitudeOfRow], the frame's own figure), north and south
+     * and the diagonal's other leg as they are. For the steps a world's configuration hands out,
+     * which know the grid's rows.
+     */
+    fun atRow(row: Int): GroundSteps {
+        require(cellsDown > 0) { "these steps were not told the grid's rows, so have no row's to give" }
+        return GroundSteps(cellHeightInCellWidths, GroundFrame.cosLatitudeOfRow(row, cellsDown), cellsDown)
+    }
+
+    companion object {
+        /** The equator's steps on a grid of [cellsDown] rows, which can be asked for any row's ([atRow]). */
+        fun onGrid(cellHeightInCellWidths: Double, cellsDown: Int): GroundSteps =
+            GroundSteps(cellHeightInCellWidths, cellsDown = cellsDown)
     }
 }

@@ -3405,9 +3405,13 @@ data class WorldGenConfig(
      */
     fun rowsFor(kilometres: Double): Double = kilometres / cellHeightKm
 
-    /** How long a step to each of a cell's neighbours is on this grid, in cell widths. */
+    /**
+     * How long a step to each of a cell's neighbours is on this grid, in cell widths: the
+     * equator's on every row, and a row's own from [GroundSteps.atRow]. The ground under the whole
+     * grid, row by row and across the poles, is `GroundFrame.of(config)`.
+     */
     val groundSteps: GroundSteps
-        get() = GroundSteps(cellHeightInCellWidths)
+        get() = GroundSteps.onGrid(cellHeightInCellWidths, height)
 
     /**
      * Re-targets the same world at a different grid size — used by HD export.

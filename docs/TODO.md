@@ -229,6 +229,14 @@
   a pole), and the scour's score blur (`GlaciationStage.scour`, a square window of `SCORE_BLUR`
   cells, which is rule 13's thresholded square as well as the sheet's width). `GroundSteps.atRow`
   gives a row's own steps and nothing adopts it yet. 2026-10-29, TH1-3e1.
+- **The ice flows down its surface by the sheet's slopes (TH1-3e1, measured; armed clause failing).**
+  The sheets' surfaces are drawn on the ground's distances now, but the flow down them
+  (`IceSheet.flowReceivers` and its card twin in `GpuIceSheet`) weighs each of its eight neighbors by
+  the equator's step east, and `IceSheetTest`'s flow clause reads its radial bearings on the sheet
+  too. Seed 878210's sheet at 2,048 rows now flows outward on 57.7% of its cells near the dome at a
+  mean 79.6 degrees off radial, against the bar's 67% and 67.5 (TH1-2 to TH1-3d: passing). The
+  flow's steps are a row's own (`GroundSteps.atRow`), which the brief leaves to the sweep with the
+  other `groundSteps` readers; the clause's bearings go to the ground with them. 2026-10-29, TH1-3e1.
 - **Only the ice's floods take the card (TH1-3e1, recorded).** `DistanceAccelerator` floods the
   ground on the card and the ice sheet's device carries it, so the glaciation stage's two margin
   floods run there when the reader chose the card. The other floods (the climate's distance to

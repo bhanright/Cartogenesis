@@ -285,6 +285,10 @@ internal object Isostasy {
      * filter would let a load on the top row bend the bottom row as though the two were
      * neighbours. They are not neighbours, they are half a world apart, and both poles carry ice.
      * See [mirrorPadded] for which continuation is used past a pole and why.
+     *
+     * Poleward of 56 degrees each pole is bent again on a cap of its own, an azimuthal equidistant
+     * grid true to the ground within six percent, and the cap's answer replaces the sheet's across
+     * three flexural parameters of latitude ([PlateOnTheSphere]).
      */
     class Flexure(config: WorldGenConfig) {
 
@@ -318,6 +322,16 @@ internal object Isostasy {
         private val real = DoubleArray(cellsAcross * paddedRows)
         private val imaginary = DoubleArray(cellsAcross * paddedRows)
 
+        private val cellHeightMetres = config.cellHeightKm * METRES_PER_KM
+
+        /** The pieces the sphere is bent in. See [PlateOnTheSphere]. */
+        internal val sphere = PlateOnTheSphere(
+            cellsAcross, cellsDown, config.cellWidthKm * METRES_PER_KM, cellHeightMetres, flexuralParameterMetres
+        )
+        private val capTransform = Fft2D(sphere.capSide, sphere.capSide)
+        private val capReal = DoubleArray(sphere.capSide * sphere.capSide)
+        private val capImaginary = DoubleArray(sphere.capSide * sphere.capSide)
+
         // Angular wavenumbers, in radians per metre, per cycle across the transformed grid. The two
         // axes have their own cell size — an equirectangular map is twice as wide as it is tall and
         // its cells are only square when the grid is — so a load is not filtered isotropically in
@@ -348,7 +362,14 @@ internal object Isostasy {
             var loadSum = 0.0
             for (cell in 0 until cellCount) loadSum += loadPascals[cell].toDouble()
             val meanLoad = loadSum / cellCount
+            val centred = FloatArray(cellCount) { (loadPascals[it] - meanLoad).toFloat() }
             mirrorPadded(loadPascals, meanLoad)
+
+            val capCells = sphere.capSide * sphere.capSide
+            val caps = FloatArray(2 * capCells)
+            sphere.gatherCap(centred, northern = true, out = caps, offset = 0)
+            sphere.gatherCap(centred, northern = false, out = caps, offset = capCells)
+            bendCaps(caps)
 
             transform.forward(real, imaginary)
 
@@ -379,6 +400,53 @@ internal object Isostasy {
             // Only the map's own half is read back; the mirrored half was scaffolding for the
             // transform's periodicity and says nothing the map's half does not.
             for (cell in 0 until cellCount) deflection[cell] = real[cell].toFloat()
+            parallelChunks(0, cellsDown) { startRow, endRow ->
+                for (row in startRow until endRow) {
+                    val capWeight = sphere.capWeightOfRow[row]
+                    if (capWeight <= 0f) continue
+                    val offset = if (row < cellsDown / 2) 0 else capCells
+                    for (column in 0 until cellsAcross) {
+                        val cell = row * cellsAcross + column
+                        deflection[cell] = (1f - capWeight) * deflection[cell] + capWeight * sphere.sampleCap(caps, offset, column, row)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Bends both caps in place, the north's [PlateOnTheSphere.capSide] squared values first and
+         * the south's after: one complex transform, the north as its real part and the south as its
+         * imaginary, since the plate's response is real and even and so filters each part alone.
+         * The zero frequency keeps Airy's `1 / (dRho g)`, as a patch's must: a cap's load has a mean
+         * of its own, and dropping it would lift the whole cap by it.
+         */
+        private fun bendCaps(caps: FloatArray) {
+            val side = sphere.capSide
+            val cells = side * side
+            for (cell in 0 until cells) {
+                capReal[cell] = caps[cell].toDouble()
+                capImaginary[cell] = caps[cells + cell].toDouble()
+            }
+            capTransform.forward(capReal, capImaginary)
+            val radiansPerCycle = 2.0 * PI / (side * cellHeightMetres)
+            parallelChunks(0, side) { startRow, endRow ->
+                for (row in startRow until endRow) {
+                    val wavenumberDown = (if (row <= side / 2) row else row - side) * radiansPerCycle
+                    for (column in 0 until side) {
+                        val wavenumberAcross = (if (column <= side / 2) column else column - side) * radiansPerCycle
+                        val squared = wavenumberAcross * wavenumberAcross + wavenumberDown * wavenumberDown
+                        val response = 1.0 / (restoringPerMetre + rigidity * squared * squared)
+                        val cell = row * side + column
+                        capReal[cell] *= response
+                        capImaginary[cell] *= response
+                    }
+                }
+            }
+            capTransform.inverse(capReal, capImaginary)
+            for (cell in 0 until cells) {
+                caps[cell] = capReal[cell].toFloat()
+                caps[cells + cell] = capImaginary[cell].toFloat()
+            }
         }
 
         /**

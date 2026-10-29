@@ -3370,8 +3370,9 @@ data class WorldGenConfig(
      * How tall one cell of this grid is as a fraction of how wide it is — a half on a square grid
      * of a world twice as wide as it is tall.
      *
-     * What a distance field measured in cells has to be told before it can claim to measure ground.
-     * See `JumpFloodDistance.run`.
+     * What a distance measured in cells on the sheet has to be told before it can claim to measure
+     * ground, and even then only at the equator: a row's own step east is narrower by the cosine of
+     * its latitude. The pipeline's distances are measured on the sphere (`GroundFrame`).
      */
     val cellHeightInCellWidths: Double get() = cellHeightKm / cellWidthKm
 
@@ -3405,9 +3406,13 @@ data class WorldGenConfig(
      */
     fun rowsFor(kilometres: Double): Double = kilometres / cellHeightKm
 
-    /** How long a step to each of a cell's neighbours is on this grid, in cell widths. */
+    /**
+     * How long a step to each of a cell's neighbors is on this grid, in cell widths: the
+     * equator's on every row, and a row's own from [GroundSteps.atRow]. The ground under the whole
+     * grid, row by row and across the poles, is `GroundFrame.of(config)`.
+     */
     val groundSteps: GroundSteps
-        get() = GroundSteps(cellHeightInCellWidths)
+        get() = GroundSteps.onGrid(cellHeightInCellWidths, height)
 
     /**
      * Re-targets the same world at a different grid size — used by HD export.

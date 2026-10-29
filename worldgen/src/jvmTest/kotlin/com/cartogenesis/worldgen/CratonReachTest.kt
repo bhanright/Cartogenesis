@@ -1,9 +1,11 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
@@ -19,9 +21,12 @@ import org.junit.Assert.assertTrue
  * ellipse instead of a profile.
  *
  * Measured on two synthetic crusts, one whose edge runs east-west and one whose edge runs
- * north-south, at the cell that stands 398.4 km inside the crust in each — 34 rows one way, 17
- * columns the other on the 512 by 512 grid, 34 each way on square cells, which are the same
- * distance on the ground to the meter.
+ * north-south, at the cell that stands as far inside the crust in each as the grid's rows and
+ * columns allow, near the equator. Since the distances are the sphere's (docs/DESIGN_LEDGER.md,
+ * TH1-3e1) a column there is the cosine of its row's latitude of the equator's width, half a row
+ * south of the equator a few millionths short, so each reading is held to the profile at its own
+ * distance on the ground, the great circle to the nearest cell of oceanic crust: the same
+ * function of kilometers whichever way you walk.
  */
 class CratonReachTest {
 
@@ -43,13 +48,19 @@ class CratonReachTest {
         val downTheEdge = PlateStage.cratonInteriorShare(config, crustRightOfColumn(config))[
             config.height / 2 * config.width + EDGE_COLUMN + columnsInland - 1
         ]
-        val gap = abs(acrossTheEdge - downTheEdge).toDouble()
+        val frame = GroundFrame.of(config)
+        val downGroundKm = groundKmToOcean(frame, (EDGE_ROW + rowsInland - 1) * config.width + config.width / 2) { _, row -> row < EDGE_ROW }
+        val acrossGroundKm = groundKmToOcean(frame, config.height / 2 * config.width + EDGE_COLUMN + columnsInland - 1) { column, _ -> column < EDGE_COLUMN }
+        val reachKm = config.tectonics.cratonReachKm
+        val acrossTheEdgeOff = abs(acrossTheEdge - (1.0 - exp(-downGroundKm / reachKm)))
+        val downTheEdgeOff = abs(downTheEdge - (1.0 - exp(-acrossGroundKm / reachKm)))
+        val gap = maxOf(acrossTheEdgeOff, downTheEdgeOff)
         println(
-            ("CRATON %d rows inland (%.1f km) the interior share is %.4f; %d columns inland" +
-                " (%.1f km) it is %.4f; they differ by %.4f")
+            ("CRATON %d rows inland (%.4f km on the ground) the interior share is %.6f; %d columns inland" +
+                " (%.4f km on the ground) it is %.6f; each off the profile at its own distance by at most %.2e")
                 .format(
-                    rowsInland, kilometresDown, acrossTheEdge,
-                    columnsInland, kilometresAcross, downTheEdge, gap
+                    rowsInland, downGroundKm, acrossTheEdge,
+                    columnsInland, acrossGroundKm, downTheEdge, gap
                 )
         )
 
@@ -60,12 +71,22 @@ class CratonReachTest {
             abs(kilometresDown - kilometresAcross) < SAME_DISTANCE_KM
         )
         assertTrue(
-            "walking north off the crust's edge the craton is ${"%.4f".format(acrossTheEdge)} of" +
+            "walking north off the crust's edge the craton is ${"%.6f".format(acrossTheEdge)} of" +
                 " the way to full thickness and walking west it is" +
-                " ${"%.4f".format(downTheEdge)}, a gap of ${"%.4f".format(gap)} over the bar of" +
-                " $ORIENTATION_GAP: the reach is being measured in cells rather than kilometres",
+                " ${"%.6f".format(downTheEdge)}, one of them ${"%.2e".format(gap)} off the profile at its own" +
+                " distance on the ground, over the bar of $ORIENTATION_GAP: the reach is being measured in" +
+                " cells rather than kilometres",
             gap < ORIENTATION_GAP
         )
+    }
+
+    /** The great circle from [cell] to the nearest cell [isOcean] calls oceanic, km, by brute force. */
+    private fun groundKmToOcean(frame: GroundFrame, cell: Int, isOcean: (Int, Int) -> Boolean): Double {
+        var nearestKm = Double.MAX_VALUE
+        for (other in 0 until frame.cellCount) {
+            if (isOcean(frame.columnOf(other), frame.rowOf(other))) nearestKm = minOf(nearestKm, frame.distanceKm(cell, other))
+        }
+        return nearestKm
     }
 
     /** Oceanic crust above [EDGE_ROW] and continental below it: an edge running east-west. */
@@ -117,14 +138,14 @@ class CratonReachTest {
         const val SAME_DISTANCE_KM = 1e-3
 
         /**
-         * How far apart the two orientations' interior shares may be.
+         * How far each orientation's interior share may stand from the profile at its own distance
+         * on the ground.
          *
-         * Zero, to the resolution of the arithmetic. Both points stand 398.4375 km from their own
-         * crust edge along a straight edge, so the jump flood reports exactly 17 cell widths for
-         * each — 34 rows at half a width, or 17 columns at one — and `1 - exp(-d / reach)` is then
-         * the same expression evaluated twice. A millionth is a few float steps beside a share of
-         * about 0.63, and nothing between that and the 0.233 the unscaled flood puts between them
-         * is anything but the defect.
+         * Zero, to the resolution of the arithmetic: the jump flood reports each point's great
+         * circle to its nearest oceanic cell, and `1 - exp(-d / reach)` is then the expression this
+         * test evaluates. A millionth is a few float steps beside a share of about 0.63, and nothing
+         * between that and the 0.233 the unscaled flood put between the two orientations is
+         * anything but the defect.
          */
         const val ORIENTATION_GAP = 1e-6
     }

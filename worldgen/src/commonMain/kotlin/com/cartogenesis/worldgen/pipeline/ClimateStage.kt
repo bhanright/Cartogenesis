@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.BoxBlur
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.ClimateConfig
@@ -12,6 +13,8 @@ import com.cartogenesis.worldgen.noise.GroundLattice
 import com.cartogenesis.worldgen.noise.PerlinNoise
 import kotlin.math.abs
 import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -1159,11 +1162,13 @@ object ClimateStage {
     }
 
     /**
-     * Distance on the ground, in cell widths, from every land cell to the water of the nearest sea
-     * cell — zero over water — off the same jump-flooded Euclidean distance field `SeaLevelStage`
-     * uses for the continental shelf, told how tall a row is so that a coast facing north reaches
-     * as far inland as one facing east. The land mask at this stage counts lakes as land, since
-     * lakes are decided later by the rivers, so the water is the sea's.
+     * Distance on the ground, in the equator's cell widths (kilometers over
+     * [WorldGenConfig.cellWidthKm]), from every land cell to the water of the nearest sea cell —
+     * zero over water — off the great-circle jump flood ([JumpFloodDistance.run] with the world's
+     * [GroundFrame]), so a coast facing north reaches as far inland as one facing east at any
+     * latitude, and a polar coast's air reaches no farther across the ice than the ground it
+     * crosses. The land mask at this stage counts lakes as land, since lakes are decided later by
+     * the rivers, so the water is the sea's.
      *
      * [marineAirFraction] reads this rather than the blurred water exposure above, because "how
      * exposed to water" and "how close to water" are not the same question at this radius: two
@@ -1176,9 +1181,9 @@ object ClimateStage {
      * centre to centre, so a cell whose own edge is the shoreline would come back a whole cell from
      * the sea — 78 km on the 512-wide grid and 39 on the 1024 — which made the same coast four
      * fifths maritime at one resolution and nine tenths at the other. The water starts at the near
-     * side of the nearest sea cell, which is half a column away across a row and half a row away
-     * down a column, and at its corner on a diagonal, so the distance is taken to the nearest point
-     * of that cell rather than less a constant half.
+     * side of the nearest sea cell, which is half its own width away across a row and half a row
+     * away down a column, and at its corner on a diagonal, so the distance is taken to the nearest
+     * point of that cell rather than less a constant half ([toTheWatersEdgeKm]).
      *
      * Internal rather than private so `ContinentalityTest` measures the same field the stage
      * actually used instead of re-deriving it and risking the two drifting apart.
@@ -1187,7 +1192,7 @@ object ClimateStage {
     internal fun waterDistance(config: WorldGenConfig, sea: SeaLevelResult): FloatField {
         val cellsAcross = config.width
         val cellsDown = config.height
-        val rowScale = config.cellHeightInCellWidths
+        val frame = GroundFrame.of(config)
         val distanceToWater = FloatArray(cellsAcross * cellsDown) { JumpFloodDistance.INFINITE }
         val nearestWaterCell = IntArray(cellsAcross * cellsDown) { -1 }
         for (cell in 0 until cellsAcross * cellsDown) {
@@ -1198,34 +1203,48 @@ object ClimateStage {
         }
         // A world with no water at all leaves every distance at INFINITE, which is exactly right:
         // the marine fraction falls to zero everywhere and every cell is fully continental.
-        JumpFloodDistance.run(cellsAcross, cellsDown, distanceToWater, nearestWaterCell, rowScale)
+        JumpFloodDistance.run(frame, distanceToWater, nearestWaterCell)
         val field = FloatField(cellsAcross, cellsDown)
+        val cellWidthsPerKm = 1.0 / config.cellWidthKm
         for (cell in distanceToWater.indices) {
             val water = nearestWaterCell[cell]
             field.data[cell] = when {
                 distanceToWater[cell] == JumpFloodDistance.INFINITE -> JumpFloodDistance.INFINITE
                 water == cell -> 0f
-                else -> toTheWatersEdgeCellWidths(cellsAcross, cell, water, rowScale).toFloat()
+                else -> (toTheWatersEdgeKm(frame, cell, water) * cellWidthsPerKm).toFloat()
             }
         }
         return field
     }
 
     /**
-     * From the centre of [cell] to the nearest point of sea cell [water], in cell widths on the
-     * ground: the gap between the two cells' centres less the half of the water cell that faces
-     * this one, along each axis.
+     * From the center of [cell] to the nearest point of sea cell [water], in kilometers on the
+     * ground: the great circle between the two centers, laid out from the water cell's center at
+     * its bearing toward [cell] (the azimuthal equidistant plane there, which keeps that distance
+     * and that bearing), less the half of the water cell that faces this one along each of its
+     * axes, the water cell being its own row's step wide and a row tall. So the half-cell is the
+     * water cell's own, at its own latitude's cosine, and a water cell across a pole is met at
+     * its edge on the pole's side.
      */
-    private fun toTheWatersEdgeCellWidths(cellsAcross: Int, cell: Int, water: Int, rowScale: Double): Double {
-        var columns = abs(cell % cellsAcross - water % cellsAcross)
-        if (columns > cellsAcross - columns) columns = cellsAcross - columns
-        val rows = abs(cell / cellsAcross - water / cellsAcross)
-        val acrossCellWidths = (columns - HALF_A_CELL).coerceAtLeast(0.0)
-        val downCellWidths = (rows - HALF_A_CELL).coerceAtLeast(0.0) * rowScale
-        return sqrt(acrossCellWidths * acrossCellWidths + downCellWidths * downCellWidths)
+    private fun toTheWatersEdgeKm(frame: GroundFrame, cell: Int, water: Int): Double {
+        val landRow = frame.rowOf(cell)
+        val waterRow = frame.rowOf(water)
+        val centersKm = frame.distanceKm(cell, water)
+        var columns = frame.columnOf(cell) - frame.columnOf(water)
+        if (columns > frame.halfTurnColumns) columns -= frame.cellsAcross
+        if (columns < -frame.halfTurnColumns) columns += frame.cellsAcross
+        val eastward = 2.0 * PI * columns / frame.cellsAcross
+        val bearing = atan2(
+            sin(eastward) * frame.cosLatitude[landRow],
+            frame.cosLatitude[waterRow] * frame.sinLatitude[landRow] -
+                frame.sinLatitude[waterRow] * frame.cosLatitude[landRow] * cos(eastward)
+        )
+        val eastKm = (abs(centersKm * sin(bearing)) - HALF_A_CELL * frame.eastWestStepKm[waterRow]).coerceAtLeast(0.0)
+        val northKm = (abs(centersKm * cos(bearing)) - HALF_A_CELL * frame.cellHeightKm).coerceAtLeast(0.0)
+        return sqrt(eastKm * eastKm + northKm * northKm)
     }
 
-    /** Half a cell: from a cell's centre to its edge, along either axis, in that axis's cells. */
+    /** Half a cell: from a cell's center to its edge, along either of its axes, as a share of the cell. */
     private const val HALF_A_CELL = 0.5
 
     /**

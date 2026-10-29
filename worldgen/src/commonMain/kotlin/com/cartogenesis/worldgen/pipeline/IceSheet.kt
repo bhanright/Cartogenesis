@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldScale
@@ -274,24 +275,22 @@ object IceSheet {
 
     /**
      * The margin itself: ice-free cells with ice against them, the only sources a sheet's surface
-     * rises from.
+     * rises from. A cell's neighbors are the sphere's eight, past a pole included: bare ground on
+     * row 0 with ice across the pole from it is that ice's margin, as it is on the ground.
      */
     fun marginCells(config: WorldGenConfig, frozen: BooleanArray): BooleanArray {
+        val frame = GroundFrame.of(config)
         val cellsAcross = config.width
-        val cellsDown = config.height
-        return BooleanArray(cellsAcross * cellsDown) { cell ->
+        return BooleanArray(cellsAcross * config.height) { cell ->
             if (frozen[cell]) return@BooleanArray false
             val column = cell % cellsAcross
             val row = cell / cellsAcross
             var touchesIce = false
             for (rowStep in -1..1) {
-                val neighbourRow = row + rowStep
-                if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
                 for (columnStep in -1..1) {
                     if (rowStep == 0 && columnStep == 0) continue
-                    var neighbourColumn = (column + columnStep) % cellsAcross
-                    if (neighbourColumn < 0) neighbourColumn += cellsAcross
-                    if (frozen[neighbourRow * cellsAcross + neighbourColumn]) touchesIce = true
+                    val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                    if (neighbour >= 0 && frozen[neighbour]) touchesIce = true
                 }
             }
             touchesIce
@@ -300,18 +299,41 @@ object IceSheet {
 
     /**
      * How far each frozen cell stands from the nearest margin in a straight line, kilometers, and
-     * zero off the ice: the plain jump flood over the margin's cells, on the ground.
+     * zero off the ice: the plain jump flood over the margin's cells, the great circle on the
+     * ground ([JumpFloodDistance.run] with the world's [GroundFrame]), so a dome near a pole is as
+     * round on the ground as its margin lets it be.
      */
-    fun nearestMarginKm(config: WorldGenConfig, frozen: BooleanArray, margin: BooleanArray): FloatArray {
+    fun nearestMarginKm(config: WorldGenConfig, frozen: BooleanArray, margin: BooleanArray): FloatArray =
+        nearestMarginKmBy(config, frozen, margin) { frame, distance, nearest -> JumpFloodDistance.run(frame, distance, nearest) }
+
+    /**
+     * [nearestMarginKm] with the flood on [device] where there is one and it takes the job, on the
+     * processor otherwise; the winners turned into kilometers by the processor's own last step
+     * either way ([JumpFloodDistance.fromNearestSources]).
+     */
+    suspend fun nearestMarginKm(
+        config: WorldGenConfig,
+        frozen: BooleanArray,
+        margin: BooleanArray,
+        device: DistanceAccelerator?
+    ): FloatArray = nearestMarginKmBy(config, frozen, margin) { frame, distance, nearest ->
+        val onDevice = device?.nearestSources(frame, margin)
+        if (onDevice != null) JumpFloodDistance.fromNearestSources(frame, onDevice, distance, nearest)
+        else JumpFloodDistance.run(frame, distance, nearest)
+    }
+
+    private inline fun nearestMarginKmBy(
+        config: WorldGenConfig,
+        frozen: BooleanArray,
+        margin: BooleanArray,
+        flood: (GroundFrame, FloatArray, IntArray) -> Unit
+    ): FloatArray {
         val cellCount = config.width * config.height
         val distance = FloatArray(cellCount) { if (margin[it]) 0f else JumpFloodDistance.INFINITE }
         val nearest = IntArray(cellCount) { if (margin[it]) it else -1 }
-        JumpFloodDistance.run(config.width, config.height, distance, nearest, config.cellHeightInCellWidths)
-        val kilometresPerCellWidth = config.cellWidthKm.toFloat()
+        flood(GroundFrame.of(config), distance, nearest)
         for (cell in 0 until cellCount) {
-            distance[cell] =
-                if (!frozen[cell] || distance[cell] >= JumpFloodDistance.INFINITE) 0f
-                else distance[cell] * kilometresPerCellWidth
+            if (!frozen[cell] || distance[cell] >= JumpFloodDistance.INFINITE) distance[cell] = 0f
         }
         return distance
     }
@@ -343,27 +365,67 @@ object IceSheet {
         divideKmOfMargin: FloatArray,
         cellSpanKm: Float,
         nearestMarginKm: FloatArray
+    ): Margin = marginDistanceKmBy(config, frozen, margin, nearestMarginKm) { frame, distance, nearest ->
+        JumpFloodDistance.run(frame, distance, nearest) { source, squaredKm ->
+            // The surface this margin would put over the cell, in metres: the ground it stands on,
+            // floored at the waterline as [surfaceMetres] floors it, plus its body's profile over
+            // the distance on the ground. Compared as a height and not as a distance.
+            val km = sqrt(squaredKm).toFloat()
+            val datum = (bedRelative[source] * metresPerFieldUnit).coerceAtLeast(0f)
+            (datum + profileMetres(km, domeMetresOfMargin[source], divideKmOfMargin[source], cellSpanKm)).toDouble()
+        }
+    }
+
+    /**
+     * [marginDistanceKm] with the weighted flood on [device] where there is one and it takes the
+     * job ([DistanceAccelerator.lowestSurfaceSources], handed each margin's datum as the processor's
+     * cost reads it), on the processor otherwise.
+     */
+    suspend fun marginDistanceKm(
+        config: WorldGenConfig,
+        frozen: BooleanArray,
+        margin: BooleanArray,
+        bedRelative: FloatArray,
+        metresPerFieldUnit: Float,
+        domeMetresOfMargin: FloatArray,
+        divideKmOfMargin: FloatArray,
+        cellSpanKm: Float,
+        nearestMarginKm: FloatArray,
+        device: DistanceAccelerator?
+    ): Margin {
+        if (device == null) {
+            return marginDistanceKm(
+                config, frozen, margin, bedRelative, metresPerFieldUnit, domeMetresOfMargin, divideKmOfMargin, cellSpanKm, nearestMarginKm
+            )
+        }
+        val datumMetres = FloatArray(margin.size) { if (margin[it]) (bedRelative[it] * metresPerFieldUnit).coerceAtLeast(0f) else 0f }
+        return marginDistanceKmBy(config, frozen, margin, nearestMarginKm) { frame, distance, nearest ->
+            val onDevice = device.lowestSurfaceSources(frame, margin, datumMetres, domeMetresOfMargin, divideKmOfMargin, cellSpanKm)
+            if (onDevice != null) {
+                JumpFloodDistance.fromNearestSources(frame, onDevice, distance, nearest)
+            } else {
+                JumpFloodDistance.run(frame, distance, nearest) { source, squaredKm ->
+                    (datumMetres[source] + profileMetres(sqrt(squaredKm).toFloat(), domeMetresOfMargin[source], divideKmOfMargin[source], cellSpanKm)).toDouble()
+                }
+            }
+        }
+    }
+
+    private inline fun marginDistanceKmBy(
+        config: WorldGenConfig,
+        frozen: BooleanArray,
+        margin: BooleanArray,
+        nearestMarginKm: FloatArray,
+        flood: (GroundFrame, FloatArray, IntArray) -> Unit
     ): Margin {
         val cellCount = config.width * config.height
         val distance = FloatArray(cellCount) { if (margin[it]) 0f else JumpFloodDistance.INFINITE }
         val nearest = IntArray(cellCount) { if (margin[it]) it else -1 }
-        val kilometresPerCellWidth = config.cellWidthKm.toFloat()
-        JumpFloodDistance.run(
-            config.width, config.height, distance, nearest, config.cellHeightInCellWidths
-        ) { source, squaredCellWidths ->
-            // The surface this margin would put over the cell, in metres: the ground it stands on,
-            // floored at the waterline as [surfaceMetres] floors it, plus its body's profile over
-            // the distance. Compared as a height and not as a distance.
-            val km = sqrt(squaredCellWidths).toFloat() * kilometresPerCellWidth
-            val datum = (bedRelative[source] * metresPerFieldUnit).coerceAtLeast(0f)
-            (datum + profileMetres(km, domeMetresOfMargin[source], divideKmOfMargin[source], cellSpanKm)).toDouble()
-        }
+        flood(GroundFrame.of(config), distance, nearest)
         for (cell in 0 until cellCount) {
             // Ground with no ice on it has no profile; a world entirely under ice has no margin
             // and is left bare rather than infinitely thick.
-            distance[cell] =
-                if (!frozen[cell] || distance[cell] >= JumpFloodDistance.INFINITE) 0f
-                else distance[cell] * kilometresPerCellWidth
+            if (!frozen[cell] || distance[cell] >= JumpFloodDistance.INFINITE) distance[cell] = 0f
             if (!frozen[cell]) nearest[cell] = cell
         }
         return Margin(distance, nearest, nearestMarginKm)

@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.FastMarchingDistance
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -1030,10 +1031,7 @@ object OceanStage {
         val distanceToDeepKm = FloatArray(floorMeters.size) { cell ->
             if (mapWater[cell] && floorMeters[cell] >= UPWELLING_SOURCE_DEPTH_M) 0f else FastMarchingDistance.UNREACHED
         }
-        FastMarchingDistance.run(
-            cellsAcross, cellsDown, distanceToDeepKm, mapWater,
-            config.scale.cellWidthKm(cellsAcross), config.scale.cellHeightKm(cellsDown)
-        )
+        FastMarchingDistance.run(GroundFrame.of(config), distanceToDeepKm, mapWater)
         val reachKm = config.ocean.upwellingShelfReachKm
         val accessibleMeters = FloatArray(floorMeters.size) { cell ->
             if (!mapWater[cell]) 0f else {

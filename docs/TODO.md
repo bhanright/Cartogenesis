@@ -200,7 +200,50 @@
   that circle (`GeometryFindings.DISTANCES_ON_THE_SHEET_AT_THE_POLES`, beside the history's lines at
   the poles). The ice's entry "The ice after C1b2" noted the same of the sheets' reach. A distance on
   the globe needs each row's own cell width in the flood and the march, which is the globe's work
-  and not a guard's. 2026-10-28, TH1-3d.
+  and not a guard's. 2026-10-28, TH1-3d. **At TH1-3e1** the floods and the marches measure the great
+  circle and cross the poles (`GroundFrame`), and every caller above reads them on the ground. Seed
+  42's polar dome follows its outline on the ground, no longer a starburst about the pole, and the
+  census at 512 rows finds no arc in its ice surface or contours. What the polar ice now shows is
+  recorded below ("The polar ice after TH1-3e1"). 2026-10-29, TH1-3e1.
+- **The polar ice after TH1-3e1 (TH1-3e1, measured; the bending's and the guard's, not traced
+  further).** With the distances on the ground the polar sheets' divides are their ground's, and
+  their domes about half as thick (seed 42's north 4,041 to 2,328 m, the site world's south 5,086 to
+  3,308). Lake cells on the ice moved from 466 to 769 over the standard four, 1066 and the site
+  world at 1,024 rows: seed 42's fell from 141 to 84 (135 to 48 within four degrees of the pole),
+  1066's rose from 301 to 563 and the site's from 0 to 122, by the poles. The hollow the bend
+  presses there where the flexure mirrors the load across the map's edge is the bending's (TH1-3e
+  part E2), and this was measured before it. Seen at the poles, on the azimuthal plane about each:
+  seed 42's dome shows a faint ring about the north pole some 14 rows out, a function of the row
+  alone, which no distance draws and the mirrored bend does; and the site world's southern dome
+  carries ice divides as long straight creases where two margins far apart meet, the envelope's
+  bisector, a great circle. The census at 512 rows: three violations on seed 42, the scour basins'
+  crease at (944, 507), 6.43, and the biome edge at (290, 250), both standing on the base, and a
+  new floodplain deposits' crease at (774, 476), 6.79, a 180 degree turn at 77.5 S, the polar slots'
+  family (the crease routing the guard is to get). 2026-10-29, TH1-3e1.
+- **The per-row conversions TH1-3e1 met and left for the sweep (TH1-3e1, recorded; the sweep's).**
+  The distances are the ground's; these reaches, spans and areas, read beside them, are still the
+  equator's cell at every row: `IceSheet`'s `cellSpanKm` (the side of a cell's area on the sheet,
+  `1 / sqrt(cos(latitude))` times the cell's own on the ground), the glaciation stage's
+  `smallestSheetCells` (a body's cells counted at the sheet's area each), the shelves' foreset
+  (`SedimentFill.ForesetReach`, a disc of cells at the equator's width, so a wedge on the ground near
+  a pole), and the scour's score blur (`GlaciationStage.scour`, a square window of `SCORE_BLUR`
+  cells, which is rule 13's thresholded square as well as the sheet's width). `GroundSteps.atRow`
+  gives a row's own steps and nothing adopts it yet. 2026-10-29, TH1-3e1.
+- **The ice flows down its surface by the sheet's slopes (TH1-3e1, measured; armed clause failing).**
+  The sheets' surfaces are drawn on the ground's distances now, but the flow down them
+  (`IceSheet.flowReceivers` and its card twin in `GpuIceSheet`) weighs each of its eight neighbors by
+  the equator's step east, and `IceSheetTest`'s flow clause reads its radial bearings on the sheet
+  too. Seed 878210's sheet at 2,048 rows now flows outward on 57.7% of its cells near the dome at a
+  mean 79.6 degrees off radial, against the bar's 67% and 67.5 (TH1-2 to TH1-3d: passing). The
+  flow's steps are a row's own (`GroundSteps.atRow`), which the brief leaves to the sweep with the
+  other `groundSteps` readers; the clause's bearings go to the ground with them. 2026-10-29, TH1-3e1.
+- **Only the ice's floods take the card (TH1-3e1, recorded).** `DistanceAccelerator` floods the
+  ground on the card and the ice sheet's device carries it, so the glaciation stage's two margin
+  floods run there when the reader chose the card. The other floods (the climate's distance to
+  water, the plates' boundary, terrane and craton distances, the margin ages, the flexure's fade,
+  the basins' windows) are called from stages that do not suspend and are handed no device; the
+  plain flood is 0.78 s at 1,024 rows on two cores (`JumpFloodDistanceTest`'s cost report). Handing
+  them the seam is plumbing through the engine and the platform. 2026-10-29, TH1-3e1.
 - **Active margins' shelves stand as wide as passive ones (TH1-3c, measured; the direction held in
   `ContinentalMarginTest`).** The four's active margins' shelves now average 100 to 133 km and their
   passive ones 103 to 160, 1.00 to 1.20 times as wide by world (TH1-3b wider on all four; Earth 2.8

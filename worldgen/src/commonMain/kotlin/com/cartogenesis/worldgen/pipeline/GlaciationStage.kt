@@ -1100,16 +1100,33 @@ object GlaciationStage {
         val flexure = Isostasy.Flexure(config)
         flexure.deflectionMetres(load, load, plateDevice)
 
+        // How far each cell stands from the ice, which says both where the plate carries the ice's
+        // bend and where it does not.
+        val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+        val nearestIce = IntArray(cellCount) { -1 }
+        for (cell in 0 until cellCount) {
+            if (!frozen[cell]) continue
+            distanceToIce[cell] = 0f
+            nearestIce[cell] = cell
+        }
+        JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
+        val reachCells = (
+            FLEXURAL_PARAMETERS_OF_REACH * flexure.flexuralParameterMetres /
+                (config.cellWidthKm * 1_000.0)
+            ).toFloat().coerceAtLeast(1f)
+
         // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
         // load that covers a few percent of a planet. The plate bends the load less its mean over
         // the planet's ground, a uniform weight being the datum's and not the plate's, so the
         // ground far from the ice comes back lifted by that mean's Airy answer: a sheet pressing its
         // own bed down half a kilometer lifts every cell of the far hemisphere by ten or twenty
         // meters to pay for it, and that is an artifact of where the datum was put rather than
-        // anything the mantle does. Subtracting the mean over the ice-free ground puts it back: the
-        // far field reads nothing, the moat around the sheet reads what it should, and the bed under
-        // the sheet reads the difference. The mean is the ground's, each row's cells weighed by the
-        // cosine of its latitude, so a polar sheet's own ground does not count for more than it is.
+        // anything the mantle does. Subtracting the mean over the ground past the plate's reach puts
+        // it back: the far field reads nothing, the moat around the sheet reads what it should, and
+        // the bed under the sheet reads the difference. Past the reach and not merely off the ice,
+        // since the moat is the ice's own bend: averaged in, it carried a quarter of the ice's Airy
+        // volume on seed 7 at 256 rows into the datum and took it off the bed. By ground, each row's
+        // cells weighed by the cosine of its latitude, so a polar sheet's ground counts for what it is.
         val rowGround = flexure.sphere.frame.cosLatitude
         var awayFromIce = 0.0
         var awayGround = 0.0
@@ -1117,7 +1134,7 @@ object GlaciationStage {
             val ground = rowGround[row]
             for (column in 0 until cellsAcross) {
                 val cell = row * cellsAcross + column
-                if (frozen[cell]) continue
+                if (distanceToIce[cell] <= reachCells) continue
                 awayFromIce += ground * load[cell]
                 awayGround += ground
             }
@@ -1129,25 +1146,9 @@ object GlaciationStage {
         // should die away over two hundred kilometers reaches the whole map as a meter or two of
         // tilt. The taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the
         // number — and leaves the ground beyond it exactly where the ice found it.
-        if (!taper) {
-            for (cell in 0 until cellCount) load[cell] -= farField
-        } else {
-            val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
-            val nearestIce = IntArray(cellCount) { -1 }
-            for (cell in 0 until cellCount) {
-                if (!frozen[cell]) continue
-                distanceToIce[cell] = 0f
-                nearestIce[cell] = cell
-            }
-            JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
-            val reachCells = (
-                FLEXURAL_PARAMETERS_OF_REACH * flexure.flexuralParameterMetres /
-                    (config.cellWidthKm * 1_000.0)
-                ).toFloat().coerceAtLeast(1f)
-            for (cell in 0 until cellCount) {
-                val fade = (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f)
-                load[cell] = (load[cell] - farField) * fade
-            }
+        for (cell in 0 until cellCount) {
+            val fade = if (taper) (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f) else 1f
+            load[cell] = (load[cell] - farField) * fade
         }
         if (floor) {
             for (cell in 0 until cellCount) {

@@ -522,15 +522,6 @@
   standing at the stand, the likeliest the laid sediment's plains or the margin's fill (TH1-3 and
   after). The clause also prints its cell's column and row by the grid's height where its width is
   twice that, so (98, 1442) is (98, 721). 2026-10-28, TH1-3d.
-- **`IsostasyTest`'s ice bed read the plain cut's ice against the world's bend (TH1-3d, measured;
-  recorded).** The clause took its thickness from the stage run on the plain cut of the eroded
-  height while the bend it read was the engine's world's, on the sea with the sediment laid in it:
-  TH1-3c armed it at 0.271 with 1,576 m of plain-cut ice at the cell that sank furthest, where the
-  world's own ice there is 1,499 m. Read on the world's own ground (TH1-3d), 8c091190 reads 0.285
-  and TH1-3d 0.286 against Airy's 0.278: seed 7 at 256 rows, the cell (11, 234) a cell west of
-  1,784 m of ice, which the plate carries too at a 67 km flexural parameter on 78 km cells. One
-  cell's own column is Airy's figure only under a load even across the plate's reach; the clause
-  wants the load the plate feels there, not the cell's. 2026-10-28, TH1-3d.
 - **Lakes on the ice by the poles (TH1-3d, measured; recorded in `SheetLakeTest`).** With the
   bowls filled and the enclosed ground covered, 147 lake cells stand on the ice of 493,064 on the
   standard four and the site's world at 1,024 rows (8c091190: 1,297, the site's 947 among them).
@@ -540,7 +531,25 @@
   there. Continuity would fill it as it fills the bowls; the bend near a pole is the globe's work
   (beside `HISTORY_LINES_AT_THE_POLES`). Seed 99's 26 by (785, 76) keep 10 with the load off, on ice
   of 300 m with a few cells under 100 m, not traced; one of seed 7's lakes laps a sheet cell from
-  the valley glaciers' ground. 2026-10-28, TH1-3d.
+  the valley glaciers' ground. 2026-10-28, TH1-3d. With the plate bent on the sphere (TH1-3e) the
+  standard four and the site hold 137 (on 9745016a with the frame, 165: seed 42 141, of them 135
+  within four degrees of the pole, seed 99 23, seed 7 1), all seed 42's: a lake of 97 cells at 89.0
+  degrees north on 2,024 m of ice, one of 34 at 83.0 on 2,081 m, and six cells of a margin lake at
+  67.3 south. The bend there is the plate's, within 9.1 m of 864 (1.1%) of one solved on a flat grid
+  at the pole at half the row height, and the half-turn alone left the hollow as it was (140 cells
+  within four degrees). The summit of a dome is flat, the bend is deepest under its thickest ice, and
+  the surface sinks by the bend, so a closed hollow ten to twenty meters deep stands on top; the ice's
+  flow would fill it, which is this entry's continuity, not the plate's. 2026-10-29, TH1-3e.
+- **The ice load's fade cuts the moat from the margin (TH1-3e, measured; recorded in `IsostasyTest`).**
+  `GlaciationStage.iceLoadBendMeters` fades the ice's bend by `1 - distance / 3 alpha` from the ice's
+  own margin, so it writes only part of the moat, whose bend runs out to three quarters of pi
+  flexural parameters, and a little of the forebulge, at pi. Restated as an integral, `IsostasyTest`'s
+  ice bed reads the whole world's sinking at 0.886 of Airy's share of the ice's volume on seed 7 at
+  256 rows: the plate keeps the volume (0.999 of it with no datum taken out), the far field read past
+  the reach moves it 0.3%, and the fade cuts 11.7%, where on a disc the size of Greenland's sheet it
+  cuts 1.2%. A fade that began past the moat, at its zero crossing, and ran out past the forebulge
+  would write the plate's whole answer; it moves every glaciated world and is the owner's call.
+  2026-10-29, TH1-3e.
 - **The plate's card passes are slower than the processor's (TH1-3e, measured; kept for the rule).**
   `GpuIsostasy` gathers the caps' load and assembles the bend in 9.2 ms on the parity fixture at 512
   rows against the processor's 5.6 ms (that figure includes the comparison's loops), an RTX 3070 Ti:

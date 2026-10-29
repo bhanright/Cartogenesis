@@ -251,31 +251,31 @@ object JumpFloodDistance {
                         else -> heldKey
                     }
                     for (rowStep in -1..1) {
-                        var neighbourRow = row + rowStep * stepCells
+                        var neighborRow = row + rowStep * stepCells
                         // Past a pole the meridian goes on half a turn round: k rows north of row
                         // r < k is row k - r - 1 there ([GroundFrame.cellAt]).
                         var turn = 0
-                        if (neighbourRow < 0) {
+                        if (neighborRow < 0) {
                             if (!window.crossesTheNorthPole) continue
-                            neighbourRow = -neighbourRow - 1
+                            neighborRow = -neighborRow - 1
                             turn = halfTurn
-                        } else if (neighbourRow >= rows) {
+                        } else if (neighborRow >= rows) {
                             if (!window.crossesTheSouthPole) continue
-                            neighbourRow = 2 * rows - neighbourRow - 1
+                            neighborRow = 2 * rows - neighborRow - 1
                             turn = halfTurn
                         }
-                        if (neighbourRow < 0 || neighbourRow >= rows) continue
-                        val neighbourRowStart = neighbourRow * columns
+                        if (neighborRow < 0 || neighborRow >= rows) continue
+                        val neighborRowStart = neighborRow * columns
                         for (columnStep in -1..1) {
                             if (columnStep == 0 && rowStep == 0) continue
-                            var neighbourColumn = column + columnStep * stepCells + turn
+                            var neighborColumn = column + columnStep * stepCells + turn
                             if (window.wraps) {
-                                neighbourColumn %= columns
-                                if (neighbourColumn < 0) neighbourColumn += columns
-                            } else if (neighbourColumn < 0 || neighbourColumn >= columns) {
+                                neighborColumn %= columns
+                                if (neighborColumn < 0) neighborColumn += columns
+                            } else if (neighborColumn < 0 || neighborColumn >= columns) {
                                 continue
                             }
-                            val candidate = nearestSource[neighbourRowStart + neighbourColumn]
+                            val candidate = nearestSource[neighborRowStart + neighborColumn]
                             if (candidate < 0 || candidate == best) continue
                             val candidateKey = groundKey(window, column, row, candidate, cost)
                             // Ties to the lower cell index, as on the sheet: which one wins decides the label.

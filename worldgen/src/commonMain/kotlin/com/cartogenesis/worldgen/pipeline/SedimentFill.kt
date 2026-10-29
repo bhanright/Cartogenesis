@@ -990,7 +990,7 @@ internal object SedimentFill {
         // sediment, but no corner the trench closes. The nearer front takes a cell; one a shelf
         // waits on stays that shelf's while the shelf has sediment coming to take it up, and is
         // any front's once the shelf has spent what it had. Every step is the sphere's, a pole
-        // crossed as the ground crosses it ([forEachNeighbourOnTheSphere]).
+        // crossed as the ground crosses it ([forEachNeighborOnTheSphere]).
         fun offer(next: Int, from: Int, columnStep: Int, rowStep: Int, shelf: Int) {
             if (!isOcean[next] || blocked[next] || filled[next]) return
             if (waits[next] && remaining[rootOf(owner[next])] > 0.0) return
@@ -1015,7 +1015,7 @@ internal object SedimentFill {
         // A shelf meets another wherever a cell it fills or waits on stands beside one the other holds,
         // but not across a corner the trench closes.
         fun meetAround(cell: Int, shelf: Int) {
-            forEachNeighbourOnTheSphere(frame, cell) { next, columnStep, rowStep ->
+            forEachNeighborOnTheSphere(frame, cell) { next, columnStep, rowStep ->
                 if ((filled[next] || waits[next]) && owner[next] >= 0 && !crossesTrenchAtCorner(frame, cell, columnStep, rowStep, isOcean, blocked)) {
                     val other = rootOf(owner[next])
                     if (other != shelf) {
@@ -1063,7 +1063,7 @@ internal object SedimentFill {
                 for (index in 0 until foreset.castCount) lay(foreset.castCells[index], foreset.castGrain[index])
                 if (cost > 0.0) remaining[shelf] -= cost
                 meetAround(cell, shelf)
-                forEachNeighbourOnTheSphere(frame, cell) { next, columnStep, rowStep -> offer(next, cell, columnStep, rowStep, shelf) }
+                forEachNeighborOnTheSphere(frame, cell) { next, columnStep, rowStep -> offer(next, cell, columnStep, rowStep, shelf) }
             }
             // The shelves shut in with sediment left pool it into those they met, which build on, and
             // so on until the sediment has somewhere to go or no shelf it met is left to take it.
@@ -1176,7 +1176,7 @@ internal object SedimentFill {
      * The shelves' march walks this rather than the flow's, which stops at the map's edge; that one
      * stays as it is, since the whole of flow routing reads it.
      */
-    internal inline fun forEachNeighbourOnTheSphere(
+    internal inline fun forEachNeighborOnTheSphere(
         frame: GroundFrame,
         cell: Int,
         action: (next: Int, columnStep: Int, rowStep: Int) -> Unit
@@ -1452,7 +1452,7 @@ internal object SedimentFill {
             if (!onShelf[cell]) continue
             var floorSum = 0.0
             var floorCount = 0
-            forEachNeighbourOnTheSphere(frame, cell) { next, _, _ ->
+            forEachNeighborOnTheSphere(frame, cell) { next, _, _ ->
                 if (open[next]) {
                     floorSum += surface[next]
                     floorCount++

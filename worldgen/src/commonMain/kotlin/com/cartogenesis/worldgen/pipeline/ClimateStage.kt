@@ -1218,8 +1218,8 @@ object ClimateStage {
     }
 
     /**
-     * From the centre of [cell] to the nearest point of sea cell [water], in kilometers on the
-     * ground: the great circle between the two centres, laid out from the water cell's centre at
+     * From the center of [cell] to the nearest point of sea cell [water], in kilometers on the
+     * ground: the great circle between the two centers, laid out from the water cell's center at
      * its bearing toward [cell] (the azimuthal equidistant plane there, which keeps that distance
      * and that bearing), less the half of the water cell that faces this one along each of its
      * axes, the water cell being its own row's step wide and a row tall. So the half-cell is the
@@ -1229,7 +1229,7 @@ object ClimateStage {
     private fun toTheWatersEdgeKm(frame: GroundFrame, cell: Int, water: Int): Double {
         val landRow = frame.rowOf(cell)
         val waterRow = frame.rowOf(water)
-        val centresKm = frame.distanceKm(cell, water)
+        val centersKm = frame.distanceKm(cell, water)
         var columns = frame.columnOf(cell) - frame.columnOf(water)
         if (columns > frame.halfTurnColumns) columns -= frame.cellsAcross
         if (columns < -frame.halfTurnColumns) columns += frame.cellsAcross
@@ -1239,12 +1239,12 @@ object ClimateStage {
             frame.cosLatitude[waterRow] * frame.sinLatitude[landRow] -
                 frame.sinLatitude[waterRow] * frame.cosLatitude[landRow] * cos(eastward)
         )
-        val eastKm = (abs(centresKm * sin(bearing)) - HALF_A_CELL * frame.eastWestStepKm[waterRow]).coerceAtLeast(0.0)
-        val northKm = (abs(centresKm * cos(bearing)) - HALF_A_CELL * frame.cellHeightKm).coerceAtLeast(0.0)
+        val eastKm = (abs(centersKm * sin(bearing)) - HALF_A_CELL * frame.eastWestStepKm[waterRow]).coerceAtLeast(0.0)
+        val northKm = (abs(centersKm * cos(bearing)) - HALF_A_CELL * frame.cellHeightKm).coerceAtLeast(0.0)
         return sqrt(eastKm * eastKm + northKm * northKm)
     }
 
-    /** Half a cell: from a cell's centre to its edge, along either of its axes, as a share of the cell. */
+    /** Half a cell: from a cell's center to its edge, along either of its axes, as a share of the cell. */
     private const val HALF_A_CELL = 0.5
 
     /**

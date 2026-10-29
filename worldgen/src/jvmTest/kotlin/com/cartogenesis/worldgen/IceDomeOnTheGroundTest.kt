@@ -42,15 +42,15 @@ class IceDomeOnTheGroundTest {
         val frame = GroundFrame.of(config)
         val across = frame.cellsAcross
         // The row nearest 75 N and a column clear of the seam.
-        val centreRow = ((90.0 - DOME_LATITUDE_DEGREES) / 180.0 * frame.cellsDown).toInt()
-        val centre = centreRow * across + across / 3
-        val frozen = BooleanArray(frame.cellCount) { frame.distanceKm(centre, it) <= DISC_RADIUS_KM }
+        val centerRow = ((90.0 - DOME_LATITUDE_DEGREES) / 180.0 * frame.cellsDown).toInt()
+        val center = centerRow * across + across / 3
+        val frozen = BooleanArray(frame.cellCount) { frame.distanceKm(center, it) <= DISC_RADIUS_KM }
         val margin = IceSheet.marginCells(config, frozen)
         val field = IceSheet.nearestMarginKm(config, frozen, margin)
         val farthestKm = field.max()
 
-        val centreRowOf = frame.rowOf(centre)
-        val centreColumn = frame.columnOf(centre)
+        val centerRowOf = frame.rowOf(center)
+        val centerColumn = frame.columnOf(center)
         var weight = 0.0
         var eastSquares = 0.0
         var northSquares = 0.0
@@ -59,15 +59,15 @@ class IceDomeOnTheGroundTest {
             if (field[cell] < farthestKm / 2f) continue
             innerCells++
             val row = frame.rowOf(cell)
-            val distanceKm = frame.distanceKm(centre, cell)
-            var columns = frame.columnOf(cell) - centreColumn
+            val distanceKm = frame.distanceKm(center, cell)
+            var columns = frame.columnOf(cell) - centerColumn
             if (columns > frame.halfTurnColumns) columns -= across
             if (columns < -frame.halfTurnColumns) columns += across
             val eastward = 2.0 * PI * columns / across
             val bearing = atan2(
                 sin(eastward) * frame.cosLatitude[row],
-                frame.cosLatitude[centreRowOf] * frame.sinLatitude[row] -
-                    frame.sinLatitude[centreRowOf] * frame.cosLatitude[row] * cos(eastward)
+                frame.cosLatitude[centerRowOf] * frame.sinLatitude[row] -
+                    frame.sinLatitude[centerRowOf] * frame.cosLatitude[row] * cos(eastward)
             )
             val eastKm = distanceKm * sin(bearing)
             val northKm = distanceKm * cos(bearing)

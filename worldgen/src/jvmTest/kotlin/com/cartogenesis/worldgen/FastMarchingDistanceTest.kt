@@ -89,7 +89,7 @@ class FastMarchingDistanceTest {
      * fronts walk them: each front's arrival from the cells of its own that stand beside a cell
      * ([FastMarchingDistance.arrivalFromNeighbours]), or across a corner by the corner's own step
      * where the sea joins two cells only there, over the neighbors the shelves' march reads
-     * ([SedimentFill.forEachNeighbourOnTheSphere]) and closed where the trench closes a corner
+     * ([SedimentFill.forEachNeighborOnTheSphere]) and closed where the trench closes a corner
      * ([SedimentFill.crossesTrenchAtCorner]), whose two side cells past a pole are the one along
      * the row and the one across the pole.
      */
@@ -154,13 +154,13 @@ class FastMarchingDistanceTest {
             val cell = (heap.pop() and 0xFFFF_FFFFL).toInt()
             if (settled[cell]) continue
             settled[cell] = true
-            SedimentFill.forEachNeighbourOnTheSphere(frame, cell) { next, columnStep, rowStep ->
-                if (!sea[next] || blocked[next] || settled[next]) return@forEachNeighbourOnTheSphere
+            SedimentFill.forEachNeighborOnTheSphere(frame, cell) { next, columnStep, rowStep ->
+                if (!sea[next] || blocked[next] || settled[next]) return@forEachNeighborOnTheSphere
                 var at = FastMarchingDistance.arrivalFromNeighbours(next, frame, 1.0) { near ->
                     if (settled[near]) arrival[near].toDouble() else Double.POSITIVE_INFINITY
                 }
                 if (at == Double.POSITIVE_INFINITY) {
-                    if (SedimentFill.crossesTrenchAtCorner(frame, cell, columnStep, rowStep, sea, blocked)) return@forEachNeighbourOnTheSphere
+                    if (SedimentFill.crossesTrenchAtCorner(frame, cell, columnStep, rowStep, sea, blocked)) return@forEachNeighborOnTheSphere
                     at = arrival[cell] + frame.distanceKm(cell, next)
                 }
                 if (at.toFloat() < arrival[next]) {

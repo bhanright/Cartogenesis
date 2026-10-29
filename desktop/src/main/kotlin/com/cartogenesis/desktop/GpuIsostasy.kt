@@ -206,9 +206,9 @@ class GpuIsostasy private constructor(override val name: String) : IsostasyAccel
                 int down = int(gl_GlobalInvocationID.y);
                 int southern = int(gl_GlobalInvocationID.z);
                 if (across >= uSide || down >= uSide) return;
-                int centre = uSide / 2;
-                float nodeX = float(across - centre);
-                float nodeY = float(down - centre);
+                int center = uSide / 2;
+                float nodeX = float(across - center);
+                float nodeY = float(down - center);
                 int at = southern * uSide * uSide + down * uSide + across;
                 if (nodeX * nodeX + nodeY * nodeY > uInput * uInput) { caps[at] = 0.0; return; }
 

@@ -34,8 +34,9 @@ import kotlin.math.sqrt
  *   row's. The band about the equator is solved at the equator's own width and reaches 19.4 degrees
  *   either side; each band poleward of it is solved at the latitude whose cosine is the geometric
  *   mean of its two edges', which puts the two edges' errors equal, and reaches as far as that
- *   allows: 11.9 degrees wide at 30, 6.7 at 45, 3.9 at 60. Each but the equator's stands for its
- *   southern twin too.
+ *   allows, about `0.117 / tan(latitude)` radians: 14.4 degrees wide about 25.9, 7.5 about 41.8,
+ *   4.8 about 54.2, and a last band cut where the cap is whole at 58.1, eight in all. Each but the
+ *   equator's stands for its southern twin too.
  *
  * Every piece's reach is an angle, so it is the same share of any planet, and its pad and its
  * hand-over are flexural parameters on the ground. Each piece is handed the real load [padRows] past
@@ -50,16 +51,16 @@ import kotlin.math.sqrt
 internal class PlateOnTheSphere(
     val cellsAcross: Int,
     val cellsDown: Int,
-    val cellWidthMetres: Double,
-    val cellHeightMetres: Double,
+    val cellWidthMeters: Double,
+    val cellHeightMeters: Double,
     flexuralParameterMetres: Double,
     /** The hand-over's width in flexural parameters; anything but the default is a control's. */
     blendFlexuralParameters: Double = FLEXURE_BLEND_FLEXURAL_PARAMETERS
 ) {
     /** The ground under the map, whose rows' cosines weigh each cell by its area. */
-    val frame = GroundFrame(cellsAcross, cellsDown, cellWidthMetres / METRES_PER_KM, cellHeightMetres / METRES_PER_KM)
+    val frame = GroundFrame(cellsAcross, cellsDown, cellWidthMeters / METERS_PER_KM, cellHeightMeters / METERS_PER_KM)
 
-    val radiusMetres: Double = frame.radiusKm * METRES_PER_KM
+    val radiusMeters: Double = frame.radiusKm * METERS_PER_KM
 
     /** One row of latitude, in radians: the map spans the half turn from pole to pole. */
     val rowAngle: Double = PI / cellsDown
@@ -68,10 +69,10 @@ internal class PlateOnTheSphere(
      * How far a piece is handed the real load past where it is read, in rows: four flexural
      * parameters ([FLEXURE_PAD_FLEXURAL_PARAMETERS]), rounded up.
      */
-    val padRows: Int = ceil(FLEXURE_PAD_FLEXURAL_PARAMETERS * flexuralParameterMetres / cellHeightMetres).toInt()
+    val padRows: Int = ceil(FLEXURE_PAD_FLEXURAL_PARAMETERS * flexuralParameterMetres / cellHeightMeters).toInt()
 
     /** The angle on the ground over which one piece's weight hands over to the next. */
-    val blendAngle: Double = blendFlexuralParameters * flexuralParameterMetres / radiusMetres
+    val blendAngle: Double = blendFlexuralParameters * flexuralParameterMetres / radiusMeters
 
     /**
      * The colatitude out to which a cap is read, radians: where its stretch along a parallel,
@@ -85,7 +86,7 @@ internal class PlateOnTheSphere(
 
     /** How far out a cap is read, and how far it is handed load, in its own grid spacings, a row each. */
     val capReachSpacings: Double = capReachColatitude / rowAngle
-    val capInputSpacings: Double = capReachSpacings + FLEXURE_PAD_FLEXURAL_PARAMETERS * flexuralParameterMetres / cellHeightMetres
+    val capInputSpacings: Double = capReachSpacings + FLEXURE_PAD_FLEXURAL_PARAMETERS * flexuralParameterMetres / cellHeightMeters
 
     /**
      * A cap grid's side, a power of two for the transform: room for the load out to
@@ -281,12 +282,12 @@ internal class PlateOnTheSphere(
      */
     fun gatherCap(load: FloatArray, northern: Boolean, out: FloatArray, offset: Int) {
         val side = capSide
-        val centre = side / 2
+        val center = side / 2
         parallelChunks(0, side) { startDown, endDown ->
             for (down in startDown until endDown) {
-                val nodeY = (down - centre).toDouble()
+                val nodeY = (down - center).toDouble()
                 for (across in 0 until side) {
-                    val nodeX = (across - centre).toDouble()
+                    val nodeX = (across - center).toDouble()
                     out[offset + down * side + across] = gatheredAt(load, northern, nodeX, nodeY)
                 }
             }
@@ -474,7 +475,7 @@ internal class PlateOnTheSphere(
         /** Where the bisection starts: an angle whose stretch is one to the last bit of a double. */
         private const val MIN_COLATITUDE = 1e-6
 
-        private const val METRES_PER_KM = 1_000.0
+        private const val METERS_PER_KM = 1_000.0
     }
 }
 
@@ -489,8 +490,10 @@ internal class PlateOnTheSphere(
  * pressure's. Six percent is the target the design set, well inside the factor of two an elastic
  * thickness carries on Earth and inside the translated disc's ten percent (`FlexureOnTheSphereTest`),
  * which leaves room for the stamp's and the grid's own discretization. It puts a cap's reach at 33.7
- * degrees from its pole, and bands 3.9 degrees wide at 60, 6.7 at 45, 11.9 at 30 and 19.4 either side
- * of the equator at its own cosine.
+ * degrees from its pole, where `c / sin c` is 1.06, and allows a band about 3.9 degrees wide at 60,
+ * 6.7 at 45 and 11.9 at 30, and 19.4 either side of the equator at its own cosine: the band's
+ * stretch at its edges is `cos(its latitude) / cos(the edge's)` or the inverse, about `delta tan
+ * latitude` for a half-width `delta`.
  */
 internal const val FLEXURE_METRIC_ERROR_BOUND = 0.06
 

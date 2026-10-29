@@ -1029,7 +1029,7 @@ object GlaciationStage {
         val isostasy = config.isostasy
         if (!isostasy.enabled || !isostasy.flexure || !isostasy.iceLoad) return 0f
         if (frozen.none { it }) return 0f
-        val bendMetres = iceLoadBendMetres(config, frozen, iceThicknessMetres, plateDevice)
+        val bendMeters = iceLoadBendMeters(config, frozen, iceThicknessMetres, plateDevice)
 
         // The bend is a change in altitude, and the field this stage works in is piecewise: a land
         // cell is measured against the land's half of the ruler and a water cell against the sea's,
@@ -1046,14 +1046,14 @@ object GlaciationStage {
         // does: the bed goes down by all of this and the surface comes back up by the thickness.
         val scale = config.scale
         var deepest = 0f
-        for (cell in bendMetres.indices) {
-            val surfaceBend = bendMetres[cell]
+        for (cell in bendMeters.indices) {
+            val surfaceBend = bendMeters[cell]
             if (surfaceBend > deepest) deepest = surfaceBend
-            // Sub-metre bends are dropped, and not for speed. A flexure is a filter over the whole
+            // Sub-meter bends are dropped, and not for speed. A flexure is a filter over the whole
             // grid, so its answer is non-zero in every cell of the map however far from the ice it
             // is — and "this cell was touched by the glaciation stage" is a question three guards
-            // ask by comparing the field before and after. A bend of a few centimetres a thousand
-            // kilometres from the nearest sheet is not a landform and must not read as one: without
+            // ask by comparing the field before and after. A bend of a few centimeters a thousand
+            // kilometers from the nearest sheet is not a landform and must not read as one: without
             // this floor `SnowBalanceTest` counts every land cell on the map as carved.
             if (surfaceBend > -MIN_MEANINGFUL_BEND_METRES &&
                 surfaceBend < MIN_MEANINGFUL_BEND_METRES
@@ -1076,7 +1076,7 @@ object GlaciationStage {
      * against, since the fade and the floor are each a share of the ice's Airy volume the stage
      * does not write.
      */
-    internal suspend fun iceLoadBendMetres(
+    internal suspend fun iceLoadBendMeters(
         config: WorldGenConfig,
         frozen: BooleanArray,
         iceThicknessMetres: FloatArray,
@@ -1101,11 +1101,11 @@ object GlaciationStage {
         flexure.deflectionMetres(load, load, plateDevice)
 
         // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
-        // load that covers a few per cent of a planet. The plate bends the load less its mean over
+        // load that covers a few percent of a planet. The plate bends the load less its mean over
         // the planet's ground, a uniform weight being the datum's and not the plate's, so the
         // ground far from the ice comes back lifted by that mean's Airy answer: a sheet pressing its
-        // own bed down half a kilometre lifts every cell of the far hemisphere by ten or twenty
-        // metres to pay for it, and that is an artefact of where the datum was put rather than
+        // own bed down half a kilometer lifts every cell of the far hemisphere by ten or twenty
+        // meters to pay for it, and that is an artifact of where the datum was put rather than
         // anything the mantle does. Subtracting the mean over the ice-free ground puts it back: the
         // far field reads nothing, the moat around the sheet reads what it should, and the bed under
         // the sheet reads the difference. The mean is the ground's, each row's cells weighed by the
@@ -1126,7 +1126,7 @@ object GlaciationStage {
 
         // And faded out over the distance a plate actually carries a load, which is a few flexural
         // parameters. Beyond that the answer this filter gives is not the plate's to draw: what
-        // should die away over two hundred kilometres reaches the whole map as a metre or two of
+        // should die away over two hundred kilometers reaches the whole map as a meter or two of
         // tilt. The taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the
         // number — and leaves the ground beyond it exactly where the ice found it.
         if (!taper) {
@@ -2326,7 +2326,7 @@ object GlaciationStage {
     private fun stampClaim(
         cellsAcross: Int,
         cellsDown: Int,
-        centre: Int,
+        center: Int,
         radius: Float,
         orientX: Float,
         orientY: Float,
@@ -2334,8 +2334,8 @@ object GlaciationStage {
         claimX: FloatArray,
         claimY: FloatArray
     ) {
-        val centreColumn = centre % cellsAcross
-        val centreRow = centre / cellsAcross
+        val centreColumn = center % cellsAcross
+        val centreRow = center / cellsAcross
         val span = radius.toInt() + 1
         val radiusSquared = radius * radius
         for (rowOffset in -span..span) {
@@ -3051,7 +3051,7 @@ object GlaciationStage {
     private fun swath(
         cellsAcross: Int,
         cellsDown: Int,
-        centre: Int,
+        center: Int,
         flow: Long,
         radius: Float,
         flatShare: Float,
@@ -3063,8 +3063,8 @@ object GlaciationStage {
     ) {
         val axisX = unpackX(flow)
         val axisY = unpackY(flow)
-        val centreColumn = centre % cellsAcross
-        val centreRow = centre / cellsAcross
+        val centreColumn = center % cellsAcross
+        val centreRow = center / cellsAcross
         val span = radius.toInt() + 1
         val flat = radius * flatShare.coerceIn(0f, 0.9f)
         val wall = (radius - flat).coerceAtLeast(1e-4f)
@@ -3124,7 +3124,7 @@ object GlaciationStage {
     }
 
     /**
-     * Lowers a disc toward [floorValue] on a parabola: the floor at the centre, the original ground
+     * Lowers a disc toward [floorValue] on a parabola: the floor at the center, the original ground
      * untouched at the rim.
      *
      * The cross-section this leaves is the U, and it is written as a minimum against [carved] so
@@ -3135,7 +3135,7 @@ object GlaciationStage {
     private fun bowl(
         cellsAcross: Int,
         cellsDown: Int,
-        centre: Int,
+        center: Int,
         radius: Float,
         flatShare: Float,
         floorValue: Float,
@@ -3144,8 +3144,8 @@ object GlaciationStage {
         original: FloatArray,
         carved: FloatArray
     ) {
-        val centreColumn = centre % cellsAcross
-        val centreRow = centre / cellsAcross
+        val centreColumn = center % cellsAcross
+        val centreRow = center / cellsAcross
         val span = radius.toInt() + 1
         val flat = radius * flatShare.coerceIn(0f, 0.9f)
         val wall = (radius - flat).coerceAtLeast(1e-4f)
@@ -3186,7 +3186,7 @@ object GlaciationStage {
     private fun bar(
         cellsAcross: Int,
         cellsDown: Int,
-        centre: Int,
+        center: Int,
         flow: Long,
         radius: Float,
         height: Float,
@@ -3196,8 +3196,8 @@ object GlaciationStage {
         if (height <= 0f) return
         val axisX = unpackX(flow)
         val axisY = unpackY(flow)
-        val centreColumn = centre % cellsAcross
-        val centreRow = centre / cellsAcross
+        val centreColumn = center % cellsAcross
+        val centreRow = center / cellsAcross
         val span = radius.toInt() + 1
         for (rowOffset in -span..span) {
             val neighbourRow = centreRow + rowOffset

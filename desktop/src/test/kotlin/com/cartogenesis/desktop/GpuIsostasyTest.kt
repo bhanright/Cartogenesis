@@ -37,7 +37,7 @@ class GpuIsostasyTest {
             ("TH1-3e2 PARITY %dx%d cells, caps %d a side: the caps' load %.2e of the largest %.3e Pa apart, the bend %.2e of" +
                 " the largest %.1f m").format(
                 fixture.cellsAcross, fixture.cellsDown, fixture.capSide, gap.worstCapLoadShare, gap.largestCapLoadPascals,
-                gap.worstBendShare, gap.largestBendMetres
+                gap.worstBendShare, gap.largestBendMeters
             )
         )
         assertTrue(

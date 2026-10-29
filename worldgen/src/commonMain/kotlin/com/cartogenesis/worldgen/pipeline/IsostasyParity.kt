@@ -22,13 +22,13 @@ object IsostasyParity {
         val worstBendShare: Double,
         /** The processor's largest cap load, pascals, and largest bend, meters, the shares' denominators. */
         val largestCapLoadPascals: Double,
-        val largestBendMetres: Double
+        val largestBendMeters: Double
     )
 
     /** The fixture: its load centered on the ground, the pieces the processor made of it, and the processor's answers. */
     class Fixture internal constructor(
         private val sphere: PlateOnTheSphere,
-        private val centredLoad: FloatArray,
+        private val centeredLoad: FloatArray,
         private val bandValues: FloatArray,
         private val bentCaps: FloatArray
     ) {
@@ -38,7 +38,7 @@ object IsostasyParity {
 
         /** What the device answers, the gathered caps and the assembled bend, or null if it declines either. */
         suspend fun askDevice(device: IsostasyAccelerator): Pair<FloatArray, FloatArray>? {
-            val gathered = device.gatherCaps(sphere.capGatherInputs(centredLoad)) ?: return null
+            val gathered = device.gatherCaps(sphere.capGatherInputs(centeredLoad)) ?: return null
             val assembled = device.assemble(sphere.assemblyInputs(bandValues, bentCaps)) ?: return null
             return gathered to assembled
         }
@@ -47,8 +47,8 @@ object IsostasyParity {
         fun compare(onDevice: Pair<FloatArray, FloatArray>): Gap {
             val capCells = sphere.capSide * sphere.capSide
             val gathered = FloatArray(2 * capCells)
-            sphere.gatherCap(centredLoad, northern = true, out = gathered, offset = 0)
-            sphere.gatherCap(centredLoad, northern = false, out = gathered, offset = capCells)
+            sphere.gatherCap(centeredLoad, northern = true, out = gathered, offset = 0)
+            sphere.gatherCap(centeredLoad, northern = false, out = gathered, offset = capCells)
             val assembled = FloatArray(sphere.cellsAcross * sphere.cellsDown)
             sphere.assemble(bandValues, bentCaps, assembled)
             val largestLoad = gathered.maxOf { abs(it) }.toDouble()
@@ -68,11 +68,11 @@ object IsostasyParity {
         val frame = sphere.frame
         val cellsAcross = config.width
         val cellsDown = config.height
-        val pascals = Isostasy.loadPascals(DISC_ROCK_METRES, config.isostasy.continentalCrustDensity, config.isostasy.gravity)
+        val pascals = Isostasy.loadPascals(DISC_ROCK_METERS, config.isostasy.continentalCrustDensity, config.isostasy.gravity)
         val radiusKm = DISC_RADIUS_FLEXURAL_PARAMETERS * flexure.flexuralParameterMetres / 1_000.0
         // Discs centered on cells: beside the north pole, astride the south, in the caps' hand-over
         // north and south, in a band's hand-over, and on the equator.
-        val centres = listOf(
+        val centers = listOf(
             frame.cellAt(cellsAcross / 7, 3, 0, 0),
             frame.cellAt(cellsAcross / 3, cellsDown - 1, 0, 0),
             frame.cellAt(cellsAcross / 2, rowAt(sphere, sphere.capBlendFromLatitude + sphere.blendAngle / 2), 0, 0),
@@ -83,14 +83,14 @@ object IsostasyParity {
         val load = FloatArray(cellsAcross * cellsDown)
         for (cell in load.indices) {
             var here = 0f
-            for (centre in centres) if (frame.distanceKm(cell, centre) <= radiusKm) here += pascals
+            for (center in centers) if (frame.distanceKm(cell, center) <= radiusKm) here += pascals
             // A ripple at the ground's own scale, a tenth of the discs' load, so every node's tent
             // sees cells that differ.
             here += pascals * RIPPLE_SHARE * (((cell * RIPPLE_MULTIPLIER) ushr RIPPLE_SHIFT and RIPPLE_MASK) / RIPPLE_MASK.toFloat() - 0.5f)
             load[cell] = here
         }
-        val (centred, bands, caps) = flexure.piecesOf(load)
-        return Fixture(sphere, centred, bands, caps)
+        val (centered, bands, caps) = flexure.piecesOf(load)
+        return Fixture(sphere, centered, bands, caps)
     }
 
     /** The row whose center latitude is nearest [latitude], radians. */
@@ -102,7 +102,7 @@ object IsostasyParity {
     private const val PARITY_SEED = 9L
 
     /** A kilometer of rock over discs two flexural parameters in radius. */
-    private const val DISC_ROCK_METRES = 1_000f
+    private const val DISC_ROCK_METERS = 1_000f
     private const val DISC_RADIUS_FLEXURAL_PARAMETERS = 2.0
 
     /** The ripple: a tenth of the discs' load, from a multiplicative hash of the cell's index. */

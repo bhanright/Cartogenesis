@@ -541,6 +541,20 @@
   (beside `HISTORY_LINES_AT_THE_POLES`). Seed 99's 26 by (785, 76) keep 10 with the load off, on ice
   of 300 m with a few cells under 100 m, not traced; one of seed 7's lakes laps a sheet cell from
   the valley glaciers' ground. 2026-10-28, TH1-3d.
+- **The plate's card passes are slower than the processor's (TH1-3e, measured; kept for the rule).**
+  `GpuIsostasy` gathers the caps' load and assembles the bend in 9.2 ms on the parity fixture at 512
+  rows against the processor's 5.6 ms (that figure includes the comparison's loops), an RTX 3070 Ti:
+  each pass is a few multiplies a cell, so the uploads and the read-back are the cost. The card is
+  asked only with acceleration on, and the transforms between the passes stay on the processor. Worth
+  it only if the transforms go to the card too, which would keep the buffers there; the flexure is
+  0.10 s a call at 1,024 rows. 2026-10-29, TH1-3e.
+- **A small planet narrows the plate's hand-overs (TH1-3e, derived; not met by any world made).**
+  `PlateOnTheSphere` hands one piece over to the next across three flexural parameters on the ground,
+  and a band poleward of the equator's is as wide as the six-percent bound allows, about
+  `0.117 / tan(latitude)` radians: 4.2 degrees by the cap at 58. Below a radius of about 41 flexural
+  parameters, 2,800 km at the default 30 km elastic thickness, a band there is no wider than its
+  hand-over, and the layout hands over across half the band instead (`layBands`), so the blend's own
+  slope may pass the bound there. The planet's size as an input will meet it. 2026-10-29, TH1-3e.
 - **The sheet mask's edge runs along a row again (TH1-2c, recorded under the geometry guard's
   `ICE_EDGE_ALONG_A_ROW` name; TH1-1c or the next ice chunk).** `IceSheetTest`, "the sheet mask's
   edge follows the ground": the largest sheet's longest straight run lies along bearing 0, 38 cells on
@@ -3426,11 +3440,6 @@
   join the sea and a different body becomes the largest drowned one. A guard resting on one seed's
   6% is a guard waiting to go green for the wrong reason. What it wants is a synthetic basin with a
   sill level to the water, the way S2b's other three guards are built. 2026-09-14, S2b.
-- **The flexure's padding past the poles costs a grid twice as tall.** `Isostasy.Flexure` pads the
-  load out to twice the map's height with the far side of the world (the half-turn, TH1-3e), which
-  stops the two poles bending each other: the transform pair runs on a grid twice as tall, 2.2 times
-  the arithmetic and twice the buffers (134 MB at 2048, 537 at 4096). 2026-09-14, S2b; the half-turn
-  2026-10-29, TH1-3e.
 - **The drainage density has no Earth figure, only a regression bar.** `GroundTextureTest` holds
   the channel length per unit area within a third of what the pre-S2 tree measured, which is a bar
   against a generator and not against a planet. It was a fifth until this pass and moved because

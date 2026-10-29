@@ -297,12 +297,12 @@ internal object Isostasy {
         private val cellsDown = config.height
         private val isostasy = config.isostasy
 
-        /** `dRho * g`, the restoring term: what the mantle pushes back with per metre of bend. */
+        /** `dRho * g`, the restoring term: what the mantle pushes back with per meter of bend. */
         private val restoringPerMetre =
             (isostasy.mantleDensity - isostasy.deflectionFillDensity).toDouble() * isostasy.gravity
 
         /**
-         * `D = E * Te^3 / (12 * (1 - v^2))`, in newton-metres: how hard the plate is to bend.
+         * `D = E * Te^3 / (12 * (1 - v^2))`, in newton-meters: how hard the plate is to bend.
          */
         val rigidity: Double = run {
             val elasticThicknessMetres = isostasy.elasticThicknessKm.toDouble() * METRES_PER_KM
@@ -312,16 +312,16 @@ internal object Isostasy {
                 (12.0 * (1.0 - poisson * poisson))
         }
 
-        /** `(4D / (dRho * g))^(1/4)`, in metres: how far a load is felt. */
+        /** `(4D / (dRho * g))^(1/4)`, in meters: how far a load is felt. */
         val flexuralParameterMetres: Double
             get() = kotlin.math.sqrt(kotlin.math.sqrt(4.0 * rigidity / restoringPerMetre))
 
-        private val cellWidthMetres = config.cellWidthKm * METRES_PER_KM
-        private val cellHeightMetres = config.cellHeightKm * METRES_PER_KM
+        private val cellWidthMeters = config.cellWidthKm * METRES_PER_KM
+        private val cellHeightMeters = config.cellHeightKm * METRES_PER_KM
 
         /** The pieces the sphere is bent in. See [PlateOnTheSphere]. */
         internal val sphere = PlateOnTheSphere(
-            cellsAcross, cellsDown, cellWidthMetres, cellHeightMetres, flexuralParameterMetres, blendFlexuralParameters
+            cellsAcross, cellsDown, cellWidthMeters, cellHeightMeters, flexuralParameterMetres, blendFlexuralParameters
         )
 
         private val capCells = sphere.capSide * sphere.capSide
@@ -333,7 +333,7 @@ internal object Isostasy {
         private val bandTransforms = HashMap<Int, Triple<Fft2D, DoubleArray, DoubleArray>>()
 
         /**
-         * How much of the surface a load bends downward, in metres, one entry per cell, on the
+         * How much of the surface a load bends downward, in meters, one entry per cell, on the
          * processor.
          *
          * [loadPascals] is the weight per unit area the plate is carrying beyond the state it was
@@ -360,12 +360,12 @@ internal object Isostasy {
          * them out, and both caps' bends. For the card's parity fixture ([IsostasyParity]).
          */
         internal fun piecesOf(loadPascals: FloatArray): Triple<FloatArray, FloatArray, FloatArray> {
-            val centred = centredOnTheGround(loadPascals)
+            val centered = centeredOnTheGround(loadPascals)
             val caps = FloatArray(2 * capCells)
-            sphere.gatherCap(centred, northern = true, out = caps, offset = 0)
-            sphere.gatherCap(centred, northern = false, out = caps, offset = capCells)
+            sphere.gatherCap(centered, northern = true, out = caps, offset = 0)
+            sphere.gatherCap(centered, northern = false, out = caps, offset = capCells)
             bendCaps(caps)
-            return Triple(centred, bendBands(centred), caps)
+            return Triple(centered, bendBands(centered), caps)
         }
 
         /**
@@ -375,13 +375,13 @@ internal object Isostasy {
          */
         suspend fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray, accelerator: IsostasyAccelerator?) {
             if (accelerator == null) return deflectionMetres(loadPascals, deflection)
-            val centred = centredOnTheGround(loadPascals)
-            val caps = accelerator.gatherCaps(sphere.capGatherInputs(centred)) ?: FloatArray(2 * capCells).also {
-                sphere.gatherCap(centred, northern = true, out = it, offset = 0)
-                sphere.gatherCap(centred, northern = false, out = it, offset = capCells)
+            val centered = centeredOnTheGround(loadPascals)
+            val caps = accelerator.gatherCaps(sphere.capGatherInputs(centered)) ?: FloatArray(2 * capCells).also {
+                sphere.gatherCap(centered, northern = true, out = it, offset = 0)
+                sphere.gatherCap(centered, northern = false, out = it, offset = capCells)
             }
             bendCaps(caps)
-            val bands = bendBands(centred)
+            val bands = bendBands(centered)
             val assembled = accelerator.assemble(sphere.assemblyInputs(bands, caps))
             if (assembled != null) assembled.copyInto(deflection) else sphere.assemble(bands, caps, deflection)
         }
@@ -392,7 +392,7 @@ internal object Isostasy {
          * for the bend. Summed row by row in order, so the mean is the same bits however the
          * machine's cores are shared out.
          */
-        private fun centredOnTheGround(loadPascals: FloatArray): FloatArray {
+        private fun centeredOnTheGround(loadPascals: FloatArray): FloatArray {
             var weighed = 0.0
             var ground = 0.0
             for (row in 0 until cellsDown) {
@@ -419,7 +419,7 @@ internal object Isostasy {
                 capImaginary[cell] = caps[capCells + cell].toDouble()
             }
             capTransform.forward(capReal, capImaginary)
-            filter(capReal, capImaginary, side, side, 2.0 * PI / (side * cellHeightMetres), 2.0 * PI / (side * cellHeightMetres))
+            filter(capReal, capImaginary, side, side, 2.0 * PI / (side * cellHeightMeters), 2.0 * PI / (side * cellHeightMeters))
             capTransform.inverse(capReal, capImaginary)
             for (cell in 0 until capCells) {
                 caps[cell] = capReal[cell].toFloat()
@@ -432,9 +432,11 @@ internal object Isostasy {
          * part (mirrored row for row, so the two share one grid), and packs the rows each is read on
          * as [PlateOnTheSphere.Band.northOffset] and its twin's lay them out. A band is handed the
          * map's rows from [PlateOnTheSphere.Band.firstInputRow], its pad of real load included; the
-         * rest of its transform's height is zeros.
+         * rest of its transform's height, a power of two, is zeros. With or without them, the wrap in
+         * y puts the far edge's load a whole pad from any row the band is read on: the transform's
+         * height is at least the rows read and the pad on either side.
          */
-        private fun bendBands(centred: FloatArray): FloatArray {
+        private fun bendBands(centered: FloatArray): FloatArray {
             val values = FloatArray(sphere.bandValueCount)
             for (band in sphere.bands) {
                 if (band.outputRows == 0) continue
@@ -449,14 +451,14 @@ internal object Isostasy {
                     val mapRowStart = row * cellsAcross
                     val twinRowStart = (cellsDown - 1 - row) * cellsAcross
                     for (column in 0 until cellsAcross) {
-                        real[bandRowStart + column] = centred[mapRowStart + column].toDouble()
-                        if (band.twinned) imaginary[bandRowStart + column] = centred[twinRowStart + column].toDouble()
+                        real[bandRowStart + column] = centered[mapRowStart + column].toDouble()
+                        if (band.twinned) imaginary[bandRowStart + column] = centered[twinRowStart + column].toDouble()
                     }
                 }
                 transform.forward(real, imaginary)
                 filter(
                     real, imaginary, cellsAcross, height,
-                    2.0 * PI / (cellsAcross * cellWidthMetres * band.metricCosine), 2.0 * PI / (height * cellHeightMetres)
+                    2.0 * PI / (cellsAcross * cellWidthMeters * band.metricCosine), 2.0 * PI / (height * cellHeightMeters)
                 )
                 transform.inverse(real, imaginary)
                 for (row in band.firstOutputRow..band.lastOutputRow) {

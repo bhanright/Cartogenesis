@@ -228,7 +228,7 @@ class FlexureOnTheSphereTest {
         var worst = 0.0
         var worstAt = 0.0
         readings.toSortedMap().forEach { (latitude, reading) ->
-            val center = reading.centerMetres / equator.centerMetres
+            val center = reading.centerMeters / equator.centerMeters
             val moats = DoubleArray(BEARINGS) { reading.moatAngles[it] / equator.moatAngles[it] }
             val off = maxOf(abs(center - 1), moats.maxOf { abs(it - 1) })
             if (off > worst || off.isNaN()) { worst = if (off.isNaN()) Double.POSITIVE_INFINITY else off; worstAt = latitude }
@@ -320,10 +320,10 @@ class FlexureOnTheSphereTest {
     /** The bend's slope at a cell on the ground, north and east, meters per meter, by central differences. */
     private fun slopeOf(field: FloatArray, config: WorldGenConfig, row: Int, column: Int): DoubleArray {
         val width = config.width
-        val northMetres = config.cellHeightKm * 1_000.0
-        val eastMetres = config.cellWidthKm * 1_000.0 * cos(GroundLoads.latitudeOfRow(row, config.height))
-        val north = (field[(row - 1) * width + column] - field[(row + 1) * width + column]) / (2 * northMetres)
-        val east = (field[row * width + (column + 1) % width] - field[row * width + (column + width - 1) % width]) / (2 * eastMetres)
+        val northMeters = config.cellHeightKm * 1_000.0
+        val eastMeters = config.cellWidthKm * 1_000.0 * cos(GroundLoads.latitudeOfRow(row, config.height))
+        val north = (field[(row - 1) * width + column] - field[(row + 1) * width + column]) / (2 * northMeters)
+        val east = (field[row * width + (column + 1) % width] - field[row * width + (column + width - 1) % width]) / (2 * eastMeters)
         return doubleArrayOf(north, east)
     }
 
@@ -415,11 +415,11 @@ class FlexureOnTheSphereTest {
             val rows = config.height
             val width = config.width
             fun cell(r: Int, c: Int) = at(GroundLoads.latitudeOfRow(r, rows), GroundLoads.longitudeOfColumn(c, width))
-            val northMetres = config.cellHeightKm * 1_000.0
-            val eastMetres = config.cellWidthKm * 1_000.0 * cos(GroundLoads.latitudeOfRow(row, rows))
+            val northMeters = config.cellHeightKm * 1_000.0
+            val eastMeters = config.cellWidthKm * 1_000.0 * cos(GroundLoads.latitudeOfRow(row, rows))
             return doubleArrayOf(
-                (cell(row - 1, column) - cell(row + 1, column)) / (2 * northMetres),
-                (cell(row, column + 1) - cell(row, column - 1)) / (2 * eastMetres)
+                (cell(row - 1, column) - cell(row + 1, column)) / (2 * northMeters),
+                (cell(row, column + 1) - cell(row, column - 1)) / (2 * eastMeters)
             )
         }
     }
@@ -444,9 +444,9 @@ class FlexureOnTheSphereTest {
             val imaginary = DoubleArray(columns * padded)
             val mean = load.sumOf { it.toDouble() } / load.size
             for (row in 0 until rows) for (column in 0 until columns) {
-                val centred = load[row * columns + column] - mean
-                real[row * columns + column] = centred
-                real[(padded - 1 - row) * columns + column] = centred
+                val centered = load[row * columns + column] - mean
+                real[row * columns + column] = centered
+                real[(padded - 1 - row) * columns + column] = centered
             }
             val transform = Fft2D(columns, padded)
             transform.forward(real, imaginary)

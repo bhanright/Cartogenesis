@@ -129,7 +129,7 @@ internal object GroundLoads {
     /** What a disc's bend reads: its depth at the center, how far out its moat reaches, its volume. */
     class DiscReading(
         /** The bend at the disc's center below the far field, meters. */
-        val centerMetres: Double,
+        val centerMeters: Double,
         /** The angle from the center at which the bend first rises through the far field, north, east, south, west. */
         val moatAngles: DoubleArray,
         /** The bend's volume within [VOLUME_REACH] of the center over the load's own, each by its ground. */

@@ -299,17 +299,17 @@ class IsostasyTest : BorrowsSharedWorlds() {
         val broad = deflectionUnder(16)
         val narrow = deflectionUnder(0)
         println(
-            ("ISOSTASY flexure a %.0f m load bends the plate %.0f m under a 1,550 km slab and" +
-                " %.0f m under a 47 km one; Airy's answer is %.0f m").format(
+            ("ISOSTASY flexure a %.0f m load bends the plate %.0f m under a slab 5,170 km by 2,580 and" +
+                " %.0f m under one cell, 157 km by 78; Airy's answer is %.0f m").format(
                 loadMetres, broad, narrow, airy
             )
         )
         assertEquals(
-            "a load twenty flexural parameters across does not reach Airy's answer",
+            "a load scores of flexural parameters across does not reach Airy's answer",
             airy.toDouble(), broad.toDouble(), airy * 0.05
         )
         assertTrue(
-            "a load one flexural parameter across bends the plate ${"%.0f".format(narrow)} m," +
+            "a load a flexural parameter or two across bends the plate ${"%.0f".format(narrow)} m," +
                 " which is not the ${"%.0f".format(airy)} m of Airy's answer held back by a plate" +
                 " with strength in it",
             narrow < airy * 0.5
@@ -321,9 +321,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
      *
      * The world is a cylinder: x wraps and y does not. An FFT is periodic on both axes, so the
      * flexure solved on the map's own grid treats the top row and the bottom row as neighbours,
-     * and each pole's ice then holds the other pole's ground down. [Isostasy.Flexure] mirrors the
-     * load out to twice the map's height before transforming and crops afterwards, which gives the
-     * bottom row a whole meridian of plate between it and the top one.
+     * and each pole's ice then holds the other pole's ground down. [Isostasy.Flexure] bends each
+     * pole on a cap of its own and the latitudes between on bands that reach neither pole, so no
+     * transform's period joins the two.
      *
      * A stripe of a kilometre of crustal rock is laid along row 0 and the bend is read on the row
      * below it, on the far pole, and in the middle of the map. All three are read against the
@@ -331,9 +331,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
      * one uniform offset; what this clause is about is the part of the bend that depends on where
      * the load was put.
      *
-     * The near row's own reading nearly doubles under the mirror, 73 m to 140, and that is the
-     * continuation doing its job rather than a side effect: a stripe sitting *on* the pole carries
-     * on over it, so the plate there is holding up twice the rock the map alone shows.
+     * On the ground a stripe along row 0 is a disc of rock half a row in radius round the pole,
+     * 39 km at 512 rows, and the row beside it reads 102 m. The flat sheet the plate was bent on
+     * until TH1-3e took the stripe for a line of rock 40,000 km long and read 296 m there.
      */
     @Test
     fun `a load on one pole does not bend the other`() {
@@ -941,7 +941,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
      * its bed down by `iceDensity / mantleDensity` of `H` - 27.8% of it, about a third, and the
      * most directly observed number in this whole section: Greenland's bed lies below sea level
      * over most of its interior for exactly this reason, and Scandinavia is still coming back up
-     * at a centimetre a year from a load that left ten thousand years ago.
+     * at a centimeter a year from a load that left ten thousand years ago.
      *
      * A plate spreads its load over a few flexural parameters, so what is exact is a volume and not
      * a cell. The plate's response `1 / (dRho g + D k^4)` is Airy's `1 / (dRho g)` at zero
@@ -954,9 +954,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
      * sheet's and its reach's.
      *
      * The stage does not write all of it, and what it leaves out is measured rather than allowed
-     * for: [iceBedBudget] runs the stage's own bend ([GlaciationStage.iceLoadBendMetres]) on a disc
+     * for: [iceBedBudget] runs the stage's own bend ([GlaciationStage.iceLoadBendMeters]) on a disc
      * of ice, with the datum the plate's mean takes out, the far field the stage refers the bend to,
-     * the fade, and the one-metre floor each read as a share of the disc's Airy volume. The bar is
+     * the fade, and the one-meter floor each read as a share of the disc's Airy volume. The bar is
      * their sum.
      *
      * Per cell, a bound the kernel makes rigorous: no cell sinks by more than Airy's share of the
@@ -1012,8 +1012,8 @@ class IsostasyTest : BorrowsSharedWorlds() {
         for (cell in sinking.indices) {
             if (world.sea.isLand[cell] != without.sea.isLand[cell]) landDiffers++
             val land = world.sea.isLand[cell]
-            fun metres(relative: Float) = if (land) scale.metresAboveShoreline(relative) else scale.metresBelowShoreline(relative)
-            sinking[cell] = metres(without.sea.relativeElevation.data[cell]) - metres(world.sea.relativeElevation.data[cell])
+            fun meters(relative: Float) = if (land) scale.metresAboveShoreline(relative) else scale.metresBelowShoreline(relative)
+            sinking[cell] = meters(without.sea.relativeElevation.data[cell]) - meters(world.sea.relativeElevation.data[cell])
         }
         assertEquals("the ice's load moved the coast, so a cell's half of the ruler is not one in both worlds", 0, landDiffers)
 
@@ -1044,7 +1044,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
             val share = sinking[cell] / (airyRatio * nearbyThickest * (1 + lobes))
             if (share > worstShare) { worstShare = share; worstAt = cell }
         }
-        val written = runBlocking { GlaciationStage.iceLoadBendMetres(config, frozen, thickness, floor = true) }
+        val written = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
         var deepestInterior = -1
         for (cell in sinking.indices) {
             if (!onTheSheet[cell] || thickness[cell] < thickest * INTERIOR_SHARE_OF_THICKEST) continue
@@ -1079,7 +1079,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
 
         // The edge of the load: ground off the sheet within [MOAT_REACH_FLEXURAL_PARAMETERS]
         // flexural parameters of it on the ground, which is where a load's basin lies. Measured
-        // from the sheet with the row scale, so the reach is kilometres and not cells.
+        // from the sheet with the row scale, so the reach is kilometers and not cells.
         val fromTheSheet = FloatArray(cellsAcross * cellsDown) { if (onTheSheet[it]) 0f else JumpFloodDistance.INFINITE }
         JumpFloodDistance.run(
             cellsAcross, cellsDown, fromTheSheet, IntArray(cellsAcross * cellsDown) { if (onTheSheet[it]) it else -1 },
@@ -1121,10 +1121,10 @@ class IsostasyTest : BorrowsSharedWorlds() {
      * The stage's own bend of a disc of ice, read as four shares of the disc's Airy volume on the
      * ground: what is left after the plate's mean is taken out (the datum, nothing if the pieces
      * keep their volume), what referring the bend to the ice-free ground moves (the far field),
-     * what the fade over three flexural parameters cuts, and what the one-metre floor drops.
+     * what the fade over three flexural parameters cuts, and what the one-meter floor drops.
      *
      * The disc is [BUDGET_DISC_KM] across at [BUDGET_DISC_LATITUDE], a Vialov dome
-     * [BUDGET_DISC_METRES] thick at its middle on [config]'s grid: a sheet the size of Greenland's,
+     * [BUDGET_DISC_METERS] thick at its middle on [config]'s grid: a sheet the size of Greenland's,
      * since a load's edges are what the fade and the far field cut and a smaller sheet has more edge
      * for its volume.
      */
@@ -1134,13 +1134,13 @@ class IsostasyTest : BorrowsSharedWorlds() {
         val frozen = BooleanArray(cells)
         val thickness = FloatArray(cells)
         val radiusKm = BUDGET_DISC_KM / 2
-        val centre = frame.cellAt(config.width / 3, ((PI / 2 - BUDGET_DISC_LATITUDE) / (PI / config.height)).toInt(), 0, 0)
+        val center = frame.cellAt(config.width / 3, ((PI / 2 - BUDGET_DISC_LATITUDE) / (PI / config.height)).toInt(), 0, 0)
         for (cell in 0 until cells) {
-            val fromCentre = frame.distanceKm(cell, centre)
-            if (fromCentre >= radiusKm) continue
+            val fromCenter = frame.distanceKm(cell, center)
+            if (fromCenter >= radiusKm) continue
             frozen[cell] = true
             // Vialov's profile, `(1 - r^(4/3))^(3/8)` of the middle's thickness at `r` of the way out.
-            thickness[cell] = (BUDGET_DISC_METRES * Math.pow(1.0 - Math.pow(fromCentre / radiusKm, 4.0 / 3.0), 3.0 / 8.0)).toFloat()
+            thickness[cell] = (BUDGET_DISC_METERS * Math.pow(1.0 - Math.pow(fromCenter / radiusKm, 4.0 / 3.0), 3.0 / 8.0)).toFloat()
         }
         val airyRatio = config.isostasy.iceDensity / config.isostasy.mantleDensity
         fun onTheGround(field: FloatArray): Double {
@@ -1154,9 +1154,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // The plate bends the load less its mean over the ground, which bends nothing: its Airy answer
         // put back, the bend's volume is the whole load's.
         val datum = onTheGround(bent) / ideal
-        val referred = runBlocking { GlaciationStage.iceLoadBendMetres(config, frozen, thickness, taper = false) }
-        val faded = runBlocking { GlaciationStage.iceLoadBendMetres(config, frozen, thickness) }
-        val floored = runBlocking { GlaciationStage.iceLoadBendMetres(config, frozen, thickness, floor = true) }
+        val referred = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, taper = false) }
+        val faded = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness) }
+        val floored = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
         val referredShare = onTheGround(referred) / ideal
         val fadedShare = onTheGround(faded) / ideal
         val flooredShare = onTheGround(floored) / ideal
@@ -1170,8 +1170,8 @@ class IsostasyTest : BorrowsSharedWorlds() {
     private fun negativeLobeShare(config: WorldGenConfig): Double {
         val frame = GroundFrame.of(config)
         val load = FloatArray(config.width * config.height)
-        val centre = frame.cellAt(config.width / 2, config.height / 2, 0, 0)
-        load[centre] = Isostasy.loadPascals(1_000f, config.isostasy.iceDensity, config.isostasy.gravity)
+        val center = frame.cellAt(config.width / 2, config.height / 2, 0, 0)
+        load[center] = Isostasy.loadPascals(1_000f, config.isostasy.iceDensity, config.isostasy.gravity)
         val bent = FloatArray(load.size).also { Isostasy.Flexure(config).deflectionMetres(load, it) }
         val reachKm = GroundLoads.VOLUME_REACH * Isostasy.Flexure(config).flexuralParameterMetres / 1_000.0
         // The uniform level the plate's mean leaves the planet at, read far off the load.
@@ -1179,7 +1179,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
         var negative = 0.0
         var net = 0.0
         for (cell in bent.indices) {
-            if (frame.distanceKm(cell, centre) > reachKm) continue
+            if (frame.distanceKm(cell, center) > reachKm) continue
             val ground = frame.cosLatitude[frame.rowOf(cell)]
             val here = bent[cell] - far
             net += ground * here
@@ -1377,11 +1377,11 @@ class IsostasyTest : BorrowsSharedWorlds() {
          * The least the row beside the stripe may bend for the far pole's reading to mean anything,
          * in metres.
          *
-         * Airy's answer for a kilometre of continental rock is 860 m and a one-row stripe is a
-         * fifth of a flexural parameter wide, so the plate holds nearly all of it up; the row below
-         * read 73 m before the mirror and reads about 140 under it (the clause's own KDoc). Ten
-         * metres is well under either and well over nothing, and all this clause needs of it is
-         * that the denominator is a real deflection.
+         * Airy's answer for a kilometre of continental rock is 860 m, and a one-row stripe is a
+         * disc round the pole a little over half a flexural parameter in radius at 512 rows, so the
+         * plate holds most of it up; the row beside it reads 102 m (the clause's own KDoc). Ten
+         * metres is well under that and well over nothing, and all this clause needs of it is that
+         * the denominator is a real deflection.
          */
         const val MIN_STRIPE_DEFLECTION_METRES = 10.0
 
@@ -1390,8 +1390,8 @@ class IsostasyTest : BorrowsSharedWorlds() {
          *
          * The physics says none at all. A line load on an elastic plate falls off as
          * `exp(-distance / flexuralParameter)`, the parameter is 67 km at Te 30 km, and the two
-         * polar rows are 5,988 km apart — eighty-nine parameters, so `exp(-89)` is about `1e-39`
-         * of the near row. Nothing near that is representable beside a seventy-metre reading: a
+         * polar rows are 19,998 km apart — 296 parameters, so `exp(-296)` is about `1e-129` of the
+         * near row. Nothing near that is representable beside a hundred-metre reading: a
          * float resolves it to about `6e-8` of itself, and the transform's own round trip leaves a
          * few parts in `1e-15`. So the bar is the arithmetic's floor rather than the physics' —
          * a millionth, about sixteen float steps beside the near row — and everything above it is
@@ -1491,7 +1491,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
          * middle and 3,000 m thick at its divide, at its 72 degrees north.
          */
         const val BUDGET_DISC_KM = 1_500.0
-        const val BUDGET_DISC_METRES = 3_000.0
+        const val BUDGET_DISC_METERS = 3_000.0
         val BUDGET_DISC_LATITUDE = 72.0 * PI / 180
 
         /**

@@ -1181,12 +1181,26 @@ internal object SedimentFill {
         cell: Int,
         action: (next: Int, columnStep: Int, rowStep: Int) -> Unit
     ) {
-        val column = frame.columnOf(cell)
-        val row = frame.rowOf(cell)
-        for (rowStep in -1..1) {
-            for (columnStep in -1..1) {
-                if (columnStep == 0 && rowStep == 0) continue
-                action(frame.cellAt(column, row, columnStep, rowStep), columnStep, rowStep)
+        val across = frame.cellsAcross
+        val row = cell / across
+        val column = cell - row * across
+        if (row > 0 && row < frame.cellsDown - 1) {
+            // Off the poles' rows the sphere's neighbors are the sheet's, the columns wrapping.
+            for (rowStep in -1..1) {
+                val rowStart = (row + rowStep) * across
+                for (columnStep in -1..1) {
+                    if (columnStep == 0 && rowStep == 0) continue
+                    var next = column + columnStep
+                    if (next < 0) next += across else if (next >= across) next -= across
+                    action(rowStart + next, columnStep, rowStep)
+                }
+            }
+        } else {
+            for (rowStep in -1..1) {
+                for (columnStep in -1..1) {
+                    if (columnStep == 0 && rowStep == 0) continue
+                    action(frame.cellAt(column, row, columnStep, rowStep), columnStep, rowStep)
+                }
             }
         }
     }

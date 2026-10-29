@@ -52,7 +52,7 @@ class GroundFrame(
         require(cellsAcross % 2 == 0) { "half a turn must be whole columns (got $cellsAcross across)" }
     }
 
-    val cellCount: Int get() = cellsAcross * cellsDown
+    val cellCount: Int = cellsAcross * cellsDown
 
     /** The planet's radius, in kilometers: the equator, [cellsAcross] cells of [cellWidthKm], over two pi. */
     val radiusKm: Double = cellsAcross * cellWidthKm / (2.0 * PI)
@@ -151,11 +151,23 @@ class GroundFrame(
         return landingRow * cellsAcross + landingColumn
     }
 
-    /** The cell one step north of [cell], across the north pole from row 0. */
-    fun northOf(cell: Int): Int = cellAt(columnOf(cell), rowOf(cell), 0, -1)
+    /**
+     * The cell one step north of [cell], across the north pole from row 0: [cellAt]'s answer, in
+     * the few operations a march takes it in at every cell it settles.
+     */
+    fun northOf(cell: Int): Int {
+        if (cell >= cellsAcross) return cell - cellsAcross
+        val across = cell + halfTurnColumns
+        return if (across >= cellsAcross) across - cellsAcross else across
+    }
 
-    /** The cell one step south of [cell], across the south pole from the last row. */
-    fun southOf(cell: Int): Int = cellAt(columnOf(cell), rowOf(cell), 0, 1)
+    /** The cell one step south of [cell], across the south pole from the last row, as [northOf] is. */
+    fun southOf(cell: Int): Int {
+        val lastRowStart = cellCount - cellsAcross
+        if (cell < lastRowStart) return cell + cellsAcross
+        val across = cell + halfTurnColumns
+        return if (across >= cellCount) across - cellsAcross else across
+    }
 
     companion object {
         /** A world's frame: its grid over its own planet. */

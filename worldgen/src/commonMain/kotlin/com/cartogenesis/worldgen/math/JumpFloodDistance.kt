@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.math
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.concurrent.parallelism
 import kotlin.math.sqrt
 
 /**
@@ -168,11 +169,18 @@ object JumpFloodDistance {
         var nearestSource = IntArray(cellCount) { if (distanceKm[it] == 0f) it else NO_SOURCE }
         if (nearestSource.none { it >= 0 }) return
         var nextNearestSource = IntArray(cellCount)
+        // Each cell's key for the winner it holds, carried from pass to pass so a winner is weighed
+        // once at a cell and not again every pass; NaN until it is weighed.
+        var keyOfNearest = DoubleArray(cellCount) { Double.NaN }
+        var nextKeyOfNearest = DoubleArray(cellCount)
         for (stepCells in passSchedule(window.columns, window.rows, weighted = cost != null)) {
-            groundPass(window, stepCells, cost, nearestSource, nextNearestSource)
+            groundPass(window, stepCells, cost, nearestSource, keyOfNearest, nextNearestSource, nextKeyOfNearest)
             val previous = nearestSource
             nearestSource = nextNearestSource
             nextNearestSource = previous
+            val previousKeys = keyOfNearest
+            keyOfNearest = nextKeyOfNearest
+            nextKeyOfNearest = previousKeys
         }
         finish(window, nearestSource, distanceKm, seedLabel, label)
     }
@@ -217,19 +225,31 @@ object JumpFloodDistance {
         stepCells: Int,
         cost: ((Int, Double) -> Double)?,
         nearestSource: IntArray,
-        nextNearestSource: IntArray
+        keyOfNearest: DoubleArray,
+        nextNearestSource: IntArray,
+        nextKeyOfNearest: DoubleArray
     ) {
         val columns = window.columns
         val rows = window.rows
         val halfTurn = window.frame.halfTurnColumns
         // Reads `nearestSource`, writes only its own cell of `nextNearestSource`, so the rows split
-        // cleanly and the result does not depend on how they were split.
-        parallelChunks(0, rows) { startRow, endRow ->
-            for (row in startRow until endRow) {
+        // cleanly and the result does not depend on how they were split. Each worker takes every
+        // [groups]th row rather than a block of rows: a cell whose eight candidates all hold its
+        // own winner costs nothing, so the work stands where winners change, about the sources,
+        // and a block of rows over a polar sheet held all of a weighted flood's while the others
+        // waited.
+        val groups = minOf(rows, parallelism())
+        parallelChunks(0, groups) { firstGroup, endGroup ->
+            for (group in firstGroup until endGroup) for (row in group until rows step groups) {
                 for (column in 0 until columns) {
                     val cell = row * columns + column
                     var best = nearestSource[cell]
-                    var bestKey = if (best < 0) Double.MAX_VALUE else groundKey(window, column, row, best, cost)
+                    val heldKey = keyOfNearest[cell]
+                    var bestKey = when {
+                        best < 0 -> Double.MAX_VALUE
+                        heldKey.isNaN() -> groundKey(window, column, row, best, cost)
+                        else -> heldKey
+                    }
                     for (rowStep in -1..1) {
                         var neighbourRow = row + rowStep * stepCells
                         // Past a pole the meridian goes on half a turn round: k rows north of row
@@ -266,6 +286,7 @@ object JumpFloodDistance {
                         }
                     }
                     nextNearestSource[cell] = best
+                    nextKeyOfNearest[cell] = if (best < 0) Double.NaN else bestKey
                 }
             }
         }

@@ -8,6 +8,7 @@ import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 import kotlinx.coroutines.delay
@@ -55,8 +56,9 @@ internal object Generation {
      * not change; [accelerator] is the graphics device, or the terrain a version-2 save carried;
      * [oceanAccelerator] is the same device again, for the stream-function solve,
      * [iceAccelerator] the same device once more, for the ice sheet's profile and its flow,
-     * [moistureAccelerator] the same again for the climate's rain, and [crustAccelerator] for
-     * reading the tectonic history's crust onto the map.
+     * [moistureAccelerator] the same again for the climate's rain, [crustAccelerator] for
+     * reading the tectonic history's crust onto the map, and [isostasyAccelerator] for the plate's
+     * flexure's per-cell passes.
      */
     suspend fun run(
         config: WorldGenConfig,
@@ -66,11 +68,13 @@ internal object Generation {
         iceAccelerator: IceSheetAccelerator? = null,
         moistureAccelerator: MoistureAccelerator? = null,
         crustAccelerator: CrustMapAccelerator? = null,
+        isostasyAccelerator: IsostasyAccelerator? = null,
         onStage: (GenerationStage) -> Unit
     ): WorldMap {
         letTheInterfaceDraw()
         return WorldGenerationEngine.generate(
-            config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator
+            config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator,
+            isostasyAccelerator
         ) { stage, _, _ ->
             onStage(stage)
             letTheInterfaceDraw()

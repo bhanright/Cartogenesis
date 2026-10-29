@@ -16,6 +16,7 @@ import com.cartogenesis.worldgen.pipeline.LandmarkStage
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.NationStage
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanStage
 import com.cartogenesis.worldgen.pipeline.PlateStage
@@ -142,6 +143,12 @@ object WorldGenerationEngine {
          */
         crustAccelerator: CrustMapAccelerator? = null,
         /**
+         * Used only when the config asks for it, through the same switch again, for the plate's
+         * flexure's per-cell passes, in the erosion's rounds and under the ice; null keeps the
+         * processor's. The flexure's transforms run on the processor either way.
+         */
+        isostasyAccelerator: IsostasyAccelerator? = null,
+        /**
          * Filled in with the layers the map draws that no stage's result carries, for the geometry
          * guard; null, the default, costs a few null checks, allocates nothing and moves no bit of the
          * world. See [LayerCapture].
@@ -237,12 +244,13 @@ object WorldGenerationEngine {
             }
             ?.erosion
             ?: if (capture == null) {
-                ErosionStage.apply(config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator)
+                ErosionStage.apply(config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator, isostasyAccelerator)
             } else {
                 val log = DepositionLog(config.width * config.height)
                 ErosionStage.apply(
                     config, plates.height, ErosionTectonics.of(plates), accelerator,
-                    onRound = null, log = log, moistureAccelerator = moistureAccelerator
+                    onRound = null, log = log, moistureAccelerator = moistureAccelerator,
+                    isostasyAccelerator = isostasyAccelerator
                 ).also { capture.deposition = DepositionLayers(log.mechanism) }
             }
 
@@ -302,9 +310,9 @@ object WorldGenerationEngine {
                         )
                     } else null
                 if (capture == null) {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator)
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, isostasyAccelerator)
                 } else {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator) { mass ->
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, isostasyAccelerator) { mass ->
                         capture.ice = IceLayers(
                             frozen = mass.frozen,
                             valleyGlacier = mass.valleyGlacier,

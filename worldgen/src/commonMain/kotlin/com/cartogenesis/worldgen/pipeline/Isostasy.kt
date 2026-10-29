@@ -258,7 +258,7 @@ internal object Isostasy {
     }
 
     /**
-     * Flexure of an elastic plate under a load, solved in the frequency domain.
+     * Flexure of an elastic plate under a load, solved in the frequency domain on the sphere.
      *
      * A thin elastic plate resting on a fluid mantle and carrying a load `L` bends by `w`, where
      *
@@ -276,27 +276,25 @@ internal object Isostasy {
      * Airy isostasy again. That is the whole physics of a foreland basin, of post-glacial rebound,
      * and of why a delta subsides but a sand dune does not.
      *
-     * One transform pair over a grid twice the map's height per call, which is the same machinery
-     * [TerrainStage.integrate] uses for Frankot-Chellappa and the reason rule 8 of the plan calls
-     * this a G-track candidate at 4096 rather than a per-cell pass needing a kernel today.
+     * The plate is flat at its own scale, 67 km against a radius of 6,371, but the map's grid is
+     * not the ground: a row's cells are the equator's width times the cosine of its latitude. So the
+     * equation is solved on [PlateOnTheSphere]'s pieces, two polar caps and the latitude bands
+     * between them, each a flat grid within six percent of the ground wherever it is read, and the
+     * pieces are blended by row. Each piece keeps the response at zero frequency, Airy's `1 / (dRho
+     * g)`: a piece's load has a mean of its own, and a continent broader than a band must still sink.
      *
-     * The doubled height is what keeps the poles apart. An FFT is periodic on both axes and the
-     * world is a cylinder, not a torus: x wraps and y does not, so run on the map's own grid the
-     * filter would let a load on the top row bend the bottom row as though the two were
-     * neighbours. They are not neighbours, they are half a world apart, and both poles carry ice.
-     * See [mirrorPadded] for which continuation is used past a pole and why.
-     *
-     * Poleward of 56 degrees each pole is bent again on a cap of its own, an azimuthal equidistant
-     * grid true to the ground within six percent, and the cap's answer replaces the sheet's across
-     * three flexural parameters of latitude ([PlateOnTheSphere]).
+     * The transforms run on the processor, a pair for each cap pair and each band pair, as the one
+     * whole-grid pair before them did; a transform is not a per-cell pass, and it is the same
+     * machinery [TerrainStage.integrate] uses. The per-cell work beside them, the load gathered onto
+     * the caps and the pieces assembled onto the map, goes to the card through
+     * [IsostasyAccelerator] when one is handed in.
      */
-    class Flexure(config: WorldGenConfig) {
+    class Flexure internal constructor(config: WorldGenConfig, blendFlexuralParameters: Double) {
+
+        constructor(config: WorldGenConfig) : this(config, FLEXURE_BLEND_FLEXURAL_PARAMETERS)
 
         private val cellsAcross = config.width
         private val cellsDown = config.height
-
-        /** The height the load is mirrored out to before the transform. See [mirrorPadded]. */
-        private val paddedRows = cellsDown * 2
         private val isostasy = config.isostasy
 
         /** `dRho * g`, the restoring term: what the mantle pushes back with per metre of bend. */
@@ -318,169 +316,184 @@ internal object Isostasy {
         val flexuralParameterMetres: Double
             get() = kotlin.math.sqrt(kotlin.math.sqrt(4.0 * rigidity / restoringPerMetre))
 
-        private val transform = Fft2D(cellsAcross, paddedRows)
-        private val real = DoubleArray(cellsAcross * paddedRows)
-        private val imaginary = DoubleArray(cellsAcross * paddedRows)
-
+        private val cellWidthMetres = config.cellWidthKm * METRES_PER_KM
         private val cellHeightMetres = config.cellHeightKm * METRES_PER_KM
 
         /** The pieces the sphere is bent in. See [PlateOnTheSphere]. */
         internal val sphere = PlateOnTheSphere(
-            cellsAcross, cellsDown, config.cellWidthKm * METRES_PER_KM, cellHeightMetres, flexuralParameterMetres
+            cellsAcross, cellsDown, cellWidthMetres, cellHeightMetres, flexuralParameterMetres, blendFlexuralParameters
         )
-        private val capTransform = Fft2D(sphere.capSide, sphere.capSide)
-        private val capReal = DoubleArray(sphere.capSide * sphere.capSide)
-        private val capImaginary = DoubleArray(sphere.capSide * sphere.capSide)
 
-        // Angular wavenumbers, in radians per metre, per cycle across the transformed grid. The two
-        // axes have their own cell size — an equirectangular map is twice as wide as it is tall and
-        // its cells are only square when the grid is — so a load is not filtered isotropically in
-        // cells but is in kilometres, which is the one that matters. Down, the period is the padded
-        // height rather than the map's, because that is what the transform actually repeats over.
-        private val radiansPerCycleAcross =
-            2.0 * PI / (cellsAcross * config.cellWidthKm * METRES_PER_KM)
-        private val radiansPerCycleDown =
-            2.0 * PI / (paddedRows * config.cellHeightKm * METRES_PER_KM)
+        private val capCells = sphere.capSide * sphere.capSide
+        private val capTransform = Fft2D(sphere.capSide, sphere.capSide)
+        private val capReal = DoubleArray(capCells)
+        private val capImaginary = DoubleArray(capCells)
+
+        /** A transform and its two buffers for each band height the bands need, made as they are first asked for. */
+        private val bandTransforms = HashMap<Int, Triple<Fft2D, DoubleArray, DoubleArray>>()
 
         /**
-         * How much of the surface a load bends downward, in metres, one entry per cell.
+         * How much of the surface a load bends downward, in metres, one entry per cell, on the
+         * processor.
          *
          * [loadPascals] is the weight per unit area the plate is carrying beyond the state it was
          * in equilibrium with — positive where mass has been added, negative where it has been
          * taken away, so an eroded range comes back with a negative deflection and rises.
-         * [deflection] is written in place and is positive downward.
+         * [deflection] is written in place, positive downward, and may be [loadPascals] itself.
          *
-         * The mean of the load is removed before the transform and the zero-frequency term is left
-         * at zero. That is not a numerical convenience: a uniform load over a whole planet does not
-         * bend anything, it changes where the datum is, and the datum is [Columns]' business. Left
-         * in, the term would sink or raise the entire map by the average of whatever erosion had
-         * done that round. The mirrored half carries the same mean as the map does, so removing it
-         * over the padded grid removes it over the map.
+         * The load's mean over the planet's ground is taken out first. That is not a numerical
+         * convenience: a uniform load over a whole planet does not bend anything, it changes where
+         * the datum is, and the datum is [Columns]' business. Left in, it would sink or raise the
+         * entire map by the average of whatever erosion had done that round. Its mean by ground and
+         * not by cell, since a polar row's cells are slivers of ground. What is left bends with its
+         * volume kept, so the bend's mean over the ground is nothing and its mean over the map's
+         * cells is not.
          */
         fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray) {
-            val cellCount = cellsAcross * cellsDown
-            var loadSum = 0.0
-            for (cell in 0 until cellCount) loadSum += loadPascals[cell].toDouble()
-            val meanLoad = loadSum / cellCount
-            val centred = FloatArray(cellCount) { (loadPascals[it] - meanLoad).toFloat() }
-            mirrorPadded(loadPascals, meanLoad)
+            val (_, bands, caps) = piecesOf(loadPascals)
+            sphere.assemble(bands, caps, deflection)
+        }
 
-            val capCells = sphere.capSide * sphere.capSide
+        /**
+         * What the assembly is handed for [loadPascals], all on the processor: the load less its
+         * mean on the ground, the bands' bends packed as [PlateOnTheSphere.Band.northOffset] lays
+         * them out, and both caps' bends. For the card's parity fixture ([IsostasyParity]).
+         */
+        internal fun piecesOf(loadPascals: FloatArray): Triple<FloatArray, FloatArray, FloatArray> {
+            val centred = centredOnTheGround(loadPascals)
             val caps = FloatArray(2 * capCells)
             sphere.gatherCap(centred, northern = true, out = caps, offset = 0)
             sphere.gatherCap(centred, northern = false, out = caps, offset = capCells)
             bendCaps(caps)
+            return Triple(centred, bendBands(centred), caps)
+        }
 
-            transform.forward(real, imaginary)
-
-            parallelChunks(0, paddedRows) { startRow, endRow ->
-                for (row in startRow until endRow) {
-                    val cyclesDown = if (row <= paddedRows / 2) row else row - paddedRows
-                    val wavenumberDown = cyclesDown * radiansPerCycleDown
-                    for (column in 0 until cellsAcross) {
-                        val cyclesAcross =
-                            if (column <= cellsAcross / 2) column else column - cellsAcross
-                        val wavenumberAcross = cyclesAcross * radiansPerCycleAcross
-                        val cell = row * cellsAcross + column
-                        val squared =
-                            wavenumberAcross * wavenumberAcross + wavenumberDown * wavenumberDown
-                        if (squared == 0.0) {
-                            real[cell] = 0.0
-                            imaginary[cell] = 0.0
-                            continue
-                        }
-                        val response = 1.0 / (restoringPerMetre + rigidity * squared * squared)
-                        real[cell] *= response
-                        imaginary[cell] *= response
-                    }
-                }
+        /**
+         * [deflectionMetres], with the per-cell passes on [accelerator] where it is handed one and
+         * takes the job; the processor's own passes where it is null or declines. The transforms
+         * run on the processor either way.
+         */
+        suspend fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray, accelerator: IsostasyAccelerator?) {
+            if (accelerator == null) return deflectionMetres(loadPascals, deflection)
+            val centred = centredOnTheGround(loadPascals)
+            val caps = accelerator.gatherCaps(sphere.capGatherInputs(centred)) ?: FloatArray(2 * capCells).also {
+                sphere.gatherCap(centred, northern = true, out = it, offset = 0)
+                sphere.gatherCap(centred, northern = false, out = it, offset = capCells)
             }
+            bendCaps(caps)
+            val bands = bendBands(centred)
+            val assembled = accelerator.assemble(sphere.assemblyInputs(bands, caps))
+            if (assembled != null) assembled.copyInto(deflection) else sphere.assemble(bands, caps, deflection)
+        }
 
-            transform.inverse(real, imaginary)
-            // Only the map's own half is read back; the mirrored half was scaffolding for the
-            // transform's periodicity and says nothing the map's half does not.
-            for (cell in 0 until cellCount) deflection[cell] = real[cell].toFloat()
-            parallelChunks(0, cellsDown) { startRow, endRow ->
-                for (row in startRow until endRow) {
-                    val capWeight = sphere.capWeightOfRow[row]
-                    if (capWeight <= 0f) continue
-                    val offset = if (row < cellsDown / 2) 0 else capCells
-                    for (column in 0 until cellsAcross) {
-                        val cell = row * cellsAcross + column
-                        deflection[cell] = (1f - capWeight) * deflection[cell] + capWeight * sphere.sampleCap(caps, offset, column, row)
-                    }
-                }
+        /**
+         * [loadPascals] less its mean over the planet's ground, each row's cells weighed by the
+         * cosine of its latitude, the frame's: a new array, so the caller may hand its own array in
+         * for the bend. Summed row by row in order, so the mean is the same bits however the
+         * machine's cores are shared out.
+         */
+        private fun centredOnTheGround(loadPascals: FloatArray): FloatArray {
+            var weighed = 0.0
+            var ground = 0.0
+            for (row in 0 until cellsDown) {
+                var rowSum = 0.0
+                val rowStart = row * cellsAcross
+                for (column in 0 until cellsAcross) rowSum += loadPascals[rowStart + column].toDouble()
+                val weight = sphere.frame.cosLatitude[row]
+                weighed += weight * rowSum
+                ground += weight * cellsAcross
             }
+            val meanLoad = weighed / ground
+            return FloatArray(cellsAcross * cellsDown) { (loadPascals[it] - meanLoad).toFloat() }
         }
 
         /**
          * Bends both caps in place, the north's [PlateOnTheSphere.capSide] squared values first and
          * the south's after: one complex transform, the north as its real part and the south as its
          * imaginary, since the plate's response is real and even and so filters each part alone.
-         * The zero frequency keeps Airy's `1 / (dRho g)`, as a patch's must: a cap's load has a mean
-         * of its own, and dropping it would lift the whole cap by it.
          */
         private fun bendCaps(caps: FloatArray) {
             val side = sphere.capSide
-            val cells = side * side
-            for (cell in 0 until cells) {
+            for (cell in 0 until capCells) {
                 capReal[cell] = caps[cell].toDouble()
-                capImaginary[cell] = caps[cells + cell].toDouble()
+                capImaginary[cell] = caps[capCells + cell].toDouble()
             }
             capTransform.forward(capReal, capImaginary)
-            val radiansPerCycle = 2.0 * PI / (side * cellHeightMetres)
-            parallelChunks(0, side) { startRow, endRow ->
-                for (row in startRow until endRow) {
-                    val wavenumberDown = (if (row <= side / 2) row else row - side) * radiansPerCycle
-                    for (column in 0 until side) {
-                        val wavenumberAcross = (if (column <= side / 2) column else column - side) * radiansPerCycle
-                        val squared = wavenumberAcross * wavenumberAcross + wavenumberDown * wavenumberDown
-                        val response = 1.0 / (restoringPerMetre + rigidity * squared * squared)
-                        val cell = row * side + column
-                        capReal[cell] *= response
-                        capImaginary[cell] *= response
-                    }
-                }
-            }
+            filter(capReal, capImaginary, side, side, 2.0 * PI / (side * cellHeightMetres), 2.0 * PI / (side * cellHeightMetres))
             capTransform.inverse(capReal, capImaginary)
-            for (cell in 0 until cells) {
+            for (cell in 0 until capCells) {
                 caps[cell] = capReal[cell].toFloat()
-                caps[cells + cell] = capImaginary[cell].toFloat()
+                caps[capCells + cell] = capImaginary[cell].toFloat()
             }
         }
 
         /**
-         * Writes [loadPascals] less [meanLoad] into [real], with the far side of the world past each
-         * pole filling the second half of the padded grid, and clears [imaginary].
-         *
-         * Padded row `paddedRows - 1 - row` takes the load of map row `row` half a turn round, at
-         * column `(column + cellsAcross / 2) mod cellsAcross`, so the grid the transform sees is the
-         * sphere's double cover: going north from row 0 on one meridian, it reaches row 0, then row
-         * 1, on the meridian opposite, as the ground does, and its period down is a whole meridian
-         * round the world rather than a single crossing of the map.
-         *
-         * The far side rather than zeros, because the ground does not stop at row 0: a meridian is a
-         * closed loop of the same length as the equator, and what lies immediately past the north
-         * pole is the world coming back down the other side. Zero-filling would tell the plate that
-         * the far side of the pole is bare, and a cap sitting on the pole would sag into the hole as
-         * if it were standing on the edge of a continent. Reflected without the half-turn, a load
-         * beside the pole would be continued across it by itself, standing on the same meridian:
-         * a dome lopsided onto one side of the pole was pressed into the ice twice there. The second
-         * half carries the map's own mean, so the zero-frequency term the filter drops is still the
-         * map's mean and not half of it.
+         * Bends every band, each northern band with its southern twin as the transform's imaginary
+         * part (mirrored row for row, so the two share one grid), and packs the rows each is read on
+         * as [PlateOnTheSphere.Band.northOffset] and its twin's lay them out. A band is handed the
+         * map's rows from [PlateOnTheSphere.Band.firstInputRow], its pad of real load included; the
+         * rest of its transform's height is zeros.
          */
-        private fun mirrorPadded(loadPascals: FloatArray, meanLoad: Double) {
-            val halfTurn = cellsAcross / 2
-            parallelChunks(0, cellsDown) { startRow, endRow ->
-                for (row in startRow until endRow) {
+        private fun bendBands(centred: FloatArray): FloatArray {
+            val values = FloatArray(sphere.bandValueCount)
+            for (band in sphere.bands) {
+                if (band.outputRows == 0) continue
+                val height = band.transformRows
+                val (transform, real, imaginary) = bandTransforms.getOrPut(height) {
+                    Triple(Fft2D(cellsAcross, height), DoubleArray(cellsAcross * height), DoubleArray(cellsAcross * height))
+                }
+                real.fill(0.0)
+                imaginary.fill(0.0)
+                for (row in band.firstInputRow..band.lastInputRow) {
+                    val bandRowStart = (row - band.firstInputRow) * cellsAcross
                     val mapRowStart = row * cellsAcross
-                    val farSideRowStart = (paddedRows - 1 - row) * cellsAcross
+                    val twinRowStart = (cellsDown - 1 - row) * cellsAcross
                     for (column in 0 until cellsAcross) {
-                        val load = loadPascals[mapRowStart + column].toDouble() - meanLoad
-                        real[mapRowStart + column] = load
-                        real[farSideRowStart + (column + halfTurn) % cellsAcross] = load
-                        imaginary[mapRowStart + column] = 0.0
-                        imaginary[farSideRowStart + column] = 0.0
+                        real[bandRowStart + column] = centred[mapRowStart + column].toDouble()
+                        if (band.twinned) imaginary[bandRowStart + column] = centred[twinRowStart + column].toDouble()
+                    }
+                }
+                transform.forward(real, imaginary)
+                filter(
+                    real, imaginary, cellsAcross, height,
+                    2.0 * PI / (cellsAcross * cellWidthMetres * band.metricCosine), 2.0 * PI / (height * cellHeightMetres)
+                )
+                transform.inverse(real, imaginary)
+                for (row in band.firstOutputRow..band.lastOutputRow) {
+                    val bandRowStart = (row - band.firstInputRow) * cellsAcross
+                    val packedRowStart = (row - band.firstOutputRow) * cellsAcross
+                    for (column in 0 until cellsAcross) {
+                        values[band.northOffset + packedRowStart + column] = real[bandRowStart + column].toFloat()
+                        if (band.twinned) values[band.southOffset + packedRowStart + column] = imaginary[bandRowStart + column].toFloat()
+                    }
+                }
+            }
+            return values
+        }
+
+        /**
+         * Multiplies a transformed grid [across] by [down] by the plate's response, `1 / (dRho g +
+         * D k^4)`, at [radiansPerCycleAcross] and [radiansPerCycleDown] of wavenumber per cycle across
+         * the grid, the zero frequency included.
+         */
+        private fun filter(
+            real: DoubleArray,
+            imaginary: DoubleArray,
+            across: Int,
+            down: Int,
+            radiansPerCycleAcross: Double,
+            radiansPerCycleDown: Double
+        ) {
+            parallelChunks(0, down) { startRow, endRow ->
+                for (row in startRow until endRow) {
+                    val wavenumberDown = (if (row <= down / 2) row else row - down) * radiansPerCycleDown
+                    for (column in 0 until across) {
+                        val wavenumberAcross = (if (column <= across / 2) column else column - across) * radiansPerCycleAcross
+                        val squared = wavenumberAcross * wavenumberAcross + wavenumberDown * wavenumberDown
+                        val response = 1.0 / (restoringPerMetre + rigidity * squared * squared)
+                        val cell = row * across + column
+                        real[cell] *= response
+                        imaginary[cell] *= response
                     }
                 }
             }

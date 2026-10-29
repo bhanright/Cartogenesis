@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.standAside
 import com.cartogenesis.worldgen.math.GroundSteps
+import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.ErosionConfig
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -29,8 +30,11 @@ internal data class RoundMass(
      *
      * The coupling, in two numbers. In a belt at steady state the first is spent against the
      * incision and the second holds most of it back, which is why a range does not grow by five
-     * millimetres a year for four million years. The bend is summed unsigned because its signed
-     * sum is zero: the filter carries no zero-frequency term, so the plate tips rather than sinks.
+     * millimetres a year for four million years. The bend is summed unsigned because it is the
+     * plate's tilt that answers the rivers: the load's mean over the planet's ground comes out
+     * before the plate bends ([Isostasy.Flexure]), so the bend's mean over the ground is nothing
+     * and its signed sum over the map's cells, which give a polar row's slivers a whole cell's
+     * say, is only the latitude's weighting of it. Nothing reads it as a closure.
      */
     val uplifted: Double = 0.0,
     val deflected: Double = 0.0,
@@ -627,6 +631,8 @@ internal object HydraulicErosion {
         onReplay: ((BeltReplay) -> Unit)? = null,
         /** Written with where the rounds' sediment left the land: into the sea and into lakes; see [SedimentDelivery]. */
         delivery: SedimentDelivery? = null,
+        /** Where the flexure's per-cell passes run when the config asks for the card. */
+        isostasyAccelerator: IsostasyAccelerator? = null,
         relax: suspend (FloatField) -> FloatField
     ): FloatField {
         val erosion = config.erosion
@@ -712,6 +718,8 @@ internal object HydraulicErosion {
             (scale.yearsPerHydraulicRound / MILLIMETRES_PER_METRE).toFloat()
         val flexure =
             if (config.isostasy.enabled && config.isostasy.flexure) Isostasy.Flexure(config) else null
+        // The card for the flexure's per-cell passes, on the one switch every stage's card is on.
+        val plateDevice = if (config.erosion.acceleration == Acceleration.GPU) isostasyAccelerator else null
         // What the field looked like before any of this, and the bend that has been applied to it
         // so far, so that each round asks the plate about the *whole* load it is carrying rather
         // than about that round's instalment. Replacing the bend rather than adding to it is what
@@ -877,15 +885,18 @@ internal object HydraulicErosion {
                             (if (sediment.isEmpty()) 0f else sediment[cell] * metresPerFieldUnit)
                     loadPascals[cell] = columnChangeMetres * loadDensity * gravity
                 }
-                flexure.deflectionMetres(loadPascals, loadPascals)
+                flexure.deflectionMetres(loadPascals, loadPascals, plateDevice)
                 for (cell in surface.indices) {
                     val bend = loadPascals[cell]
                     surface[cell] += (deflectionMetres[cell] - bend) / metresPerFieldUnit
                     deflectionMetres[cell] = bend
-                    // Summed as a magnitude, because the signed sum is zero by construction: the
-                    // filter drops the zero-frequency term, so a bend down somewhere is a bend up
-                    // somewhere else and the world's mean altitude does not move. That is also what
-                    // keeps the round's mass budget closing across this pass.
+                    // Summed as a magnitude. The load's mean over the planet's ground comes out
+                    // before the plate bends, so a bend down somewhere is a bend up somewhere else
+                    // and the world's mean altitude over the ground does not move; over the map's
+                    // cells, which weigh a polar row's slivers as a whole cell, the signed sum is
+                    // not nothing, and nothing reads it as one. The round's mass budget is weighed
+                    // after this pass ([RoundMass.fieldDrop] from its starting mass), so the bend
+                    // moves no figure of it.
                     deflectedThisRound += if (bend < 0f) -bend.toDouble() else bend.toDouble()
                 }
             }

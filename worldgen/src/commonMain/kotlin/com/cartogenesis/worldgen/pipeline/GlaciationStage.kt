@@ -299,8 +299,13 @@ object GlaciationStage {
          * only when [WorldGenConfig.erosion]'s acceleration is [Acceleration.GPU], so a host may
          * hand its device over whatever the setting says.
          */
-        accelerator: IceSheetAccelerator? = null
-    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, onBudget = null)
+        accelerator: IceSheetAccelerator? = null,
+        /**
+         * Somewhere other than the processor for the flexure's per-cell passes under the ice's
+         * load; asked on the same switch as [accelerator].
+         */
+        isostasyAccelerator: IsostasyAccelerator? = null
+    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, isostasyAccelerator, onBudget = null)
 
     /**
      * @param onBudget handed this stage's mass tally on the way out. An observer, like erosion's:
@@ -311,6 +316,7 @@ object GlaciationStage {
         sea: SeaLevelResult,
         snowBalance: FloatField?,
         accelerator: IceSheetAccelerator?,
+        isostasyAccelerator: IsostasyAccelerator? = null,
         onBudget: ((GlacialMass) -> Unit)?
     ): SeaLevelResult {
         val carving = Carving(config)
@@ -424,6 +430,8 @@ object GlaciationStage {
         // with the switch off the seed has to make the processor's world on every machine.
         val deviceForTheSheet =
             if (config.erosion.acceleration == Acceleration.GPU) accelerator else null
+        val deviceForThePlate =
+            if (config.erosion.acceleration == Acceleration.GPU) isostasyAccelerator else null
         // Which glacier, sheet and profile a mask of frozen ground makes. A function of the mask
         // alone, run again each time the sheet's margin advances below, so every regime, body and
         // statistic is the frozen ground's as it stands.
@@ -913,7 +921,7 @@ object GlaciationStage {
         val cutBedThicknessMetres = deviceForTheSheet?.thicknessOverCutBed(
             cellsAcross, cellsDown, iceThicknessMetres, relative, carved, config.scale.highestLandMetres
         ) ?: IceSheet.thicknessOverCutBed(iceThicknessMetres, relative, carved, config.scale.highestLandMetres)
-        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, cutBedThicknessMetres)
+        val iceDepression = iceLoadDepression(config, frozen, isLand, carved, cutBedThicknessMetres, deviceForThePlate)
 
         // And the ice itself, last of all: the surface the rest of the pipeline reads is the top
         // of the sheet, not the rock under it.
@@ -1010,69 +1018,18 @@ object GlaciationStage {
      * from the only way to say so was to withhold the bend. The caller now adds the thickness
      * itself, so withholding it too would sink the same sheet twice.
      */
-    private fun iceLoadDepression(
+    private suspend fun iceLoadDepression(
         config: WorldGenConfig,
         frozen: BooleanArray,
         isLand: BooleanArray,
         carved: FloatArray,
-        iceThicknessMetres: FloatArray
+        iceThicknessMetres: FloatArray,
+        plateDevice: IsostasyAccelerator?
     ): Float {
         val isostasy = config.isostasy
         if (!isostasy.enabled || !isostasy.flexure || !isostasy.iceLoad) return 0f
-        val cellsAcross = config.width
-        val cellsDown = config.height
-        val cellCount = cellsAcross * cellsDown
         if (frozen.none { it }) return 0f
-
-        val load = FloatArray(cellCount)
-        for (cell in 0 until cellCount) {
-            if (!frozen[cell]) continue
-            load[cell] = Isostasy.loadPascals(
-                iceThicknessMetres[cell], isostasy.iceDensity, isostasy.gravity
-            )
-        }
-
-        Isostasy.Flexure(config).deflectionMetres(load, load)
-
-        // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
-        // load that covers a few per cent of a planet. The filter carries no zero-frequency term,
-        // so its answer sums to nothing over the whole map — which means a sheet pressing its own
-        // bed down half a kilometre lifts every cell of the far hemisphere by ten or twenty metres
-        // to pay for it, and that is an artefact of where the datum was put rather than anything
-        // the mantle does. Subtracting the mean over the ice-free ground puts it back: the far
-        // field reads nothing, the moat around the sheet reads what it should, and the bed under
-        // the sheet reads the difference.
-        var awayFromIce = 0.0
-        var awayCells = 0
-        for (cell in 0 until cellCount) {
-            if (frozen[cell]) continue
-            awayFromIce += load[cell].toDouble()
-            awayCells++
-        }
-        val farField = if (awayCells == 0) 0f else (awayFromIce / awayCells).toFloat()
-
-        // And faded out over the distance a plate actually carries a load, which is a few flexural
-        // parameters. Beyond that the answer this filter gives is not the plate's: a transform on a
-        // grid that wraps has no far field to lose the load into, so what should die away over two
-        // hundred kilometres instead spreads over the whole map as a metre or two of tilt. The
-        // taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the number —
-        // and leaves the ground beyond it exactly where the ice found it.
-        val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
-        val nearestIce = IntArray(cellCount) { -1 }
-        for (cell in 0 until cellCount) {
-            if (!frozen[cell]) continue
-            distanceToIce[cell] = 0f
-            nearestIce[cell] = cell
-        }
-        JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
-        val reachCells = (
-            FLEXURAL_PARAMETERS_OF_REACH * Isostasy.Flexure(config).flexuralParameterMetres /
-                (config.cellWidthKm * 1_000.0)
-            ).toFloat().coerceAtLeast(1f)
-        for (cell in 0 until cellCount) {
-            val fade = (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f)
-            load[cell] = (load[cell] - farField) * fade
-        }
+        val bendMetres = iceLoadBendMetres(config, frozen, iceThicknessMetres, plateDevice)
 
         // The bend is a change in altitude, and the field this stage works in is piecewise: a land
         // cell is measured against the land's half of the ruler and a water cell against the sea's,
@@ -1089,10 +1046,9 @@ object GlaciationStage {
         // does: the bed goes down by all of this and the surface comes back up by the thickness.
         val scale = config.scale
         var deepest = 0f
-        for (cell in 0 until cellCount) {
-            val bend = load[cell]
-            if (bend > deepest) deepest = bend
-            val surfaceBend = bend
+        for (cell in bendMetres.indices) {
+            val surfaceBend = bendMetres[cell]
+            if (surfaceBend > deepest) deepest = surfaceBend
             // Sub-metre bends are dropped, and not for speed. A flexure is a filter over the whole
             // grid, so its answer is non-zero in every cell of the map however far from the ice it
             // is — and "this cell was touched by the glaciation stage" is a question three guards
@@ -1107,6 +1063,98 @@ object GlaciationStage {
                 else scale.depthShareOfMetres(surfaceBend)
         }
         return deepest
+    }
+
+    /**
+     * The bend the ice standing on [frozen] ground presses into the crust, in meters per cell and
+     * positive downward, as [iceLoadDepression] spends it: the plate's answer to the ice's weight
+     * ([Isostasy.Flexure]), referred to the ground the ice is nowhere near and faded out over the
+     * plate's reach. [plateDevice] is the card for the flexure's per-cell passes, or null.
+     *
+     * [taper] off leaves the fade out, and [floor] on drops the sub-meter bends the stage does not
+     * write, as [iceLoadDepression] does: the controls `IsostasyTest` measures the bend's budget
+     * against, since the fade and the floor are each a share of the ice's Airy volume the stage
+     * does not write.
+     */
+    internal suspend fun iceLoadBendMetres(
+        config: WorldGenConfig,
+        frozen: BooleanArray,
+        iceThicknessMetres: FloatArray,
+        plateDevice: IsostasyAccelerator? = null,
+        taper: Boolean = true,
+        floor: Boolean = false
+    ): FloatArray {
+        val isostasy = config.isostasy
+        val cellsAcross = config.width
+        val cellsDown = config.height
+        val cellCount = cellsAcross * cellsDown
+
+        val load = FloatArray(cellCount)
+        for (cell in 0 until cellCount) {
+            if (!frozen[cell]) continue
+            load[cell] = Isostasy.loadPascals(
+                iceThicknessMetres[cell], isostasy.iceDensity, isostasy.gravity
+            )
+        }
+
+        val flexure = Isostasy.Flexure(config)
+        flexure.deflectionMetres(load, load, plateDevice)
+
+        // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
+        // load that covers a few per cent of a planet. The plate bends the load less its mean over
+        // the planet's ground, a uniform weight being the datum's and not the plate's, so the
+        // ground far from the ice comes back lifted by that mean's Airy answer: a sheet pressing its
+        // own bed down half a kilometre lifts every cell of the far hemisphere by ten or twenty
+        // metres to pay for it, and that is an artefact of where the datum was put rather than
+        // anything the mantle does. Subtracting the mean over the ice-free ground puts it back: the
+        // far field reads nothing, the moat around the sheet reads what it should, and the bed under
+        // the sheet reads the difference. The mean is the ground's, each row's cells weighed by the
+        // cosine of its latitude, so a polar sheet's own ground does not count for more than it is.
+        val rowGround = flexure.sphere.frame.cosLatitude
+        var awayFromIce = 0.0
+        var awayGround = 0.0
+        for (row in 0 until cellsDown) {
+            val ground = rowGround[row]
+            for (column in 0 until cellsAcross) {
+                val cell = row * cellsAcross + column
+                if (frozen[cell]) continue
+                awayFromIce += ground * load[cell]
+                awayGround += ground
+            }
+        }
+        val farField = if (awayGround == 0.0) 0f else (awayFromIce / awayGround).toFloat()
+
+        // And faded out over the distance a plate actually carries a load, which is a few flexural
+        // parameters. Beyond that the answer this filter gives is not the plate's to draw: what
+        // should die away over two hundred kilometres reaches the whole map as a metre or two of
+        // tilt. The taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the
+        // number — and leaves the ground beyond it exactly where the ice found it.
+        if (!taper) {
+            for (cell in 0 until cellCount) load[cell] -= farField
+        } else {
+            val distanceToIce = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
+            val nearestIce = IntArray(cellCount) { -1 }
+            for (cell in 0 until cellCount) {
+                if (!frozen[cell]) continue
+                distanceToIce[cell] = 0f
+                nearestIce[cell] = cell
+            }
+            JumpFloodDistance.run(cellsAcross, cellsDown, distanceToIce, nearestIce)
+            val reachCells = (
+                FLEXURAL_PARAMETERS_OF_REACH * flexure.flexuralParameterMetres /
+                    (config.cellWidthKm * 1_000.0)
+                ).toFloat().coerceAtLeast(1f)
+            for (cell in 0 until cellCount) {
+                val fade = (1f - distanceToIce[cell] / reachCells).coerceIn(0f, 1f)
+                load[cell] = (load[cell] - farField) * fade
+            }
+        }
+        if (floor) {
+            for (cell in 0 until cellCount) {
+                if (load[cell] > -MIN_MEANINGFUL_BEND_METRES && load[cell] < MIN_MEANINGFUL_BEND_METRES) load[cell] = 0f
+            }
+        }
+        return load
     }
 
     /** What the outlet troughs did, for the tally. */
@@ -3245,10 +3293,12 @@ object GlaciationStage {
     /**
      * How far past an ice sheet's margin its own bend is carried, in flexural parameters.
      *
-     * Three, which is where a plate's answer to a load has fallen to a few per cent of its peak:
-     * the first zero crossing of the flexure of a line load is at three quarters of a flexural
-     * parameter and the forebulge at one, and by three there is nothing left to draw. See
-     * [iceLoadDepression].
+     * Three, where a plate's answer to a load has fallen to a few per cent of its peak: a line
+     * load's bend on a continuous plate, `exp(-x / alpha) (cos(x / alpha) + sin(x / alpha))` of its
+     * peak, crosses zero at three quarters of pi flexural parameters and has its forebulge, 4.3% of
+     * the peak and upward, at pi, so the fade, which falls linearly to nothing here, cuts most of the
+     * forebulge and the moat's outer part. What that cuts from the ice's Airy volume is measured, not
+     * assumed (`IsostasyTest`, the ice bed's budget). See [iceLoadDepression].
      */
     private const val FLEXURAL_PARAMETERS_OF_REACH = 3.0
 

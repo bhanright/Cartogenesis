@@ -14,6 +14,7 @@ import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 import java.awt.Desktop
@@ -195,6 +196,11 @@ class DesktopPlatform(
     // processor's within `CrustMapParity`'s bars and not to the bit.
     private val crustProbe = GpuCrustMap.createOrNull()
 
+    // And the plate's flexure's per-cell passes, on the same device and behind the same switch: the
+    // card gathers the caps' load and assembles the bend in single precision, so the bend is the
+    // processor's within `IsostasyParity`'s bars and not to the bit. The transforms stay here.
+    private val isostasyProbe = GpuIsostasy.createOrNull()
+
     override val accelerator: ErosionAccelerator? get() = erosionProbe.accelerator
 
     override val oceanAccelerator: OceanAccelerator? get() = oceanProbe.accelerator
@@ -204,6 +210,8 @@ class DesktopPlatform(
     override val moistureAccelerator: MoistureAccelerator? get() = moistureProbe.accelerator
 
     override val crustAccelerator: CrustMapAccelerator? get() = crustProbe.accelerator
+
+    override val isostasyAccelerator: IsostasyAccelerator? get() = isostasyProbe.accelerator
 
     override val accelerationUnavailableBecause: String? get() = erosionProbe.unavailableBecause
 
@@ -218,7 +226,7 @@ class DesktopPlatform(
         val destination = chooseSaveFile(Exporter.defaultName(world.config, size, format)) ?: return null
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
-            val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
+            val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator, isostasyAccelerator)
             val result = Exporter.export(subject.world, options, destination, format, rasterProbe.accelerator)
             ExportOutcome(result.file.name, System.currentTimeMillis() - started, result.bytes, subject.source)
         }
@@ -240,7 +248,7 @@ class DesktopPlatform(
         val destination = chooseSaveFile(Exporter.defaultDataName(world.config, size, layer)) ?: return null
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
-            val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
+            val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator, isostasyAccelerator)
             val result = Exporter.exportData(subject.world, destination, layer, subject.source)
             val sidecar = Exporter.sidecarNameFor(result.file.name)
             ExportOutcome(

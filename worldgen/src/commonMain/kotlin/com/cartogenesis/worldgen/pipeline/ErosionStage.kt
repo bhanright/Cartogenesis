@@ -147,8 +147,13 @@ object ErosionStage {
         tectonics: ErosionTectonics? = null,
         accelerator: ErosionAccelerator? = null,
         /** Where the hydraulic rounds' provisional weather marches its rain when the config asks for the card. */
-        moistureAccelerator: MoistureAccelerator? = null
-    ): ErosionResult = apply(config, height, tectonics, accelerator, onRound = null, moistureAccelerator = moistureAccelerator)
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the rounds' flexure runs its per-cell passes when the config asks for the card. */
+        isostasyAccelerator: IsostasyAccelerator? = null
+    ): ErosionResult = apply(
+        config, height, tectonics, accelerator, onRound = null, moistureAccelerator = moistureAccelerator,
+        isostasyAccelerator = isostasyAccelerator
+    )
 
     /**
      * @param tectonics what the plate stage hands the erosion ([ErosionTectonics.of]): the rock's
@@ -194,7 +199,9 @@ object ErosionStage {
          * share rather than by a planet's water; null, which the pipeline always passes, holds the
          * planet's water on the ground ([SeaLevelStage.oceanShareHolding]).
          */
-        provisionalOceanShare: Float? = null
+        provisionalOceanShare: Float? = null,
+        /** See the public [apply]. */
+        isostasyAccelerator: IsostasyAccelerator? = null
     ): ErosionResult {
         if (!config.erosion.enabled) return ErosionResult(height)
 
@@ -219,7 +226,8 @@ object ErosionStage {
         val delivery = SedimentDelivery(config.width * config.height)
         val eroded = HydraulicErosion.apply(
             config, weathered.height, provisionalShare, tectonics, onRound, log,
-            receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, delivery
+            receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, delivery,
+            isostasyAccelerator
         ) { field ->
             thermalErosion(config, field, accelerator, sweepsPerRound).height
         }

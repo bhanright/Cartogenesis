@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 import kotlinx.coroutines.runBlocking
@@ -30,8 +31,12 @@ fun WorldGenerationEngine.generateBlocking(
     iceAccelerator: IceSheetAccelerator? = null,
     moistureAccelerator: MoistureAccelerator? = null,
     crustAccelerator: CrustMapAccelerator? = null,
+    isostasyAccelerator: IsostasyAccelerator? = null,
     capture: LayerCapture? = null,
     progress: GenerationProgress = GenerationProgress { _, _, _ -> }
 ): WorldMap = runBlocking {
-    generate(config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator, capture, progress)
+    generate(
+        config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator,
+        isostasyAccelerator, capture, progress
+    )
 }

@@ -252,7 +252,10 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.DepositionTest.deposition off is deposition absent, and its knobs cannot leak",
         "com.cartogenesis.worldgen.ErosionSkipTest.report what skipping settled ground saves",
         // TH1-2: the belts' replay three times over, at its step, its half and its quarter.
-        "com.cartogenesis.worldgen.BeltReplayTest.the replay converges as its step halves"
+        "com.cartogenesis.worldgen.BeltReplayTest.the replay converges as its step halves",
+        // TH1-3e: the flexure's card switch, three worlds at 128 rows a case, read where the erosion's
+        // rounds and the glaciation call the card.
+        "com.cartogenesis.worldgen.IsostasyAcceleratorSwitchTest"
     ),
     "sea" to listOf(
         "com.cartogenesis.worldgen.GlacialBasinShapeTest",

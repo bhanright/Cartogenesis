@@ -351,8 +351,14 @@ two, which is Whipple and Tucker's steady state rather than a stamped profile. A
 because its uplift stopped and erosion went on, and the epochs say when: the ageing is
 `exp(-time / decay time)` from two figures of Earth's rather than a factor per orogeny.
 
-**The plate bends under what is put on it.** Flexure is a low-pass filter on the load,
-`w(k) = L(k) / (dRho g + D k^4)`, solved by the same FFT the terrain stage uses, and it answers at
+**The plate bends under what is put on it, on the sphere.** Flexure is a low-pass filter on the load,
+`w(k) = L(k) / (dRho g + D k^4)`, solved by the same FFT the terrain stage uses. The plate is flat at
+its own scale, 67 km against a radius of 6,371, so only the map's metric is wrong, and the filter is
+run on pieces that are each true to the ground within six percent where they are read: a cap about
+each pole on an azimuthal equidistant grid, out to 33.7 degrees from it, and latitude bands between,
+each with its columns as wide as at one latitude, blended over three flexural parameters. A disc of
+load sinks within four percent of the same disc at the equator at every latitude; on the map's sheet
+it sank half as much again near the poles. The filter answers at
 the head of a hydraulic round rather than at its tail — so every bend has a round of rivers after
 it to adjust to it, which is the order the Earth does it in and which keeps a broad warp from being
 the last thing laid on a landscape whose water has already finished routing. A range that is

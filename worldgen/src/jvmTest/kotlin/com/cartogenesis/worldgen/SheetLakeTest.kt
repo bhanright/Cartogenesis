@@ -47,11 +47,14 @@ class SheetLakeTest {
         }
         println("SHEET LAKES pooled %d lake cells over ice of %d sheet cells (Earth %d)".format(Locale.ROOT, lakeOnIce, sheetCells, EARTH_LAKE_CELLS_ON_ICE))
         // Recorded at TH1-3d, on whose worlds 147 lake cells stand on the ice of 493,064 (8c091190:
-        // 1,297, the site world's 947 among them). Seed 42's 114 lie within four degrees of the
-        // north pole on 2,700 m of ice, in the hollow the load's bend presses into the surface where
-        // the flexure mirrors the load across the pole, and are gone with the load off; seed 99's 26
-        // by (785, 76), 10 of them without the load; one of seed 7's lakes laps a sheet cell
-        // (docs/DESIGN_LEDGER.md, TH1-3d B; docs/TODO.md).
+        // 1,297, the site world's 947 among them). Seed 42's 114 lay within four degrees of the
+        // north pole on 2,700 m of ice and were gone with the load off; seed 99's 26 by (785, 76),
+        // 10 of them without the load; one of seed 7's lakes lapped a sheet cell (docs/DESIGN_LEDGER.md,
+        // TH1-3d B; docs/TODO.md). Moved at TH1-3e, the plate bent on the sphere: 137 cells, all of
+        // them seed 42's, 97 at 89.0 degrees north and 34 at 83.0, on the flat summits of its
+        // northern domes, where the bend, within a hundredth of a plane's at the pole, is deepest
+        // under the thickest ice and the surface, which sinks by it, holds a hollow ten to twenty
+        // meters deep (docs/DESIGN_LEDGER.md, TH1-3e2; docs/TODO.md).
         KnownFailures.expect(
             "TH1-3d: lakes stand on the ice by the poles",
             "seed 7: 1 of 20283; seed 42: 120 of 172392; seed 99: 26 of 33285"

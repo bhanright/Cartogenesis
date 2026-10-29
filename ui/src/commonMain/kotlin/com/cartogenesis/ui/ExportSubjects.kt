@@ -8,6 +8,7 @@ import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 
@@ -46,7 +47,8 @@ object ExportSubjects {
         oceanAccelerator: OceanAccelerator?,
         iceAccelerator: IceSheetAccelerator?,
         moistureAccelerator: MoistureAccelerator? = null,
-        crustAccelerator: CrustMapAccelerator? = null
+        crustAccelerator: CrustMapAccelerator? = null,
+        isostasyAccelerator: IsostasyAccelerator? = null
     ): ExportSubject {
         if (isOnScreen(onScreen.config, size)) {
             return ExportSubject(onScreen, ExportedWorld.OnScreen)
@@ -57,7 +59,8 @@ object ExportSubjects {
             oceanAccelerator = oceanAccelerator,
             iceAccelerator = iceAccelerator,
             moistureAccelerator = moistureAccelerator,
-            crustAccelerator = crustAccelerator
+            crustAccelerator = crustAccelerator,
+            isostasyAccelerator = isostasyAccelerator
         )
         return ExportSubject(madeAgain, ExportedWorld.of(onScreen, madeAgain))
     }

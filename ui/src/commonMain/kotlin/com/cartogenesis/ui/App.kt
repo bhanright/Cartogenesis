@@ -733,7 +733,8 @@ private fun Application(
                 // for the whole of it.
                 Generation.run(
                     config, reusable, accelerator, platform.oceanAccelerator,
-                    platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator
+                    platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator,
+                    platform.isostasyAccelerator
                 ) {
                     reached = it
                     stage = it.label

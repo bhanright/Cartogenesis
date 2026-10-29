@@ -11,6 +11,7 @@ import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
+import com.cartogenesis.worldgen.pipeline.IsostasyAccelerator
 import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
 import com.cartogenesis.worldgen.pipeline.OceanAccelerator
 
@@ -200,6 +201,16 @@ interface Platform {
      * card.
      */
     val crustAccelerator: CrustMapAccelerator? get() = null
+
+    /**
+     * Where to run the plate's flexure's per-cell passes, the load gathered onto the polar caps and
+     * the pieces assembled onto the map, or null to leave them on the processor.
+     *
+     * Behind the same switch as [accelerator]: the card rounds them in single precision, so its bend
+     * is the processor's within `IsostasyParity`'s bars and not to the bit. Offered whatever the
+     * switch says; the erosion and the glaciation read the switch where they would call the card.
+     */
+    val isostasyAccelerator: IsostasyAccelerator? get() = null
 
     val accelerationUnavailableBecause: String?
 

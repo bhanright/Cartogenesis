@@ -11,10 +11,11 @@ import org.junit.Assert.assertTrue
 /**
  * What the flexure costs at export resolutions, which is rule 8 of the plan asked directly.
  *
- * The flexure is one transform pair over the whole grid, once a hydraulic round, and every other
- * piece of S2 is a per-cell add. So the question the plan asks — is this a G-track candidate? — is
- * a question about one FFT against the round it follows, and it is answered by timing both rather
- * than by reasoning about them. The uplift's own cost is timed beside it for completeness, though
+ * The flexure is a transform pair for each of its pieces on the sphere, two polar caps and the
+ * latitude bands between them, once a hydraulic round, and every other piece of S2 is a per-cell
+ * add. So the question the plan asks — is this a G-track candidate? — is a question about those
+ * transforms against the round they follow, and it is answered by timing both rather than by
+ * reasoning about them. The uplift's own cost is timed beside it for completeness, though
  * it is a multiply and an add over the cells that are rising and could hardly be otherwise.
  *
  * Reported rather than asserted, except for a ceiling loose enough that only a change of algorithm
@@ -64,8 +65,8 @@ class IsostasyAuditTest {
             )
             assertTrue(
                 "the flexure took ${flexureMillis} ms at $side, over the $CEILING_MILLIS ms" +
-                    " ceiling — an FFT pair over this grid should not be near that, so something" +
-                    " other than the transform is in the timing",
+                    " ceiling — its transform pairs over this grid should not be near that, so" +
+                    " something other than the transforms is in the timing",
                 flexureMillis < CEILING_MILLIS
             )
         }

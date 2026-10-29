@@ -3426,18 +3426,11 @@
   join the sea and a different body becomes the largest drowned one. A guard resting on one seed's
   6% is a guard waiting to go green for the wrong reason. What it wants is a synthetic basin with a
   sill level to the water, the way S2b's other three guards are built. 2026-09-14, S2b.
-- **The flexure's continuation past a pole is a plain mirror, not the far side of the world.**
-  `Isostasy.Flexure` pads the load out to twice the map's height by reflecting it about each polar
-  row, which stops the two poles bending each other and gives a pole the zero slope it must have.
-  The exact continuation is a reflection in y *together with* a shift of half the map in x, because
-  this world is 12,000 km round and 6,000 from pole to pole, so a meridian is a closed loop and what
-  lies past the north pole is the far side of the world. The two differ only for a load at a pole
-  that is not zonal, which a polar ice cap very nearly is. The same entry covers what the padding
-  costs: the transform pair now runs on a grid twice as tall, which is 2.2 times the arithmetic and
-  twice the buffers (134 MB at 2048, 537 at 4096). Both could be taken back at once — the mirrored
-  field is even, so the y transform is a cosine transform and could run at the map's own height —
-  but that is a real piece of numerical work and the flexure is already a G-track candidate at 4096.
-  2026-09-14, S2b.
+- **The flexure's padding past the poles costs a grid twice as tall.** `Isostasy.Flexure` pads the
+  load out to twice the map's height with the far side of the world (the half-turn, TH1-3e), which
+  stops the two poles bending each other: the transform pair runs on a grid twice as tall, 2.2 times
+  the arithmetic and twice the buffers (134 MB at 2048, 537 at 4096). 2026-09-14, S2b; the half-turn
+  2026-10-29, TH1-3e.
 - **The drainage density has no Earth figure, only a regression bar.** `GroundTextureTest` holds
   the channel length per unit area within a third of what the pre-S2 tree measured, which is a bar
   against a generator and not against a planet. It was a fifth until this pass and moved because

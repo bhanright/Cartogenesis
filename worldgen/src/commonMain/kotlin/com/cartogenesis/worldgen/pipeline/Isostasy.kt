@@ -382,40 +382,37 @@ internal object Isostasy {
         }
 
         /**
-         * Writes [loadPascals] less [meanLoad] into [real], with the map reflected about each pole
-         * to fill the second half of the padded grid, and clears [imaginary].
+         * Writes [loadPascals] less [meanLoad] into [real], with the far side of the world past each
+         * pole filling the second half of the padded grid, and clears [imaginary].
          *
-         * Padded row `paddedRows - 1 - row` takes the load of map row `row`, so the grid the
-         * transform sees is even about the top row and about the bottom one, and its period down is
-         * a whole meridian out and back rather than a single crossing of the map.
+         * Padded row `paddedRows - 1 - row` takes the load of map row `row` half a turn round, at
+         * column `(column + cellsAcross / 2) mod cellsAcross`, so the grid the transform sees is the
+         * sphere's double cover: going north from row 0 on one meridian, it reaches row 0, then row
+         * 1, on the meridian opposite, as the ground does, and its period down is a whole meridian
+         * round the world rather than a single crossing of the map.
          *
-         * Mirroring rather than zero-filling, for two reasons. The ground does not stop at row 0:
-         * this world is 12,000 km around and 6,000 km from pole to pole, so a meridian is a closed
-         * loop of the same length as the equator, and what lies immediately past the north pole is
-         * the world coming back down the other side. Reflecting the load about the polar row is that
-         * continuation for anything roughly zonal, which a polar ice cap is, and it gives the pole
-         * the symmetry it must have — no slope across it. Zero-filling would instead tell the plate
-         * that the far side of the pole is bare, and a cap sitting on the pole would sag into the
-         * hole as if it were standing on the edge of a continent. The mirrored half also carries the
-         * map's own mean, so the zero-frequency term the filter drops is still the map's mean and
-         * not half of it.
-         *
-         * What is *not* modelled is the half-turn in longitude: the true continuation past the
-         * north pole is the far side of the world, a reflection in y together with a shift of half
-         * the map in x. That refinement is in `TODO.md`; it is invisible to a zonal load and this
-         * solver treats the grid as a plane with a constant cell width anyway.
+         * The far side rather than zeros, because the ground does not stop at row 0: a meridian is a
+         * closed loop of the same length as the equator, and what lies immediately past the north
+         * pole is the world coming back down the other side. Zero-filling would tell the plate that
+         * the far side of the pole is bare, and a cap sitting on the pole would sag into the hole as
+         * if it were standing on the edge of a continent. Reflected without the half-turn, a load
+         * beside the pole would be continued across it by itself, standing on the same meridian:
+         * a dome lopsided onto one side of the pole was pressed into the ice twice there. The second
+         * half carries the map's own mean, so the zero-frequency term the filter drops is still the
+         * map's mean and not half of it.
          */
         private fun mirrorPadded(loadPascals: FloatArray, meanLoad: Double) {
+            val halfTurn = cellsAcross / 2
             parallelChunks(0, cellsDown) { startRow, endRow ->
                 for (row in startRow until endRow) {
                     val mapRowStart = row * cellsAcross
-                    val mirrorRowStart = (paddedRows - 1 - row) * cellsAcross
+                    val farSideRowStart = (paddedRows - 1 - row) * cellsAcross
                     for (column in 0 until cellsAcross) {
                         val load = loadPascals[mapRowStart + column].toDouble() - meanLoad
                         real[mapRowStart + column] = load
-                        real[mirrorRowStart + column] = load
+                        real[farSideRowStart + (column + halfTurn) % cellsAcross] = load
                         imaginary[mapRowStart + column] = 0.0
-                        imaginary[mirrorRowStart + column] = 0.0
+                        imaginary[farSideRowStart + column] = 0.0
                     }
                 }
             }

@@ -12,9 +12,13 @@ import org.junit.Assert.assertTrue
  * The filled plains are graded on the ground, smooth from their outlets (docs/DESIGN_LEDGER.md,
  * TH1-3e4, TH1-3e4b and TH1-3e4c; docs/CONVENTIONS.md, rule 13).
  *
- * Earth's aggrading plains are smooth to a few meters across their interfluves, each cell graded
- * at the slope its rivers' catchment sets (`FlintsLaw`). So no two cells side by side on a plain may
- * differ by more than the steeper one's grade over the ground between them. Until TH1-3e4 the
+ * Earth's aggrading plains are smooth to a few meters across their interfluves: each channel graded
+ * at the slope its catchment sets (`FlintsLaw`) and the ground beside it rising at the overbank's
+ * grade (`PlainApron`). So no two cells side by side on a plain may differ by more than the dearer
+ * of the two cells' side costs over the ground between them, the steeper of the overbank's grade and
+ * the cell's belt grade ([SedimentFill.DrawnPlain.gradeMetresPerKm]); a channel's own grade along its
+ * course is gentler, and a channel cell is held to its side cost like any other
+ * (docs/DESIGN_LEDGER.md, TH1-3e4d). Until TH1-3e4 the
  * surface was graded along each cell's eight-neighbor path from its outlet, divided by the plain's
  * sinuosity: on a flat floor those paths are the priority flood's straight chains, two neighbors on
  * different chains stood a hundred meters apart, and on the site's world the step was a trench
@@ -103,8 +107,8 @@ class FilledPlainGradingTest {
 }
 
 /**
- * The rise between side neighbors on the filled plains, against the steeper of the two cells'
- * grades over the ground between them, read off the plains [SedimentFill] drew ([FilledPlains.Drawn]).
+ * The rise between side neighbors on the filled plains, against the dearer of the two cells' side
+ * costs over the ground between them, read off the plains [SedimentFill] drew ([FilledPlains.Drawn]).
  */
 internal class PlainSteps private constructor(
     val pairs: Int,
@@ -121,14 +125,15 @@ internal class PlainSteps private constructor(
 
     companion object {
         /**
-         * The bound's margin over the steeper grade times the ground between two cells: none. Each
+         * The bound's margin over the dearer side cost times the ground between two cells: none. Each
          * cell's surface is fast marching's update from its settled neighbors across and along,
          * which is no higher than the one-sided solution from any one of them, that neighbor's
-         * surface plus the cell's own grade over the step between them
-         * (`FastMarchingDistance.upwindSolution`), and a cell settled before its neighbor stands no
-         * higher than the neighbor. So of two neighbors the later stands no more than its own grade
-         * over the step above the earlier, and the bound holds in exact arithmetic; what is allowed
-         * past it is the float the surface is kept in, half its last place on each side.
+         * surface plus the lesser of the two cells' costs over the step between them
+         * (`FastMarchingDistance.upwindSolution`), or an offer along its channel, which only lowers
+         * it; and a cell settled before its neighbor stands no higher than the neighbor. So of two
+         * neighbors the later stands no more than the dearer cost over the step above the earlier,
+         * and the bound holds in exact arithmetic; what is allowed past it is the float the surface
+         * is kept in, half its last place on each side.
          */
         const val DISCRETIZATION_MARGIN = 0.0
 

@@ -478,12 +478,12 @@ internal object PlainRivers {
     /**
      * The plains' valley cells taken while the cell their water ran to was not, a wall of the
      * grading or never reached: the cells their ancestry admitted beside a cell the surface left; and
-     * the cells another plain had taken that their candidates stopped at.
+     * the cells of plains drawn before that a plain buried.
      */
     fun admittedBeside(drawn: FilledPlains.Drawn): String {
         var valleyCells = 0
         var besideACellLeft = 0
-        var stoppedAtAnotherPlain = 0
+        var buried = 0
         for (plain in drawn.plains) {
             val onThePlain = HashSet<Int>(plain.cells.size * 2)
             plain.cells.forEach { onThePlain.add(it) }
@@ -492,10 +492,10 @@ internal object PlainRivers {
                 valleyCells++
                 if (plain.drainsTo[index] !in onThePlain) besideACellLeft++
             }
-            stoppedAtAnotherPlain += plain.stoppedAtAnotherPlain
+            buried += plain.buried
         }
-        return "%d of %d valley cells taken beside the cell their water ran to, which the plain left; the candidates stopped at %d cells another plain had taken".format(
-            Locale.ROOT, besideACellLeft, valleyCells, stoppedAtAnotherPlain
+        return "%d of %d valley cells taken beside the cell their water ran to, which the plain left; %d cells of plains drawn before buried".format(
+            Locale.ROOT, besideACellLeft, valleyCells, buried
         )
     }
 

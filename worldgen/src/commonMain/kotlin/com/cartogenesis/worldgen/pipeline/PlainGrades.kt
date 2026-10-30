@@ -84,6 +84,143 @@ internal object FlintsLaw {
 }
 
 /**
+ * The ground beside a filled plain's channels, between them: the overbank's apron
+ * (docs/DESIGN_LEDGER.md, TH1-3e4d).
+ *
+ * A plain is built by its channels and their overbank. Each channel grades its own bed along its
+ * own course at the grade its catchment sets ([FlintsLaw]); a flood that tops its banks drops its
+ * load beside it, thickest at the bank, so the ground beside a channel rises away from it to the
+ * divide between two channels' floodplains. At a cell of 10 to 20 km that apron is all the grid
+ * can hold of a floodplain: its levee falls off in tens to hundreds of meters (Pizzuto 1987,
+ * *Sedimentology* 34, 301-317; Walling and He 1998, *Geomorphology* 24, 209-223; both from memory),
+ * well inside one cell, and the cell's mean slope across the valley is the levee-to-backswamp
+ * relief over the floodplain's half-width.
+ */
+internal object PlainApron {
+
+    /**
+     * The overbank's grade across the ground beside a plain's channels, meters a kilometer: 0.25.
+     * It is levee-to-backswamp relief over floodplain half-width, set from Earth before any world
+     * was graded and never moved on what a world shows (docs/DESIGN_LEDGER.md, TH1-3e4d, the
+     * sensitivity at 0.1, 0.25 and 0.5). Earth's figures, all from memory and none confirmed in a
+     * source:
+     * - the lower Mississippi's natural levees stand 3 to 5 m over a backswamp 10 to 20 km wide,
+     *   0.2 to 0.4 m/km (Saucier 1994, *Geomorphology and Quaternary Geologic History of the Lower
+     *   Mississippi Valley*);
+     * - the Amazon's várzea levees stand 2 to 5 m over 10 to 50 km, 0.1 to 0.3 (Mertes and others
+     *   1996, *GSA Bulletin* 108);
+     * - the Ganga's doabs stand 10 to 25 m over their rivers across 30 to 60 km, 0.3 to 0.5. That is
+     *   an upper bound: much of it is Holocene incision into an older surface (Gibling and others
+     *   2005), not an aggradational grade.
+     *
+     * So Earth's range is about 0.1 to 0.5, and 0.25 lies inside it.
+     *
+     * A controlled approximation: on Earth an aggrading trunk stands on its own ridge, a meter or
+     * two over the backswamp beside it, and the backswamp is the floodplain's low line. Here the
+     * channel is the low line, since a trunk standing over its neighbor at a cell would not be the
+     * river the router draws. So this grade folds the backswamp's step into the slope from the
+     * divide down to the channel, and a tributary is taken by a trunk beside it sooner than Earth's
+     * yazoos are (docs/TODO.md).
+     *
+     * It decides which channels grade at their own law: a channel steeper than the apron is beaten
+     * by the apron of its own receiver. At 0.25 that is every channel draining less than about
+     * 22,000 km², `(k / 0.25)^(1 / θ)` with [FlintsLaw]'s k and θ; those are tributaries on a trunk's
+     * floodplain, and their water still runs down the apron to the trunk.
+     */
+    const val OVERBANK_GRADE_METRES_PER_KM = 0.25
+}
+
+/**
+ * The channels of a filled plain as a tree over its cells, offering each cell's channel level to
+ * the march that grades the plain ([FastMarchingDistance.OverCells.TreeOffers]): when a cell is
+ * admitted at its level, each child it has on the tree is offered that level plus the child's own
+ * channel grade over the step between them, the grade [FlintsLaw] gives the child's catchment along
+ * the tree (docs/DESIGN_LEDGER.md, TH1-3e4d). So a channel's bed rises along its own course from its
+ * receiver as the receiver settled, and the march decides whether the channel or the ground beside
+ * it stands lower.
+ *
+ * A step is the ground's: a row's own step east or west, the step along a meridian, and the great
+ * circle between diagonal neighbors or across a pole, as the plains step it. Set over a plain's
+ * candidates once a grading; a child whose receiver is not among them is never offered.
+ */
+internal class ChannelTree(private val frame: GroundFrame) : FastMarchingDistance.OverCells.TreeOffers {
+    private val positionOf = IntArray(frame.cellCount) { -1 }
+    private var cells = IntArray(0)
+    private var count = 0
+    private var receiverAt = IntArray(0)
+    private var gradeAt = DoubleArray(0)
+    private var childStart = IntArray(1)
+    private var children = IntArray(0)
+
+    /** A diagonal step's ground from each row to the row south of it, km: the great circle between two neighbors' centers. */
+    private val diagonalSouthKm = DoubleArray(frame.cellsDown - 1) { row ->
+        frame.distanceKm(row * frame.cellsAcross, (row + 1) * frame.cellsAcross + 1)
+    }
+
+    /**
+     * The tree over the first [count] of [cells]: [receiverOf] each cell's receiver on it, a cell of
+     * the grid or -1, and [catchmentKm2Of] the ground draining through it along the tree, km², which
+     * sets its channel's grade, in the height field's units a kilometer at [metresPerField].
+     */
+    fun set(cells: IntArray, count: Int, receiverOf: (Int) -> Int, catchmentKm2Of: (Int) -> Double, metresPerField: Double) {
+        clear()
+        this.cells = cells
+        this.count = count
+        for (index in 0 until count) positionOf[cells[index]] = index
+        receiverAt = IntArray(count) { receiverOf(cells[it]) }
+        gradeAt = DoubleArray(count) { FlintsLaw.gradeMetresPerKm(catchmentKm2Of(cells[it])) / metresPerField }
+        childStart = IntArray(count + 1)
+        for (index in 0 until count) {
+            val receiver = receiverAt[index]
+            if (receiver >= 0 && positionOf[receiver] >= 0) childStart[positionOf[receiver] + 1]++
+        }
+        for (index in 0 until count) childStart[index + 1] += childStart[index]
+        children = IntArray(childStart[count])
+        val placed = IntArray(count)
+        for (index in 0 until count) {
+            val receiver = receiverAt[index]
+            if (receiver < 0) continue
+            val at = positionOf[receiver]
+            if (at >= 0) children[childStart[at] + placed[at]++] = cells[index]
+        }
+    }
+
+    /** Forgets the tree. */
+    fun clear() {
+        for (index in 0 until count) positionOf[cells[index]] = -1
+        count = 0
+    }
+
+    /** [cell]'s receiver on the tree, -1 where it has none or is not on it. */
+    fun receiverOf(cell: Int): Int = positionOf[cell].let { if (it < 0) -1 else receiverAt[it] }
+
+    /** The grade [cell]'s channel builds at, in the height field's units a kilometer, NaN off the tree. */
+    fun gradeOf(cell: Int): Double = positionOf[cell].let { if (it < 0) Double.NaN else gradeAt[it] }
+
+    override fun offersFrom(cell: Int, arrival: Double, offer: FastMarchingDistance.OverCells.ChildOffer) {
+        val at = positionOf[cell]
+        if (at < 0) return
+        for (slot in childStart[at] until childStart[at + 1]) {
+            val child = children[slot]
+            offer.offer(child, arrival + gradeAt[positionOf[child]] * stepKm(cell, child))
+        }
+    }
+
+    /** The ground between neighbors [from] and [to], km, as the plains step it. */
+    fun stepKm(from: Int, to: Int): Double {
+        val rowFrom = from / frame.cellsAcross
+        val rowTo = to / frame.cellsAcross
+        val columnGap = frame.columnGap(from % frame.cellsAcross, to % frame.cellsAcross)
+        return when {
+            rowFrom == rowTo && columnGap == 1 -> frame.eastWestStepKm[rowFrom]
+            columnGap == 0 && kotlin.math.abs(rowFrom - rowTo) == 1 -> frame.cellHeightKm
+            columnGap == 1 && kotlin.math.abs(rowFrom - rowTo) == 1 -> diagonalSouthKm[minOf(rowFrom, rowTo)]
+            else -> frame.distanceKm(from, to)
+        }
+    }
+}
+
+/**
  * Each cell's catchment on the floor the basins are filled over: where its water ran before the
  * sediment filled the basins, and how much ground drains through it.
  *

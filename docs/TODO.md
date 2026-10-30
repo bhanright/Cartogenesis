@@ -1,5 +1,40 @@
 # To do
 
+- **One forest shade for every closed canopy (LT1, the owner's decision; a later item).** The
+  Satellite style draws every closed canopy as Earth's closed forest, the mean in linear light of
+  six endmembers off Blue Marble Next Generation (`SatelliteGround.CLOSED_CANOPY`, #18270A). Those
+  samples put the Amazon's and the Congo's terra firme, northwestern Ontario's spruce and the West
+  Siberian taiga within a few percent of one another in luminance (0.014) and the Ozark and
+  Appalachian broadleaf forests about 1.5 times brighter (0.020 and 0.023); a darker jungle than the
+  temperate forest, from those samples, is for later. 2026-10-30, LT1.
+- **The lowlands' texture outside Earth's spread (LT1, measured; recorded in
+  `LowlandTextureTest`).** Pooled over seeds 42, 7, 99, 1234, 1066 and the site's world at 1,024
+  rows, the boreal lowlands sit inside Earth's 16th to 84th percentiles in every band and in the
+  dark share; four classes do not. The **rainforest** reads 0.016 to 0.019 of fractional contrast
+  against Earth's 0.055 to 0.062 and no dark share against 0.09: the canopy hides the drainage
+  proxy's wet ground, and Earth's rainforest texture is mostly its floodplains' open water and
+  meadow, which needs the share of open water a cell holds (LT2). The **tundra**'s dark share, 0.16
+  against 0.218, wants the same ponds; its 250 to 500 km band, 0.118 against 0.060, is the class
+  holding cold, arid ground far from the tree line. The **savanna** and the **steppe** are more
+  contrasty than the Sahel and the Great Plains (125 to 250 km: 0.128 and 0.140 against 0.068 and
+  0.083; dark share 0.25 and 0.27 against 0.12 and 0.17): the savanna was before LT1 too, and both
+  were pushed further by mixing the cover in linear light over a bare ground brighter and more
+  varied than Earth's (their mean luminance 0.22 to 0.29 against Earth's 0.13 and 0.14). Read on
+  the old color model with LT1's surface, seeds 42 and 1234's steppe and savanna stay where they were before
+  LT1, so the move is the color model's and not the ground's re-measurement. The dry country's
+  bare palette against Earth's soils is the open question. 2026-10-30, LT1.
+- **A river's green corridor reads the equator's cell for its discharge (LT1, recorded; the river
+  stage's).** `SatelliteGround.riverCorridors` turns `RiverResult.flowAccumulation`, millimeters
+  summed over cells, into cubic kilometers by the equator's cell area, because the stage keeps no
+  area per cell; near a pole the corridor is drawn a little wider than its water makes it. LT1's
+  own drainage (`SatelliteGround.drainageOf`) accumulates over each cell's ground, but the corridor
+  keeps the stage's figure, which carries the lakes' water balance the drawing's own sum does not.
+  2026-10-30, LT1.
+- **The drainage proxy unspread is not caught by the census (LT1, measured).** Thresholded raw, the
+  index reads clean on every detector at 512 rows on seed 42 (isotropy 1.00, 1.02, 1.09 and 0.97
+  against the grid's bearings), so the census's proof for the wet ground's layers is the two ruled
+  controls, a field ruled along the rows and one along a diagonal, each caught by isotropy, aligned
+  sides and combs (`SatelliteStyleTest`). 2026-10-30, LT1.
 - **The back-arcs' heat is most of why the worlds keep more of their crust dry than Earth
   (TH1-3b, measured; the back-arc heat's share is outside TH1-3b).** On its own crust map the
   standard four keep 0.764 to 0.797 of their continental crust dry at 512 rows (TH1-3: 0.791 to

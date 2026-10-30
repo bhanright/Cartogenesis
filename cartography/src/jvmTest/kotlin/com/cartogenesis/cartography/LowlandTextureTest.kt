@@ -54,15 +54,15 @@ class LowlandTextureTest {
          * - **Savanna** and **steppe**: more contrasty than the Sahel and the Great Plains. The
          *   savanna was before LT1 too; both are pushed further by mixing the cover in linear light
          *   over a bare ground brighter and more varied than Earth's, the dry country's palette.
-         * - **Tundra**: the dark share is short of Earth's, whose tundra is dark with ponds a cell
-         *   cannot hold, the lake-field share LT2 draws; and its longest band is long, the class
-         *   holding cold, arid ground away from the tree line as well.
+         * - **Tundra**: the dark share and the finest band are short of Earth's, whose tundra is
+         *   dark with ponds a cell cannot hold, the lake-field share LT2 draws; and its longest band
+         *   is long, the class holding cold, arid ground away from the tree line as well.
          */
         val RECORDED_OUTSIDE: Map<LowlandTexture.LowlandClass, Set<String>> = mapOf(
-            LowlandTexture.LowlandClass.RAINFOREST to setOf("125-250 km", "250-500 km", DARK_SHARE),
+            LowlandTexture.LowlandClass.RAINFOREST to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE),
             LowlandTexture.LowlandClass.SAVANNA to setOf("62.5-125 km", "125-250 km", DARK_SHARE),
             LowlandTexture.LowlandClass.STEPPE to setOf("125-250 km", "250-500 km", DARK_SHARE),
-            LowlandTexture.LowlandClass.TUNDRA to setOf("250-500 km", DARK_SHARE)
+            LowlandTexture.LowlandClass.TUNDRA to setOf("62.5-125 km", "250-500 km", DARK_SHARE)
         )
 
         fun configOf(seed: Long, site: Boolean): WorldGenConfig {

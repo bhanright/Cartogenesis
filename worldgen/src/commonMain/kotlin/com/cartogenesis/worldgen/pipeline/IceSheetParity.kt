@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -18,8 +19,9 @@ import kotlin.random.Random
  *
  * [cellsAcross] by [cellsDown] cells, 256 by 128 square ones, with the default settings: a bed of
  * uniform noise over the lower 40% of the ruler, frozen north of the first third and south of the
- * second, and one frozen cell in twenty left off the sheet so its margins are ragged. Square
- * because the maps are: the row scale the device is handed is 1, as a world's is.
+ * second, and one frozen cell in twenty left off the sheet so its margins are ragged. The frozen
+ * thirds reach both poles, so the flow's steps across them, where the ground's tables matter most,
+ * are in the fixture; the device is handed the world's own [frame], as a world hands it.
  */
 class IceSheetParity private constructor() {
 
@@ -38,7 +40,7 @@ class IceSheetParity private constructor() {
         frozen[it] && random.nextFloat() > SHARE_LEFT_OFF_THE_SHEET
     }
     val metresPerFieldUnit = config.scale.highestLandMetres
-    val cellHeightInCellWidths = config.cellHeightInCellWidths.toFloat()
+    val frame = GroundFrame.of(config)
     val cellSpanKm = sqrt(config.squareKilometresPerCell).toFloat()
     private val marginCells = IceSheet.marginCells(config, frozen)
     private val nearestKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
@@ -65,8 +67,7 @@ class IceSheetParity private constructor() {
 
     /** The processor's flow receiver per cell, -1 where none is lower: the reference. */
     val processorFlowReceiver = IceSheet.flowReceivers(
-        cellsAcross, cellsDown, bedRelative, processorThicknessMetres, onTheSheet,
-        metresPerFieldUnit, cellHeightInCellWidths
+        frame, bedRelative, processorThicknessMetres, onTheSheet, metresPerFieldUnit
     )
 
     /**
@@ -119,7 +120,7 @@ class IceSheetParity private constructor() {
     suspend fun askDevice(device: IceSheetAccelerator): IceSheetAccelerator.Sheet? =
         device.sheet(
             cellsAcross, cellsDown, margin.distanceKm, margin.nearestCell, bedRelative, onTheSheet,
-            domeMetresOfMargin, divideKmOfMargin, metresPerFieldUnit, cellHeightInCellWidths, cellSpanKm
+            domeMetresOfMargin, divideKmOfMargin, metresPerFieldUnit, frame, cellSpanKm
         )
 
     /** How far [onTheDevice] sits from the processor over the sheet's cells. */
@@ -139,6 +140,69 @@ class IceSheetParity private constructor() {
             if (onTheDevice.flowReceiver[cell] != processorFlowReceiver[cell]) receiversDiffering++
         }
         return Gap(sheetCells, worstMetres, thickestMetres, receiversDiffering)
+    }
+
+    /**
+     * Every sheet cell whose receiver on [onTheDevice] differs from the processor's, with the fall
+     * per kilometer toward each of the two, both read as [IceSheet.steepestDescent] reads them from
+     * the processor's own thickness, so what is compared is the two devices' choice between the same
+     * two slopes.
+     */
+    fun receiverDisagreements(onTheDevice: IceSheetAccelerator.Sheet): List<ReceiverDisagreement> {
+        val surface = FloatArray(cellCount) { bedRelative[it] + processorThicknessMetres[it] / metresPerFieldUnit }
+        fun slopeTo(cell: Int, receiver: Int): Float =
+            if (receiver < 0) 0f
+            else (surface[cell] - surface[receiver]) /
+                frame.floatChordKm(frame.columnOf(cell), frame.rowOf(cell), frame.columnOf(receiver), frame.rowOf(receiver))
+        val found = ArrayList<ReceiverDisagreement>()
+        for (cell in 0 until cellCount) {
+            if (!onTheSheet[cell]) continue
+            val processor = processorFlowReceiver[cell]
+            val device = onTheDevice.flowReceiver[cell]
+            if (processor == device) continue
+            found += ReceiverDisagreement(cell, processor, device, slopeTo(cell, processor), slopeTo(cell, device))
+        }
+        return found
+    }
+
+    /**
+     * One cell the two devices route differently: its [processorReceiver] and [deviceReceiver], and
+     * the fall per kilometer of the elevation field toward each, [processorSlope] and
+     * [deviceSlope], both read by the processor.
+     */
+    class ReceiverDisagreement(
+        val cell: Int,
+        val processorReceiver: Int,
+        val deviceReceiver: Int,
+        val processorSlope: Float,
+        val deviceSlope: Float
+    ) {
+        /** How far apart the two slopes are, as a share of the steeper: a tie's is a float's last bits. */
+        val relativeGap: Float
+            get() {
+                val steeper = maxOf(kotlin.math.abs(processorSlope), kotlin.math.abs(deviceSlope))
+                return if (steeper <= 0f) 0f else kotlin.math.abs(processorSlope - deviceSlope) / steeper
+            }
+    }
+
+    /**
+     * The ground the refill freezes when the ice flows by [receivers], a mask of every cell, so the
+     * two devices' receivers can be held to the same refill.
+     *
+     * The fixture's sheet with every cell it leaves off bare: those are holes the sheet closes round,
+     * each melting [HOLE_MELT_MM] a year against the [IceSheet.EARTH_SHEET_ACCUMULATION_MM] of snow
+     * falling on the sheet, so some freeze over and some do not, and a receiver that moved delivery
+     * from one hole to another would show.
+     */
+    fun refilledMaskWith(receivers: IntArray): BooleanArray {
+        val frozenNow = onTheSheet.copyOf()
+        val everywhereLand = BooleanArray(cellCount) { true }
+        val balanceMm = FloatArray(cellCount) { if (onTheSheet[it]) IceSheet.EARTH_SHEET_ACCUMULATION_MM else -HOLE_MELT_MM }
+        GlaciationStage.freezeEnclosedGround(
+            frame, everywhereLand, frozenNow, balanceMm, bedRelative, onTheSheet, processorThicknessMetres,
+            receivers, metresPerFieldUnit
+        )
+        return frozenNow
     }
 
     /**
@@ -199,5 +263,12 @@ class IceSheetParity private constructor() {
 
         /** The fixture's ice surface before its dome lifts it, degrees: a polar plateau's. */
         private const val FIXTURE_SURFACE_C = -30f
+
+        /**
+         * What a hole in the fixture's sheet melts a year, millimeters of water: about Greenland's
+         * ablation zone's, a few hundred a year, enough that a hole fed by a short flow line stays
+         * bare and one fed by a long one freezes over.
+         */
+        private const val HOLE_MELT_MM = 300f
     }
 }

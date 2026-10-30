@@ -16,7 +16,8 @@ import kotlin.math.sqrt
  * or an open line's alike — a river course, a contour clipped at a sheet's edge or at the map's
  * pole — and is measured for the local shapes: its longest stretch lying exactly along a grid line
  * ([LatticeRuns]), its longest straight run at any bearing, its right-angle corners and corner
- * pairs, and its strongest crease, two straight runs meeting at an angle. Each is found on the whole
+ * pairs, and its strongest crease, two straight runs meeting at an angle, apart from the hairpins
+ * the simplifier cannot resolve, which are read on the sheet instead ([Hairpin]). Each is found on the whole
  * line and counted in the window its midpoint falls in, so no side is cut by a window's edge; the
  * window is only the unit of place. So one long grid-aligned reach cannot hide inside a long
  * natural river or a continent's coast: every window is held to the same bar, the natural controls'
@@ -133,13 +134,27 @@ internal object ComponentShapes {
         val rightAngles: Int,
         val cornerPairs: Int,
         val cornerPairAtKm: Pair<Double, Double>,
-        /** The strongest crease; see [creaseStrength]. Zero where no two arms long enough meet. */
+        /**
+         * The strongest crease that is not a hairpin; see [creaseStrength]. Zero where no two arms
+         * long enough meet.
+         */
         val creaseStrength: Double,
         val creaseTurnDegrees: Double,
         val creaseAtKm: Pair<Double, Double>,
-        /** How many junctions of two runs both at least [CREASE_ARM_CELL_WIDTHS] long the window holds. */
-        val creaseJunctions: Int
-    )
+        /**
+         * How many junctions of two runs both at least [CREASE_ARM_CELL_WIDTHS] long the window
+         * holds, hairpins among them.
+         */
+        val creaseJunctions: Int,
+        /** Its hairpins ([Hairpin]), which the crease reading leaves to the lattice's. */
+        val hairpins: List<Hairpin> = emptyList()
+    ) {
+        /**
+         * The strongest junction of all, hairpins included: the figure the natural controls' crease
+         * tail is read from, so routing the hairpins elsewhere moves no bar.
+         */
+        val strongestJunction: Double get() = maxOf(creaseStrength, hairpins.maxOfOrNull { it.strength } ?: 0.0)
+    }
 
     /** Every outer ring of [outlines], measured for its fill. */
     fun rings(outlines: List<Outline>, frame: GridFrame): List<Ring> {
@@ -260,6 +275,7 @@ internal object ComponentShapes {
             val creaseTurn = DoubleArray(slots)
             val creaseAt = arrayOfNulls<Pair<Double, Double>>(slots)
             val junctions = IntArray(slots)
+            val hairpins = Array(slots) { ArrayList<Hairpin>() }
             val pairsOfRuns = if (wraps && runs.size > 2) runs.size else runs.size - 1
             for (at in 0 until pairsOfRuns) {
                 val first = runs[at]
@@ -269,6 +285,10 @@ internal object ComponentShapes {
                 val strength = creaseStrength(minOf(first.lengthKm, second.lengthKm), turn, tolerance)
                 val slot = slotOf(along[first.toVertex])
                 junctions[slot]++
+                if (Hairpins.isHairpin(first, second, tolerance)) {
+                    hairpins[slot].add(Hairpins.read(outline, frame, first, second, turn, strength, tolerance))
+                    continue
+                }
                 if (strength > crease[slot]) {
                     crease[slot] = strength
                     creaseTurn[slot] = turn
@@ -284,7 +304,7 @@ internal object ComponentShapes {
                         alignedSteps[slot], alignedBearing[slot], alignedAt[slot] ?: here,
                         runCells[slot], runBearing[slot], runAt[slot] ?: here,
                         rightAngles[slot], pairs[slot], pairAt[slot] ?: here,
-                        crease[slot], creaseTurn[slot], creaseAt[slot] ?: here, junctions[slot]
+                        crease[slot], creaseTurn[slot], creaseAt[slot] ?: here, junctions[slot], hairpins[slot]
                     )
                 )
             }

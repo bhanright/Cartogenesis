@@ -15,8 +15,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
  * through — a thickness is one square root and one subtraction, and a receiver is the largest of
  * eight quotients. The thickness is therefore held to a relative bar a float's own precision
  * explains, and the receivers are asked to agree outright on all but the cells where two
- * neighbours are within that bar of being equally steep, which is a tie the two are entitled to
- * break differently.
+ * neighbors are within that bar of being equally steep, which is a tie the two are entitled to
+ * break differently: every such cell is read, its two slopes printed and held to a float's tie,
+ * and the refill the receivers feed is held to the same frozen ground either way.
  *
  * Skipped rather than failed where there is no device: a machine with no graphics card has
  * nothing to be in parity with, and `GlContext` says so.
@@ -49,11 +50,31 @@ class GpuIceSheetTest {
                 )
         )
         assertTrue(sheetCells > 0, "the synthetic mask left no sheet to measure")
-        // The row scale the card is handed (`uRowScale`) is a world's own: square cells, one.
+        val disagreements = fixture.receiverDisagreements(onTheCard)
+        for (cell in disagreements) {
+            println(
+                "I1 PARITY cell (%d,%d): the processor takes %d at %.9e per km, the card %d at %.9e, %.2e apart".format(
+                    cell.cell % fixture.cellsAcross, cell.cell / fixture.cellsAcross, cell.processorReceiver,
+                    cell.processorSlope, cell.deviceReceiver, cell.deviceSlope, cell.relativeGap
+                )
+            )
+        }
+        val widest = disagreements.maxByOrNull { it.relativeGap }
         assertTrue(
-            fixture.cellHeightInCellWidths == 1f,
-            "the fixture's rows are ${fixture.cellHeightInCellWidths} of a column's width, not the square cells a world has"
+            widest == null || widest.relativeGap <= FLOAT_TIE,
+            "a receiver differs where its two slopes are ${"%.2e".format(widest?.relativeGap ?: 0f)} apart," +
+                " over the ${"%.1e".format(FLOAT_TIE)} a float's tie explains, so the card's rule is not the processor's"
         )
+        val refilledByProcessor = fixture.refilledMaskWith(fixture.processorFlowReceiver)
+        val refilledByCard = fixture.refilledMaskWith(onTheCard.flowReceiver)
+        val refillsDiffering = refilledByProcessor.indices.count { refilledByProcessor[it] != refilledByCard[it] }
+        println(
+            "I1 PARITY the refill freezes %d cells by the processor's receivers and %d by the card's; %d differ".format(
+                refilledByProcessor.count { it } - fixture.onTheSheet.count { it },
+                refilledByCard.count { it } - fixture.onTheSheet.count { it }, refillsDiffering
+            )
+        )
+        assertTrue(refillsDiffering == 0, "the card's receivers freeze $refillsDiffering cells of the refill differently")
         assertTrue(
             relative <= THICKNESS_PARITY,
             "the card's thickness is ${"%.4f".format(worstThickness)} m off the processor's," +
@@ -109,5 +130,15 @@ class GpuIceSheetTest {
          * a different rule rather than a different rounding.
          */
         const val FLOW_DISAGREEMENT = 1e-3f
+
+        /**
+         * How far apart two slopes may be and still be a tie the two devices break differently, as
+         * a share of the steeper: a part in a million. A slope is a fall over a chord, the chord a
+         * table sum, a multiply and a square root, and the specification gives a card's square root
+         * the error of its reciprocal square root's reciprocal, a few units in the last place, and
+         * its division two and a half; eight units in the last place of a float, 2^-20, is all of
+         * it with room, and a different rule would put two slopes percents apart.
+         */
+        const val FLOAT_TIE = 1e-6f
     }
 }

@@ -242,6 +242,80 @@ internal object Controls {
     const val ROUGHNESS_OVER_RADIUS = 0.6
 
     /**
+     * A slot stamped in cells, as a width or a radius counted in cells stamps one: [widthColumns]
+     * columns wide on every row from [firstRow] until [lastRow], its western wall at [westColumn]
+     * and moved one column east every [rowsPerColumnStep] rows (0 keeps it on one column, 1 lays
+     * it along the grid's diagonal). Its width in cells is the same on every row whatever the
+     * latitude, which on the ground near a pole it could not be: a column there narrows with the
+     * cosine of the latitude.
+     */
+    fun slotInCells(
+        frame: GridFrame,
+        westColumn: Int,
+        widthColumns: Int,
+        firstRow: Int,
+        lastRow: Int,
+        rowsPerColumnStep: Int
+    ): BooleanArray = BooleanArray(frame.cellCount) { cell ->
+        val row = frame.rowOf(cell)
+        if (row < firstRow || row >= lastRow) return@BooleanArray false
+        val west = westColumn + if (rowsPerColumnStep > 0) (row - firstRow) / rowsPerColumnStep else 0
+        val column = frame.columnOf(cell)
+        val offset = ((column - west) % frame.cellsAcross + frame.cellsAcross) % frame.cellsAcross
+        offset < widthColumns
+    }
+
+    /**
+     * A natural trough laid on the ground near the north pole: a band down the meridian at
+     * [meridianXKm], from [nearKm] to [farKm] from the pole along it, its middle wandering east and
+     * west by [wanderKm] times an [IsotropicNoise] along its length and its width [meanWidthKm]
+     * times one plus [WIDTH_SPREAD] times another, both noises running from [TROUGH_SHORTEST_KM] to
+     * [TROUGH_LONGEST_KM]. Each cell is taken where its center falls on the azimuthal equidistant
+     * plane about the pole (Snyder 1987, chapter 25), which is the ground to a part in a thousand
+     * within the 1,100 km of the pole the trough reaches, so its width and its wander are the
+     * ground's and owe the columns nothing.
+     */
+    fun naturalTroughAtThePole(
+        frame: GridFrame,
+        seed: Long,
+        meridianXKm: Double,
+        nearKm: Double,
+        farKm: Double,
+        meanWidthKm: Double,
+        wanderKm: Double
+    ): BooleanArray {
+        require(frame.onTheGlobe) { "a trough at the pole needs the globe's frame" }
+        val wander = IsotropicNoise(seed, TROUGH_SHORTEST_KM, TROUGH_LONGEST_KM)
+        val width = IsotropicNoise(seed + 1, TROUGH_SHORTEST_KM, TROUGH_LONGEST_KM)
+        return BooleanArray(frame.cellCount) { cell ->
+            val fromThePoleKm = PI * (frame.rowOf(cell) + 0.5) / frame.cellsDown * frame.radiusKm
+            val longitude = wrappedOffset((frame.columnOf(cell) + 0.5) * frame.cellWidthKm, meridianXKm, frame.worldWidthKm) / frame.radiusKm
+            val alongKm = fromThePoleKm * cos(longitude)
+            val acrossKm = fromThePoleKm * sin(longitude)
+            if (alongKm < nearKm || alongKm > farKm) return@BooleanArray false
+            val halfWidthKm = 0.5 * meanWidthKm *
+                (1.0 + WIDTH_SPREAD * width.at(alongKm, 0.0)).coerceIn(1.0 - WIDTH_SPREAD, 1.0 + WIDTH_SPREAD)
+            abs(acrossKm - wanderKm * wander.at(alongKm, 0.0)) <= halfWidthKm
+        }
+    }
+
+    /**
+     * How much a natural trough's width varies along it, as a share of its mean: four tenths, held
+     * within that either way so the trough never pinches shut. Any natural spread will do; what
+     * the control asks is only that the width be the ground's and not held to a count of cells,
+     * and the cosine alone, from 88.5 to 80 degrees where the trough runs, moves its width in
+     * columns six times over whatever the spread.
+     */
+    const val WIDTH_SPREAD = 0.4
+
+    /**
+     * The wavelengths a natural trough wanders and widens over, in kilometers: from about twice
+     * the polar rows' height, the finest the grid can draw along the trough, to most of its length.
+     */
+    const val TROUGH_SHORTEST_KM = 80.0
+    const val TROUGH_LONGEST_KM = 600.0
+
+    /**
      * A natural landscape: [IsotropicNoise] over the whole of a region, thresholded so that
      * [coverShare] of it is inside, and faded to outside within [marginKm] of the region's edge so
      * that no shape touches the edge or the seam — which would draw a straight line the shape

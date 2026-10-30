@@ -68,6 +68,32 @@ class GeometryControlTest {
          */
         const val POLAR_ISLANDS = 16
 
+        /**
+         * The polar slots' place: three columns wide from row 3 to row 29 of 512, 88.6 to 79.6
+         * degrees, about where the census's polar creases stood (seed 7's at row 11). A column
+         * there is 1 to 7 km of ground, so the slot is 3 to 21 km wide, inside the simplifier's
+         * 43 km on every row, and 26 rows long, 1,017 km: a hairpin whose arms reach past the
+         * crease bar.
+         */
+        const val SLOT_WEST_COLUMN = 200
+        const val SLOT_WIDTH_COLUMNS = 3
+        const val SLOT_FIRST_ROW = 3
+        const val SLOT_LAST_ROW = 29
+
+        /** How many rows the stepped trench runs before it steps a column east. */
+        const val STEP_ROWS = 4
+
+        /**
+         * The natural troughs: from 88.5 to 80 degrees down a meridian, 946 km, 18 km wide on
+         * average and wandering 8 km either way, so both walls lie within the simplifier's 43 km of
+         * one straight line and of each other, as the stamped slots' do.
+         */
+        const val TROUGH_NEAR_LATITUDE_DEGREES = 88.5
+        const val TROUGH_FAR_LATITUDE_DEGREES = 80.0
+        const val TROUGH_WIDTH_KM = 18.0
+        const val TROUGH_WANDER_KM = 8.0
+        val TROUGH_SEEDS = longArrayOf(311L, 312L, 313L)
+
         /** The audit tier's census, seven worlds, whose bars sit a little higher. */
         val AUDIT_JUDGE = Judge.forCensus(7)
 
@@ -175,6 +201,57 @@ class GeometryControlTest {
             "a rectangle stamped in cells at 75 degrees is not caught on the ground: ${stampReading.describe(Detector.RIGHT_ANGLES)}")
     }
 
+    /**
+     * Narrow slots near a pole, as the census's polar creases were: a trough a few columns wide
+     * running down the columns, where a column is a few kilometers of ground and the simplifier's
+     * tolerance, the equator's cell, holds both walls, so the trough comes out as one straight run
+     * out and one back, a hairpin. Read as a crease it is flagged whatever drew it. The three
+     * stamped in cells, on one column, along the diagonal, and stepped a column every few rows,
+     * keep a width in cells on every row that the ground could not keep, and are the grid's; the
+     * trough laid on the ground, wandering and widening as a natural one does, is not.
+     */
+    @Test
+    fun `a narrow slot at a pole is judged by the lattice and not as a crease`() {
+        val globe = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512))
+        fun reading(name: String, mask: BooleanArray) = GeometryGuard.read(Layer(name, Contours.ofMask(mask, globe)), globe, JUDGE)
+        val southFirstRow = globe.cellsDown - SLOT_LAST_ROW
+        val stamped = listOf(
+            "slot down a column, north" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, 0),
+            "slot down a column, south" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, southFirstRow, southFirstRow + SLOT_LAST_ROW - SLOT_FIRST_ROW, 0),
+            "slot along the diagonal" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, 1),
+            "trench stepped every $STEP_ROWS rows" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, STEP_ROWS)
+        )
+        val nearKm = Math.toRadians(90.0 - TROUGH_NEAR_LATITUDE_DEGREES) * globe.radiusKm
+        val farKm = Math.toRadians(90.0 - TROUGH_FAR_LATITUDE_DEGREES) * globe.radiusKm
+        val natural = TROUGH_SEEDS.mapIndexed { index, seed ->
+            "natural trough, seed $seed" to Controls.naturalTroughAtThePole(
+                globe, seed, (index + 0.5) * globe.worldWidthKm / TROUGH_SEEDS.size, nearKm, farKm, TROUGH_WIDTH_KM, TROUGH_WANDER_KM
+            )
+        }
+        val failures = ArrayList<String>()
+        for ((fixture, gridMade) in stamped.map { it to true } + natural.map { it to false }) {
+            val (name, mask) = fixture
+            val read = reading(name, mask)
+            println(row(name, read))
+            for (detector in listOf(Detector.CREASES, Detector.FACETS, Detector.ALIGNED_SIDE)) {
+                println("POLAR SLOT $name ${detector.name}: ${read.outcome(detector)} ${read.describe(detector)}")
+            }
+            for (hairpin in ComponentShapes.windows(Contours.ofMask(mask, globe), globe).flatMap { it.hairpins }) {
+                println("POLAR SLOT $name hairpin at %s: crease %.2f, slot %.0f km, the grid's for %.0f km (%s); the bar's arm %.0f km".format(
+                    cellAt(hairpin.atKm.first, hairpin.atKm.second, globe), hairpin.strength, hairpin.slotLengthKm, hairpin.gridLengthKm,
+                    hairpin.gridReason, NaturalTails.of(globe, LineClass.ROUGH).bars(JUDGE).creaseStrength * 8 * StraightRuns.toleranceKm(globe) / PI))
+            }
+            val flags = flagged(read)
+            if (gridMade) {
+                if (Detector.FACETS !in flags) failures.add("$name: not caught as a facet: ${read.describe(Detector.FACETS)}")
+                if (Detector.CREASES in flags) failures.add("$name: read as a crease: ${read.describe(Detector.CREASES)}")
+            } else if (flags.isNotEmpty()) {
+                failures.add("$name: flagged by $flags: " + flags.joinToString(" | ") { read.describe(it) })
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
     @Test
     fun `the natural controls have no preferred bearing before any detector reads them`() {
         // The direction of the gradient where the field crosses its level is the normal of the
@@ -277,7 +354,7 @@ class GeometryControlTest {
         val middleWindows = ComponentShapes.windows(middleOutlines, SQUARE)
         val seamWindows = ComponentShapes.windows(seamOutlines, SQUARE)
         fun local(windows: List<ComponentShapes.Window>) = "longest aligned %.2f steps, longest run %.3f cell widths, strongest crease %.3f".format(
-            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.creaseStrength })
+            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.strongestJunction })
         lines.add("island in the middle: ${middleBig.describe(SQUARE)}; ${local(middleWindows)}")
         lines.add("island on the seam:   ${seamBig.describe(SQUARE)}; ${local(seamWindows)}")
         if (abs(middleBig.areaCells - seamBig.areaCells) > 1e-6 || abs(middleBig.fill - seamBig.fill) > 1e-9 ||
@@ -579,6 +656,16 @@ class GeometryControlTest {
             tails.parts.forEach { println("GEOMETRY TAILS $name part $it") }
             if (tails.windowsWithCornerPairs > 0) failures.add("the $name natural controls make ${tails.windowsWithCornerPairs} corner pairs")
             if (lines != LineClass.SMOOTH && tails.arcs > 0) failures.add("the $name natural controls fit ${tails.arcs} arcs")
+            // The hairpins the crease reading hands to the lattice's are held to the crease bar as
+            // well, so no natural control may make one the sheet reads as the grid's.
+            val canvas = NaturalTails.canvasFor(FRAME, lines)
+            val creaseBar = tails.bars(JUDGE).creaseStrength
+            val hairpins = NaturalTails.linesOf(canvas, lines).values.flatMap { ComponentShapes.windows(it, canvas) }.flatMap { it.hairpins }
+            val gridMade = hairpins.filter { it.isTheGrids(creaseBar, StraightRuns.toleranceKm(canvas)) }
+            println("GEOMETRY TAILS $name hairpins: %d, %d reaching the crease bar, %d the grid's; longest grid stretch %.0f km".format(
+                hairpins.size, hairpins.count { it.reaches(creaseBar, StraightRuns.toleranceKm(canvas)) }, gridMade.size,
+                hairpins.maxOfOrNull { it.gridLengthKm } ?: 0.0))
+            if (gridMade.isNotEmpty()) failures.add("the $name natural controls make ${gridMade.size} hairpins the sheet reads as the grid's")
         }
         val bars = NaturalTails.of(SQUARE, LineClass.ROUGH).bars(JUDGE)
         val windows = ArrayList<ComponentShapes.Window>()
@@ -604,7 +691,7 @@ class GeometryControlTest {
         println("GEOMETRY ENSEMBLE islands: %d rings, %d measured, %d windows; bars %s".format(rings.size, measured.size, windows.size, bars))
         println("GEOMETRY ENSEMBLE worst fill: %s".format(measured.maxByOrNull { it.fill }?.describe(SQUARE)))
         println("GEOMETRY ENSEMBLE worst windows: aligned %.1f steps, run %.1f cell widths, crease %.2f; %d corner pairs; %d arcs".format(
-            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.creaseStrength },
+            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.strongestJunction },
             windows.sumOf { it.cornerPairs }, arcs))
         // Why nine cells across: the fill natural rings reach by their width, measured or not.
         val bands = listOf(2.0, 4.0, 6.0, 9.0, 12.0, 1e9)
@@ -626,7 +713,9 @@ class GeometryControlTest {
         measured.filter { it.alignedRectangle && it.fill > bars.fill }.forEach { failures.add("a natural ring filled an aligned rectangle: ${it.describe(SQUARE)}") }
         windows.filter { it.alignedSteps > bars.alignedSteps }.forEach { failures.add("a natural window has an aligned side of %.1f steps".format(it.alignedSteps)) }
         windows.filter { it.runCellWidths > bars.runCellWidths }.forEach { failures.add("a natural window has a run of %.1f cell widths".format(it.runCellWidths)) }
-        windows.filter { it.creaseStrength > bars.creaseStrength }.forEach { failures.add("a natural window has a crease of %.2f".format(it.creaseStrength)) }
+        windows.filter { it.strongestJunction > bars.creaseStrength }.forEach { failures.add("a natural window has a crease of %.2f".format(it.strongestJunction)) }
+        windows.flatMap { it.hairpins }.filter { it.isTheGrids(bars.creaseStrength, StraightRuns.toleranceKm(SQUARE)) }
+            .forEach { failures.add("a natural island has a hairpin the sheet reads as the grid's: ${it.gridReason}") }
         if (windows.any { it.cornerPairs > 0 }) failures.add("a natural island has a corner pair")
         if (arcs > 0) failures.add("natural islands fitted circles:\n" + arcNotes.take(10).joinToString("\n"))
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))

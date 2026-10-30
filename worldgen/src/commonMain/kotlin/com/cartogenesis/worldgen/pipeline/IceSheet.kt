@@ -549,77 +549,85 @@ object IceSheet {
     }
 
     /**
-     * Which neighbour the ice at each cell flows to: the steepest descent of the ice *surface*,
-     * and -1 where there is no sheet or no lower neighbour.
+     * Which neighbor the ice at each cell flows to: the steepest descent of the ice *surface* on
+     * the ground ([steepestDescent]), and -1 where there is no sheet or no lower neighbor.
      *
      * The surface is `bed + thickness` in the elevation field's own units, so [metresPerFieldUnit]
-     * is what turns the profile's metres into them. Steepest descent is measured per unit of
-     * ground distance rather than per cell, for the reason the distance field is: a step down the
-     * map is half a step across it on this grid, and a flow that did not know it would drift
-     * north-south.
+     * is what turns the profile's meters into them. The arrays are row-major over [frame]'s grid,
+     * one entry per cell.
      *
      * The bearing this returns is what makes a sheet's scour radial. It is *not* the bed's D8
-     * network: the whole point of the sheet regime is that the bed's network is under a kilometre
+     * network: the whole point of the sheet regime is that the bed's network is under a kilometer
      * of ice and steers nothing.
      */
     fun flowReceivers(
-        cellsAcross: Int,
-        cellsDown: Int,
+        frame: GroundFrame,
         bedRelative: FloatArray,
         thicknessMetres: FloatArray,
         onTheSheet: BooleanArray,
-        metresPerFieldUnit: Float,
-        cellHeightInCellWidths: Float
+        metresPerFieldUnit: Float
     ): IntArray {
-        val cellCount = cellsAcross * cellsDown
+        val cellCount = frame.cellCount
         val surface = FloatArray(cellCount) { cell ->
             bedRelative[cell] + thicknessMetres[cell] / metresPerFieldUnit
         }
         val receiver = IntArray(cellCount) { -1 }
         for (cell in 0 until cellCount) {
             if (!onTheSheet[cell]) continue
-            receiver[cell] = steepestDescent(
-                cellsAcross, cellsDown, cell, surface, cellHeightInCellWidths
-            )
+            receiver[cell] = steepestDescent(frame, cell, surface)
         }
         return receiver
     }
 
     /**
-     * The neighbour of [cell] that [surface] falls to fastest per unit of ground walked, or -1 if
+     * The neighbor of [cell] that [surface] falls to fastest per unit of ground walked, or -1 if
      * none of the eight is lower.
      *
-     * Shared by the CPU reference and by every accelerator's shader, which is why it is one
-     * function: two copies of a tie-breaking rule drift, and a tie here decides a bearing.
+     * **Per unit of ground, which is why eight neighbors are right on the ground.** To first order
+     * the fall per kilometer toward neighbor `i` is `g cos(theta - theta_i)` with `g` the surface's
+     * slope and `theta - theta_i` the angle between its downhill bearing and the step's, whatever
+     * the step's length; so the rule takes the neighbor whose ground bearing lies nearest the
+     * downhill one, with no pull toward the short steps east and west near a pole. The next term,
+     * `-s/2 u.H.u` for a step of length `s` over a surface of curvature `H`, favors short steps on a
+     * dome; on a Vialov flank it is about a percent of the slope, and `IceFlowOnTheGroundTest`
+     * holds the choice to the nearest bearing on ramps and domes at the equator, 60 and 75 degrees.
+     *
+     * **The bearings the eight offer change with latitude.** A row's step east is `cos(phi)` of a
+     * step north on the ground, so a diagonal sets out `atan2(1, cos phi)` from east: 63.4 degrees
+     * at 60, 75.5 at 75 and 85.0 at 85, against 45 at the equator. The worst a bearing can miss the
+     * downhill one by is half the larger gap: 22.5, 31.7, 37.7 and 42.5 degrees at the equator,
+     * 60, 75 and 85, and the mean over an even spread of bearings about half that.
+     *
+     * **The neighbors are the sphere's** ([GroundFrame.cellAt]): a step past row 0 lands on row 0
+     * half a turn round, so a summit just off a pole sends its ice across it. The step's length is
+     * the chord between the two cells' centers ([GroundFrame.floatChordKm]), in float from the
+     * frame's float tables, the ones a card is handed, in the order a card's kernel adds them; the
+     * chord is short of the arc by four parts in ten million at one cell of 1,024 rows, the same
+     * share for every neighbor to well inside a float, so the arc's sine is not needed.
+     *
+     * Ties go to the lower cell index, as the jump flood's do, so the answer does not depend on
+     * the order the eight are looked at. Row 0's cells across the pole have lower indices than row
+     * 1's, so a tie between the step across the north pole and a step south goes across the pole.
+     *
+     * Shared by the processor's reference and by every accelerator's kernel, which repeats it
+     * operation for operation: two copies of a tie-breaking rule drift, and a tie here decides a
+     * bearing.
      */
-    fun steepestDescent(
-        cellsAcross: Int,
-        cellsDown: Int,
-        cell: Int,
-        surface: FloatArray,
-        cellHeightInCellWidths: Float
-    ): Int {
-        val column = cell % cellsAcross
-        val row = cell / cellsAcross
+    fun steepestDescent(frame: GroundFrame, cell: Int, surface: FloatArray): Int {
+        val column = frame.columnOf(cell)
+        val row = frame.rowOf(cell)
         val here = surface[cell]
         var best = -1
         var bestGradient = 0f
         for (rowStep in -1..1) {
-            val neighbourRow = row + rowStep
-            if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
             for (columnStep in -1..1) {
                 if (rowStep == 0 && columnStep == 0) continue
-                var neighbourColumn = (column + columnStep) % cellsAcross
-                if (neighbourColumn < 0) neighbourColumn += cellsAcross
-                val neighbour = neighbourRow * cellsAcross + neighbourColumn
+                val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                if (neighbour < 0) continue
                 val fall = here - surface[neighbour]
                 if (fall <= 0f) continue
-                val acrossCells = columnStep.toFloat()
-                val downCells = rowStep * cellHeightInCellWidths
-                val walked = sqrt(acrossCells * acrossCells + downCells * downCells)
-                val gradient = fall / walked
-                // Ties to the lower cell index, as the jump flood's do, so the answer does not
-                // depend on the order the eight were looked at.
+                val walkedKm = frame.floatChordKm(column, row, frame.columnOf(neighbour), frame.rowOf(neighbour))
+                val gradient = fall / walkedKm
                 if (gradient > bestGradient || (gradient == bestGradient && neighbour < best)) {
                     bestGradient = gradient
                     best = neighbour

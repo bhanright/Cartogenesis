@@ -130,19 +130,53 @@
   flanks shorten its shelf only through what they take from its supply. A measure of a cell's
   exposure that does not see the grid (cones cast from the cells' whole areas, or a distance field
   from the shelf's edge) would let the flanks into the speed. 2026-10-28, TH1-3d.
-- **A narrow channel on seed 99 stays deep since TH1-3d (TH1-3d A, measured in part; `DrownedPitTest`
-  fails).** Deep water the land closes round reads 0.000061 of the land pooled over the four and
-  the site at 1,024 rows (TH1-3c 0.000047; Earth 0.000050): seed 99 0.000038 to 0.000093, seed 7
-  0.000052 to 0.000069, seed 42 0.000087 to 0.000088. On seed 99 the new deep water is one channel
-  one or two cells wide through the land at rows 466 to 495, columns 1,036 to 1,050, 200 to 290 m
-  deep, on wholly continental crust 37 to 51 cells from any plate boundary. On 8c091190 the fronts
-  of two mouths (rows 447 and 507) filled it to the shelf; now no front reaches it and not a grain
-  is laid there, though the fill counts it as sea. Neither the trench's line (none near) nor the
-  foreset's partial take (laid as a cone at the mouth instead, seed 99 read 0.000090). Likeliest,
-  not traced to the end: the laying's stand, 5.8 m lower on that world as the trench takes more,
-  closes a sill at the channel's mouth (cells 3 and 38 m deep on the final map), and the channel
-  falls to a sag's sea (`SedimentFill.labelCratonicSeas`), whose plain keeps the water nearest
-  its outlet. 2026-10-28, TH1-3d.
+- **A straight lake, a trench in a filled plain where two families of its drainage paths meet (TH1-3e3,
+  traced; rule 13; not fixed).** On the site's world (718106, fourteen plates, built from 512 rows) at
+  1,024 rows a lake runs five cells wide and 76 rows long down the sheet's south-east diagonal from
+  (row 842, column 220) to the ice's margin at (918, 280). The rounds' ground there is flat, 0 to 30 m
+  over the shore, with no trench in it. The trench is the sea stage's: `SedimentFill`'s plain over a
+  closed basin whose outlet lies at (653, 655), 2.3 km of sediment over the region, laid to a surface
+  graded along each cell's drainage path from the outlet (`Plains.of`). The paths are the priority
+  flood's eight-neighbor parents, and on a flat floor they run as straight chains down the grid's
+  diagonal; the lake's cells lie on one chain 22,700 km long by the plain's own steps (sinuosity 2.47),
+  the cells beside it on chains that run north round the lake above and back, 25,700 km, so at the plain's 0.095 m/km over its
+  sinuosity the surface steps 115 m between neighbors and the step is a straight trench the rivers
+  stage then fills as a lake. Two things in it are the grid's: the parents' D8 bearings, and the step's
+  lengths, which are the equator's cell width on every row (`Plains.stepMetres` and `straightMetres`,
+  for the sweep). A surface graded on the plain's own ground by an isotropic distance from its outlet
+  (the fast march inside the basin TH1-3 used) would have no such step; the rivers could keep the
+  drainage paths. The census reads it at once on that world (lakes, straight aligned side, 60.0 steps
+  along the south-east diagonal at (244, 879) against 33.5) but never reads that world; see the next
+  entry. 2026-10-29, TH1-3e3.
+- **The census never reads the site's world as the site builds it (TH1-3e3, measured).**
+  `GeometryGuardTest` reads seeds 7, 42, 1234 and 99 at 512 rows and `GeometryGuardAuditTest`
+  `WorldGenConfig.forRows(718106, 1024)`, the seed with the default plates and realms, which is another
+  world. Read through the census at 1,024 rows, the site's world (fourteen plates and twelve realms,
+  `WorldGenConfig(718106, 512, 512).atResolution(2048, 1024)`, Earth's crust, no `SiteSea`) fails
+  eleven of its layers' detectors on merged TH1-3e (aa45f552): the straight lake above (lakes and lakes' open water,
+  aligned side); lake, open-water and terrain-contour creases at the south pole (1821,1018), (1841,996),
+  (1883,978); isobath arcs of radius 13.2 cells at (1806,224) and (167,743); a scour basin's crease at
+  (1273,49); floodplain deposits' creases in ten places on rows 958 to 1023; a realm border running
+  north-south for 59 steps at (458,994); and five straight plate boundaries, the longest 111 cell
+  widths at (856,572). None is traced. 2026-10-29, TH1-3e3.
+- **A narrow channel on seed 99 stays deep: an underfilled sag's sea is laid deepest first (TH1-3d A,
+  traced at TH1-3e3; not fixed).** On TH1-3e's distances the channel stands where TH1-3d found it, one
+  or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to 296 m deep on wholly
+  continental crust, and is 0.000059 of seed 99's 0.000097 in `DrownedPitTest`. It is not a sill: every
+  cell of it is sea at the last laying, joined to the margins' sea at its south end. It lies on
+  unstretched continental crust, so `SedimentFill.labelCratonicSeas` makes it part of a sag's sea, and
+  that sag (15,814 cells) also holds a stray piece of ocean floor 3 to 5 km deep to its north. The sag is
+  owed 1.42e7 cell-meters of grain against room for 1.31e8, so it is laid as an underfilled cratonic sea,
+  the plain lowered until what lies under it is what it is owed; a lowered plain fills the deepest
+  ground first wherever it lies, so the stray hole takes the whole of it (up to 4,400 m laid there) and
+  the channel takes nothing, though bringing every cell of it to the shelf's level asks about 7,200
+  cell-meters of ground, a two-thousandth of what the sag is owed. The comment there says the plain is
+  built out from the land; the level cut lays it from the bottom up. What would do what the comment
+  says: lay an underfilled sag from its shore outward, bisecting on the ground distance from the sag's
+  land (a great-circle flood seeded on the land beside it) rather than on the plain's drop, so the
+  shallow water beside the land fills before the deep water far from it. Every underfilled sag on every
+  world moves (seed 99's last laying leaves 45 of its 1,007 basins and sags unfilled), so it is a change
+  of law for its own review, with the census on the new fronts. 2026-10-29, TH1-3e3.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as
@@ -229,14 +263,63 @@
   a pole), and the scour's score blur (`GlaciationStage.scour`, a square window of `SCORE_BLUR`
   cells, which is rule 13's thresholded square as well as the sheet's width). `GroundSteps.atRow`
   gives a row's own steps and nothing adopts it yet. 2026-10-29, TH1-3e1.
-- **The ice flows down its surface by the sheet's slopes (TH1-3e1, measured; armed clause failing).**
-  The sheets' surfaces are drawn on the ground's distances now, but the flow down them
-  (`IceSheet.flowReceivers` and its card twin in `GpuIceSheet`) weighs each of its eight neighbors by
-  the equator's step east, and `IceSheetTest`'s flow clause reads its radial bearings on the sheet
-  too. Seed 878210's sheet at 2,048 rows now flows outward on 57.7% of its cells near the dome at a
-  mean 79.6 degrees off radial, against the bar's 67% and 67.5 (TH1-2 to TH1-3d: passing). The
-  flow's steps are a row's own (`GroundSteps.atRow`), which the brief leaves to the sweep with the
-  other `groundSteps` readers; the clause's bearings go to the ground with them. 2026-10-29, TH1-3e1.
+- **The scour basins near the poles are slivers down the meridians (TH1-3e3, traced; the glaciation
+  stage's).** At aa45f552, 512 rows, seed 42's largest scour basins within 8 degrees of a pole run 8
+  or 9 rows north to south and 15 or 16 columns east to west: 313 to 352 km down a meridian and 23 to
+  50 km across it on the ground (basin 17, 61 cells, rows 2 to 10 and columns 672 to 686, 352 by 23
+  km), and seed 7's likewise (basin 2, rows 12 to 18 and columns 1014 to 1022, 274 by 33 km). On 9745016a seed 42's
+  largest was 18 rows by 9 columns at 87 to 89 S, 700 km by about 15, the scour basins' crease at
+  (944, 507), 6.43. Three causes in `GlaciationStage.scour`, all counted on the sheet: the score's
+  noise lattice (`GroundLattice`) advances by columns, so its features near a pole are `1 / cos(lat)`
+  narrower on the ground east to west than north to south; the hollowness window (`meanRadius`) and
+  the score's blur (`SCORE_BLUR`) are squares of cells, reaching as many columns as rows, a few
+  kilometers of ground east to west against tens or hundreds north to south; and the basins' area
+  bounds (`minBasinCells`, `maxBasinCells`) are counts of the equator's cells. The two windows are
+  radii counted in cells and go onto each row's ground width (`GroundFrame.eastWestStepKm`) with the
+  ice flow's rewrite; the lattice wants a noise read on the sphere, and the areas are the sweep's.
+  None reaches the census's bars at 512 rows today, so the census does not flag them; the slots are
+  shorter than the 674 km arm a hairpin needs to reach the crease bar. 2026-10-29, TH1-3e3.
+- **A biome edge along the parallel where the cell's summer changes calendar half (TH1-3e3, traced;
+  the climate's, for the owner's decision).** Seed 42's biome edge at (290, 250), 68.0 steps along
+  a row against the smooth class's 61.0, is the parallel between rows 249 and 250 (1.9 N): north of
+  it savanna and monsoon forest, south of it tropical seasonal forest, along all 61 columns probed
+  (260 to 320), where the rainfall is continuous across the line (1,199 and 1,218 mm, the July
+  half 2.2 times the January half on both sides). `ClimateStage.localSummerIsJulyHalf` takes a cell's
+  summer as whichever calendar half is warmer, and the halves' temperatures differ by
+  `seasonalTemperature`'s departures, functions of the latitude blended by the marine share only; the
+  July-less-January sign flips between rows 248 and 249 along all 61 columns (the half-years' own
+  temperatures are not in the result; the biome flips a row further south), so the cell's summer
+  half, and with it `classify`'s summer and winter shares, invert along a parallel. The edge is the classifier's
+  discontinuity, not the climate's: the summer share goes from 2.2 to 0.45 between two rows of the
+  same rain. A seasonality read from the wetter and drier halves rather than the warmer and cooler
+  would remove it, and moves every world's tropics. 2026-10-29, TH1-3e3.
+- **The guard's hairpins: what the sheet can read of them (TH1-3e3, recorded; the guard's).** A
+  hairpin is read on the sheet (`Hairpins`) by its walls' stretches along a grid line and by a width
+  held in columns that the ground would have moved. The held width reads only across the columns: a
+  trough running east and west is as many rows wide on the ground at every latitude, so a trench
+  stepped a row every few columns is told from a natural one only where its walls lie on the
+  lattice. And a slot of constant columns that runs from a pole until its walls are more than the
+  tolerance apart is a wedge on the ground, not a hairpin, and stays with the crease reading: seed
+  42's floodplain deposits carry a 176 degree crease of 6.10 at (671, 508), 89 S, under the bar of
+  6.15 by 0.05, in that family. 2026-10-29, TH1-3e3.
+- **The flow clause reads a nunatak as seed 59758's dome (TH1-3e3, traced; the clause's own reading).**
+  `IceSheetTest`'s flow clause reads the ice about the highest surface on the sheet, which on seed
+  59758 at 512 rows is bare rock 3,051 m high at 88.1 S on the sheet regime's mask with no ice on
+  it, 939 km from the body's divide and 994 km from its thickest ice; within 500 km of it the bed
+  falls one to two kilometers while the ice thickens, so the clause reads the ice running round a
+  mountain and fails, 43.2% outward at 94.7 degrees off radial (on the sheet's steps 50.5% at 86.4).
+  Seed 878210's summit is a dome and passes at 81.8% and 53.2. Reading the dome as the highest
+  surface that carries ice, or as the body's divide, is the clause's question and the owner's; the
+  bars stand. 2026-10-29, TH1-3e3.
+- **The ice's flow readers left for the sweep (TH1-3e3, recorded; the sweep's).** The flow is the
+  ground's and so are the refill, the outlets' discharge and the scour's streamlines; these readers
+  beside them are not: `GlaciationStage.frozenFields` labels bodies through
+  `FlowRouting.forEachNeighbour`, which stops at the poles, so a body joined only across a pole is
+  two; the outlets' trough walks `carving.runOutCells` steps down the bed's network, a walk limit
+  in cells; `IceSheetTest.lineationAgainstFlow` reads its gradient in cells and skips rows 0 and
+  last (reported only); the scour's hummock and basin lattices advance by columns, so their
+  features near a pole are narrow east to west on the ground (with the scour's windows, the entry
+  above on the polar basins). 2026-10-29, TH1-3e3.
 - **Only the ice's floods take the card (TH1-3e1, recorded).** `DistanceAccelerator` floods the
   ground on the card and the ice sheet's device carries it, so the glaciation stage's two margin
   floods run there when the reader chose the card. The other floods (the climate's distance to
@@ -583,16 +666,6 @@
   within four degrees). The summit of a dome is flat, the bend is deepest under its thickest ice, and
   the surface sinks by the bend, so a closed hollow ten to twenty meters deep stands on top; the ice's
   flow would fill it, which is this entry's continuity, not the plate's. 2026-10-29, TH1-3e.
-- **The ice load's fade cuts the moat from the margin (TH1-3e, measured; recorded in `IsostasyTest`).**
-  `GlaciationStage.iceLoadBendMeters` fades the ice's bend by `1 - distance / 3 alpha` from the ice's
-  own margin, so it writes only part of the moat, whose bend runs out to three quarters of pi
-  flexural parameters, and a little of the forebulge, at pi. Restated as an integral, `IsostasyTest`'s
-  ice bed reads the whole world's sinking at 0.886 of Airy's share of the ice's volume on seed 7 at
-  256 rows: the plate keeps the volume (0.999 of it with no datum taken out), the far field read past
-  the reach moves it 0.3%, and the fade cuts 11.7%, where on a disc the size of Greenland's sheet it
-  cuts 1.2%. A fade that began past the moat, at its zero crossing, and ran out past the forebulge
-  would write the plate's whole answer; it moves every glaciated world and is the owner's call.
-  2026-10-29, TH1-3e.
 - **The plate's card passes are slower than the processor's (TH1-3e, measured; kept for the rule).**
   `GpuIsostasy` gathers the caps' load and assembles the bend in 9.2 ms on the parity fixture at 512
   rows against the processor's 5.6 ms (that figure includes the comparison's loops), an RTX 3070 Ti:
@@ -2237,10 +2310,6 @@
   share of cells), and the ice-sheet biome at 3.9 to 4.1% of the land's cells and 1.8 to 2.5% of its
   area (Earth 10.1%). The guards that hold a figure to Earth's read it per cell; reading them on the
   sphere is a change of its own. 2026-10-08, K2.
-- **The sheet's streamlines are a count of cells (K1).** `GlaciationStage.STREAMLINE_CELLS`, six
-  cells of flow line, is 141 km on the 512 by 512 grid's 23.4 km cells and 35 km on the 5.9 km cells
-  of 1,024 rows, against hummocks 154 km long, so the drumlins' elongation falls as the grid is
-  refined. Restating it on the ground moves every glaciated world. 2026-10-05, K1.
 - **The coast pen is a share of the sheet (K1).** `MapRasterizer.COAST_SHARE_OF_MAP_WIDTH` is one
   pixel of the 2,048-pixel sheet it was matched on, where the river pen is now a width on the
   ground (`RiverPen.FULL_STROKE_KM`); on a planet three times as wide the coast is drawn three

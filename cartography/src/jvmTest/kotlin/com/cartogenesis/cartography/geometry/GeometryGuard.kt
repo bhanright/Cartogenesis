@@ -301,15 +301,27 @@ internal object GeometryGuard {
             )
             verdicts[Detector.ALIGNED_SIDE] = perPlace(past.map { cell(it.alignedAtKm).let { (c, r) -> Place(c, r, it.alignedSteps) } }, eligibility, text)
         }
+        // The hairpins, which the crease reading leaves to the lattice's ([Hairpin]): those whose
+        // slot is long enough to reach the crease bar, and of them the grid's, where the stretch the
+        // sheet shows to be the grid's would by itself make a hairpin past the same bar. The rest of
+        // the routed ones are not applicable: natural slots the simplifier cannot resolve.
+        val creaseTolerance = StraightRuns.toleranceKm(frame)
+        val routed = windows.flatMap { it.hairpins }.filter { it.reaches(bars.creaseStrength, creaseTolerance) }
+        val gridHairpins = routed.filter { it.isTheGrids(bars.creaseStrength, creaseTolerance) }
         run {
             val eligibility = tooShort(bars.runCellWidths * frame.cellWidthKm, "a run at the bar of %.1f cell widths".format(bars.runCellWidths))
             val past = windows.filter { it.runCellWidths > bars.runCellWidths }
             val worst = windows.maxByOrNull { it.runCellWidths }
-            val text = "%d windows; bar %.1f cell widths (%s natural); worst %s".format(
+            val worstHairpin = gridHairpins.maxByOrNull { it.gridLengthKm }
+            val text = "%d windows; bar %.1f cell widths (%s natural); worst %s; %d hairpins past the crease bar read on the sheet, %d the grid's%s".format(
                 windows.size, bars.runCellWidths, tailClass(layer),
-                worst?.let { "%.1f cell widths (%.0f km) at %.1f deg at %s".format(it.runCellWidths, it.runCellWidths * frame.cellWidthKm, it.runBearingDegrees, cellAt(it.runAtKm.first, it.runAtKm.second, frame)) } ?: "none"
+                worst?.let { "%.1f cell widths (%.0f km) at %.1f deg at %s".format(it.runCellWidths, it.runCellWidths * frame.cellWidthKm, it.runBearingDegrees, cellAt(it.runAtKm.first, it.runAtKm.second, frame)) } ?: "none",
+                routed.size, gridHairpins.size,
+                worstHairpin?.let { ": worst at %s, %s".format(cellAt(it.atKm.first, it.atKm.second, frame), it.gridReason) } ?: ""
             )
-            verdicts[Detector.FACETS] = perPlace(past.map { cell(it.runAtKm).let { (c, r) -> Place(c, r, it.runCellWidths) } }, eligibility, text)
+            val places = past.map { cell(it.runAtKm).let { (c, r) -> Place(c, r, it.runCellWidths) } } +
+                gridHairpins.map { hairpin -> cell(hairpin.atKm).let { (c, r) -> Place(c, r, hairpin.gridLengthKm / frame.cellWidthKm) } }
+            verdicts[Detector.FACETS] = perPlace(places, eligibility, text)
         }
         run {
             // Two arms reaching the bar at the sharpest turn there is, half a turn.
@@ -319,9 +331,10 @@ internal object GeometryGuard {
                 ?: if (windows.none { it.creaseJunctions > 0 }) "no two straight runs of %.0f cell widths meet".format(ComponentShapes.CREASE_ARM_CELL_WIDTHS) else null
             val past = windows.filter { it.creaseStrength > bars.creaseStrength }
             val worst = windows.maxByOrNull { it.creaseStrength }
-            val text = "%d windows, %d junctions of long runs; bar %.2f (%s natural); worst %s".format(
+            val text = "%d windows, %d junctions of long runs; bar %.2f (%s natural); worst %s; %d hairpins past the bar read on the sheet instead, %d not applicable".format(
                 windows.size, windows.sumOf { it.creaseJunctions }, bars.creaseStrength, tailClass(layer),
-                worst?.takeIf { it.creaseStrength > 0 }?.let { "%.2f, a %.0f deg turn at %s".format(it.creaseStrength, it.creaseTurnDegrees, cellAt(it.creaseAtKm.first, it.creaseAtKm.second, frame)) } ?: "none"
+                worst?.takeIf { it.creaseStrength > 0 }?.let { "%.2f, a %.0f deg turn at %s".format(it.creaseStrength, it.creaseTurnDegrees, cellAt(it.creaseAtKm.first, it.creaseAtKm.second, frame)) } ?: "none",
+                routed.size, routed.size - gridHairpins.size
             )
             verdicts[Detector.CREASES] = perPlace(past.map { cell(it.creaseAtKm).let { (c, r) -> Place(c, r, it.creaseStrength) } }, eligibility, text)
         }

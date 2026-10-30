@@ -1,12 +1,14 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.GroundFrame
+
 /**
  * Somewhere other than the CPU to draw an ice sheet's profile and the flow down its surface, and
  * to fill with ice what the stage then cuts out of the bed under it.
  *
  * Rule 8's case exactly: every pass is per-cell arithmetic over grid-sized float buffers with no
  * iteration and no neighbourhood wider than one cell. The profile is a table read at a distance field;
- * the flow is the steepest of eight differences. At 2048 that is thirty-two million table reads
+ * the flow is the steepest of eight differences over the ground each step walks. At 2048 that is thirty-two million table reads
  * and thirty-two million differences, which a card does in the time the upload takes and a CPU
  * does in tens of milliseconds — so the seam is cut from the start, as rule 8 asks, rather than
  * after somebody finds it slow.
@@ -34,9 +36,10 @@ interface IceSheetAccelerator {
      * [IceSheet.profile] and [IceSheet.flowReceivers]. Returning null is a normal outcome.
      *
      * [marginDistanceKm], [nearestMarginCell], [bedRelative] and [onTheSheet] are row-major over
-     * [cellsAcross] by
-     * [cellsDown] cells and none of them is modified. The grid is the world's cylinder: columns
-     * wrap east to west and rows stop at the poles.
+     * [cellsAcross] by [cellsDown] cells and none of them is modified. The grid is the world's
+     * sphere, [frame]'s: columns wrap east to west, and the flow's step past a pole lands half a
+     * turn round, its length read off [GroundFrame.floatTables] as [IceSheet.steepestDescent] reads
+     * it, the device handed those same floats.
      *
      * [onTheSheet] is the ice that is a *sheet*, which is not all the frozen ground: a body under
      * [IceSheet.SMALLEST_SHEET_SQUARE_KM] is an ice cap and the caller has already taken it out.
@@ -59,9 +62,17 @@ interface IceSheetAccelerator {
         domeMetresOfMargin: FloatArray,
         divideKmOfMargin: FloatArray,
         metresPerFieldUnit: Float,
-        cellHeightInCellWidths: Float,
+        frame: GroundFrame,
         cellSpanKm: Float
     ): Sheet?
+
+    /**
+     * The same device's jump flood on the ground, for the margin's two distances the profile is
+     * drawn from ([IceSheet.nearestMarginKm], [IceSheet.marginDistanceKm]), or null where this
+     * device has none and they are measured on the processor. The ice's weighted flood shares the
+     * Vialov table this seam's profile already reads.
+     */
+    val distances: DistanceAccelerator? get() = null
 
     /**
      * The thickness over the bed the ice has cut, in meters per cell, as
@@ -72,14 +83,6 @@ interface IceSheetAccelerator {
      * drawn over and [bedAfterCutsRelative] the bed after the stage's cuts, all row-major over
      * [cellsAcross] by [cellsDown] cells and none of them modified.
      */
-    /**
-     * The same device's jump flood on the ground, for the margin's two distances the profile is
-     * drawn from ([IceSheet.nearestMarginKm], [IceSheet.marginDistanceKm]), or null where this
-     * device has none and they are measured on the processor. The ice's weighted flood shares the
-     * Vialov table this seam's profile already reads.
-     */
-    val distances: DistanceAccelerator? get() = null
-
     suspend fun thicknessOverCutBed(
         cellsAcross: Int,
         cellsDown: Int,

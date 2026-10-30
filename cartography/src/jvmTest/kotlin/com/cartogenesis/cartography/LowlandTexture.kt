@@ -206,9 +206,15 @@ internal object LowlandTexture {
         }
 
     /** Every class of [world]'s Satellite ground, read; classes with no cells are left out. */
-    fun read(world: WorldMap, surface: SatelliteSurface = SatelliteGround.of(world)): List<Reading> {
-        val luminance = luminanceOf(world, surface)
-        val colors = snowFreeColors(world, surface)
+    fun read(world: WorldMap, surface: SatelliteSurface = SatelliteGround.of(world)): List<Reading> =
+        read(world, snowFreeColors(world, surface))
+
+    /** Every class of [world] read off ground [colors] drawn some other way, packed ARGB a cell; sea and lakes are left out. */
+    fun read(world: WorldMap, colors: IntArray): List<Reading> {
+        val lakes = world.rivers.lakes
+        val luminance = DoubleArray(colors.size) { cell ->
+            if (!world.sea.isLand[cell] || lakes.isLake(cell)) Double.NaN else luminanceOfColor(colors[cell])
+        }
         val slope = groundSlopeDegrees(world)
         return LowlandClass.entries.mapNotNull { lowlandClass ->
             val mask = classMask(world, lowlandClass, slope, luminance)

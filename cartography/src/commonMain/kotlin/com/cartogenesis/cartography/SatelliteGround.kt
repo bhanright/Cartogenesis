@@ -193,7 +193,7 @@ internal object SatelliteGround {
             climate[cell] = pack((streak + 1f) * HALF, riparian[cell], snow, dry)
             terrain[cell] = pack(stone, dry * washes[cell], blush, exposure)
             val openWet = wetShareOfOpenGround(
-                density, dry, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
+                density, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
             )
             lowlandWord[cell] = pack(openWet, lowland.straw[cell], lowland.tundra[cell], lowland.mire[cell])
             cover[cell] = density
@@ -209,18 +209,31 @@ internal object SatelliteGround {
      */
     private fun wetShareOfOpenGround(
         cover: Float,
-        arid: Float,
         exposure: Float,
         riverbank: Float,
         wet: Float,
         mire: Float
     ): Float {
-        val canopy = min(cover * (CLOSURE_PER_COVER + (1f - CLOSURE_PER_COVER) * arid), 1f) * (1f - exposure)
+        val canopy = closureOf(cover) * (1f - exposure)
         val shownBefore = max(canopy, riverbank)
         val shown = max(canopy * (1f - mire), riverbank)
         val open = 1f - shown
         if (open <= 0f) return 0f
         return ((shownBefore - shown) + (1f - shownBefore) * wet) / open
+    }
+
+    /**
+     * How much of a cell the cover shows over, from its living [cover]: the cover's own share
+     * where it is grass and shrub, and more as trees take it over, until a closed forest's
+     * ([CLOSED_FOREST_COVER]) reads as all canopy, because the ground between a forest's crowns
+     * is its own understory and litter and reads with them. The trees' share is a smoothstep from
+     * [OPEN_FOREST_COVER] to [CLOSED_FOREST_COVER], taken by multiplying rather than dividing, as
+     * the shader takes it.
+     */
+    private fun closureOf(cover: Float): Float {
+        val trees = ((cover - OPEN_FOREST_COVER) * TREES_PER_COVER).coerceIn(0f, 1f)
+        val wooded = trees * trees * (SMOOTHSTEP_THREE - SMOOTHSTEP_TWO * trees)
+        return min(cover * (1f + (CLOSURE_PER_COVER - 1f) * wooded), 1f)
     }
 
     /** The land's altitude above the shoreline in meters, per cell; 0 at sea. */
@@ -275,11 +288,8 @@ internal object SatelliteGround {
         // how much of the ground is sand as well as how much light comes off it.
         shares[STREAKED_SAND] = (sand * (1f + SAND_STREAK * streak)).coerceIn(0f, 1f)
         shares[STREAK_LIGHT] = 1f + STREAK_CONTRAST * streak * arid
-        // Where the climate is humid a cover past the closed forest's is a closed canopy as the
-        // composites see it; where it is arid the canopy is its own share and the ground between
-        // is bare. Saturated ground outside the tropics is open mire whatever the climate would
-        // grow on it.
-        val closure = min(cover * (CLOSURE_PER_COVER + (1f - CLOSURE_PER_COVER) * arid), 1f)
+        // Saturated ground outside the tropics is open mire whatever the climate would grow on it.
+        val closure = closureOf(cover)
         val mire = byteAt(lowland, 3) * UNIT_PER_BYTE
         val shown = max(closure * (1f - exposure) * (1f - mire), riverbank)
         shares[SHOWN] = shown
@@ -337,8 +347,8 @@ internal object SatelliteGround {
         bare += (of(SALT) - bare) * shares[SALT_SHARE]
         bare *= shares[STREAK_LIGHT]
         // From here in linear light: the open ground is wet where the drainage makes it so, the
-        // cover's own tone goes from the open to the closed by how much of the ground it covers
-        // and cures to straw where it is open, and the cover and the open ground mix by area.
+        // cover's own tone goes from the open to the closed by how much of the ground it covers,
+        // so trees thinned on a mire read as the open cover, and cures to straw where it is open, and the cover and the open ground mix by area.
         var ground = linearOfSrgb(bare.coerceIn(0f, BYTE_TOP))
         ground += (linearOf(WET_GROUND) - ground) * shares[WET_SHARE]
         val shown = shares[SHOWN]
@@ -465,7 +475,7 @@ internal object SatelliteGround {
      * averaged. At twenty kilometers the soil between the grass shows through even in the rains,
      * so it is an olive-brown, not a lawn's green.
      */
-    const val OPEN_COVER: Int = 0xFF5C5232.toInt()
+    const val OPEN_COVER: Int = 0xFF68593A.toInt()
 
     /**
      * A closed canopy, broadleaf or conifer: Earth's closed forest, the mean in linear light of six
@@ -902,8 +912,8 @@ internal object SatelliteGround {
      * rather than taken from a soil, against Earth's dark share in the boreal and tundra
      * lowlands, where the wet ground shows (docs/DESIGN_LEDGER.md, LT1).
      */
-    const val SATURATION_START_LOG = 15.5f
-    const val SATURATION_FULL_LOG = 18.5f
+    const val SATURATION_START_LOG = 14.5f
+    const val SATURATION_FULL_LOG = 17.5f
 
     /**
      * How far the drainage proxy is spread on the ground before its level sets are drawn, as a
@@ -911,7 +921,7 @@ internal object SatelliteGround {
      * two cells, the least that takes the routing's eight bearings out of the proxy's level sets
      * (the census's control on the unspread proxy, `SatelliteStyleTest`).
      */
-    private const val DRAINAGE_SPREAD_ROWS = 1.0
+    private const val DRAINAGE_SPREAD_ROWS = 1.5
 
     /** How far the drainage proxy reads a basin's depth below its region, in kilometers: the sediment's region. */
     private const val DRAINAGE_REGION_KM = SEDIMENT_REGION_KM
@@ -933,16 +943,27 @@ internal object SatelliteGround {
      * counts it: seven tenths, the Copernicus Global Land Service's closed forest, tree canopy over
      * 70 percent, the class the [CLOSED_CANOPY] endmembers were sampled from, gaps and all. The
      * vegetation density is that canopy's share of the ground (`VegetationDensity`'s ceilings are
-     * the same classes' bands). Under a humid climate the ground between the crowns carries its
-     * own understory and litter, which reads with the canopy, so a cover past this draws the
-     * endmember's tone and a thinner one mixes it with the ground in proportion; under an arid one
-     * the ground between is bare and the canopy shows at its own share, the drought blending the
-     * two.
+     * the same classes' bands). The ground between a forest's crowns carries its own understory
+     * and litter, which reads with the canopy, so a cover past this draws the endmember's tone
+     * ([closureOf]).
      */
     const val CLOSED_FOREST_COVER: Float = 0.7f
 
     /** The canopy's share of a closed forest's tone per unit of cover, its reciprocal, so neither side divides. */
     const val CLOSURE_PER_COVER: Float = 1f / CLOSED_FOREST_COVER
+
+    /**
+     * The living cover at which trees begin to take it over: fifteen hundredths, where the same
+     * land cover's open forest begins (tree canopy 15 to 70 percent; below it the cover is grass
+     * and shrub, whose gaps are bare ground and do not read as cover).
+     */
+    const val OPEN_FOREST_COVER: Float = 0.15f
+
+    /** The trees' share per unit of cover past [OPEN_FOREST_COVER], its span's reciprocal. */
+    const val TREES_PER_COVER: Float = 1f / (CLOSED_FOREST_COVER - OPEN_FOREST_COVER)
+
+    private const val SMOOTHSTEP_THREE = 3f
+    private const val SMOOTHSTEP_TWO = 2f
 
     /**
      * Koppen's tropical climates, the coldest month at or above 18 C, blended [TREE_LINE_BLEND_C]
@@ -1267,7 +1288,9 @@ internal object SatelliteGround {
      * (conventions rule 13). A flat cell standing below its region's ground ([DRAINAGE_REGION_KM])
      * is deepened by its depth there, in valley-floor rises, since no height above the drainage is
      * kept: a basin floor is where the region's groundwater comes up. The index is spread on the
-     * ground ([DRAINAGE_SPREAD_ROWS]) and read on [SATURATION_START_LOG] to [SATURATION_FULL_LOG].
+     * ground ([DRAINAGE_SPREAD_ROWS]) and read on [SATURATION_START_LOG] to [SATURATION_FULL_LOG],
+     * where the climate is humid: under an arid one (`ClimateTint.droughtAt`) evaporation holds the
+     * water table down between floods, and only the floodplains are wet.
      * The floodplains along the rivers are the channels' own wetness laid across their valley
      * floors, as wide as the Nile's law makes them for their discharge and up to
      * [WIDEST_FLOODPLAIN_HALF_KM], on the ground no higher than [VALLEY_FLOOR_RISE_METRES] above
@@ -1335,7 +1358,10 @@ internal object SatelliteGround {
         val climate = world.climate
         for (cell in land.indices) {
             if (!land[cell]) continue
-            wet[cell] = max(smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, spread[cell]), floodplain[cell])
+            // Where the year is arid the evaporation holds the water table below the ground between
+            // floods, so only the rivers' floodplains, fed from wetter country upstream, are wet.
+            val humid = 1f - ClimateTint.droughtAt(world, cell)
+            wet[cell] = max(smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, spread[cell]) * humid, floodplain[cell])
             val julyHalf = climate.julyHalfPrecipitation.data[cell]
             val januaryHalf = climate.januaryHalfPrecipitation.data[cell]
             val year = julyHalf + januaryHalf

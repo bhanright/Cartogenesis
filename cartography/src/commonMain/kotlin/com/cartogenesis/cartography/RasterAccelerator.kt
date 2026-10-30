@@ -335,7 +335,9 @@ class RasterRecipe(
     val satelliteStreakZeroByte: Int = SatelliteGround.STREAK_ZERO_BYTE,
     val satelliteLinearSlot: Int = SatelliteGround.LINEAR_TABLE_SLOT,
     val satelliteStepSlot: Int = SatelliteGround.STEP_TABLE_SLOT,
-    val satelliteClosurePerCover: Float = SatelliteGround.CLOSURE_PER_COVER
+    val satelliteClosurePerCover: Float = SatelliteGround.CLOSURE_PER_COVER,
+    val satelliteOpenForestCover: Float = SatelliteGround.OPEN_FOREST_COVER,
+    val satelliteTreesPerCover: Float = SatelliteGround.TREES_PER_COVER
 ) {
 
     init {

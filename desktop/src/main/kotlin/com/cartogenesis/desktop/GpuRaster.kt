@@ -263,6 +263,8 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1i(uniform("uLinearSlot"), recipe.satelliteLinearSlot)
         GL43C.glUniform1i(uniform("uStepSlot"), recipe.satelliteStepSlot)
         GL43C.glUniform1f(uniform("uClosurePerCover"), recipe.satelliteClosurePerCover)
+        GL43C.glUniform1f(uniform("uOpenForestCover"), recipe.satelliteOpenForestCover)
+        GL43C.glUniform1f(uniform("uTreesPerCover"), recipe.satelliteTreesPerCover)
 
         setEngravingUniforms(recipe)
 
@@ -501,6 +503,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             uniform int uStepSlot;
             // The canopy's share of a closed forest's tone per unit of living cover.
             uniform float uClosurePerCover;
+            // Where trees begin to take the cover over, and their share per unit of cover past it.
+            uniform float uOpenForestCover;
+            uniform float uTreesPerCover;
 
             // The engraving, from the recipe's EngravingPlan. Not one of these is derived here:
             // every length is in sheet pixels, worked out once on the processor, so the two paths
@@ -1056,8 +1061,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float exposure = float(byteOf(terrain, 3u)) * uUnitPerByte;
                 precise float streakedSand = clamp(sand * (1.0 + uSandStreak * streak), 0.0, 1.0);
                 precise float streakLight = 1.0 + uStreakContrast * streak * arid;
-                precise float closure =
-                    min(scalarC[i] * (uClosurePerCover + (1.0 - uClosurePerCover) * arid), 1.0);
+                precise float trees = clamp((scalarC[i] - uOpenForestCover) * uTreesPerCover, 0.0, 1.0);
+                precise float wooded = trees * trees * (3.0 - 2.0 * trees);
+                precise float closure = min(scalarC[i] * (1.0 + (uClosurePerCover - 1.0) * wooded), 1.0);
                 precise float mire = float(byteOf(lowland, 3u)) * uUnitPerByte;
                 precise float shown = max(closure * (1.0 - exposure) * (1.0 - mire), riverbank);
                 precise float barren = arid * (1.0 - scalarC[i]);

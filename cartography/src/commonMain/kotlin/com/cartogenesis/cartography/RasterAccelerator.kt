@@ -86,7 +86,7 @@ object RasterView {
  * | view      | scalarA            | scalarB | indexA  | indexB         | biome |
  * |-----------|--------------------|---------|---------|----------------|-------|
  * | fantasy   | ground dryness     | ground coldness | - | -            | yes   |
- * | satellite | lowland, low bytes | lowland, top byte | surface | surface climate | yes |
+ * | satellite | lowland, low bytes | lowland, top byte | surface | surface climate | zone byte |
  * | political | -                  | -       | realm   | -              | -     |
  * | peoples   | -                  | -       | people  | -              | -     |
  * | elevation | -                  | -       | -       | -              | -     |
@@ -102,8 +102,10 @@ object RasterView {
  * rather than a color table: the one int buffer that view leaves free. Its lowland word
  * ([SatelliteSurface.lowland]) rides in [scalarA] and [scalarB], its low three bytes and its top
  * byte, and [scalarB] carries the canopy word's two bytes ([SatelliteSurface.canopy]) above that
- * top byte, each float holding an integer under 2^24 and so exact; and [colorsA] is [SatelliteGround.COLOR_TABLE], the
- * palette followed by the floats of its linear-light tables.
+ * top byte, each float holding an integer under 2^24 and so exact; [colorsA] is [SatelliteGround.COLOR_TABLE], the
+ * palette followed by the floats of its linear-light tables; and [biome] carries the surface's
+ * zone byte ([SatelliteSurface.zone]) instead of a biome, on this view only: the satellite ground
+ * reads no biome, and the slot's one other reader, the ice stipple, is a line-art style's.
  *
  * [elevation] and [land] are always present: the relief shading, the coastline pass and half the
  * views read them.
@@ -137,7 +139,10 @@ class RasterRecipe(
      * no binding left to give it (see [shoreDistance]).
      */
     val land: ByteArray,
-    /** Biome ordinal per cell, as an index into [biomeColors]. */
+    /**
+     * Biome ordinal per cell, as an index into [biomeColors]; on the satellite view the surface's
+     * zone byte instead ([SatelliteSurface.zone]), read as an unsigned byte.
+     */
     val biome: ByteArray?,
     val scalarA: FloatArray?,
     val scalarB: FloatArray?,
@@ -338,7 +343,16 @@ class RasterRecipe(
     val satelliteStepSlot: Int = SatelliteGround.STEP_TABLE_SLOT,
     val satelliteClosurePerCover: Float = SatelliteGround.CLOSURE_PER_COVER,
     val satelliteOpenForestCover: Float = SatelliteGround.OPEN_FOREST_COVER,
-    val satelliteTreesPerCover: Float = SatelliteGround.TREES_PER_COVER
+    val satelliteTreesPerCover: Float = SatelliteGround.TREES_PER_COVER,
+    /**
+     * The share of a floodplain the river's woodland covers, the surface's own
+     * ([SatelliteSurface.woodlandShareOfFloodplain]): the same float the processor multiplies by,
+     * in the same order.
+     */
+    val satelliteWoodlandShareOfFloodplain: Float = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN,
+    /** The zone byte's zero and its unit per step ([SatelliteSurface.zone]), which [biome] carries on this view. */
+    val satelliteZoneZeroByte: Int = SatelliteGround.ZONE_ZERO_BYTE,
+    val satelliteUnitPerZoneByte: Float = SatelliteGround.UNIT_PER_ZONE_BYTE
 ) {
 
     init {
@@ -426,6 +440,7 @@ class RasterRecipe(
             var indexB: IntArray? = null
             var colorsB: IntArray? = null
             var vegetation: FloatArray? = null
+            var woodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
 
             val viewId = when (view) {
                 MapView.FANTASY -> {
@@ -448,6 +463,11 @@ class RasterRecipe(
                             ((surface.lowland[it] ushr TOP_BYTE_SHIFT) or (surface.canopy[it] shl CANOPY_SHIFT)).toFloat()
                         }
                         colorsA = SatelliteGround.COLOR_TABLE
+                        // The biome's byte slot carries the zone byte on this style alone: the
+                        // satellite ground never reads a biome, and the one other reader of the
+                        // slot, the engraving's ice stipple, is drawn only by a line-art style.
+                        biomes = ByteArray(cellCount) { surface.zone[it].toByte() }
+                        woodlandShareOfFloodplain = surface.woodlandShareOfFloodplain
                     } else if (style.climateTint > 0f) {
                         scalarA = ClimateTint.drynessField(world)
                         scalarB = ClimateTint.coldnessField(world)
@@ -606,7 +626,8 @@ class RasterRecipe(
                 shoreDistance = if (style.lineArt) {
                     ShoreDistance.of(sheet, MapRasterizer.dryLandMask(world, showLakes))
                 } else null,
-                iceBiome = if (biomes != null) Biome.ICE_SHEET.ordinal else -1,
+                // No ice to stipple where the slot carries the satellite's zone byte instead.
+                iceBiome = if (biomes != null && !style.satellite) Biome.ICE_SHEET.ordinal else -1,
                 engraveWater = engraveWater,
                 rainfallSea = MapRasterizer.RAINFALL_SEA,
                 currentsLand = MapRasterizer.CURRENTS_LAND,
@@ -627,7 +648,8 @@ class RasterRecipe(
                 showLakes = showLakes,
                 showCoastline = options.showCoastline,
                 showBorders = borders,
-                satellite = view == MapView.FANTASY && style.satellite
+                satellite = view == MapView.FANTASY && style.satellite,
+                satelliteWoodlandShareOfFloodplain = woodlandShareOfFloodplain
             )
         }
 

@@ -20,6 +20,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.tan
+import kotlin.math.tanh
 
 /**
  * What the ground of each land cell is made of, as a satellite would see it: how much living cover
@@ -31,7 +32,10 @@ import kotlin.math.tan
  *  - **Living cover** is the vegetation density, `ClimateResult.vegetationDensity`, mixed over the
  *    bare ground as a continuous share rather than a biome's step, and mixed as light mixes, in
  *    linear light: a cell half under forest reflects half the forest's light and half the
- *    ground's.
+ *    ground's. In the grassland-woodland climates it is moved onto the relief, the **scarp
+ *    woodland** of the breaks and escarpments the grass fires stop at, its regional mean kept
+ *    ([scarpWoodlandCover]); in the boreal openings its open share is moss, shrub and open larch
+ *    rather than grass.
  *  - **Weathering** follows the crust's age (`PlateResult.crustAgeMyr`, a craton's 1,500 Myr and
  *    more where nothing deformed it since) on dry ground: young ground pale cream, middle-aged ground pinkish buff, and only
  *    the oldest sand iron red. Desert sands redden as an iron-oxide coat grows on grains a
@@ -62,9 +66,9 @@ import kotlin.math.tan
  *  - **Straw** is the open cover's cured grass where the drier half of the year brings little of
  *    its rain, and its dormant grass in the months too cool to grow but free of snow; **tundra**
  *    the moss, lichen and peat between the plants above the tree line.
- *  - **River woodland and floodplain forest** follow the floodplains in every climate: the valley
- *    floor's woodland and meadow where the open ground would be bare, and the floodplain's forest,
- *    lighter than the canopy about it, under the cover.
+ *  - **River woodland and floodplain forest** follow the floodplains in every climate: the gallery
+ *    woodland on the woodland's share of the valley floor where the open ground would be bare, and
+ *    in the tropics the floodplain's forest, lighter than the canopy about it, under the cover.
  *  - **Seasonal canopy** is the semi-deciduous forest of the rainforest's dry rim, lighter than the
  *    evergreen core, by the dry season's length; a switch ([SatelliteGround.SEASONAL_CANOPY_SHOWN])
  *    turns it off, leaving the canopy one shade.
@@ -88,7 +92,51 @@ internal object SatelliteGround {
      * the switch on the seasonal canopy's tone ([SEASONAL_CANOPY_SHOWN]): off, its byte is zero in
      * every cell, which [groundColor] draws as the canopy's one shade to the bit.
      */
-    fun of(world: WorldMap, seasonalCanopy: Boolean = SEASONAL_CANOPY_SHOWN): SatelliteSurface {
+    fun of(world: WorldMap, seasonalCanopy: Boolean = SEASONAL_CANOPY_SHOWN): SatelliteSurface =
+        of(world, Terms(seasonalCanopy = seasonalCanopy))
+
+    /**
+     * Which of the surface's terms are drawn, and at what strength: the product draws [Terms]'s
+     * defaults, and the guards and the owner's renders draw a counterfactual with one term off or
+     * deliberately broken, every byte that term reaches worked out again from it.
+     *
+     * [seasonalCanopy] is [SEASONAL_CANOPY_SHOWN]'s switch. [woodlandPerReliefMetre] is the scarp
+     * woodland's slope ([WOODLAND_PER_RELIEF_METRE]; zero draws the climate's cover as it stands,
+     * a negative one the term's sign flipped), [rebalanceScarpWoodland] whether its local mean is
+     * taken off, and [scarpClimateGates] whether it is kept to the grassland's climates or laid on
+     * every cell of its density band. [woodlandShareOfFloodplain] is
+     * [WOODLAND_SHARE_OF_FLOODPLAIN]; at 1 the floodplain is wooded and wet over all its share.
+     * [borealOpenGround] lays [BOREAL_OPEN_GROUND] on the open boreal ground, and
+     * [floodplainForestTropicalGate] keeps the floodplain forest to the tropics. [reliefOf], when
+     * given, replaces each land cell's relief in meters before the law reads it: a defective
+     * relief for the census's control, never the product's.
+     */
+    internal class Terms(
+        val seasonalCanopy: Boolean = SEASONAL_CANOPY_SHOWN,
+        val woodlandPerReliefMetre: Float = WOODLAND_PER_RELIEF_METRE,
+        val rebalanceScarpWoodland: Boolean = true,
+        val scarpClimateGates: Boolean = true,
+        val woodlandShareOfFloodplain: Float = WOODLAND_SHARE_OF_FLOODPLAIN,
+        val borealOpenGround: Boolean = true,
+        val floodplainForestTropicalGate: Boolean = true,
+        val reliefOf: ((cell: Int, reliefMetres: Float) -> Float)? = null
+    ) {
+        companion object {
+            /**
+             * None of the scarp woodland, the woodland share of the floodplain, the open boreal
+             * ground or the floodplain forest's own tropical gate: the surface as it was drawn
+             * before them, to the bit (docs/DESIGN_LEDGER.md, LT1c).
+             */
+            val WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL: Terms = Terms(
+                woodlandPerReliefMetre = 0f, woodlandShareOfFloodplain = 1f, borealOpenGround = false,
+                floodplainForestTropicalGate = false
+            )
+        }
+    }
+
+    /** [of] with the terms [terms] names drawn, for the guards' counterfactuals and the owner's renders. */
+    internal fun of(world: WorldMap, terms: Terms): SatelliteSurface {
+        val seasonalCanopy = terms.seasonalCanopy
         val cellsAcross = world.width
         val cellsDown = world.height
         val cellCount = cellsAcross * cellsDown
@@ -130,7 +178,11 @@ internal object SatelliteGround {
         val drainage = drainageOf(world, frame)
         val riparian = riverCorridors(world, altitudeMetres, frame)
         val washes = wadiAndFanWashes(world, altitudeMetres, slopeDegrees, drainage.catchmentSquareKm, frame)
-        val lowland = lowlandOf(world, altitudeMetres, slopeDegrees, sediment.regionalAltitudeMetres, drainage, frame)
+        val lowland = lowlandOf(
+            world, altitudeMetres, slopeDegrees, sediment.regionalAltitudeMetres, drainage, frame,
+            terms.woodlandShareOfFloodplain
+        )
+        val drawnCover = scarpWoodlandCover(world, altitudeMetres, lowland, frame, terms)
 
         val streakScale = streakScaleOf(traces.streak, land, drought)
 
@@ -139,6 +191,7 @@ internal object SatelliteGround {
         val terrain = IntArray(cellCount)
         val lowlandWord = IntArray(cellCount)
         val canopyWord = IntArray(cellCount)
+        val zone = IntArray(cellCount)
         val cover = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!land[cell]) continue
@@ -191,7 +244,9 @@ internal object SatelliteGround {
             // clearest days of the year keeps only part, so the alpine rock between the tree line
             // and the snow line shows.
             val frozen = frozenShareOfYear(warmestMonthC, world.climate.winterTemperature.data[cell])
-            val density = ClimateTint.canopyAt(world, cell)
+            // The cover as drawn, the climate's with the scarp woodland moved onto the relief: what
+            // the snow is masked by, the wet ground opens and the color closes over.
+            val density = drawnCover[cell]
             val perennial = 1f - smoothstep(SNOW_LINE_LOW_C, SNOW_LINE_HIGH_C, warmestMonthC)
             val snow = if (world.climate.biome[cell] == Biome.ICE_SHEET) {
                 1f
@@ -214,9 +269,149 @@ internal object SatelliteGround {
                 0f
             }
             canopyWord[cell] = toByte(lowland.floodplain[cell]) or (toByte(seasonal) shl 8)
+            val boreal = if (terms.borealOpenGround) lowland.borealOpenShare[cell] else 0f
+            val tropical = if (terms.floodplainForestTropicalGate) lowland.tropical[cell] else 1f
+            zone[cell] = zoneByte(tropical, boreal)
             cover[cell] = density
         }
-        return SatelliteSurface(composition, climate, terrain, cover, lowlandWord, canopyWord)
+        return SatelliteSurface(composition, climate, terrain, cover, lowlandWord, canopyWord, zone, terms.woodlandShareOfFloodplain)
+    }
+
+    /**
+     * The zone byte of a cell: [ZONE_ZERO_BYTE] where it is neither tropical nor open boreal
+     * ground, the tropics' share above it and the open boreal ground's below. The two never meet,
+     * the tropics starting at a coldest month of 16 C and the boreal share ending at -1 C, so one
+     * byte carries both; where a counterfactual names both, the boreal share is kept.
+     */
+    private fun zoneByte(tropical: Float, boreal: Float): Int =
+        if (boreal > 0f) {
+            ZONE_ZERO_BYTE - (boreal.coerceIn(0f, 1f) * ZONE_STEPS).roundToInt()
+        } else {
+            ZONE_ZERO_BYTE + (tropical.coerceIn(0f, 1f) * ZONE_STEPS).roundToInt()
+        }
+
+    /**
+     * The living cover each land cell is drawn with: the climate's, `ClimateTint.canopyAt`, with
+     * the scarp woodland moved onto the relief, 0 at sea.
+     *
+     * Grass fires run over flat, continuous fuel and stop at breaks, escarpments and dissected
+     * ground, so in the dry plains the trees stand on the ground above its region and the floors
+     * and basins between are grass: Wells's (1970) scarp woodlands. At twenty kilometers this is
+     * the plains' largest texture, and on Earth's natural Great Plains tree share rises
+     * [WOODLAND_PER_RELIEF_METRE] for each meter of the ground above its regional mean. The relief
+     * is the altitude's Gaussian average over land at [SCARP_RELIEF_FINEST_KM] less its average at
+     * [SCARP_RELIEF_REGION_KM], in meters, a band-pass that matches the filter Earth's slope was
+     * measured with (a cell of about 20 km less a 140 km box, whose own spread is 140 km over the
+     * square root of twelve), clamped smoothly at [SCARP_RELIEF_MOST_METRES] by a hyperbolic
+     * tangent, never a step.
+     *
+     * The term is laid only where the climate grows a grassland-woodland mosaic: a density band
+     * ([SCARP_BAND_OPEN_START] to [SCARP_BAND_CLOSED_END], each edge a smoothstep), outside the
+     * tropics and the tundra by the gates the mire and the tundra take, and on the dry side of
+     * Koppen's aridity line ([aridityRatioOf], [ARID_RATIO] to [HUMID_RATIO]), which keeps it off
+     * the taiga, whose cold steppes share its winters. Inside the band the term's own local mean is
+     * taken off it, the band-weighted Gaussian average at [SCARP_RELIEF_REGION_KM] over the band's
+     * own ([SCARP_BAND_FLOOR] at the least), so the cover moves within its region and the region's
+     * cover stays the climate's; the term is that difference times the band, so it is zero
+     * outside the band. Last, the cover may not pass [CLOSED_FOREST_COVER] by the term, nor a cover
+     * already past it change, and it stays at or above zero.
+     */
+    private fun scarpWoodlandCover(
+        world: WorldMap,
+        altitudeMetres: FloatField,
+        lowland: Lowland,
+        frame: GroundFrame,
+        terms: Terms
+    ): FloatArray {
+        val land = world.sea.isLand
+        val cellCount = land.size
+        val density = FloatArray(cellCount) { cell -> if (land[cell]) ClimateTint.canopyAt(world, cell) else 0f }
+        val woodlandPerMetre = terms.woodlandPerReliefMetre
+        if (woodlandPerMetre == 0f) return density
+
+        val region = GroundGaussian(frame, SCARP_RELIEF_REGION_KM)
+        val finest = GroundGaussian(frame, SCARP_RELIEF_FINEST_KM).landAverage(altitudeMetres, land)
+        val regional = region.landAverage(altitudeMetres, land)
+        val band = FloatField(world.width, world.height)
+        val term = FloatField(world.width, world.height)
+        for (cell in 0 until cellCount) {
+            if (!land[cell]) continue
+            val cover = density[cell]
+            val inDensityBand = smoothstep(SCARP_BAND_OPEN_START, SCARP_BAND_OPEN_FULL, cover) *
+                (1f - smoothstep(SCARP_BAND_CLOSED_START, SCARP_BAND_CLOSED_END, cover))
+            val climateGate = if (terms.scarpClimateGates) {
+                (1f - lowland.tropical[cell]) * (1f - lowland.tundra[cell]) *
+                    (1f - smoothstep(ARID_RATIO, HUMID_RATIO, aridityRatioOf(world, cell)))
+            } else {
+                1f
+            }
+            val raw = finest[cell] - regional[cell]
+            val reliefMetres = terms.reliefOf?.invoke(cell, raw) ?: raw
+            val relief = SCARP_RELIEF_MOST_METRES * tanh(reliefMetres / SCARP_RELIEF_MOST_METRES)
+            band.data[cell] = inDensityBand * climateGate
+            term.data[cell] = woodlandPerMetre * relief
+        }
+        val rebalance = if (terms.rebalanceScarpWoodland) {
+            val weighted = FloatField(world.width, world.height)
+            for (cell in 0 until cellCount) weighted.data[cell] = term.data[cell] * band.data[cell]
+            val weightedMean = region.landAverage(weighted, land)
+            val bandMean = region.landAverage(band, land)
+            FloatArray(cellCount) { cell -> weightedMean[cell] / max(bandMean[cell], SCARP_BAND_FLOOR) }
+        } else {
+            null
+        }
+        return FloatArray(cellCount) { cell ->
+            if (!land[cell]) {
+                0f
+            } else {
+                val moved = band.data[cell] * (term.data[cell] - (rebalance?.get(cell) ?: 0f))
+                max(min(density[cell] + moved, max(density[cell], CLOSED_FOREST_COVER)), 0f)
+            }
+        }
+    }
+
+    /**
+     * A cell's year of rain over Koppen's aridity line, as `ClimateStage` classifies by it: under 1
+     * the climate is arid (Koppen's B, the desert and the steppe), over it humid; infinite where the
+     * line is at or under zero, which no rain can fall short of.
+     *
+     * The line is the classifier's own, `ClimateStage.koppenAridityThresholdMm`: twenty millimeters
+     * a degree of the annual mean, plus [KOPPEN_SUMMER_CONCENTRATED_MM] where the summer half
+     * brings [KOPPEN_CONCENTRATION_RATIO] times the winter's and a real wet season, nothing where
+     * the winter half does, and [KOPPEN_EVEN_MM] otherwise. Its figures are restated here because a
+     * drawing does not change the generator, which keeps them private; `SatelliteStyleTest` holds
+     * this copy to the classifier's verdicts cell by cell. The halves are read off the climate's
+     * kept fields: their shares of the year from the calendar half-years
+     * (`ClimateResult.julyHalfPrecipitation`, clamped where a half passes the reference, a cell
+     * far from arid), the year from `precipitationMm`, and the summer half as the one whose month
+     * is warmer. [evenMm] is the even year's term, a parameter only for the copy's control.
+     */
+    internal fun aridityRatioOf(world: WorldMap, cell: Int, evenMm: Float = KOPPEN_EVEN_MM): Float {
+        val climate = world.climate
+        val annualMm = climate.precipitationMm.data[cell]
+        val julyHalf = climate.julyHalfPrecipitation.data[cell]
+        val januaryHalf = climate.januaryHalfPrecipitation.data[cell]
+        val halves = julyHalf + januaryHalf
+        // The year is the mean of its two halves' rates, so the halves together are twice it.
+        val julyHalfMm = if (halves > 0f) 2f * annualMm * julyHalf / halves else annualMm
+        val januaryHalfMm = 2f * annualMm - julyHalfMm
+        val julyIsSummer = climate.julyTemperature.data[cell] >= climate.januaryTemperature.data[cell]
+        val summerMm = if (julyIsSummer) julyHalfMm else januaryHalfMm
+        val winterMm = if (julyIsSummer) januaryHalfMm else julyHalfMm
+        val thresholdMm = koppenAridityThresholdMm(climate.temperature.data[cell], summerMm, winterMm, evenMm)
+        return if (thresholdMm <= 0f) Float.POSITIVE_INFINITY else annualMm / thresholdMm
+    }
+
+    /** Koppen's aridity line in millimeters, the classifier's ([aridityRatioOf]), with [evenMm] the even year's term. */
+    private fun koppenAridityThresholdMm(annualMeanC: Float, summerMm: Float, winterMm: Float, evenMm: Float): Float {
+        val summerShare = (summerMm + KOPPEN_SEASON_FLOOR_MM) / (winterMm + KOPPEN_SEASON_FLOOR_MM)
+        val winterShare = (winterMm + KOPPEN_SEASON_FLOOR_MM) / (summerMm + KOPPEN_SEASON_FLOOR_MM)
+        val concentration = when {
+            summerShare >= KOPPEN_CONCENTRATION_RATIO && summerMm >= KOPPEN_CONCENTRATION_FLOOR_MM -> KOPPEN_SUMMER_CONCENTRATED_MM
+            winterShare >= KOPPEN_CONCENTRATION_RATIO && winterMm >= KOPPEN_CONCENTRATION_FLOOR_MM -> 0f
+            else -> evenMm
+        }
+        return KOPPEN_ARIDITY_PER_DEGREE_C * annualMeanC + concentration
     }
 
     /**
@@ -265,12 +460,32 @@ internal object SatelliteGround {
     }
 
     /** [lowlandOf] with its inputs worked out from [world], for a reader that asks for the shares alone. */
-    internal fun lowlandOf(world: WorldMap): Lowland {
+    internal fun lowlandOf(world: WorldMap, woodlandShareOfFloodplain: Float = WOODLAND_SHARE_OF_FLOODPLAIN): Lowland {
         val frame = GroundFrame.of(world.config)
         val land = world.sea.isLand
         val altitudeMetres = altitudeMetresOf(world)
         val regional = GroundGaussian(frame, DRAINAGE_REGION_KM).landAverage(altitudeMetres, land)
-        return lowlandOf(world, altitudeMetres, slopeDegrees(altitudeMetres, land, frame), regional, drainageOf(world, frame), frame)
+        return lowlandOf(
+            world, altitudeMetres, slopeDegrees(altitudeMetres, land, frame), regional, drainageOf(world, frame), frame,
+            woodlandShareOfFloodplain
+        )
+    }
+
+    /** [scarpWoodlandCover] with its inputs worked out from [world]: the living cover a surface drawn with [terms] carries. */
+    internal fun drawnCoverOf(world: WorldMap, terms: Terms = Terms()): FloatArray {
+        val frame = GroundFrame.of(world.config)
+        val altitudeMetres = altitudeMetresOf(world)
+        return scarpWoodlandCover(world, altitudeMetres, lowlandOf(world, terms.woodlandShareOfFloodplain), frame, terms)
+    }
+
+    /** The scarp woodland's relief in meters per land cell, before the law clamps it, 0 at sea ([scarpWoodlandCover]). */
+    internal fun scarpReliefMetresOf(world: WorldMap): FloatArray {
+        val frame = GroundFrame.of(world.config)
+        val land = world.sea.isLand
+        val altitudeMetres = altitudeMetresOf(world)
+        val finest = GroundGaussian(frame, SCARP_RELIEF_FINEST_KM).landAverage(altitudeMetres, land)
+        val regional = GroundGaussian(frame, SCARP_RELIEF_REGION_KM).landAverage(altitudeMetres, land)
+        return FloatArray(land.size) { cell -> if (land[cell]) finest[cell] - regional[cell] else 0f }
     }
 
     /**
@@ -289,8 +504,23 @@ internal object SatelliteGround {
      * is what lets the shader's copy (`GpuRaster.satelliteGround`) agree to the bit. A share of zero
      * adds zero to a finite color, so a byte left at zero leaves every channel as the lerps before
      * it made it.
+     *
+     * [zone] is the zone byte ([ZONE_ZERO_BYTE] for neither): the tropics' share, which keeps the
+     * floodplain forest to them, and the open boreal ground's, which turns the open cover's tone
+     * from the grass's toward [BOREAL_OPEN_GROUND] before the canopy closes over it.
+     * [woodlandShareOfFloodplain] is the share of a floodplain the river's woodland covers
+     * ([WOODLAND_SHARE_OF_FLOODPLAIN] as drawn), handed to the card as a figure, not a byte.
      */
-    fun groundColor(composition: Int, climate: Int, terrain: Int, cover: Float, lowland: Int, canopy: Int): Int {
+    fun groundColor(
+        composition: Int,
+        climate: Int,
+        terrain: Int,
+        cover: Float,
+        lowland: Int,
+        canopy: Int,
+        zone: Int,
+        woodlandShareOfFloodplain: Float
+    ): Int {
         val shares = FloatArray(SHARE_COUNT)
         shares[RED] = byteAt(composition, 0) * UNIT_PER_BYTE
         shares[ROCK_SHARE] = byteAt(composition, 1) * UNIT_PER_BYTE
@@ -322,15 +552,18 @@ internal object SatelliteGround {
         shares[TUNDRA_SHARE] = byteAt(lowland, 2) * UNIT_PER_BYTE
         shares[STRAW_SHARE] = byteAt(lowland, 1) * UNIT_PER_BYTE * open
         shares[WET_SHARE] = byteAt(lowland, 0) * UNIT_PER_BYTE
-        // The floodplain is wooded in every climate: its open share is the river's woodland where
-        // the upland's would be bare ground. Under the cover it is the floodplain's own forest in
-        // the tropics alone: outside them the same saturated ground is mire, which the mire byte
-        // already opens and the wet ground draws, and the mire covers the floodplain wholly there
-        // (the floodplain is part of the wet ground, and the wet ground is all mire), so the
-        // floodplain less the mire is the tropical floodplain, exactly, from bytes both sides hold.
+        // The floodplain is wooded in every climate, on its woodland share: its open ground is the
+        // river's woodland there, the gallery along the channel, and the valley floor's open cover
+        // beside it. Under the cover it is the floodplain's own forest in the tropics alone, the
+        // floodplain the mire leaves, by the tropics' share: outside them saturated ground is mire,
+        // which the mire byte opens and the wet ground draws, and a dry country's floodplain is
+        // neither.
+        val zoneByte = zone and 0xFF
+        val tropical = max(zoneByte - ZONE_ZERO_BYTE, 0) * UNIT_PER_ZONE_BYTE
+        shares[BOREAL_OPEN_SHARE] = max(ZONE_ZERO_BYTE - zoneByte, 0) * UNIT_PER_ZONE_BYTE
         val floodplain = byteAt(canopy, 0) * UNIT_PER_BYTE
-        shares[FLOODPLAIN_SHARE] = floodplain - min(floodplain, mire)
-        shares[RIVER_WOODLAND_SHARE] = floodplain * open
+        shares[FLOODPLAIN_SHARE] = (floodplain - min(floodplain, mire)) * tropical
+        shares[RIVER_WOODLAND_SHARE] = floodplain * open * woodlandShareOfFloodplain
         shares[SEASONAL_SHARE] = byteAt(canopy, 1) * UNIT_PER_BYTE
         return argb(channel(16, shares), channel(8, shares), channel(0, shares))
     }
@@ -338,7 +571,7 @@ internal object SatelliteGround {
     /** [groundColor] for one cell of a [SatelliteSurface]. */
     fun groundColor(surface: SatelliteSurface, cell: Int): Int = groundColor(
         surface.composition[cell], surface.climate[cell], surface.terrain[cell], surface.cover[cell],
-        surface.lowland[cell], surface.canopy[cell]
+        surface.lowland[cell], surface.canopy[cell], surface.zone[cell], surface.woodlandShareOfFloodplain
     )
 
     private const val RED = 0
@@ -359,7 +592,8 @@ internal object SatelliteGround {
     private const val FLOODPLAIN_SHARE = 15
     private const val RIVER_WOODLAND_SHARE = 16
     private const val SEASONAL_SHARE = 17
-    private const val SHARE_COUNT = 18
+    private const val BOREAL_OPEN_SHARE = 18
+    private const val SHARE_COUNT = 19
 
     private fun channel(shift: Int, shares: FloatArray): Int {
         fun of(color: Int): Float = ((color shr shift) and 0xFF).toFloat()
@@ -383,14 +617,16 @@ internal object SatelliteGround {
         // From here in linear light: the open ground is wet where the drainage makes it so and
         // wooded where a floodplain's groundwater roots trees, the cover's own tone goes from the
         // open to the closed by how much of the ground it covers, so trees thinned on a mire read
-        // as the open cover; it is the floodplain's forest along the rivers and the semi-deciduous
-        // forest's at the rainforest's dry rim, and cures to straw where it is open; and the cover
-        // and the open ground mix by area.
+        // as the open cover; the open cover is the grass's, or the moss, shrub and open larch of
+        // the boreal openings; it is the floodplain's forest along the rivers and the
+        // semi-deciduous forest's at the rainforest's dry rim, and cures to straw where it is open;
+        // and the cover and the open ground mix by area.
         var ground = linearOfSrgb(bare.coerceIn(0f, BYTE_TOP))
         ground += (linearOf(WET_GROUND) - ground) * shares[WET_SHARE]
         ground += (linearOf(RIVER_WOODLAND) - ground) * shares[RIVER_WOODLAND_SHARE]
         val shown = shares[SHOWN]
-        var living = linearOf(GREEN_COVER) + (linearOf(CLOSED_CANOPY) - linearOf(GREEN_COVER)) * shown
+        val openCover = linearOf(GREEN_COVER) + (linearOf(BOREAL_OPEN_GROUND) - linearOf(GREEN_COVER)) * shares[BOREAL_OPEN_SHARE]
+        var living = openCover + (linearOf(CLOSED_CANOPY) - openCover) * shown
         living += (linearOf(FLOODPLAIN_FOREST) - living) * shares[FLOODPLAIN_SHARE]
         living += (linearOf(SEASONAL_CANOPY) - living) * shares[SEASONAL_SHARE]
         living += (linearOf(STRAW) - living) * shares[STRAW_SHARE]
@@ -452,13 +688,14 @@ internal object SatelliteGround {
     /**
      * The palette in the order the shader reads it from its color table: humid soil, arid soil,
      * iron red, sand, rock, salt, green cover, closed canopy, snow, hamada, blush, wash, reg,
-     * straw, tundra ground, wet ground, floodplain forest, seasonal canopy, river woodland.
+     * straw, tundra ground, wet ground, floodplain forest, seasonal canopy, river woodland, open
+     * boreal ground.
      */
     val PALETTE: IntArray
         get() = intArrayOf(
             HUMID_SOIL, ARID_SOIL, IRON_RED, SAND, ROCK, SALT, GREEN_COVER, CLOSED_CANOPY, SNOW,
             HAMADA, BLUSH, WASH, REG, STRAW, TUNDRA_GROUND, WET_GROUND, FLOODPLAIN_FOREST,
-            SEASONAL_CANOPY, RIVER_WOODLAND
+            SEASONAL_CANOPY, RIVER_WOODLAND, BOREAL_OPEN_GROUND
         )
 
     /**
@@ -470,8 +707,8 @@ internal object SatelliteGround {
         get() = PALETTE + IntArray(LINEAR_OF_BYTE.size) { LINEAR_OF_BYTE[it].toRawBits() } +
             IntArray(SRGB_STEP_OF_LINEAR.size) { SRGB_STEP_OF_LINEAR[it].toRawBits() }
 
-    /** Where [COLOR_TABLE]'s [LINEAR_OF_BYTE] starts, after the nineteen colors of [PALETTE], and its [SRGB_STEP_OF_LINEAR]. */
-    const val LINEAR_TABLE_SLOT: Int = 19
+    /** Where [COLOR_TABLE]'s [LINEAR_OF_BYTE] starts, after the twenty colors of [PALETTE], and its [SRGB_STEP_OF_LINEAR]. */
+    const val LINEAR_TABLE_SLOT: Int = 20
     const val STEP_TABLE_SLOT: Int = LINEAR_TABLE_SLOT + 256
 
     /*
@@ -625,10 +862,49 @@ internal object SatelliteGround {
      * and the Red's valleys, and the three cells of the plains' flat valley floors with trees on
      * half their ground or more read #5D5033; at a tenth of the cell or more the 32 such cells,
      * four tenths trees and nearly half grass, read #5E5334, luminance 0.088, lighter than the
-     * sward at full density but darker than the plains' own grass about them (0.123). The share is
-     * the floodplain's, so the tone is the woodland's own and the cell mixes it by that share.
+     * sward at full density but darker than the plains' own grass about them (0.123). The tone is
+     * the woodland's own, and the cell mixes it by the floodplain's share times
+     * [WOODLAND_SHARE_OF_FLOODPLAIN], the share of a valley floor its trees cover.
      */
     const val RIVER_WOODLAND: Int = 0xFF1C2E0C.toInt()
+
+    /**
+     * How much of a floodplain the river's woodland covers, and outside the humid climates how
+     * much of it is wet: 0.032. The area-weighted tree share (Copernicus classes 111 to 126) of
+     * every natural valley-floor cell of the Great Plains at 20 km, 1,392 cells from 110 to 95 W
+     * and 30 to 50 N standing 15 m or more below their 60 km mean, under forest of a fifth or less
+     * over 150 km and cropland of a sixth or less, with no selection on their trees; the cells off
+     * the floors read 0.064, so at this scale the gallery forests (one to seven kilometers of trees
+     * across the Platte, the Arkansas and the Red) are a thread on a valley floor of grass and
+     * shrub, which holds no wetland a cell can show. A figure handed to the card, not a byte
+     * (docs/DESIGN_LEDGER.md, LT1c).
+     */
+    const val WOODLAND_SHARE_OF_FLOODPLAIN: Float = 0.032f
+
+    /**
+     * The boreal openings' own ground, moss, shrub and open larch in summer, which the open cover
+     * of the boreal climates takes instead of the grass: the mean in linear light of the boreal
+     * zone's open cells (all forest over 150 km a fifth or more, METHOD's boreal rule), where shrub,
+     * moss and lichen and open forest cover half the cell or more and closed forest a tenth or less,
+     * with water, cropland and built-up land a twentieth or less and the slope a degree at most:
+     * West Siberia from June to August (#2A3416, nine cells) and the Canadian Shield from July to
+     * September (#242711, 461 cells). Luminance 0.024, between the closed canopy's 0.017 and the
+     * grass's 0.045. Purer cells are not boreal: the Shield's cells nine tenths moss lie on the
+     * Barren Grounds, outside the zone, and none of West Siberia's is that open.
+     */
+    const val BOREAL_OPEN_GROUND: Int = 0xFF272E14.toInt()
+
+    /**
+     * The scarp woodland's slope: living cover gained per meter of ground above its region, 0.0007,
+     * seven hundredths per 100 m. Measured on Earth's natural cells of the dry Great Plains (105 to
+     * 98 W, 30 to 50 N; 1,890 cells at 20 km, cropland a sixth or less), tree share (Copernicus
+     * 111 to 126) regressed on ETOPO's altitude through the same band-pass the world's relief is
+     * read with ([scarpWoodlandCover]): +0.070 per 100 m, the relief's spread 57 m, R squared 0.04.
+     * The same cells read +0.046 against the cell less its 7 by 7 box, the residual of the first
+     * reading, whose spread is 76 m; the filter the world reads with is the one used.
+     * See docs/DESIGN_LEDGER.md, LT1c.
+     */
+    const val WOODLAND_PER_RELIEF_METRE: Float = 0.0007f
 
     /**
      * Whether the seasonal canopy's tone ([SEASONAL_CANOPY]) is drawn: the owner's switch on the
@@ -1077,6 +1353,78 @@ internal object SatelliteGround {
     /** The trees' share per unit of cover past [OPEN_FOREST_COVER], its span's reciprocal. */
     const val TREES_PER_COVER: Float = 1f / (CLOSED_FOREST_COVER - OPEN_FOREST_COVER)
 
+    /**
+     * The scarp woodland's relief, a band-pass of the altitude ([scarpWoodlandCover]): its finest
+     * spread, 12 km, six tenths of a cell on the application's grid and so nearly the cell itself,
+     * as Earth's 20 km cell was; and its region, 40 km, the spread of the 140 km box Earth's
+     * regional mean was read over (140 over the square root of twelve), against which a 100 km
+     * escarpment keeps 96 percent of its relief.
+     */
+    private const val SCARP_RELIEF_FINEST_KM = 12.0
+    private const val SCARP_RELIEF_REGION_KM = 40.0
+
+    /**
+     * How far above or below its region the ground counts toward the scarp woodland, in meters:
+     * 150, where Earth's relief bins run out (the ground 150 m and more above its region holds
+     * tree share 0.19 against the floors' 0.04). Reached smoothly, by a hyperbolic tangent.
+     */
+    private const val SCARP_RELIEF_MOST_METRES = 150f
+
+    /**
+     * The living cover over which a climate grows the grassland-woodland mosaic the scarp woodland
+     * is laid on: from a sparse steppe's 0.15 (the open forest's start, [OPEN_FOREST_COVER]),
+     * full by 0.25, to a woodland's 0.55, gone by 0.65, short of the closed forest
+     * [CLOSED_FOREST_COVER] counts. Each edge a smoothstep a tenth wide, so the term fades out and
+     * the clamp at the closed forest never bites inside the band.
+     */
+    private const val SCARP_BAND_OPEN_START = 0.15f
+    private const val SCARP_BAND_OPEN_FULL = 0.25f
+    private const val SCARP_BAND_CLOSED_START = 0.55f
+    private const val SCARP_BAND_CLOSED_END = 0.65f
+
+    /** The least band weight a cell's region is averaged over, so the local mean is not a ratio of two near-zeros at the band's edge. */
+    private const val SCARP_BAND_FLOOR = 0.05f
+
+    /**
+     * The year's rain over Koppen's aridity line ([aridityRatioOf]) across which the scarp woodland
+     * gives way and the open boreal ground comes in: arid at 1, the classifier's own line, and
+     * humid by half as much again, so the gate is a gradient across the steppe's wet edge rather
+     * than the classifier's line.
+     */
+    private const val ARID_RATIO = 1.0f
+    private const val HUMID_RATIO = 1.5f
+
+    /**
+     * Koppen's continental climates, the coldest month at or below -3 C, the classifier's taiga,
+     * blended [TREE_LINE_BLEND_C] either side: where the open boreal ground is drawn, with the
+     * tundra's share and the arid side of [ARID_RATIO] taken out.
+     */
+    private const val TAIGA_COLDEST_C = -3f
+
+    /**
+     * The zone byte's zero ([SatelliteSurface.zone]): the middle of a byte, so the tropics' share
+     * fits above it and the open boreal ground's below, [ZONE_STEPS] steps each way.
+     */
+    const val ZONE_ZERO_BYTE: Int = 128
+    private const val ZONE_STEPS = 127f
+
+    /** One unit of either share per step of the zone byte from [ZONE_ZERO_BYTE], multiplied rather than divided on both sides. */
+    const val UNIT_PER_ZONE_BYTE: Float = 1f / 127f
+
+    /**
+     * Koppen's aridity line as `ClimateStage` draws it ([aridityRatioOf]), restated: twenty
+     * millimeters a degree of the annual mean; a summer-concentrated year adds 32 mm and an even
+     * one 16, a fifth of Koppen's 280 and 140 (the classifier's own reason, its ledger row A4);
+     * concentrated means one half bringing 7/3 the other's, a 70/30 split, and at least 500 mm;
+     * each half's rain counted with 5 mm added, so two nearly rainless halves are not a season.
+     */
+    private const val KOPPEN_ARIDITY_PER_DEGREE_C = 20f
+    private const val KOPPEN_SUMMER_CONCENTRATED_MM = 32f
+    const val KOPPEN_EVEN_MM: Float = 16f
+    private const val KOPPEN_CONCENTRATION_RATIO = 7f / 3f
+    private const val KOPPEN_CONCENTRATION_FLOOR_MM = 500f
+    private const val KOPPEN_SEASON_FLOOR_MM = 5f
+
     private const val SMOOTHSTEP_THREE = 3f
     private const val SMOOTHSTEP_TWO = 2f
 
@@ -1392,7 +1740,11 @@ internal object SatelliteGround {
         /** The channels' own wetness before it is laid across their valley floors: the census's control on [floodplain]. */
         val channelWetness: FloatArray,
         /** How much of a tropical canopy is semi-deciduous, by the dry season's length; 0 outside the tropics. */
-        val seasonalShareOfCanopy: FloatArray
+        val seasonalShareOfCanopy: FloatArray,
+        /** The tropics' share, the blend of Koppen's coldest month of 18 C that the mire and the floodplain forest take. */
+        val tropical: FloatArray,
+        /** How much of the open cover is the boreal openings' ground: the taiga's winters, below the tree line's tundra, on the humid side of the aridity line. */
+        val borealOpenShare: FloatArray
     )
 
     /**
@@ -1436,6 +1788,15 @@ internal object SatelliteGround {
      * a tropical canopy is semi-deciduous, by the drier half-year's share,
      * [SEMIDECIDUOUS_DRY_HALF_SHARE] to [EVERGREEN_DRY_HALF_SHARE], gated by the same tropical blend
      * as the mire, so it is zero wherever the coldest month is under 16 C.
+     *
+     * Outside the humid climates the floodplain is wet only on its woodland share,
+     * [woodlandShareOfFloodplain]: a dry country's valley floor is grass and shrub on ground the
+     * evaporation keeps dry between floods, with the gallery woodland along the channel, so its
+     * floodplain is wet by `share + (1 - share) * humid` of its share, all of it where the
+     * climate is humid. **Open boreal** is the share of the open cover that is the boreal
+     * openings' ground: the taiga's winters ([TAIGA_COLDEST_C]), less the tundra's share, on the
+     * humid side of the aridity line ([ARID_RATIO] to [HUMID_RATIO]), which the cold steppes, with
+     * the same winters, are not.
      */
     internal fun lowlandOf(
         world: WorldMap,
@@ -1443,7 +1804,8 @@ internal object SatelliteGround {
         slopeDegrees: FloatArray,
         regionalAltitudeMetres: FloatArray,
         drainage: Drainage,
-        frame: GroundFrame
+        frame: GroundFrame,
+        woodlandShareOfFloodplain: Float
     ): Lowland {
         val land = world.sea.isLand
         val cellsAcross = world.width
@@ -1486,13 +1848,17 @@ internal object SatelliteGround {
         val tundra = FloatArray(land.size)
         val mire = FloatArray(land.size)
         val seasonal = FloatArray(land.size)
+        val tropicalShare = FloatArray(land.size)
+        val borealOpen = FloatArray(land.size)
         val climate = world.climate
         for (cell in land.indices) {
             if (!land[cell]) continue
             // Where the year is arid the evaporation holds the water table below the ground between
-            // floods, so only the rivers' floodplains, fed from wetter country upstream, are wet.
+            // floods, so only the rivers' floodplains, fed from wetter country upstream, are wet, and
+            // of a dry country's floodplain only the woodland's share by the channel.
             val humid = 1f - ClimateTint.droughtAt(world, cell)
-            wet[cell] = max(smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, spread[cell]) * humid, floodplain[cell])
+            val floodplainWet = floodplain[cell] * (woodlandShareOfFloodplain + (1f - woodlandShareOfFloodplain) * humid)
+            wet[cell] = max(smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, spread[cell]) * humid, floodplainWet)
             val julyHalf = climate.julyHalfPrecipitation.data[cell]
             val januaryHalf = climate.januaryHalfPrecipitation.data[cell]
             val year = julyHalf + januaryHalf
@@ -1513,8 +1879,14 @@ internal object SatelliteGround {
                 TREE_LINE_WARMEST_C - TREE_LINE_BLEND_C, TREE_LINE_WARMEST_C + TREE_LINE_BLEND_C,
                 climate.summerTemperature.data[cell]
             )
+            tropicalShare[cell] = tropical
+            val taigaWinter = 1f - smoothstep(
+                TAIGA_COLDEST_C - TREE_LINE_BLEND_C, TAIGA_COLDEST_C + TREE_LINE_BLEND_C,
+                climate.winterTemperature.data[cell]
+            )
+            borealOpen[cell] = taigaWinter * (1f - tundra[cell]) * smoothstep(ARID_RATIO, HUMID_RATIO, aridityRatioOf(world, cell))
         }
-        return Lowland(wet, straw, tundra, mire, index.data, floodplain, channelWetness, seasonal)
+        return Lowland(wet, straw, tundra, mire, index.data, floodplain, channelWetness, seasonal, tropicalShare, borealOpen)
     }
 
     /**
@@ -1763,7 +2135,13 @@ internal object SatelliteGround {
  * line and the open mire the wet ground makes of a canopy outside the tropics. [canopy] holds two,
  * low first: the floodplains' share of the cell, and the share the seasonal canopy covers; its top
  * two bytes are zero, so the card can carry it beside the lowland word's top byte in one exact
- * float. [cover] is the living cover, 0 to 1. All six are row-major, a cell each.
+ * float. [zone] holds one byte, 0 to 255: [SatelliteGround.ZONE_ZERO_BYTE] where a cell is neither
+ * tropical nor open boreal ground, the tropics' share above it and the open boreal ground's below;
+ * the card carries it in the slot the biome takes on every other style, which the Satellite style,
+ * drawing no engraving, never reads as a biome. [cover] is the living cover as drawn, 0 to 1, the
+ * scarp woodland moved onto the relief. All seven are row-major, a cell each.
+ * [woodlandShareOfFloodplain] is the share of a floodplain the river's woodland covers, the figure
+ * the surface was made with ([SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN] as drawn).
  */
 class SatelliteSurface internal constructor(
     val composition: IntArray,
@@ -1771,17 +2149,27 @@ class SatelliteSurface internal constructor(
     val terrain: IntArray,
     val cover: FloatArray,
     val lowland: IntArray,
-    val canopy: IntArray
+    val canopy: IntArray,
+    val zone: IntArray,
+    val woodlandShareOfFloodplain: Float
 ) {
     /** The same surface with [climate] in place of its own, for a reading that changes one byte of it. */
-    internal fun withClimate(climate: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+    internal fun withClimate(climate: IntArray): SatelliteSurface =
+        SatelliteSurface(composition, climate, terrain, cover, lowland, canopy, zone, woodlandShareOfFloodplain)
 
     /** The same surface with [lowland] in place of its own: the counterfactual without the lowlands' shares. */
-    internal fun withLowland(lowland: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+    internal fun withLowland(lowland: IntArray): SatelliteSurface =
+        SatelliteSurface(composition, climate, terrain, cover, lowland, canopy, zone, woodlandShareOfFloodplain)
 
     /** The same surface with [canopy] in place of its own: the counterfactual without the floodplains or the seasonal canopy. */
-    internal fun withCanopy(canopy: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+    internal fun withCanopy(canopy: IntArray): SatelliteSurface =
+        SatelliteSurface(composition, climate, terrain, cover, lowland, canopy, zone, woodlandShareOfFloodplain)
 
     /** The same surface with [cover] in place of its own, its bytes kept: a counterfactual of the living cover alone. */
-    internal fun withCover(cover: FloatArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+    internal fun withCover(cover: FloatArray): SatelliteSurface =
+        SatelliteSurface(composition, climate, terrain, cover, lowland, canopy, zone, woodlandShareOfFloodplain)
+
+    /** The same surface with [zone] in place of its own: the counterfactual without the open boreal ground or the tropics' gate. */
+    internal fun withZone(zone: IntArray): SatelliteSurface =
+        SatelliteSurface(composition, climate, terrain, cover, lowland, canopy, zone, woodlandShareOfFloodplain)
 }

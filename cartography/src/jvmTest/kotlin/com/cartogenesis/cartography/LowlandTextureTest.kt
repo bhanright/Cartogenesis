@@ -1,6 +1,12 @@
 package com.cartogenesis.cartography
 
+import com.cartogenesis.cartography.geometry.Detector
+import com.cartogenesis.cartography.geometry.GeometryGuard
+import com.cartogenesis.cartography.geometry.GridFrame
+import com.cartogenesis.cartography.geometry.Judge
+import com.cartogenesis.cartography.geometry.Outcome
 import com.cartogenesis.worldgen.SharedWorlds
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import kotlin.test.Test
@@ -123,6 +129,45 @@ class LowlandTextureTest {
         /** The control's rain: ten times every cell's, which widens every floodplain toward its cap. */
         const val TENFOLD_RAIN = 10f
 
+        /** The steppe guard's control: a scarp woodland this many times Earth's slope. */
+        const val STEEPER_CONTROL = 4f
+
+        /** The longest band the small windows resolve, 250 to 500 km, and the large windows' longest, 500 to 1,000 km, as [LowlandTexture.BANDS_KM] indexes them. */
+        const val LONG_SMALL_BAND = 1
+        const val LONGEST_BAND = 0
+
+        /**
+         * Earth's steppe contrast against its relief: luminance over the 200 km median less one, on
+         * the natural Great Plains' steppe cells, falls 0.045 for each 100 m of ground above its
+         * regional mean (docs/DESIGN_LEDGER.md, LT1c); the worlds' must fall too, by a quarter of
+         * that at the least, or the term reads as noise rather than as relief.
+         */
+        const val EARTH_CONTRAST_PER_RELIEF_METRE = -0.045 / 100.0
+        const val LEAST_SHARE_OF_EARTH_CONTRAST = 0.25
+
+        /** The most the scarp woodland may change a world's total drawn cover, area-weighted: a hundredth. */
+        const val MOST_COVER_CHANGE = 0.01
+
+        /** The conservation guard's control: the term without its local mean, its relief lifted by as much as gains two hundredths of cover. */
+        const val CONSERVATION_CONTROL_LIFT = 0.02f
+
+        /** The most the scarp woodland alone may move another class's mean light, area-weighted, in linear luminance. */
+        const val MOST_OTHER_CLASS_MOVE = 0.002
+
+        /** A steppe cell's cover moved by more than this counts as moved, for the report. */
+        const val REPORTED_COVER_MOVE = 0.05f
+
+        /** Earth's west-to-east gradient across the Great Plains' open cover: luminance 0.162 at 110-108 W to 0.056 at 98-96 W. */
+        const val EARTH_GRADIENT_FACTOR = 2.9
+
+        /**
+         * The scarp census's control: the relief stepped by this many meters either way in bands
+         * of rows this far apart, an irrational-looking pitch so the steps fall on no lattice of
+         * their own.
+         */
+        const val STEPPED_RELIEF_METRES = 120f
+        const val STEPPED_PITCH_ROWS = 7.3
+
         fun configOf(seed: Long, site: Boolean): WorldGenConfig {
             val base = WorldGenConfig(seed = seed, width = 512, height = 512).atResolution(2 * ROWS, ROWS)
             return if (!site) base else base.copy(
@@ -141,11 +186,26 @@ class LowlandTextureTest {
         var floodplainCells = 0
         var rainforestCells = 0
         val floor = LowlandTexture.GRASSLAND_FLOOR_LUMINANCE
+        // The steppe as it was drawn before the scarp woodland, the woodland's share and the open
+        // boreal ground, and as a scarp woodland four times Earth's slope would draw it: the base
+        // the steppe guard holds the drawing to, and the guard's control.
+        val baseSteppe = PooledSteppe()
+        val controlSteppe = PooledSteppe()
+        val drawnSteppe = PooledSteppe()
         val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
         for ((name, config) in worlds) {
             val world = SharedWorlds.world(config)
             val surface = SatelliteGround.of(world)
+            val steppeOnly = listOf(LowlandTexture.LowlandClass.STEPPE)
+            LowlandTexture.read(world, SatelliteGround.of(world, SatelliteGround.Terms.WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL)).forEach { reading ->
+                if (reading.lowlandClass == LowlandTexture.LowlandClass.STEPPE) baseSteppe.add(reading)
+                println("LOWLAND base $name ${reading.lowlandClass.label}: mean Y %.4f; ".format(reading.meanLuminance) +
+                    HELD_BANDS.joinToString("; ") { "${LowlandTexture.bandLabel(it)} ${reading.smallBands[it]}" } + "; dark share ${reading.smallDarkShare}")
+            }
+            val steeper = SatelliteGround.of(world, SatelliteGround.Terms(woodlandPerReliefMetre = STEEPER_CONTROL * SatelliteGround.WOODLAND_PER_RELIEF_METRE))
+            LowlandTexture.read(world, steeper, steppeOnly).forEach { controlSteppe.add(it) }
             for (reading in LowlandTexture.read(world, surface)) {
+                if (reading.lowlandClass == LowlandTexture.LowlandClass.STEPPE) drawnSteppe.add(reading)
                 pooledBands.getOrPut(reading.lowlandClass) { ArrayList() }.addAll(reading.smallWindowBands)
                 pooledDark.getOrPut(reading.lowlandClass) { ArrayList() }.addAll(reading.smallWindowDarkShares)
                 val sums = pooledLuminance.getOrPut(reading.lowlandClass) { DoubleArray(2) }
@@ -221,7 +281,321 @@ class LowlandTextureTest {
         if (floodplainShare > MOST_FLOODPLAIN_SHARE_OF_RAINFOREST) {
             failures.add("floodplain forest on %.3f of the rainforest, over %.2f".format(floodplainShare, MOST_FLOODPLAIN_SHARE_OF_RAINFOREST))
         }
+        val steppeAsDrawn = steppeAgainstBase(drawnSteppe, baseSteppe, "as drawn")
+        val steppeControl = steppeAgainstBase(controlSteppe, baseSteppe, "control, $STEEPER_CONTROL times Earth's slope")
+        failures.addAll(steppeAsDrawn)
+        if (steppeControl.isEmpty()) failures.add("the steppe guard passed a scarp woodland $STEEPER_CONTROL times Earth's slope")
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /** One drawing's steppe windows, pooled over the worlds: the small windows' bands and dark shares, and the large windows' bands. */
+    private class PooledSteppe {
+        val smallBands = ArrayList<DoubleArray>()
+        val darkShares = ArrayList<Double>()
+        val largeBands = ArrayList<DoubleArray>()
+        fun add(reading: LowlandTexture.Reading) {
+            smallBands.addAll(reading.smallWindowBands)
+            darkShares.addAll(reading.smallWindowDarkShares)
+            largeBands.addAll(reading.largeWindowBands)
+        }
+    }
+
+    /**
+     * The steppe guard, after the scarp woodland: each of Earth's four small-window figures that
+     * the base leaves inside Earth's 16th to 84th percentiles stays inside, and none the base
+     * leaves outside moves farther from them; and the two longest bands, 250 to 500 km in the small
+     * windows and 500 to 1,000 km in the large, are no higher than the base's, since the term moves
+     * the cover within its region and must not add contrast at the region's scale. Returns the
+     * failures, printing every figure.
+     */
+    private fun steppeAgainstBase(drawn: PooledSteppe, base: PooledSteppe, label: String): List<String> {
+        val failures = ArrayList<String>()
+        val steppe = LowlandTexture.LowlandClass.STEPPE
+        fun distance(value: Double, earth: EarthLowlandTexture.Band): Double = maxOf(earth.low - value, value - earth.high, 0.0)
+        fun judge(statistic: String, drawnValues: List<Double>, baseValues: List<Double>, earth: EarthLowlandTexture.Band?) {
+            if (earth == null || drawnValues.isEmpty() || baseValues.isEmpty()) return
+            val after = LowlandTexture.spreadOf(drawnValues).median
+            val before = LowlandTexture.spreadOf(baseValues).median
+            val wasInside = before in earth
+            println("LOWLAND steppe $label $statistic: %.4f against the base's %.4f, Earth ${earth}%s".format(after, before, if (wasInside) " (inside on the base)" else ""))
+            when {
+                wasInside && after !in earth -> failures.add("steppe $statistic left Earth's spread: %.4f, the base %.4f".format(after, before))
+                !wasInside && distance(after, earth) > distance(before, earth) -> failures.add("steppe $statistic moved away from Earth's spread: %.4f, the base %.4f".format(after, before))
+            }
+        }
+        for (band in HELD_BANDS) {
+            val bandLabel = LowlandTexture.bandLabel(band)
+            judge(bandLabel, drawn.smallBands.map { it[band] }, base.smallBands.map { it[band] }, EarthLowlandTexture.contrast(steppe, bandLabel, "W32"))
+        }
+        judge(DARK_SHARE, drawn.darkShares, base.darkShares, EarthLowlandTexture.darkShare(steppe))
+        for ((windows, band, drawnBands, baseBands) in listOf(
+            LongBand("W32", LONG_SMALL_BAND, drawn.smallBands, base.smallBands),
+            LongBand("W64", LONGEST_BAND, drawn.largeBands, base.largeBands)
+        )) {
+            if (drawnBands.isEmpty() || baseBands.isEmpty()) continue
+            val after = LowlandTexture.spreadOf(drawnBands.map { it[band] }).median
+            val before = LowlandTexture.spreadOf(baseBands.map { it[band] }).median
+            println("LOWLAND steppe $label ${LowlandTexture.bandLabel(band)} $windows: %.4f against the base's %.4f".format(after, before))
+            if (after > before) failures.add("steppe ${LowlandTexture.bandLabel(band)} $windows rose over the base's: %.4f against %.4f".format(after, before))
+        }
+        failures.forEach { println("LOWLAND steppe $label: $it") }
+        return failures
+    }
+
+    private data class LongBand(val windows: String, val band: Int, val drawn: List<DoubleArray>, val base: List<DoubleArray>)
+
+    /**
+     * The scarp woodland on each world: it moves the steppe's cover onto the relief, and nothing
+     * else.
+     *
+     * - **The sign.** In each world's steppe cells, the contrast against the 200 km neighborhood
+     *   regressed on the term's relief falls, as Earth's does, by at least
+     *   [LEAST_SHARE_OF_EARTH_CONTRAST] of [EARTH_CONTRAST_PER_RELIEF_METRE]. Shown failing on the
+     *   term with its sign flipped.
+     * - **Conservation.** Each world's total drawn cover, area-weighted over land, within
+     *   [MOST_COVER_CHANGE] of the climate's. Shown failing on the term without its local mean
+     *   taken off and lifted by two hundredths of the band.
+     * - **The other classes.** The term alone (no woodland share, no open boreal ground on either
+     *   side) moves the rainforest's, the savanna's, the boreal's and the tundra's mean light by
+     *   under [MOST_OTHER_CLASS_MOVE] each. Shown failing on the term laid on its density band in
+     *   every climate.
+     *
+     * Reported beside them: the cover gained per 100 m of relief in the steppe, against Earth's
+     * tree share; the share of steppe cells moved by more than [REPORTED_COVER_MOVE]; the cover the
+     * term moves in boreal cells; each class's cover and light before and after each of the three
+     * terms; the steppe's light from its driest fifth to its wettest, against Earth's
+     * [EARTH_GRADIENT_FACTOR]; and the surface's draw time with the terms and without.
+     */
+    @Test
+    fun `the scarp woodland moves the steppe's cover onto its relief and nothing else`() {
+        val failures = ArrayList<String>()
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        val leastFall = LEAST_SHARE_OF_EARTH_CONTRAST * EARTH_CONTRAST_PER_RELIEF_METRE
+        val scarpAlone = SatelliteGround.Terms(woodlandShareOfFloodplain = 1f, borealOpenGround = false)
+        val noScarp = SatelliteGround.Terms(woodlandPerReliefMetre = 0f, woodlandShareOfFloodplain = 1f, borealOpenGround = false)
+        val flipped = SatelliteGround.Terms(woodlandPerReliefMetre = -SatelliteGround.WOODLAND_PER_RELIEF_METRE)
+        val ungated = SatelliteGround.Terms(woodlandShareOfFloodplain = 1f, borealOpenGround = false, scarpClimateGates = false)
+        val liftedMetres = CONSERVATION_CONTROL_LIFT / SatelliteGround.WOODLAND_PER_RELIEF_METRE
+        val lifted = SatelliteGround.Terms(rebalanceScarpWoodland = false, reliefOf = { _, relief -> relief + liftedMetres })
+        val unbalanced = SatelliteGround.Terms(rebalanceScarpWoodland = false)
+        var flippedCaught = false
+        var conservationCaught = false
+        var gatesCaught = false
+        // The breaks' tone on humid soil, the open cover going toward the canopy: a cell of cover
+        // 0.35 against one of 0.50, nothing else on it.
+        fun toneAt(cover: Float) = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(
+            0, SatelliteGround.STREAK_ZERO_BYTE, 0, cover, 0, 0, SatelliteGround.ZONE_ZERO_BYTE, SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+        ))
+        println("LOWLAND scarp tone: humid soil at cover 0.35 Y %.4f, at 0.50 Y %.4f, %+.1f%%".format(toneAt(0.35f), toneAt(0.5f), 100 * (toneAt(0.5f) / toneAt(0.35f) - 1)))
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val frame = GroundFrame.of(world.config)
+            val land = world.sea.isLand
+            val area = DoubleArray(land.size) { frame.eastWestStepKm[it / world.width] * frame.cellHeightKm }
+            val relief = SatelliteGround.scarpReliefMetresOf(world)
+            val density = SatelliteGround.drawnCoverOf(world, SatelliteGround.Terms(woodlandPerReliefMetre = 0f))
+            val drawn = SatelliteGround.drawnCoverOf(world)
+            val slope = LowlandTexture.groundSlopeDegrees(world)
+
+            // The sign.
+            val surface = SatelliteGround.of(world)
+            val luminance = LowlandTexture.luminanceOf(world, surface)
+            val steppe = LowlandTexture.classMask(world, LowlandTexture.LowlandClass.STEPPE, slope, luminance)
+            fun contrastPerMetre(of: SatelliteSurface): Double {
+                val light = LowlandTexture.luminanceOf(world, of)
+                return slopeOf(LowlandTexture.contrastOf(world, steppe, light), relief, steppe)
+            }
+            val asDrawn = contrastPerMetre(surface)
+            val signFlipped = contrastPerMetre(SatelliteGround.of(world, flipped))
+            val base = contrastPerMetre(SatelliteGround.of(world, SatelliteGround.Terms.WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL))
+            println("LOWLAND scarp $name: steppe contrast %+.4f per 100 m of relief (base %+.4f, sign flipped %+.4f) against Earth's %+.4f, at most %+.4f"
+                .format(100 * asDrawn, 100 * base, 100 * signFlipped, 100 * EARTH_CONTRAST_PER_RELIEF_METRE, 100 * leastFall))
+            if (!(asDrawn <= leastFall)) failures.add("$name: the steppe's contrast falls %+.4f per 100 m of relief, short of %+.4f".format(100 * asDrawn, 100 * leastFall))
+            if (!(signFlipped <= leastFall)) flippedCaught = true
+
+            // Conservation.
+            fun coverChange(cover: FloatArray): Double {
+                var drawnTotal = 0.0
+                var climateTotal = 0.0
+                for (cell in land.indices) if (land[cell]) { drawnTotal += area[cell] * cover[cell]; climateTotal += area[cell] * density[cell] }
+                return drawnTotal / climateTotal - 1.0
+            }
+            val change = coverChange(drawn)
+            val changeUnbalanced = coverChange(SatelliteGround.drawnCoverOf(world, unbalanced))
+            val changeLifted = coverChange(SatelliteGround.drawnCoverOf(world, lifted))
+            println("LOWLAND scarp $name: total cover changed %+.5f (without its local mean taken off %+.5f; lifted %.2f of the band as well %+.5f), at most %.2f"
+                .format(change, changeUnbalanced, CONSERVATION_CONTROL_LIFT, changeLifted, MOST_COVER_CHANGE))
+            if (kotlin.math.abs(change) > MOST_COVER_CHANGE) failures.add("$name: the total cover changed %+.5f".format(change))
+            if (kotlin.math.abs(changeLifted) > MOST_COVER_CHANGE) conservationCaught = true
+
+            // The other classes, on the term alone.
+            val withTerm = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, scarpAlone))
+            val withoutTerm = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, noScarp))
+            val withUngated = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, ungated))
+            for (lowlandClass in LowlandTexture.LowlandClass.entries) {
+                if (lowlandClass == LowlandTexture.LowlandClass.STEPPE) continue
+                val mask = LowlandTexture.classMask(world, lowlandClass, slope, withoutTerm)
+                if (mask.none { it }) continue
+                val move = meanAbsoluteMove(withTerm, withoutTerm, mask, area)
+                val ungatedMove = meanAbsoluteMove(withUngated, withoutTerm, mask, area)
+                val coverMoved = meanAbsoluteCoverMove(drawn, density, mask, area)
+                println("LOWLAND scarp $name ${lowlandClass.label}: mean |dY| %.5f (the ungated control %.5f), mean |d cover| %.5f; at most %.3f"
+                    .format(move, ungatedMove, coverMoved, MOST_OTHER_CLASS_MOVE))
+                if (move >= MOST_OTHER_CLASS_MOVE) failures.add("$name: the scarp woodland moved the ${lowlandClass.label}'s light by %.5f".format(move))
+                if (ungatedMove >= MOST_OTHER_CLASS_MOVE) gatesCaught = true
+            }
+
+            // Reported.
+            val coverGain = slopeOf(DoubleArray(land.size) { (drawn[it] - density[it]).toDouble() }, relief, steppe)
+            val steppeCells = steppe.count { it }
+            val movedCells = land.indices.count { steppe[it] && kotlin.math.abs(drawn[it] - density[it]) > REPORTED_COVER_MOVE }
+            println("LOWLAND scarp $name steppe: cover %+.4f per 100 m of relief against Earth's tree share +0.070 (matched filter); %d of %d steppe cells (%.3f) moved over %.2f"
+                .format(100 * coverGain, movedCells, steppeCells, movedCells.toDouble() / steppeCells.coerceAtLeast(1), REPORTED_COVER_MOVE))
+            reportTerms(world, name, slope, area)
+            reportGradient(world, name, steppe, luminance, area)
+            reportDrawTime(world, name)
+        }
+        println("LOWLAND scarp controls: sign flipped caught $flippedCaught, conservation caught $conservationCaught, gates caught $gatesCaught")
+        if (!flippedCaught) failures.add("the sign guard passed the term with its sign flipped on every world")
+        if (!conservationCaught) failures.add("the conservation guard passed a term without its local mean and lifted on every world")
+        if (!gatesCaught) failures.add("the other classes' guard passed the term laid in every climate")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * Rule 13 on the scarp woodland, at the grid it is drawn for: its color layers on each of the
+     * six worlds ([SatelliteLayers.scarpColorLayers]) carry no violation of the detectors the
+     * satellite's layers are held to, the TH1 worlds' plains included; and the same law on a relief
+     * stepped along the rows is caught on at least one world, or the term's passing says nothing.
+     */
+    @Test
+    fun `the scarp woodland carries none of the grid's geometry`() {
+        val judge = Judge.forCensus(SEEDS.size + 1)
+        val held = listOf(Detector.ISOTROPY, Detector.ALIGNED_SIDE, Detector.RECTANGLE, Detector.COMBS, Detector.RIGHT_ANGLES, Detector.ORIENTATION)
+        val failures = ArrayList<String>()
+        var controlCaught = false
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val frame = GridFrame.of(world.config)
+            val drawn = SatelliteLayers.scarpColorLayers(world, SatelliteGround.of(world), "scarp woodland's color, $name,")
+            val stepped = SatelliteLayers.scarpColorLayers(
+                world, SatelliteLayers.steppedRelief(world, STEPPED_RELIEF_METRES, STEPPED_PITCH_ROWS), "control, scarp woodland on a stepped relief, $name,"
+            )
+            for (layer in drawn) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
+            }
+            for (layer in stepped) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
+            }
+        }
+        if (!controlCaught) failures.add("the census passed the scarp woodland on a relief stepped along the rows on every world")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /** The least-squares slope of [values] on [regressor] over [mask]'s cells where both are finite. */
+    private fun slopeOf(values: DoubleArray, regressor: FloatArray, mask: BooleanArray): Double {
+        var count = 0
+        var sumX = 0.0
+        var sumY = 0.0
+        var sumXX = 0.0
+        var sumXY = 0.0
+        for (cell in mask.indices) {
+            if (!mask[cell] || values[cell].isNaN()) continue
+            val x = regressor[cell].toDouble()
+            val y = values[cell]
+            count++; sumX += x; sumY += y; sumXX += x * x; sumXY += x * y
+        }
+        if (count < 2) return Double.NaN
+        val varianceX = sumXX - sumX * sumX / count
+        return if (varianceX <= 0.0) Double.NaN else (sumXY - sumX * sumY / count) / varianceX
+    }
+
+    private fun meanAbsoluteMove(with: DoubleArray, without: DoubleArray, mask: BooleanArray, area: DoubleArray): Double {
+        var weighted = 0.0
+        var total = 0.0
+        for (cell in mask.indices) {
+            if (!mask[cell] || with[cell].isNaN() || without[cell].isNaN()) continue
+            weighted += area[cell] * kotlin.math.abs(with[cell] - without[cell])
+            total += area[cell]
+        }
+        return if (total > 0.0) weighted / total else 0.0
+    }
+
+    private fun meanAbsoluteCoverMove(drawn: FloatArray, density: FloatArray, mask: BooleanArray, area: DoubleArray): Double {
+        var weighted = 0.0
+        var total = 0.0
+        for (cell in mask.indices) {
+            if (!mask[cell]) continue
+            weighted += area[cell] * kotlin.math.abs(drawn[cell] - density[cell])
+            total += area[cell]
+        }
+        return if (total > 0.0) weighted / total else 0.0
+    }
+
+    /** Each class's area-weighted cover and light, before and after each of the three terms, for the report. */
+    private fun reportTerms(world: WorldMap, name: String, slope: DoubleArray, area: DoubleArray) {
+        val terms = listOf(
+            "none of the three" to SatelliteGround.Terms.WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL,
+            "the scarp woodland alone" to SatelliteGround.Terms(woodlandShareOfFloodplain = 1f, borealOpenGround = false, floodplainForestTropicalGate = false),
+            "the woodland share alone" to SatelliteGround.Terms(woodlandPerReliefMetre = 0f, borealOpenGround = false),
+            "the open boreal ground alone" to SatelliteGround.Terms(woodlandPerReliefMetre = 0f, woodlandShareOfFloodplain = 1f, floodplainForestTropicalGate = false),
+            "all three" to SatelliteGround.Terms()
+        )
+        val baseLight = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, terms.first().second))
+        for ((label, term) in terms) {
+            val surface = SatelliteGround.of(world, term)
+            val light = LowlandTexture.luminanceOf(world, surface)
+            val line = LowlandTexture.LowlandClass.entries.mapNotNull { lowlandClass ->
+                val mask = LowlandTexture.classMask(world, lowlandClass, slope, baseLight)
+                var cover = 0.0
+                var luminance = 0.0
+                var total = 0.0
+                for (cell in mask.indices) {
+                    if (!mask[cell] || light[cell].isNaN()) continue
+                    cover += area[cell] * surface.cover[cell]
+                    luminance += area[cell] * light[cell]
+                    total += area[cell]
+                }
+                if (total <= 0.0) null else "${lowlandClass.label} cover %.4f Y %.4f".format(cover / total, luminance / total)
+            }
+            println("LOWLAND terms $name, $label: " + line.joinToString("; "))
+        }
+    }
+
+    /**
+     * The steppe's open-cover gradient, as Earth's west-to-east one is read: its area-weighted light
+     * in its driest fifth by the year's rain over its wettest fifth, and the slope of the light's
+     * logarithm on the year's rain, for the report.
+     */
+    private fun reportGradient(world: WorldMap, name: String, steppe: BooleanArray, luminance: DoubleArray, area: DoubleArray) {
+        val rain = world.climate.precipitationMm.data
+        val cells = steppe.indices.filter { steppe[it] && !luminance[it].isNaN() }.sortedBy { rain[it] }
+        if (cells.size < 10) return
+        val fifth = cells.size / 5
+        fun mean(group: List<Int>): Double = group.sumOf { area[it] * luminance[it] } / group.sumOf { area[it] }
+        val driest = cells.take(fifth)
+        val wettest = cells.takeLast(fifth)
+        val logLight = DoubleArray(steppe.size) { if (steppe[it] && !luminance[it].isNaN()) kotlin.math.ln(luminance[it]) else Double.NaN }
+        val perMm = slopeOf(logLight, rain, steppe)
+        println("LOWLAND gradient $name steppe: driest fifth (%.0f-%.0f mm) Y %.4f, wettest fifth (%.0f-%.0f mm) Y %.4f, factor %.2f against Earth's %.1f; ln Y %+.5f per mm"
+            .format(rain[driest.first()], rain[driest.last()], mean(driest), rain[wettest.first()], rain[wettest.last()], mean(wettest),
+                mean(driest) / mean(wettest), EARTH_GRADIENT_FACTOR, perMm))
+    }
+
+    /** The surface's draw time with every term and without the three, the fastest of three attempts each. */
+    private fun reportDrawTime(world: WorldMap, name: String) {
+        fun fastest(terms: SatelliteGround.Terms): Double = (1..3).minOf {
+            val started = System.nanoTime()
+            SatelliteGround.of(world, terms)
+            (System.nanoTime() - started) / 1e9
+        }
+        println("LOWLAND draw time $name: surface %.2f s with the terms, %.2f s without".format(
+            fastest(SatelliteGround.Terms()), fastest(SatelliteGround.Terms.WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL)))
     }
 
     /**

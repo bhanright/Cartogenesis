@@ -1077,11 +1077,18 @@ overfilled lake basin), and its surface is a plain built by its rivers: each cel
 slope its rivers' catchment sets, Flint's law with Earth's exponent of 0.45 fitted to Earth's trunks
 and the Kosi megafan, the trunk flattest, over the distance on the ground walked inside the plain, so
 it is smooth from cell to cell as Earth's aggrading plains are (`FilledPlainGradingTest`) and falls
-across the valley to its trunk. The catchments are first the old floor's, its water taking the deep
-axis of the sag before it filled, then the plain's own courses'. A plain's mean rise to its outlet
-is read against the 0.095 m/km Earth's filled plains rise at from the sea (the West Siberian Plain
-and the Amazon lowland on ETOPO5), and its courses' slope against their catchments against Earth's
-exponent (`FilledPlainRiversTest`). So a sag the sea reaches is a shallow sea only where its catchment
+across the valley to its trunk. The ground between the trunks is built by the trunks' own flooding
+and avulsions, not by every cell's own trickle, so it stands at the nearest trunk's grade and rises
+away from it, the grade doubling some 46 km out as the Ganga's doabs are said to (an approximate
+figure): each cell is graded by the largest catchment around it, discounted by e every 30 km of
+ground. The catchments are first the old floor's, its water taking the deep axis of the sag before it
+filled, then the plain's own courses'. A plain backfills the valleys whose water reached its basin
+for as far as their floors stand below its surface, and each is judged against the very surface it
+gets: cover and surface are one march from the outlet. A plain's courses' slope against their
+catchments is read against Earth's exponent where they grade at their own catchment, its trunks'
+grade against the law's, and its trunks' ruled runs against the old floor's tree
+(`FilledPlainRiversTest`); its mean rise to its outlet against Earth's filled plains, about 0.02 to
+0.2 m/km. So a sag the sea reaches is a shallow sea only where its catchment
 has not yet filled it, and the broad shallow seas that stood inside the continents are plains
 (`InlandSeaTest`, `SeaByPhaseTest`). A sag its catchment cannot fill is built out from its shores,
 the plain within a front and a delta's foreset beyond it, and its deep water far from the land

@@ -2760,20 +2760,31 @@ data class GlaciationConfig(
      */
     val sheetScour: Boolean = true,
     /**
-     * Whether the sheet's outlets cut troughs, and how much of a sheet one has to drain to be an
-     * outlet rather than a piece of its margin.
+     * Whether the sheet's outlets cut troughs, and how much of its own body of ice one has to drain
+     * to be an outlet rather than a piece of its margin.
      *
      * An ice sheet's flow converges, because its surface is a dome, and where it meets a valley in
-     * the bed it is funnelled: a few per cent of a sheet's rim carries most of its discharge, and
+     * the bed it is funnelled: a few percent of a sheet's rim carries most of its discharge, and
      * those are the places that end up as fjords. Jakobshavn Isbrae drains about 6.5% of the
      * Greenland sheet (Rignot and Kanagaratnam, *Changes in the velocity structure of the Greenland
      * ice sheet*, Science 311, 2006) and the twenty largest outlets between them drain roughly half
      * of it, so a bar of 2% names the family without admitting every notch in the margin. Off is
      * the control the fjord guard needs. See `GlaciationStage.cutOutletTroughs`.
      *
-     * [outletCatchment] is that bar, a share of the sheet's own area, and rightly a share: like
-     * Jakobshavn's 6.5% of Greenland, it is a statement about how a sheet drains, which holds for
-     * a sheet of any size on a planet of any size.
+     * [outletCatchment] is that bar, a share of the ground of the outlet's own body of ice: the
+     * sheet of the frozen body it drains, and not every sheet on the world together, since
+     * Jakobshavn's 6.5% is of Greenland and not of Greenland and Antarctica. A share holds for a
+     * sheet of any size on a planet of any size. Antarctica's large outlets stand on either side of
+     * it on their own sheet's some twelve million km² of grounded ice: the Lambert's interior basin,
+     * about 900,000 km², about 7%; Totten's 538,000 km² about 4%; Pine Island's 175,000 and
+     * Thwaites's 154,000 to 192,000 about 1.3 to 1.6%.
+     *
+     * The 2% is kept, not derived. What would derive it is Earth's own statistic on individual
+     * glaciers' catchments over each sheet's grounded area, the smallest share among the largest
+     * catchments that together drain half the sheet: Mouginot and others' 260 Greenland basins
+     * (PNAS 116, 2019) and Rignot and others' Antarctic ones (PNAS 116, 2019). Their tables were not
+     * to be had as text, and the drainage systems of Zwally and others (2012) each hold several
+     * outlets, so do not calibrate one glacier (docs/TODO.md).
      */
     val outletTroughs: Boolean = true,
     val outletCatchment: Float = 0.02f,

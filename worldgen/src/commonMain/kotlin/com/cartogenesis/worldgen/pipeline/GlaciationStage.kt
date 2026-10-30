@@ -493,7 +493,7 @@ object GlaciationStage {
             // Which ice field each cell's ice came out of, and how big that field is. A glacier has to
             // be one of the few paths draining *its own* ice field, not merely a large number against
             // the planet's total: see [GlaciationConfig.trunkCatchment].
-            val field = frozenFields(cellsAcross, cellsDown, frozen)
+            val field = frozenFields(carving.ground, frozen)
             val fieldOf = IntArray(cellCount) { field.id[it] }
             for (rank in order.indices) {
                 val cell = order[rank]
@@ -669,13 +669,14 @@ object GlaciationStage {
             // ground it was: no thickness, no surface, no load and no outlet. Measured on the whole
             // frozen body rather than on the sheet regime's share of it, because what glaciology's
             // definition is about is the mass of ice, not which part of it this stage is carving by
-            // which rule. See that constant for the render this clause was written from.
-            val smallestSheetCells = IceSheet.SMALLEST_SHEET_SQUARE_KM / config.squareKilometresPerCell
+            // which rule. See that constant for the render this clause was written from. Weighed as
+            // ground, each cell its own: a polar row's cells are slivers, and counted as the
+            // equator's a polar cap of slivers passed for a sheet.
             val sheetBody = BooleanArray(cellCount)
             for (cell in 0 until cellCount) {
                 if (!sheet[cell]) continue
                 val body = field.id[cell]
-                if (body >= 0 && field.size[body] >= smallestSheetCells) sheetBody[cell] = true
+                if (body >= 0 && field.groundKm2[body] >= IceSheet.SMALLEST_SHEET_SQUARE_KM) sheetBody[cell] = true
             }
 
             val accelerated = deviceForTheSheet?.sheet(
@@ -695,7 +696,7 @@ object GlaciationStage {
 
             return DrawnIce(
                 ice, channelledCells, glacier, strength, glacierCells, suppressed, sheet, sheetCells,
-                marginDistanceKm, domeMetresOfMargin, divideKmOfMargin, sheetBody, iceThicknessMetres, surfaceFlow
+                marginDistanceKm, domeMetresOfMargin, divideKmOfMargin, sheetBody, iceThicknessMetres, surfaceFlow, field.id
             )
         }
 
@@ -727,6 +728,8 @@ object GlaciationStage {
         val divideKmOfMargin = drawn.divideKmOfMargin
         val iceThicknessMetres = drawn.iceThicknessMetres
         val surfaceFlow = drawn.surfaceFlow
+        val bodyOf = drawn.bodyOf
+        val sheetBody = drawn.sheetBody
 
         // How much standing water this world's ice is allowed, in cells, and how small and how
         // large one body of it may be. All three are map fractions, so the same world at 512, 1024
@@ -859,7 +862,7 @@ object GlaciationStage {
         val carvedBeforeOutlets = if (onBudget != null) carved.copyOf() else null
         val outlets = cutOutletTroughs(
             glaciation, carving, config.scale, cellsAcross, cellsDown, sheet, sheetCells,
-            surfaceFlow, iceThicknessMetres, directions, isLand, relative, carved
+            surfaceFlow, iceThicknessMetres, bodyOf, sheetBody, directions, isLand, relative, carved
         )
         // What the ice cut, taken here because everything after this line puts material back
         // (till, the load's bend, the ice itself) and would blur the footprint of the cutting.
@@ -1215,8 +1218,8 @@ object GlaciationStage {
      *
      * So: the sheet's own flow is accumulated down its surface, the cells where it *leaves* the
      * sheet carry that whole discharge, and the ones carrying more than
-     * [GlaciationConfig.outletCatchment] of the sheet cut a trough down the bed's own valley from
-     * there. The cut is the valley regime's cross-section, unchanged — a graded U, bounded by the
+     * [GlaciationConfig.outletCatchment] of their own body's sheet cut a trough down the bed's own
+     * valley from there. The cut is the valley regime's cross-section, unchanged — a graded U, bounded by the
      * burial rule so rock standing above the ice surface is untouched — with the *sheet's* ice
      * thickness in place of the valley glacier's, which is the whole difference between a valley
      * and an outlet and is [IceSheet]'s figure rather than a constant of this stage's.
@@ -1237,6 +1240,10 @@ object GlaciationStage {
         sheetCells: Int,
         surfaceFlow: IntArray,
         iceThicknessMetres: FloatArray,
+        /** Each cell's body of frozen ground, -1 off it: what an outlet's share is a share of. */
+        bodyOf: IntArray,
+        /** The sheet's cells in a body large enough to be a sheet, which alone have a profile and a flow ([IceSheet.SMALLEST_SHEET_SQUARE_KM]). */
+        sheetBody: BooleanArray,
         directions: IntArray,
         isLand: BooleanArray,
         relative: FloatArray,
@@ -1252,7 +1259,7 @@ object GlaciationStage {
         // `FlowRouting.drainageOrder` and not in index order.
         val ground = carving.ground
         val dischargeKm2 = FloatArray(cellCount)
-        var sheetKm2 = 0.0
+        val bodySheetKm2 = DoubleArray((bodyOf.maxOrNull() ?: -1) + 1)
         // And the thickest ice anywhere up its own flow line, which is the ice the outlet is
         // *delivering*. The thickness at the outlet itself is the wrong figure and was measured
         // being wrong: an outlet sits at the margin, where the profile is thin by construction, so
@@ -1265,7 +1272,7 @@ object GlaciationStage {
             if (!sheet[cell]) continue
             val cellKm2 = ground.eastWestStepKm[ground.rowOf(cell)] * ground.cellHeightKm
             dischargeKm2[cell] = cellKm2.toFloat()
-            sheetKm2 += cellKm2
+            bodySheetKm2[bodyOf[cell]] += cellKm2
             feeding[cell] = iceThicknessMetres[cell]
             bySurface[sheetRank++] = FlowRouting.encode(
                 relative[cell] + iceThicknessMetres[cell] / scale.highestLandMetres, cell
@@ -1280,8 +1287,11 @@ object GlaciationStage {
             if (feeding[cell] > feeding[receiver]) feeding[receiver] = feeding[cell]
         }
 
-        // A share of the sheet's own ground, as the setting is stated.
-        val minDischargeKm2 = glaciation.outletCatchment * sheetKm2
+        // A share of the ground of the exit's own body of ice, as the setting is stated: the sheet
+        // cells of the frozen body it lies in. The frozen body and not the sheet regime's cells
+        // alone, which the valley regime's channelled strips inside a sheet would cut into wedges,
+        // each with a share of its own.
+        fun minDischargeKm2(cell: Int): Double = glaciation.outletCatchment * bodySheetKm2[bodyOf[cell]]
         var outlets = 0
         var cut = 0
         var deepestMetres = 0f
@@ -1289,12 +1299,16 @@ object GlaciationStage {
         val exitIsOutlet = ArrayList<Boolean>()
         val exitTroughCells = ArrayList<Int>()
         for (cell in 0 until cellCount) {
+            // An ice cap too small to be a sheet has no profile and no flow, so no outlet: each of
+            // its cells would read as an exit draining only itself, a share of a small cap's own
+            // ground however small, and a trough cut by no ice.
+            if (!sheetBody[cell]) continue
             if (sheet[cell] && surfaceFlow[cell].let { it < 0 || !sheet[it] }) {
                 exitCells.add(cell)
-                exitIsOutlet.add(dischargeKm2[cell] >= minDischargeKm2)
+                exitIsOutlet.add(dischargeKm2[cell] >= minDischargeKm2(cell))
                 exitTroughCells.add(0)
             }
-            if (!sheet[cell] || dischargeKm2[cell] < minDischargeKm2) continue
+            if (!sheet[cell] || dischargeKm2[cell] < minDischargeKm2(cell)) continue
             val leaves = surfaceFlow[cell]
             // An outlet is where the ice leaves the sheet. A cell whose surface still falls onto
             // more sheet is in the middle of the flow, not at the end of it.
@@ -1327,7 +1341,7 @@ object GlaciationStage {
         val exits = SheetExits(
             exitCells.toIntArray(),
             FloatArray(exitCells.size) { dischargeKm2[exitCells[it]] },
-            FloatArray(exitCells.size) { sheetKm2.toFloat() },
+            FloatArray(exitCells.size) { bodySheetKm2[bodyOf[exitCells[it]]].toFloat() },
             exitIsOutlet.toBooleanArray(),
             exitTroughCells.toIntArray()
         )
@@ -1984,8 +1998,8 @@ object GlaciationStage {
     /** Whether [bearing] runs at 45 degrees, where one cell is two steps of the coordinate. */
     internal fun isDiagonalBearing(bearing: Int): Boolean = bearing == 1 || bearing == 3
 
-    /** The connected fields of frozen ground, and how many cells each holds. */
-    private class FrozenFields(val id: IntArray, val size: IntArray, val count: Int)
+    /** The connected fields of frozen ground, how many cells each holds, and its ground, km². */
+    private class FrozenFields(val id: IntArray, val size: IntArray, val count: Int, val groundKm2: DoubleArray)
 
     /** Each frozen body's Vialov dome, in meters, and its divide's distance from its margin, km. */
     private class BodyDomes(val domeMetres: FloatArray, val divideKm: FloatArray)
@@ -2051,7 +2065,9 @@ object GlaciationStage {
         val divideKmOfMargin: FloatArray,
         val sheetBody: BooleanArray,
         val iceThicknessMetres: FloatArray,
-        val surfaceFlow: IntArray
+        val surfaceFlow: IntArray,
+        /** Each cell's body of frozen ground, -1 off it ([frozenFields]). */
+        val bodyOf: IntArray
     )
 
     /**
@@ -2200,14 +2216,17 @@ object GlaciationStage {
     private class Suppression(val cells: Int, val trunks: Int, val kept: Int)
 
     /**
-     * Connected regions of frozen ground, eight-connected, so an ice cap and a cold massif on the
-     * far side of the world are told apart. Eight rather than four, because a snowfield joined only
-     * at a corner is still one snowfield.
+     * The bodies of frozen ground, each a connected piece of it, so an ice cap and a cold massif on
+     * the far side of the world are told apart: eight-connected, because a snowfield joined only at
+     * a corner is still one snowfield, and joined as the ground is, across the east-west wrap and
+     * across the poles ([GroundFrame.cellAt]), so a cap over a pole is one body and not two halves
+     * of the grid's. Each body's ground is its cells' own, a polar row's cells being slivers.
      */
-    private fun frozenFields(cellsAcross: Int, cellsDown: Int, frozen: BooleanArray): FrozenFields {
-        val cellCount = cellsAcross * cellsDown
+    private fun frozenFields(frame: GroundFrame, frozen: BooleanArray): FrozenFields {
+        val cellCount = frame.cellCount
         val id = IntArray(cellCount) { -1 }
         val sizes = ArrayList<Int>()
+        val groundKm2 = ArrayList<Double>()
         val queue = IntArray(cellCount)
         for (start in 0 until cellCount) {
             if (!frozen[start] || id[start] >= 0) continue
@@ -2216,22 +2235,25 @@ object GlaciationStage {
             var tail = 0
             queue[tail++] = start
             id[start] = label
-            var count = 0
+            var km2 = 0.0
             while (headIdx < tail) {
                 val cell = queue[headIdx++]
-                count++
-                val column = cell % cellsAcross
-                val row = cell / cellsAcross
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, column, row) { neighbour ->
-                    if (frozen[neighbour] && id[neighbour] < 0) {
+                val column = frame.columnOf(cell)
+                val row = frame.rowOf(cell)
+                km2 += frame.eastWestStepKm[row] * frame.cellHeightKm
+                for (rowStep in -1..1) for (columnStep in -1..1) {
+                    if (rowStep == 0 && columnStep == 0) continue
+                    val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                    if (neighbour >= 0 && frozen[neighbour] && id[neighbour] < 0) {
                         id[neighbour] = label
                         queue[tail++] = neighbour
                     }
                 }
             }
-            sizes.add(count)
+            sizes.add(tail)
+            groundKm2.add(km2)
         }
-        return FrozenFields(id, sizes.toIntArray(), sizes.size)
+        return FrozenFields(id, sizes.toIntArray(), sizes.size, groundKm2.toDoubleArray())
     }
 
     /**

@@ -485,7 +485,7 @@ class SatelliteStyleTest {
         val world = lowlandWorld
         val land = world.sea.isLand
         val raw = SatelliteGround.lowlandOf(world).borealOpenShare
-        val with = SatelliteGround.of(world)
+        val with = SatelliteGround.of(world, SatelliteGround.Terms(borealOpenGround = true))
         val without = SatelliteGround.of(world, SatelliteGround.Terms(borealOpenGround = false))
         val forced = with.withZone(IntArray(land.size) { SatelliteGround.ZONE_ZERO_BYTE - 127 })
         fun movedOffTheOpenings(first: SatelliteSurface) = land.indices.count {
@@ -952,7 +952,7 @@ class SatelliteStyleTest {
             Layer("satellite river woodland's and floodplain forest's color", Contours.ofField(change(0, withoutCanopy(0)), COLOR_CHANGE_SHARE, frame, land), smoothField = true),
             Layer("satellite seasonal canopy's color", Contours.ofField(change(1, withoutCanopy(1)), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true),
             Layer("satellite open boreal ground", Contours.ofField(lowland.borealOpenShare, 0.5f, frame, land), smoothField = true, followsLatitude = true),
-            Layer("satellite open boreal ground's color", Contours.ofField(SatelliteLayers.colorChange(world, surface, SatelliteGround.Terms(borealOpenGround = false), signed = false), COLOR_CHANGE_SHARE, frame, land),
+            Layer("satellite open boreal ground's color", Contours.ofField(SatelliteLayers.colorChange(world, SatelliteGround.of(world, SatelliteGround.Terms(borealOpenGround = true)), SatelliteGround.Terms(borealOpenGround = false), signed = false), COLOR_CHANGE_SHARE, frame, land),
                 smoothField = true, followsLatitude = true),
             Layer("satellite woodland share's color", Contours.ofField(SatelliteLayers.colorChange(world, surface, SatelliteGround.Terms(woodlandShareOfFloodplain = 1f), signed = false), COLOR_CHANGE_SHARE, frame, land),
                 smoothField = true)

@@ -106,7 +106,15 @@ internal object SatelliteGround {
      * taken off, and [scarpClimateGates] whether it is kept to the grassland's climates or laid on
      * every cell of its density band. [woodlandShareOfFloodplain] is
      * [WOODLAND_SHARE_OF_FLOODPLAIN]; at 1 the floodplain is wooded and wet over all its share.
-     * [borealOpenGround] lays [BOREAL_OPEN_GROUND] on the open boreal ground, and
+     * [borealOpenGround] lays [BOREAL_OPEN_GROUND] on the open boreal ground; it is off by
+     * default until the fens and lakes of the open boreal are drawn. On Earth the boreal's
+     * open ground is unmixed with fens and lakes darker than the forest (wetland 0.009, water
+     * 0.004, closed forest 0.013), and the worlds' wet ground does not draw them yet, so the
+     * lighter open ground only moved every boreal figure further from Earth's: the finest
+     * bands, 62.5-125 / 125-250 / 250-500 km, and the dark share read 0.065 / 0.075 / 0.066 /
+     * 0.100 at LT1b and 0.046 / 0.057 / 0.054 / 0.077 with the term on, against Earth's
+     * 0.069-0.133 / 0.059-0.125 / 0.054-0.140 / 0.172-0.293. Off, the zone byte's boreal share
+     * is zero and the surface is LT1c's without it, to the bit. And
      * [floodplainForestTropicalGate] keeps the floodplain forest to the tropics. [reliefOf], when
      * given, replaces each land cell's relief in meters before the law reads it: a defective
      * relief for the census's control, never the product's.
@@ -117,7 +125,7 @@ internal object SatelliteGround {
         val rebalanceScarpWoodland: Boolean = true,
         val scarpClimateGates: Boolean = true,
         val woodlandShareOfFloodplain: Float = WOODLAND_SHARE_OF_FLOODPLAIN,
-        val borealOpenGround: Boolean = true,
+        val borealOpenGround: Boolean = false,
         val floodplainForestTropicalGate: Boolean = true,
         val reliefOf: ((cell: Int, reliefMetres: Float) -> Float)? = null
     ) {

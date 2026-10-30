@@ -76,20 +76,20 @@ class LowlandTextureTest {
          * - **Tundra**: the dark share and the finest band are short of Earth's, whose tundra is
          *   dark with ponds a cell cannot hold, the lake-field share LT2 draws; and its longer bands
          *   are long, the class holding cold, arid ground away from the tree line as well.
-         * - **Boreal**: every band short of Earth's but the longest's lower reach, and the dark
-         *   share. The open cover is the boreal openings' own ground ([SatelliteGround.BOREAL_OPEN_GROUND],
-         *   moss, shrub and open larch sampled from Earth), which reads between the canopy and the
-         *   grass, so the openings and mires the drainage makes in the forest read nearer the canopy
-         *   about them than the grass did; the class's mean, 0.023 to 0.031, comes nearer Earth's
-         *   0.017 to 0.022 (docs/DESIGN_LEDGER.md, LT1c). On the Canadian Shield the cells' colors
-         *   unmix to fens and lakes darker than the forest (wetland 0.009, water 0.004, closed forest
-         *   0.013), which the worlds' wet ground, a little lighter than the canopy, does not draw.
+         * - **Boreal**: the finest band (0.065 against 0.069 to 0.133) and the dark share (0.100
+         *   against 0.172 to 0.293), as at LT1b. The open boreal ground ([SatelliteGround.BOREAL_OPEN_GROUND])
+         *   is off by default, because with it the bands moved further from Earth's (0.046, 0.057
+         *   and 0.054 at the three finest, the dark share 0.077); the two longer bands, 0.076 and
+         *   0.066, are inside again. On the Canadian Shield the cells' colors unmix to fens and
+         *   lakes darker than the forest (wetland 0.009, water 0.004, closed forest 0.013), which
+         *   the worlds' wet ground, a little lighter than the canopy, does not draw; that and the
+         *   term's return are in docs/TODO.md.
          */
         val RECORDED_OUTSIDE: Map<LowlandTexture.LowlandClass, Set<String>> = mapOf(
             LowlandTexture.LowlandClass.SAVANNA to setOf("62.5-125 km", "125-250 km", DARK_SHARE, MEAN_LUMINANCE),
             LowlandTexture.LowlandClass.STEPPE to setOf("125-250 km", "250-500 km", DARK_SHARE, MEAN_LUMINANCE),
             LowlandTexture.LowlandClass.TUNDRA to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE),
-            LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE)
+            LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", DARK_SHARE)
         )
 
         /**
@@ -553,8 +553,8 @@ class LowlandTextureTest {
             "none of the three" to SatelliteGround.Terms.WITHOUT_SCARP_SHARE_OR_OPEN_BOREAL,
             "the scarp woodland alone" to SatelliteGround.Terms(woodlandShareOfFloodplain = 1f, borealOpenGround = false, floodplainForestTropicalGate = false),
             "the woodland share alone" to SatelliteGround.Terms(woodlandPerReliefMetre = 0f, borealOpenGround = false),
-            "the open boreal ground alone" to SatelliteGround.Terms(woodlandPerReliefMetre = 0f, woodlandShareOfFloodplain = 1f, floodplainForestTropicalGate = false),
-            "all three" to SatelliteGround.Terms()
+            "the open boreal ground alone" to SatelliteGround.Terms(woodlandPerReliefMetre = 0f, woodlandShareOfFloodplain = 1f, borealOpenGround = true, floodplainForestTropicalGate = false),
+            "all three" to SatelliteGround.Terms(borealOpenGround = true)
         )
         val baseLight = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, terms.first().second))
         for ((label, term) in terms) {

@@ -7,6 +7,15 @@
   Siberian taiga within a few percent of one another in luminance (0.014) and the Ozark and
   Appalachian broadleaf forests about 1.5 times brighter (0.020 and 0.023); a darker jungle than the
   temperate forest, from those samples, is for later. 2026-10-30, LT1.
+- **The open boreal's fens and lakes, then the boreal endmember switched back on (LT1c).** The open
+  boreal ground (`SatelliteGround.BOREAL_OPEN_GROUND`) is off by default
+  (`SatelliteGround.Terms.borealOpenGround = false`), the code kept: with it on, the boreal's finest
+  bands and dark share read 0.046, 0.057, 0.054 and 0.077, further outside Earth's spread than
+  LT1b's 0.065, 0.075, 0.066 and 0.100, because Earth's open boreal is unmixed with fens and lakes
+  darker than its forest and the worlds' wet ground does not draw them yet. First draw the fens and
+  lakes of the open boreal (a wet ground darker than the canopy there, with the drainage proxy's
+  saturation span recalibrated), then default `borealOpenGround` back to true and re-measure the
+  boreal records in `LowlandTextureTest`. 2026-10-30, LT1c.
 - **The lowlands' texture outside Earth's spread (LT1, LT1b and LT1c, measured; recorded in
   `LowlandTextureTest`).** Pooled over seeds 42, 7, 99, 1234, 1066 and the site's world at 1,024
   rows, five classes do not sit wholly inside Earth's 16th to 84th percentiles. The **rainforest**
@@ -34,6 +43,7 @@
   their canopy. A darker wet ground under the boreal, and the drainage proxy's saturation span
   (calibrated against the boreal dark share with the old cover), are the open items; the owner may
   also prefer the open boreal ground off (`SatelliteGround.Terms.borealOpenGround`) until then.
+  It is off by default since 2026-10-30; the entry below is the way back on.
   The **tundra**'s dark share, 0.16 against 0.218, wants the ponds of LT2; its two longer bands, 0.103 and 0.127 against 0.074 to 0.099 and 0.053 to 0.080, are the
   class holding cold, arid ground far from the tree line, and its finest is just short. The
   **savanna** and the **steppe** are more contrasty than the Sahel and the Great Plains at LT1b

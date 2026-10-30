@@ -877,6 +877,15 @@ object GlaciationStage {
         val cutByOutlets = carvedBeforeOutlets?.let { before ->
             BooleanArray(cellCount) { carved[it] < before[it] }
         }
+        // And the sediment it took: a filled cell the ice cut loses its fill first, the bedrock
+        // under it only once the fill is gone.
+        val fillKept = sea.fillThicknessMetres.let { laid ->
+            if (laid.isEmpty()) laid
+            else FloatArray(cellCount) { cell ->
+                val cutMetres = if (isLand[cell]) config.scale.metresAboveShoreline(relative[cell] - carved[cell]) else 0f
+                if (cutMetres > 0f && laid[cell] > 0f) (laid[cell] - cutMetres).coerceAtLeast(0f) else laid[cell]
+            }
+        }
 
         if (glacierCells == 0 && scourCells == 0 && outlets.cells == 0) return sea
 
@@ -1036,7 +1045,7 @@ object GlaciationStage {
             )
         )
 
-        return sea.copy(relativeElevation = FloatField(cellsAcross, cellsDown, carved))
+        return sea.copy(relativeElevation = FloatField(cellsAcross, cellsDown, carved), fillThicknessMetres = fillKept)
     }
 
     /**

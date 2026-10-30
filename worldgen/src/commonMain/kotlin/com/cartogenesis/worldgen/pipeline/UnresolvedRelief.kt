@@ -73,6 +73,38 @@ internal object UnresolvedRelief {
     }
 
     /**
+     * The part of a cell's relief over its channel, [reliefMeters] ([meters]), that still stands over
+     * the sediment once [fillMetres] of it, compacted, lies on the cell's bedrock, meters: a buried
+     * hill is buried (docs/DESIGN_LEDGER.md, TH1-3e4d).
+     *
+     * Fill pools in a cell's valleys first. Take the cell's bedrock as the one-parameter family of
+     * area-below-elevation curves that holds the one measured figure, its hypsometric integral
+     * [EARTH_CELL_HYPSOMETRIC_INTEGRAL]: the share of the cell lying below `t` of the way from its
+     * channel to its crest is `t^p`, `p / (p + 1)` being the integral, so `p` is
+     * [HYPSOMETRY_POWER]. The crest stands `D = relief / integral` over the channel, since the mean
+     * stands the integral's share of that over it. Fill of mean thickness `T` stands at the level `t`
+     * where `T / D = t^(p+1) / (p+1)`, and the mean of the ground over the pool's surface is then
+     * `D (integral + T / D - t)`, which is `relief + T - t D`: the relief itself at no fill, and
+     * nothing once the crest is covered, at `T = (1 - integral) D`, 1.33 times the relief, where
+     * the curve lands on zero with its slope zero too, the hypsometry's own top and not a clamp.
+     * Monotone between. Earth's buried basement relief, kilometers of it under the Pannonian, Po
+     * and Gulf coastal plains, shows only where the fill is thinner than it, as inselbergs (Tandil
+     * in the Pampas, San Colombano in the Po plain): the crests this curve leaves.
+     *
+     * The power law's shape is an assumption, chosen to hold the one figure measured, on the GMRT
+     * boxes [EARTH_CELL_HYPSOMETRIC_INTEGRAL] names; those boxes would give the shape itself, and
+     * have not been read for it. With no fill the old relief comes back to the bit.
+     */
+    fun buriedRelief(reliefMeters: Float, fillMetres: Float): Float {
+        if (fillMetres <= 0f || reliefMeters <= 0f) return reliefMeters
+        if (fillMetres >= CRESTS_COVERED_PER_RELIEF * reliefMeters) return 0f
+        val crestOverChannel = reliefMeters / EARTH_CELL_HYPSOMETRIC_INTEGRAL
+        val poolLevelShare = ((HYPSOMETRY_POWER + 1.0) * fillMetres / crestOverChannel).pow(1.0 / (HYPSOMETRY_POWER + 1.0))
+        if (poolLevelShare >= 1.0) return 0f
+        return (reliefMeters + fillMetres - poolLevelShare * crestOverChannel).toFloat()
+    }
+
+    /**
      * The relief of a steady river's reach from a channel head to where it drains [areaSquareMeters],
      * per meter of its steepness `ks`: Flint's slope integrated along Hack's length. Zero where the
      * area is no larger than a channel head's.
@@ -132,6 +164,19 @@ internal object UnresolvedRelief {
      * 0.42, the Himalaya 0.46, the Rockies 0.45, the Alps 0.36; 0.44 to 0.49 at 20 km).
      */
     const val EARTH_CELL_HYPSOMETRIC_INTEGRAL = 0.43
+
+    /**
+     * The power of a cell's area-below-elevation curve, `t^p`, that holds [EARTH_CELL_HYPSOMETRIC_INTEGRAL]:
+     * the curve's mean height is `p / (p + 1)` of its span, so `p = integral / (1 - integral)`, 0.754.
+     */
+    const val HYPSOMETRY_POWER = EARTH_CELL_HYPSOMETRIC_INTEGRAL / (1.0 - EARTH_CELL_HYPSOMETRIC_INTEGRAL)
+
+    /**
+     * The fill that covers a cell's crests, per meter of its relief ([buriedRelief]): the crest
+     * stands `1 / integral` of the relief over the channel and the fill's mean thickness reaches it
+     * at `1 - integral` of that, so `(1 - integral) / integral`, 1.33.
+     */
+    const val CRESTS_COVERED_PER_RELIEF = (1.0 - EARTH_CELL_HYPSOMETRIC_INTEGRAL) / EARTH_CELL_HYPSOMETRIC_INTEGRAL
 
     private const val METERS_PER_MILE = 1_609.344
     private const val SQUARE_METERS_PER_SQUARE_MILE = 2_589_988.110336

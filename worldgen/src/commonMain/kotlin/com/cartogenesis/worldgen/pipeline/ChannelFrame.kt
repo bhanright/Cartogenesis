@@ -109,12 +109,21 @@ internal class ChannelFrame(
          * routed over, as the erosion's rounds routed theirs. Routed over the ground instead, a
          * plain draining through a gorge in a range is a pit under the range's mean, which the
          * river stage's fill would draw as a lake (docs/DESIGN_LEDGER.md, TH1-1c).
+         *
+         * Under the sediment the relief is buried ([UnresolvedRelief.buriedRelief]): what stands over
+         * a filled cell's fill is what the fill's thickness, [SeaLevelResult.fillThicknessMetres],
+         * leaves uncovered, and none once it covers the crests. Lowered by the whole relief, a plain
+         * a few centimeters a kilometer across lay over its bedrock's relief from cell to cell, which
+         * closed pits the river stage drew as lakes (docs/DESIGN_LEDGER.md, TH1-3e4d). A cell with
+         * no fill is lowered as before, to the bit.
          */
         fun routingSea(config: WorldGenConfig, sea: SeaLevelResult, plates: PlateResult): SeaLevelResult {
             val reliefMeters = UnresolvedRelief.meters(config, plates.orogenicExcessKm.data, plates.rockErodibility.data)
             val ground = sea.relativeElevation.data
+            val fill = sea.fillThicknessMetres
             val channels = FloatArray(ground.size) { cell ->
-                val drop = if (sea.isLand[cell]) minOf(config.scale.reliefShareOfMetres(reliefMeters[cell]), ground[cell]) else 0f
+                val standing = if (fill.isEmpty()) reliefMeters[cell] else UnresolvedRelief.buriedRelief(reliefMeters[cell], fill[cell])
+                val drop = if (sea.isLand[cell]) minOf(config.scale.reliefShareOfMetres(standing), ground[cell]) else 0f
                 if (drop > 0f) ground[cell] - drop else ground[cell]
             }
             return sea.copy(relativeElevation = FloatField(sea.relativeElevation.width, sea.relativeElevation.height, channels))

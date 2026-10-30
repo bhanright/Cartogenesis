@@ -34,7 +34,14 @@ data class SeaLevelResult(
      */
     val relativeElevation: FloatField,
     /** How many entries of [isLand] are true. */
-    val landCellCount: Int
+    val landCellCount: Int,
+    /**
+     * The sediment's compacted thickness over each cell's bedrock as the basins and margins laid it,
+     * meters, row-major, less what a later cut took off it: an outlet breached through a sill, the
+     * ice's carving. Empty where nothing was laid. Read by the routing surface, which buries the
+     * relief finer than a cell under it ([ChannelFrame.routingSea]).
+     */
+    val fillThicknessMetres: FloatArray = FloatArray(0)
 )
 
 /**
@@ -260,7 +267,26 @@ object SeaLevelStage {
             }
             fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         }
-        return Laid(apply(fill.height, config), fill, provisional.shorelineHeight)
+        val cut = apply(fill.height, config)
+        return Laid(cut.copy(fillThicknessMetres = fillKept(cut, fill, config)), fill, provisional.shorelineHeight)
+    }
+
+    /**
+     * The fill's thickness each cell of [cut] keeps: what [fill] laid there, less what the cut took
+     * off a cell of land (an outlet breached through a sill), and never less than nothing. A cell the
+     * cut left as it was reads its laid height at the cut's own rule, to the bit.
+     */
+    private fun fillKept(cut: SeaLevelResult, fill: SedimentFill.Result, config: WorldGenConfig): FloatArray {
+        val landHalfOfField = config.scale.landHalfOfField.coerceAtLeast(MIN_RANGE)
+        val height = fill.height.data
+        val relative = cut.relativeElevation.data
+        return FloatArray(fill.depositMetres.size) { cell ->
+            val laid = fill.depositMetres[cell]
+            if (laid <= 0f || !cut.isLand[cell]) return@FloatArray laid
+            val asLaid = (height[cell] - cut.shorelineHeight) / landHalfOfField
+            val takenMetres = config.scale.metresAboveShoreline(asLaid - relative[cell])
+            if (takenMetres > 0f) (laid - takenMetres).coerceAtLeast(0f) else laid
+        }
     }
 
     /** One entry per cell, true where [cut] puts the ocean. */

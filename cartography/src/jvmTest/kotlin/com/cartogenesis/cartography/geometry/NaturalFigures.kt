@@ -222,7 +222,7 @@ internal class NaturalTails private constructor(
                 summaries.add("%s: %d lines, %d windows, %d measured rings, %d arcs%s; aligned %s; run %s; crease %s".format(
                     name, outlines.size, whole.size, partRings.size, partArcs, if (found.arcs.isEmpty()) "" else radii,
                     Tail(whole.map { it.alignedSteps }), Tail(whole.map { it.runCellWidths }),
-                    Tail(whole.filter { it.creaseJunctions > 0 }.map { it.creaseStrength })))
+                    Tail(whole.filter { it.creaseJunctions > 0 }.map { it.strongestJunction })))
                 allWindows.addAll(all)
                 windows.addAll(whole)
                 rings.addAll(partRings)
@@ -233,7 +233,7 @@ internal class NaturalTails private constructor(
                 fill = FillTail(rings.map { it.fill }),
                 aligned = Tail(windows.map { it.alignedSteps }),
                 run = Tail(windows.map { it.runCellWidths }),
-                crease = Tail(windows.filter { it.creaseJunctions > 0 }.map { it.creaseStrength }),
+                crease = Tail(windows.filter { it.creaseJunctions > 0 }.map { it.strongestJunction }),
                 cornersPer1000CellWidths = (allWindows.sumOf { it.rightAngles } + 1) * 1000.0 / cellWidths,
                 arcsPer1000CellWidths = (arcs + 1) * 1000.0 / cellWidths,
                 arcs = arcs,

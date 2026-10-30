@@ -166,6 +166,15 @@ object FastMarchingDistance {
         private var reachedCells = IntArray(INITIAL_HEAP_ENTRIES)
         private var reachedCount = 0
 
+        /** How each cell a [grow] reached took its arrival as it stands, and the region's cell that offered it: see [arrivedBy]. */
+        private val arrivedHow = ByteArray(frame.cellCount)
+        private val arrivedFrom = IntArray(frame.cellCount) { NO_CELL }
+
+        /** The [grow] under way's candidates and the cell whose admission is making its offers, for [offerAlongTheTree]. */
+        private var growing: Candidate? = null
+        private var offering = NO_CELL
+        private val alongTheTree = ChildOffer { child, at -> offerAlongTheTree(child, at) }
+
         private fun noteReached(cell: Int) {
             if (reachedCount == reachedCells.size) reachedCells = reachedCells.copyOf(reachedCount * 2)
             reachedCells[reachedCount++] = cell
@@ -195,6 +204,39 @@ object FastMarchingDistance {
         fun interface Admission {
             fun admits(cell: Int, arrival: Double): Boolean
         }
+
+        /**
+         * The arrivals a region that [grow]s offers along a tree of its own besides its sides' updates:
+         * told each cell the moment it is admitted, at its [arrival], it hands [offer] each child of
+         * that cell on the tree with the arrival the child takes from it, which must exceed [arrival].
+         * The filled plains' channels (docs/DESIGN_LEDGER.md, TH1-3e4d): a channel's bed stands at
+         * its receiver's as it settled plus its own grade over the step between them, whatever the
+         * ground beside it does.
+         */
+        fun interface TreeOffers {
+            fun offersFrom(cell: Int, arrival: Double, offer: ChildOffer)
+        }
+
+        /** Where a [TreeOffers] hands one child its arrival. */
+        fun interface ChildOffer {
+            fun offer(child: Int, at: Double)
+        }
+
+        /** How a cell's arrival in a [grow] came to it: a seed's head start, an update from its settled sides, or an offer along the tree. */
+        enum class ArrivedBy { SOURCE, SIDE, TREE }
+
+        /**
+         * How [cell]'s arrival in the [grow] under way came to it, read while its [Admission] is
+         * told: a seed's head start, the update from its settled sides, or an offer along the tree.
+         */
+        fun arrivedBy(cell: Int): ArrivedBy = ARRIVALS[arrivedHow[cell].toInt()]
+
+        /**
+         * The region's cell whose admission set [cell]'s arrival in the [grow] under way, read while
+         * its [Admission] is told: the cell that offered it along the tree, or the settled side whose
+         * admission made the update; -1 for a seed's head start.
+         */
+        fun offeredBy(cell: Int): Int = arrivedFrom[cell]
 
         /**
          * The arrival at each of the first [count] of [cells], written to [arrivalOut] at the same
@@ -234,6 +276,14 @@ object FastMarchingDistance {
          * [stepCost] says. With every cell admitted, the seeds the [run] sources in their order,
          * [candidate] its listed cells and the step at the cell's own cost, it is that [run] to the
          * last bit.
+         *
+         * With [treeOffers], each admitted cell also offers its children on a tree their arrivals,
+         * one-sided along the tree's edge, after its sides' updates. An offer lowers a candidate's
+         * arrival or replaces an equal one, so a channel's level wins a tie with the ground beside
+         * it; a side's update replaces only a higher arrival. Every offer stands above the cell that
+         * makes it, so the cells still settle in the order of their arrivals, the index first at a
+         * tie, and an offer only ever lowers an arrival: a cell stands no higher than a settled side
+         * neighbor's arrival plus the lesser of their costs times the step, whatever the tree does.
          */
         fun grow(
             seeds: IntArray,
@@ -242,15 +292,19 @@ object FastMarchingDistance {
             costPerKm: DoubleArray,
             candidate: Candidate,
             stepCost: StepCost = StepCost.AT_THE_CELL,
+            treeOffers: TreeOffers? = null,
             admission: Admission
         ) {
             reachedCount = 0
+            growing = candidate
             try {
                 for (index in 0 until count) {
                     val cell = seeds[index]
                     if (headStart[index] < arrival[cell]) {
                         if (arrival[cell] == Double.POSITIVE_INFINITY) noteReached(cell)
                         arrival[cell] = headStart[index]
+                        arrivedHow[cell] = SOURCE_ARRIVAL
+                        arrivedFrom[cell] = NO_CELL
                         push(headStart[index], cell)
                     }
                 }
@@ -262,12 +316,14 @@ object FastMarchingDistance {
                         excluded[cell] = true
                         continue
                     }
+                    offering = cell
                     val row = cell / frame.cellsAcross
                     val column = cell - row * frame.cellsAcross
                     reach(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm, candidate, stepCost)
                     reach(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm, candidate, stepCost)
                     reach(frame.northOf(cell), costPerKm, candidate, stepCost)
                     reach(frame.southOf(cell), costPerKm, candidate, stepCost)
+                    treeOffers?.offersFrom(cell, arrival[cell], alongTheTree)
                 }
             } finally {
                 for (index in 0 until reachedCount) {
@@ -275,8 +331,12 @@ object FastMarchingDistance {
                     arrival[cell] = Double.POSITIVE_INFINITY
                     settled[cell] = false
                     excluded[cell] = false
+                    arrivedHow[cell] = SOURCE_ARRIVAL
+                    arrivedFrom[cell] = NO_CELL
                 }
                 heapSize = 0
+                growing = null
+                offering = NO_CELL
             }
         }
 
@@ -292,8 +352,22 @@ object FastMarchingDistance {
             if (at < arrival[cell]) {
                 if (arrival[cell] == Double.POSITIVE_INFINITY) noteReached(cell)
                 arrival[cell] = at
+                arrivedHow[cell] = SIDE_ARRIVAL
+                arrivedFrom[cell] = offering
                 push(at, cell)
             }
+        }
+
+        /** An offer along the tree from the cell being admitted to its [child], at [at]: it lowers the child's arrival, or replaces an equal one. */
+        private fun offerAlongTheTree(child: Int, at: Double) {
+            if (settled[child] || growing?.mayJoin(child) != true) return
+            val standing = arrival[child]
+            if (at > standing) return
+            if (standing == Double.POSITIVE_INFINITY) noteReached(child)
+            arrival[child] = at
+            arrivedHow[child] = TREE_ARRIVAL
+            arrivedFrom[child] = offering
+            if (at < standing) push(at, child)
         }
 
         /**
@@ -418,6 +492,15 @@ object FastMarchingDistance {
         private companion object {
             /** Entries the heap starts with room for; it doubles as a march needs. */
             const val INITIAL_HEAP_ENTRIES = 1_024
+
+            /** No cell: a seed's offerer. */
+            const val NO_CELL = -1
+
+            /** [ArrivedBy]'s ordinals, as [arrivedHow] keeps them. */
+            const val SOURCE_ARRIVAL: Byte = 0
+            const val SIDE_ARRIVAL: Byte = 1
+            const val TREE_ARRIVAL: Byte = 2
+            val ARRIVALS = ArrivedBy.entries.toTypedArray()
         }
     }
 

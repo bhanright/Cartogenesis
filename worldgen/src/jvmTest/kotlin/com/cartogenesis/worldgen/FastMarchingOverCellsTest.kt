@@ -182,6 +182,101 @@ class FastMarchingOverCellsTest {
         }
     }
 
+    /**
+     * A region that grows with offers along a tree ([FastMarchingDistance.OverCells.TreeOffers]),
+     * which carries the filled plains' channels (docs/DESIGN_LEDGER.md, TH1-3e4d): each cell that
+     * takes its arrival along the tree stands at its offerer's arrival plus its own grade over the
+     * step to the last bit, a straight channel and a diagonal one alike, so a channel's bed follows
+     * its own course whatever the cost beside it; an offer equal to a side's update wins it, and
+     * one dearer than the side loses; the cells settle in the order of their arrivals; every side
+     * pair stands within the dearer cost times the step; and every cell but a seed stands above the
+     * cell whose admission set it.
+     */
+    @Test
+    fun `a region's offers along a tree grade each channel along itself, win ties and keep the side bound`() {
+        val frame = GroundFrame.of(WorldGenConfig.forRows(0L, GRID_ROWS))
+        val march = FastMarchingDistance.OverCells(frame)
+        val center = (WALL_ROWS.first + WALL_ROWS.last) / 2
+        val inSquare = BooleanArray(frame.cellCount) { frame.rowOf(it) in WALL_ROWS && frame.columnOf(it) in WALL_COLUMNS }
+        val source = center * frame.cellsAcross + WALL_COLUMNS.first
+        // The tree: a channel east along the source's row, and from its middle a branch north-east
+        // on the diagonal; each cell's receiver is the cell before it.
+        val receiver = IntArray(frame.cellCount) { -1 }
+        for (column in WALL_COLUMNS.first + 1..WALL_COLUMNS.last) receiver[center * frame.cellsAcross + column] = center * frame.cellsAcross + column - 1
+        val branchFrom = WALL_COLUMNS.first + BRANCH_OFFSET_COLUMNS
+        for (step in 1..BRANCH_STEPS) {
+            receiver[(center - step) * frame.cellsAcross + branchFrom + step] = (center - step + 1) * frame.cellsAcross + branchFrom + step - 1
+        }
+        val children = HashMap<Int, MutableList<Int>>()
+        for (cell in 0 until frame.cellCount) if (receiver[cell] >= 0) children.getOrPut(receiver[cell]) { ArrayList() }.add(cell)
+        val cost = DoubleArray(frame.cellCount) { SIDE_COST }
+        fun offers(grade: Double) = FastMarchingDistance.OverCells.TreeOffers { cell, arrival, offer ->
+            children[cell]?.forEach { child -> offer.offer(child, arrival + grade * stepKm(frame, cell, child)) }
+        }
+        class Settled(val arrival: Double, val by: FastMarchingDistance.OverCells.ArrivedBy, val from: Int)
+        fun grow(treeOffers: FastMarchingDistance.OverCells.TreeOffers?, region: (Int) -> Boolean): Map<Int, Settled> {
+            val settled = LinkedHashMap<Int, Settled>()
+            march.grow(intArrayOf(source), 1, doubleArrayOf(0.0), cost, { region(it) }, FastMarchingDistance.OverCells.StepCost.LESSER_OF_THE_TWO, treeOffers) { cell, arrival ->
+                settled[cell] = Settled(arrival, march.arrivedBy(cell), march.offeredBy(cell))
+                true
+            }
+            return settled
+        }
+
+        // A gentler channel: every tree cell along it at its receiver's arrival plus the grade times the step, to the bit.
+        val channel = grow(offers(CHANNEL_GRADE)) { inSquare[it] }
+        var treeCells = 0
+        for ((cell, at) in channel) {
+            if (receiver[cell] < 0 || !inSquare[receiver[cell]]) continue
+            treeCells++
+            assertEquals(FastMarchingDistance.OverCells.ArrivedBy.TREE, at.by, "channel cell $cell took its arrival from its side")
+            assertEquals(receiver[cell], at.from, "channel cell $cell was offered its arrival by ${at.from}, not its receiver")
+            val expected = channel.getValue(receiver[cell]).arrival + CHANNEL_GRADE * stepKm(frame, receiver[cell], cell)
+            assertEquals(expected.toRawBits(), at.arrival.toRawBits(), "channel cell $cell does not stand at its receiver's level plus its grade")
+        }
+        // The order of settling, the side bound at the dearer cost, and the way down.
+        val order = channel.values.toList()
+        for (index in 1 until order.size) assertTrue(order[index].arrival >= order[index - 1].arrival, "the cells settled out of the order of their arrivals")
+        var worstShare = 0.0
+        for ((cell, at) in channel) {
+            if (at.by != FastMarchingDistance.OverCells.ArrivedBy.SOURCE) {
+                assertTrue(at.arrival > channel.getValue(at.from).arrival, "cell $cell stands no higher than the cell that set it")
+            }
+            val row = frame.rowOf(cell)
+            val column = frame.columnOf(cell)
+            for (side in intArrayOf(row * frame.cellsAcross + column + 1, frame.northOf(cell))) {
+                val other = channel[side] ?: continue
+                val stepKm = if (side == frame.northOf(cell)) frame.cellHeightKm else frame.eastWestStepKm[row]
+                val allowed = maxOf(cost[cell], cost[side]) * stepKm
+                worstShare = maxOf(worstShare, abs(at.arrival - other.arrival) / allowed)
+            }
+        }
+        println("FMM TREE: %d channel cells along the tree to the bit; side pairs within %.4f of the dearer cost's step".format(Locale.ROOT, treeCells, worstShare))
+        assertTrue(treeCells >= WALL_COLUMNS.last - WALL_COLUMNS.first + BRANCH_STEPS - 1, "the channel holds $treeCells cells")
+        assertTrue(worstShare <= 1.0 + SIDE_BOUND_ULPS, "a side pair stands $worstShare of the dearer cost's step apart")
+
+        // A one-cell corridor along the channel, the offer at the side's own cost: equal arrivals,
+        // and the tree's wins; a dearer channel loses to the side everywhere.
+        val corridor = { cell: Int -> inSquare[cell] && frame.rowOf(cell) == center }
+        val sideOnly = grow(null, corridor)
+        val tied = grow(offers(SIDE_COST), corridor)
+        val dearer = grow(offers(DEARER_GRADE), corridor)
+        for ((cell, at) in sideOnly) {
+            if (cell == source) continue
+            assertEquals(at.arrival.toRawBits(), tied.getValue(cell).arrival.toRawBits(), "corridor cell $cell: the tied offer moved the arrival")
+            assertEquals(FastMarchingDistance.OverCells.ArrivedBy.TREE, tied.getValue(cell).by, "corridor cell $cell: an equal offer lost to the side")
+            assertEquals(at.arrival.toRawBits(), dearer.getValue(cell).arrival.toRawBits(), "corridor cell $cell: the dearer offer moved the arrival")
+            assertEquals(FastMarchingDistance.OverCells.ArrivedBy.SIDE, dearer.getValue(cell).by, "corridor cell $cell: a dearer offer beat the side")
+        }
+    }
+
+    /** The ground between two neighbors, km, as the plains step it: a row's step east, a row's height, the great circle on a diagonal. */
+    private fun stepKm(frame: GroundFrame, from: Int, to: Int): Double = when {
+        frame.rowOf(from) == frame.rowOf(to) -> frame.eastWestStepKm[frame.rowOf(from)]
+        frame.columnOf(from) == frame.columnOf(to) -> frame.cellHeightKm
+        else -> frame.distanceKm(from, to)
+    }
+
     /** One march leaves nothing behind for the next: two marches on one instance give what two fresh ones do. */
     @Test
     fun `a march leaves its scratch clean for the next`() {
@@ -269,5 +364,19 @@ class FastMarchingOverCellsTest {
         val WALL_COLUMNS = 200..260
         const val WALL_OFFSET_COLUMNS = 10
         const val WALL_HALF_ROWS = 8
+
+        /**
+         * The tree fixture, in the walled square: the side's cost a km, a channel's gentler grade (a
+         * fifth of it, as a trunk's to the overbank's), and a dearer one; where the diagonal branch
+         * leaves the channel, and its steps.
+         */
+        const val SIDE_COST = 1.0
+        const val CHANNEL_GRADE = 0.2
+        const val DEARER_GRADE = 2.0
+        const val BRANCH_OFFSET_COLUMNS = 20
+        const val BRANCH_STEPS = 15
+
+        /** The side bound's rounding: the arrivals are doubles summed over a few hundred steps. */
+        const val SIDE_BOUND_ULPS = 1e-9
     }
 }

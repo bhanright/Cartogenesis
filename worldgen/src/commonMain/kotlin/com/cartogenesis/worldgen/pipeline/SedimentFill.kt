@@ -1104,7 +1104,7 @@ internal object SedimentFill {
                 joins
             }
             val undecided = FastMarchingDistance.OverCells.Candidate { cell -> isCandidate[cell] && decision[cell] == UNDECIDED }
-            march.grow(sources, sources.size, DoubleArray(sources.size) { sourceSurfaces[it] - base }, cellGrade, undecided, STEP_COST, admission)
+            march.grow(sources, sources.size, DoubleArray(sources.size) { sourceSurfaces[it] - base }, cellGrade, undecided, STEP_COST, admission = admission)
             // The candidates the march left, beside the plain only at corners: each takes its
             // surface across the corner from the plain, and the rest of its piece is grown from it.
             var pieces = 0
@@ -1129,7 +1129,7 @@ internal object SedimentFill {
                 val headStart = DoubleArray(seedCells.size) { lowestAcrossACorner(seedCells[it]) - base }
                 for (cell in seedCells) acrossACorner[cell] = true
                 frontierStart = frontierEnd
-                march.grow(seedCells, seedCells.size, headStart, cellGrade, undecided, STEP_COST, admission)
+                march.grow(seedCells, seedCells.size, headStart, cellGrade, undecided, STEP_COST, admission = admission)
                 pieces++
                 for (cell in seedCells) if (decision[cell] != ADMITTED) acrossACorner[cell] = false
             }

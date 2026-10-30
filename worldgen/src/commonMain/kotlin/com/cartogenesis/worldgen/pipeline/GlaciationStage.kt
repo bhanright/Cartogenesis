@@ -665,18 +665,25 @@ object GlaciationStage {
             )
 
             // And which of that ice is a *sheet*. The profile is a sheet's and only a sheet's, so a
-            // frozen body smaller than [IceSheet.SMALLEST_SHEET_SQUARE_KM] is left as the frozen
-            // ground it was: no thickness, no surface, no load and no outlet. Measured on the whole
-            // frozen body rather than on the sheet regime's share of it, because what glaciology's
-            // definition is about is the mass of ice, not which part of it this stage is carving by
-            // which rule. See that constant for the render this clause was written from. Weighed as
-            // ground, each cell its own: a polar row's cells are slivers, and counted as the
-            // equator's a polar cap of slivers passed for a sheet.
+            // frozen body whose sheet regime covers less ground than [IceSheet.SMALLEST_SHEET_SQUARE_KM]
+            // is an icefield, its ice the valley regime's between the relief it lies in, and is left
+            // as the frozen ground it was: no thickness, no surface, no load and no outlet. Measured
+            // on the sheet regime's ground and not on the whole frozen body's, because a body counted
+            // by its whole ground passed for a sheet wherever a valley-ice field held one unchannelled
+            // patch, and that patch was drawn as a dome and cut outlets: a plateau inside an
+            // icefield, as the Alps' 150,000 km² of ice at the last maximum were an icefield and not a
+            // sheet. Weighed as ground, each cell its own: a polar row's cells are slivers, and counted
+            // as the equator's a polar cap of slivers passed for a sheet.
+            val sheetGroundKm2 = DoubleArray(field.count)
+            for (cell in 0 until cellCount) {
+                val body = field.id[cell]
+                if (sheet[cell] && body >= 0) sheetGroundKm2[body] += carving.ground.eastWestStepKm[carving.ground.rowOf(cell)] * carving.ground.cellHeightKm
+            }
             val sheetBody = BooleanArray(cellCount)
             for (cell in 0 until cellCount) {
                 if (!sheet[cell]) continue
                 val body = field.id[cell]
-                if (body >= 0 && field.groundKm2[body] >= IceSheet.SMALLEST_SHEET_SQUARE_KM) sheetBody[cell] = true
+                if (body >= 0 && sheetGroundKm2[body] >= IceSheet.SMALLEST_SHEET_SQUARE_KM) sheetBody[cell] = true
             }
 
             val accelerated = deviceForTheSheet?.sheet(
@@ -1290,8 +1297,11 @@ object GlaciationStage {
         // A share of the ground of the exit's own body of ice, as the setting is stated: the sheet
         // cells of the frozen body it lies in. The frozen body and not the sheet regime's cells
         // alone, which the valley regime's channelled strips inside a sheet would cut into wedges,
-        // each with a share of its own.
-        fun minDischargeKm2(cell: Int): Double = glaciation.outletCatchment * bodySheetKm2[bodyOf[cell]]
+        // each with a share of its own. And never less than the catchment Earth's resolvable outlets
+        // drain ([SMALLEST_OUTLET_CATCHMENT_SQUARE_KM]), which is what binds on a small sheet, where
+        // the share is a few cells' ground.
+        fun minDischargeKm2(cell: Int): Double =
+            maxOf(glaciation.outletCatchment * bodySheetKm2[bodyOf[cell]], SMALLEST_OUTLET_CATCHMENT_SQUARE_KM)
         var outlets = 0
         var cut = 0
         var deepestMetres = 0f
@@ -1355,6 +1365,22 @@ object GlaciationStage {
      * about 3,500 m of East Antarctic ice: both a half. See [cutOutletTroughs].
      */
     private const val OUTLET_CUT_OF_ICE_THICKNESS = 0.5f
+
+    /**
+     * The least ground an outlet glacier drains, km²: 10,000, the size of catchment from which
+     * Earth's outlets cut fjord troughs at a sheet's scale. Greenland's 260 glacier basins average
+     * about 7,000 km² (Mouginot and others, *PNAS* 116, 2019: 1.81 million km² over 260), most of
+     * them tidewater notches in its margin, while the outlets that cut its great troughs drain far
+     * more: Jakobshavn 78,000 to 92,000 km² (Mouginot and others; Rignot and Kanagaratnam,
+     * *Science* 311, 2006), Petermann 74,000. On Antarctica about 49 of the 63 named glacier and
+     * ice-shelf systems of Rignot and others (*PNAS* 116, 2019, table 1) drain 10,000 km² or more.
+     * How many of Greenland's basins pass it was not counted: its basin areas were not had as text
+     * (docs/TODO.md). An area on the ground, not a count of cells, so it holds on any grid and any
+     * planet; with [GlaciationConfig.outletCatchment]'s 2% it binds on sheets under 500,000 km², where
+     * the LGM's Patagonian and Icelandic sheets (about 480,000 and 560,000 km², the second to the
+     * shelf break) cut their fjords, and the share binds above.
+     */
+    internal const val SMALLEST_OUTLET_CATCHMENT_SQUARE_KM = 10_000.0
 
     /**
      * How wide an outlet trough is, on the valley regime's own half-width scale.

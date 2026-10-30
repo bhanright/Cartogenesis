@@ -2784,7 +2784,10 @@ data class GlaciationConfig(
      * sheet of any size on a planet of any size. Antarctica's large outlets stand on either side of
      * it on their own sheet's some twelve million km² of grounded ice: the Lambert's interior basin,
      * about 900,000 km², about 7%; Totten's 538,000 km² about 4%; Pine Island's 175,000 and
-     * Thwaites's 154,000 to 192,000 about 1.3 to 1.6%.
+     * Thwaites's 154,000 to 192,000 about 1.3 to 1.6%. On a small sheet the share is a few cells'
+     * ground, less than any outlet that cuts a trough drains, so the bar is never less than Earth's
+     * 10,000 km² (`GlaciationStage.SMALLEST_OUTLET_CATCHMENT_SQUARE_KM`); and a frozen body is a
+     * sheet, with outlets at all, only where its sheet regime covers the smallest sheet's ground.
      *
      * The 2% is kept, not derived. What would derive it is Earth's own statistic on individual
      * glaciers' catchments over each sheet's grounded area, the smallest share among the largest

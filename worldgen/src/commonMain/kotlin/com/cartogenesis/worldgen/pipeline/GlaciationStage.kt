@@ -656,7 +656,7 @@ object GlaciationStage {
             val accelerated = deviceForTheSheet?.sheet(
                 cellsAcross, cellsDown, margin.distanceKm, margin.nearestCell, relative, sheetBody,
                 domeMetresOfMargin, divideKmOfMargin, config.scale.highestLandMetres,
-                config.cellHeightInCellWidths.toFloat(), cellSpanKm
+                carving.ground, cellSpanKm
             )
             val iceThicknessMetres = accelerated?.thicknessMetres
                 ?: IceSheet.profile(
@@ -665,8 +665,7 @@ object GlaciationStage {
                 )
             val surfaceFlow = accelerated?.flowReceiver
                 ?: IceSheet.flowReceivers(
-                    cellsAcross, cellsDown, relative, iceThicknessMetres, sheetBody,
-                    config.scale.highestLandMetres, config.cellHeightInCellWidths.toFloat()
+                    carving.ground, relative, iceThicknessMetres, sheetBody, config.scale.highestLandMetres
                 )
 
             return DrawnIce(
@@ -681,7 +680,7 @@ object GlaciationStage {
         // the inflow against.
         if (snowBalance != null) {
             val coveredCells = freezeEnclosedGround(
-                cellsAcross, cellsDown, isLand, frozen, snowBalance.data, relative,
+                carving.ground, isLand, frozen, snowBalance.data, relative,
                 drawn.sheetBody, drawn.iceThicknessMetres, drawn.surfaceFlow, config.scale.highestLandMetres
             )
             if (coveredCells > 0) {
@@ -1059,10 +1058,10 @@ object GlaciationStage {
         for (cell in bendMeters.indices) {
             val surfaceBend = bendMeters[cell]
             if (surfaceBend > deepest) deepest = surfaceBend
-            // Sub-meter bends are dropped, and not for speed. A flexure is a filter over the whole
-            // grid, so its answer is non-zero in every cell of the map however far from the ice it
-            // is — and "this cell was touched by the glaciation stage" is a question three guards
-            // ask by comparing the field before and after. A bend of a few centimeters a thousand
+            // Sub-meter bends are dropped, and not for speed. The plate's answer is a residue of
+            // centimeters in every cell of the map however far from the ice it is — and "this cell
+            // was touched by the glaciation stage" is a question three guards ask by comparing the
+            // field before and after. A bend of a few centimeters a thousand
             // kilometers from the nearest sheet is not a landform and must not read as one: without
             // this floor `SnowBalanceTest` counts every land cell on the map as carved.
             if (surfaceBend > -MIN_MEANINGFUL_BEND_METRES &&
@@ -1078,20 +1077,25 @@ object GlaciationStage {
     /**
      * The bend the ice standing on [frozen] ground presses into the crust, in meters per cell and
      * positive downward, as [iceLoadDepression] spends it: the plate's answer to the ice's weight
-     * ([Isostasy.Flexure]), referred to the ground the ice is nowhere near and faded out over the
-     * plate's reach. [plateDevice] is the card for the flexure's per-cell passes, or null.
+     * ([Isostasy.Flexure]), the moat and the forebulge round it included, referred to the ground
+     * the ice's bend does not reach. [plateDevice] is the card for the flexure's per-cell passes,
+     * or null.
      *
-     * [taper] off leaves the fade out, and [floor] on drops the sub-meter bends the stage does not
-     * write, as [iceLoadDepression] does: the controls `IsostasyTest` measures the bend's budget
-     * against, since the fade and the floor are each a share of the ice's Airy volume the stage
-     * does not write.
+     * [floor] on drops the sub-meter bends the stage does not write, as [iceLoadDepression] does:
+     * the control `IsostasyTest` reads the floor's share of the ice's Airy volume against.
+     *
+     * Written whole, with no fade. A plate on the sphere keeps its answer local: the pieces solve the
+     * load on flat grids within six percent of the ground, each keeping Airy's response at zero
+     * frequency, and the load's uniform part, its mean over the planet's ground, is the datum's and
+     * not the plate's. So past [BEND_REACH_FLEXURAL_PARAMETERS] of the ice's load the answer is the
+     * far field and nothing else, a uniform level and a residue measured at two centimeters at most
+     * on the standard worlds, under the [MIN_MEANINGFUL_BEND_METRES] floor that bounds the write.
      */
     internal suspend fun iceLoadBendMeters(
         config: WorldGenConfig,
         frozen: BooleanArray,
         iceThicknessMetres: FloatArray,
         plateDevice: IsostasyAccelerator? = null,
-        taper: Boolean = true,
         floor: Boolean = false
     ): FloatArray {
         val isostasy = config.isostasy
@@ -1100,67 +1104,65 @@ object GlaciationStage {
         val cellCount = cellsAcross * cellsDown
 
         val load = FloatArray(cellCount)
+        val loaded = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!frozen[cell]) continue
             load[cell] = Isostasy.loadPascals(
                 iceThicknessMetres[cell], isostasy.iceDensity, isostasy.gravity
             )
+            loaded[cell] = iceThicknessMetres[cell] > 0f
         }
 
         val flexure = Isostasy.Flexure(config)
+        val frame = flexure.sphere.frame
+        // The load's mean over the planet's ground, the uniform part the plate does not bend: what
+        // the far field is when no ground lies past the bend's reach.
+        var weighedLoad = 0.0
+        var planetGround = 0.0
+        for (row in 0 until cellsDown) {
+            var rowLoad = 0.0
+            for (column in 0 until cellsAcross) rowLoad += load[row * cellsAcross + column]
+            weighedLoad += frame.cosLatitude[row] * rowLoad
+            planetGround += frame.cosLatitude[row] * cellsAcross
+        }
+        val meanLoadPascals = weighedLoad / planetGround
         flexure.deflectionMetres(load, load, plateDevice)
 
-        // How far each cell stands from the ice, which says both where the plate carries the ice's
-        // bend and where it does not.
-        val distanceToIceKm = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
-        val nearestIce = IntArray(cellCount) { -1 }
-        for (cell in 0 until cellCount) {
-            if (!frozen[cell]) continue
-            distanceToIceKm[cell] = 0f
-            nearestIce[cell] = cell
-        }
-        // On the ground: on the sheet a cell's own count stood for the distance, so near a pole
-        // the fade reached 1 / cos(latitude) too far east and west of the ice.
-        JumpFloodDistance.run(GroundFrame.of(config), distanceToIceKm, nearestIce)
-        val reachKm = (
-            FLEXURAL_PARAMETERS_OF_REACH * flexure.flexuralParameterMetres / 1_000.0
-            ).toFloat().coerceAtLeast(config.cellHeightKm.toFloat())
+        // How far each cell stands from the load on the ground: the bend is the load's, so it is
+        // measured from the ice that weighs something and not from the frozen ground under none.
+        val distanceToLoadKm = FloatArray(cellCount) { if (loaded[it]) 0f else JumpFloodDistance.INFINITE }
+        JumpFloodDistance.run(frame, distanceToLoadKm, IntArray(cellCount) { if (loaded[it]) it else -1 })
+        val reachKm = (BEND_REACH_FLEXURAL_PARAMETERS * flexure.flexuralParameterMetres / 1_000.0)
+            .toFloat().coerceAtLeast(config.cellHeightKm.toFloat())
 
-        // Referred to the ground the ice is nowhere near, which is where the datum belongs for a
-        // load that covers a few percent of a planet. The plate bends the load less its mean over
-        // the planet's ground, a uniform weight being the datum's and not the plate's, so the
-        // ground far from the ice comes back lifted by that mean's Airy answer: a sheet pressing its
-        // own bed down half a kilometer lifts every cell of the far hemisphere by ten or twenty
-        // meters to pay for it, and that is an artifact of where the datum was put rather than
-        // anything the mantle does. Subtracting the mean over the ground past the plate's reach puts
-        // it back: the far field reads nothing, the moat around the sheet reads what it should, and
-        // the bed under the sheet reads the difference. Past the reach and not merely off the ice,
-        // since the moat is the ice's own bend: averaged in, it carried a quarter of the ice's Airy
-        // volume on seed 7 at 256 rows into the datum and took it off the bed. By ground, each row's
-        // cells weighed by the cosine of its latitude, so a polar sheet's ground counts for what it is.
-        val rowGround = flexure.sphere.frame.cosLatitude
-        var awayFromIce = 0.0
+        // Referred to the ground the ice's bend does not reach, which is where the datum belongs for a
+        // load that covers a few percent of a planet. The plate bends the load less its mean over the
+        // planet's ground, a uniform weight being the datum's and not the plate's, so the ground far
+        // from the ice comes back lifted by that mean's Airy answer: a sheet pressing its own bed down
+        // half a kilometer lifts every cell of the far hemisphere by a meter or a few to pay for it,
+        // and that is an artifact of where the datum was put rather than anything the mantle does.
+        // Subtracting the mean over the ground past the bend's reach puts it back: the far field reads
+        // nothing, the moat and the forebulge read what they should, and the bed under the sheet
+        // reads the difference. Past the reach and not merely off the ice, since the moat and the
+        // forebulge are the ice's own bend. By ground, each row's cells weighed by the cosine of its
+        // latitude, so a polar sheet's ground counts for what it is. A world with no ground past the
+        // reach has its far field computed instead, Airy's answer to the mean load.
+        var awayFromLoad = 0.0
         var awayGround = 0.0
         for (row in 0 until cellsDown) {
-            val ground = rowGround[row]
+            val ground = frame.cosLatitude[row]
             for (column in 0 until cellsAcross) {
                 val cell = row * cellsAcross + column
-                if (distanceToIceKm[cell] <= reachKm) continue
-                awayFromIce += ground * load[cell]
+                if (distanceToLoadKm[cell] <= reachKm) continue
+                awayFromLoad += ground * load[cell]
                 awayGround += ground
             }
         }
-        val farField = if (awayGround == 0.0) 0f else (awayFromIce / awayGround).toFloat()
+        val restoringPascalsPerMetre = (isostasy.mantleDensity - isostasy.deflectionFillDensity).toDouble() * isostasy.gravity
+        val farField = if (awayGround > 0.0) (awayFromLoad / awayGround).toFloat()
+        else (-meanLoadPascals / restoringPascalsPerMetre).toFloat()
 
-        // And faded out over the distance a plate actually carries a load, which is a few flexural
-        // parameters. Beyond that the answer this filter gives is not the plate's to draw: what
-        // should die away over two hundred kilometers reaches the whole map as a meter or two of
-        // tilt. The taper puts the boundary where the physics puts it — `Isostasy.Flexure` has the
-        // number — and leaves the ground beyond it exactly where the ice found it.
-        for (cell in 0 until cellCount) {
-            val fade = if (taper) (1f - distanceToIceKm[cell] / reachKm).coerceIn(0f, 1f) else 1f
-            load[cell] = (load[cell] - farField) * fade
-        }
+        for (cell in 0 until cellCount) load[cell] -= farField
         if (floor) {
             for (cell in 0 until cellCount) {
                 if (load[cell] > -MIN_MEANINGFUL_BEND_METRES && load[cell] < MIN_MEANINGFUL_BEND_METRES) load[cell] = 0f
@@ -1217,10 +1219,14 @@ object GlaciationStage {
         if (!glaciation.outletTroughs || sheetCells <= 0) return OutletTally(0, 0, 0f)
         val cellCount = cellsAcross * cellsDown
 
-        // The discharge, in cells of sheet drained. Accumulated down the *surface*, highest first,
-        // so every cell has its own load before it hands it on — the same reason the valley
-        // regime's ice is accumulated along `FlowRouting.drainageOrder` and not in index order.
-        val discharge = FloatArray(cellCount)
+        // The discharge, in square kilometers of sheet drained, each cell its own ground: a polar
+        // row's cells are slivers, and a count of them would call a sliver's catchment the
+        // equator's. Accumulated down the *surface*, highest first, so every cell has its own load
+        // before it hands it on — the same reason the valley regime's ice is accumulated along
+        // `FlowRouting.drainageOrder` and not in index order.
+        val ground = carving.ground
+        val dischargeKm2 = FloatArray(cellCount)
+        var sheetKm2 = 0.0
         // And the thickest ice anywhere up its own flow line, which is the ice the outlet is
         // *delivering*. The thickness at the outlet itself is the wrong figure and was measured
         // being wrong: an outlet sits at the margin, where the profile is thin by construction, so
@@ -1231,7 +1237,9 @@ object GlaciationStage {
         val bySurface = LongArray(sheetCells)
         for (cell in 0 until cellCount) {
             if (!sheet[cell]) continue
-            discharge[cell] = 1f
+            val cellKm2 = ground.eastWestStepKm[ground.rowOf(cell)] * ground.cellHeightKm
+            dischargeKm2[cell] = cellKm2.toFloat()
+            sheetKm2 += cellKm2
             feeding[cell] = iceThicknessMetres[cell]
             bySurface[sheetRank++] = FlowRouting.encode(
                 relative[cell] + iceThicknessMetres[cell] / scale.highestLandMetres, cell
@@ -1242,16 +1250,17 @@ object GlaciationStage {
             val cell = FlowRouting.decodeIndex(bySurface[rank])
             val receiver = surfaceFlow[cell]
             if (receiver < 0 || !sheet[receiver]) continue
-            discharge[receiver] += discharge[cell]
+            dischargeKm2[receiver] += dischargeKm2[cell]
             if (feeding[cell] > feeding[receiver]) feeding[receiver] = feeding[cell]
         }
 
-        val minDischarge = glaciation.outletCatchment * sheetCells
+        // A share of the sheet's own ground, as the setting is stated.
+        val minDischargeKm2 = glaciation.outletCatchment * sheetKm2
         var outlets = 0
         var cut = 0
         var deepestMetres = 0f
         for (cell in 0 until cellCount) {
-            if (!sheet[cell] || discharge[cell] < minDischarge) continue
+            if (!sheet[cell] || dischargeKm2[cell] < minDischargeKm2) continue
             val leaves = surfaceFlow[cell]
             // An outlet is where the ice leaves the sheet. A cell whose surface still falls onto
             // more sheet is in the middle of the flow, not at the end of it.
@@ -2018,12 +2027,17 @@ object GlaciationStage {
      * inside a polar desert, and left as a margin they were round funnels in the dome that the river
      * stage filled with lakes.
      *
+     * Both sides are volumes of water a year over the ground, each cell's millimeters times its own
+     * area ([cellGroundKm2]), since a polar row's cells are slivers of ground: a balance summed per
+     * cell would count a sliver's melt as the equator's. A piece is the sphere's, eight-connected
+     * across the poles as [frame] continues them, so the ice the flow carries over a pole is weighed
+     * against the piece it reaches there.
+     *
      * The outer margin's advance into its ablation zone, by the same law, did not settle within the
      * round and is recorded (docs/DESIGN_LEDGER.md, TH1-3d B; docs/TODO.md).
      */
-    private fun freezeEnclosedGround(
-        cellsAcross: Int,
-        cellsDown: Int,
+    internal fun freezeEnclosedGround(
+        frame: GroundFrame,
         isLand: BooleanArray,
         frozen: BooleanArray,
         balanceMm: FloatArray,
@@ -2033,12 +2047,12 @@ object GlaciationStage {
         surfaceFlow: IntArray,
         metresPerFieldUnit: Float
     ): Int {
-        val cellCount = cellsAcross * cellsDown
-        val delivered = iceDeliveredOffTheSheet(
-            cellsAcross, cellsDown, balanceMm, bedRelative, onTheSheet, thicknessMetres, surfaceFlow, metresPerFieldUnit
+        val cellCount = frame.cellCount
+        val deliveredMmKm2 = iceDeliveredOffTheSheet(
+            frame, balanceMm, bedRelative, onTheSheet, thicknessMetres, surfaceFlow, metresPerFieldUnit
         ) ?: return 0
         // The pieces of bare land, eight-connected as the frozen fields are, each kept only if
-        // every neighbour it has outside itself is frozen and one of them is on the sheet.
+        // every neighbor it has outside itself is frozen and one of them is on the sheet.
         val piece = IntArray(cellCount) { -1 }
         val queue = IntArray(cellCount)
         var frozenOver = 0
@@ -2050,13 +2064,18 @@ object GlaciationStage {
             queue[tail++] = start
             var enclosed = true
             var besideTheSheet = false
-            var inflow = 0.0
-            var melt = 0.0
+            var inflowMmKm2 = 0.0
+            var meltMmKm2 = 0.0
             while (head < tail) {
                 val cell = queue[head++]
-                inflow += delivered[cell]
-                melt += (-balanceMm[cell]).coerceAtLeast(0f).toDouble()
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbour ->
+                inflowMmKm2 += deliveredMmKm2[cell]
+                meltMmKm2 += (-balanceMm[cell]).coerceAtLeast(0f).toDouble() * cellGroundKm2(frame, cell)
+                val column = frame.columnOf(cell)
+                val row = frame.rowOf(cell)
+                for (rowStep in -1..1) for (columnStep in -1..1) {
+                    if (rowStep == 0 && columnStep == 0) continue
+                    val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                    if (neighbour < 0) continue
                     when {
                         frozen[neighbour] -> if (onTheSheet[neighbour]) besideTheSheet = true
                         !isLand[neighbour] -> enclosed = false
@@ -2067,26 +2086,29 @@ object GlaciationStage {
                     }
                 }
             }
-            if (!enclosed || !besideTheSheet || inflow <= melt) continue
+            if (!enclosed || !besideTheSheet || inflowMmKm2 <= meltMmKm2) continue
             for (index in 0 until tail) frozen[queue[index]] = true
             frozenOver += tail
         }
         return frozenOver
     }
 
+    /** The ground one cell covers, in square kilometers: its row's step east times the step north. */
+    private fun cellGroundKm2(frame: GroundFrame, cell: Int): Double =
+        frame.eastWestStepKm[frame.rowOf(cell)] * frame.cellHeightKm
+
     /**
-     * The ice each cell off the sheet is handed by the sheet, in millimeters of water a year summed
-     * over cells, or null where there is no sheet.
+     * The ice each cell off the sheet is handed by the sheet, in millimeters of water a year times
+     * square kilometers of ground, or null where there is no sheet.
      *
      * Each cell of [onTheSheet] is accumulated in the order its surface falls ([bedRelative] plus
-     * [thicknessMetres] over [metresPerFieldUnit]): its own [balanceMm] added to what flowed into
-     * it, and a flux that has fallen to nothing carries nothing on, since ice cannot carry a
-     * deficit. What a cell still carries goes to its [surfaceFlow] receiver, and is counted here
-     * where that receiver is off the sheet.
+     * [thicknessMetres] over [metresPerFieldUnit]): its own [balanceMm] over its own ground added to
+     * what flowed into it, and a flux that has fallen to nothing carries nothing on, since ice
+     * cannot carry a deficit. What a cell still carries goes to its [surfaceFlow] receiver, and is
+     * counted here where that receiver is off the sheet.
      */
     private fun iceDeliveredOffTheSheet(
-        cellsAcross: Int,
-        cellsDown: Int,
+        frame: GroundFrame,
         balanceMm: FloatArray,
         bedRelative: FloatArray,
         onTheSheet: BooleanArray,
@@ -2094,7 +2116,7 @@ object GlaciationStage {
         surfaceFlow: IntArray,
         metresPerFieldUnit: Float
     ): DoubleArray? {
-        val cellCount = cellsAcross * cellsDown
+        val cellCount = frame.cellCount
         var sheetCells = 0
         for (cell in 0 until cellCount) if (onTheSheet[cell]) sheetCells++
         if (sheetCells == 0) return null
@@ -2107,16 +2129,16 @@ object GlaciationStage {
             keys[next++] = (descendingKey(surface).toLong() shl 32) or cell.toLong()
         }
         keys.sort()
-        val flux = DoubleArray(cellCount)
-        val delivered = DoubleArray(cellCount)
+        val fluxMmKm2 = DoubleArray(cellCount)
+        val deliveredMmKm2 = DoubleArray(cellCount)
         for (key in keys) {
             val cell = (key and 0xFFFFFFFFL).toInt()
-            val here = (flux[cell] + balanceMm[cell]).coerceAtLeast(0.0)
+            val here = (fluxMmKm2[cell] + balanceMm[cell] * cellGroundKm2(frame, cell)).coerceAtLeast(0.0)
             val receiver = surfaceFlow[cell]
             if (here <= 0.0 || receiver < 0) continue
-            if (onTheSheet[receiver]) flux[receiver] += here else delivered[receiver] += here
+            if (onTheSheet[receiver]) fluxMmKm2[receiver] += here else deliveredMmKm2[receiver] += here
         }
-        return delivered
+        return deliveredMmKm2
     }
 
     /**
@@ -2755,29 +2777,49 @@ object GlaciationStage {
         // Canada's drumlin swarms fan out from the ice divides because the ice did. The noise
         // itself stays isotropic and periodic, which is what keeps the east-west seam continuous
         // and keeps the grid out of it; what makes the pattern lineated is that each cell is given
-        // the *mean of the noise along its own flow line*, [STREAMLINE_CELLS] steps down the
-        // surface's steepest descent. Averaging along a direction stretches the features in it, so
-        // the lowering varies slowly along the flow and at the noise's own scale across it. The
-        // flow comes from the ice surface and the surface is radial about the dome, so the
-        // lineations are radial about the dome without anything having been told to draw a radius.
+        // the *mean of the noise along its own flow line*, the first [STREAMLINE_HUMMOCK_WAVELENGTHS]
+        // of a hummock's wavelength of ground down the surface's steepest descent. Averaging along a
+        // direction stretches the features in it, so the lowering varies slowly along the flow and
+        // at the noise's own scale across it. The flow comes from the ice surface and the surface is
+        // radial about the dome, so the lineations are radial about the dome without anything
+        // having been told to draw a radius.
+        //
+        // A length of ground and not a count of steps, since a step east near a pole is a sliver of
+        // a step north: counted in steps, a flow line running east there averaged a few kilometers
+        // where one running north averaged a hundred. The mean is the line's integral, each step's
+        // two ends weighed by the step's own length and the last step cut where the length ends, and
+        // the noise is read once per cell, so a line of many short steps reads an array.
         val lowering = carving.sheetLowering
         if (lowering > 0f) {
+            val ground = carving.ground
+            val hummock = FloatArray(cellCount)
             for (cell in 0 until cellCount) {
                 if (!sheet[cell]) continue
-                var sum = 0f
-                var samples = 0
-                var walked = cell
-                while (samples <= STREAMLINE_CELLS && walked >= 0 && sheet[walked]) {
-                    val column = (walked % cellsAcross).toFloat()
-                    val row = (walked / cellsAcross).toFloat()
-                    sum += 0.5f + 0.5f * hummockNoise.fbm(
-                        hummockLattice.x(column), hummockLattice.y(row),
-                        3, hummockLattice.period, hummockLattice.period
-                    )
-                    samples++
-                    walked = surfaceFlow[walked]
+                val column = (cell % cellsAcross).toFloat()
+                val row = (cell / cellsAcross).toFloat()
+                hummock[cell] = 0.5f + 0.5f * hummockNoise.fbm(
+                    hummockLattice.x(column), hummockLattice.y(row),
+                    3, hummockLattice.period, hummockLattice.period
+                )
+            }
+            val streamlineKm = STREAMLINE_HUMMOCK_WAVELENGTHS * glaciation.sheetBasinWavelengthKm / HUMMOCKS_PER_BASIN
+            for (cell in 0 until cellCount) {
+                if (!sheet[cell]) continue
+                var weighted = 0.0
+                var walkedKm = 0.0
+                var at = cell
+                while (walkedKm < streamlineKm) {
+                    val next = surfaceFlow[at]
+                    if (next < 0 || !sheet[next]) break
+                    val stepKm = ground.floatChordKm(at % cellsAcross, at / cellsAcross, next % cellsAcross, next / cellsAcross).toDouble()
+                    if (stepKm <= 0.0) break
+                    val takenKm = minOf(stepKm, streamlineKm - walkedKm)
+                    val endValue = hummock[at] + (hummock[next] - hummock[at]) * (takenKm / stepKm)
+                    weighted += takenKm * (hummock[at] + endValue) / 2.0
+                    walkedKm += takenKm
+                    at = next
                 }
-                val neighbour = sum / samples
+                val neighbour = if (walkedKm > 0.0) (weighted / walkedKm).toFloat() else hummock[cell]
                 val target = (relative[cell] - lowering * (0.35f + 0.65f * neighbour)).coerceAtLeast(0f)
                 if (target < carved[cell]) carved[cell] = target
             }
@@ -2973,21 +3015,24 @@ object GlaciationStage {
      */
     private const val SELECTION_HEADROOM = 2.5f
 
+    /** Earth's drumlins' mean length over width (Clark, Hughes and others 2009). */
+    private const val EARTH_DRUMLIN_ELONGATION = 2.9
+
     /**
-     * How many cells of its own flow line a sheet cell averages its hummock noise over.
+     * How much of its own flow line a sheet cell averages its hummock noise over, in hummock
+     * wavelengths of ground ([GlaciationConfig.sheetBasinWavelengthKm] over [HUMMOCKS_PER_BASIN],
+     * 154 km): 0.95, which is 146 km.
      *
-     * The elongation of the lineations, and it is meant as a landform's figure rather than a
-     * knob: Earth's drumlins run 1-2 km long against 400-600 m wide and its megaflutes run tens of
-     * kilometres, so a length-to-width ratio between three and ten covers the family (Clark,
-     * Hughes and others, *Size and shape characteristics of drumlins*, Quat. Sci. Rev. 28, 2009,
-     * measure a mean elongation of 2.9 with a long tail past 10). It is a count of cells, though,
-     * and the hummocks it averages are a length on the ground, a third of
-     * [GlaciationConfig.sheetBasinWavelengthKm], 154 km: six cells is 141 km of flow line on the
-     * 23.4 km cells of the 512 by 512 grid and 35 km on the 5.9 km cells of 1,024 rows, so the
-     * elongation falls as the grid is refined. Restating it on the ground moves every glaciated
-     * world, and is in `TODO.md`.
+     * The elongation of the lineations, and a landform's figure rather than a knob. Averaging a
+     * field whose features are `w` across along a line of length `L` draws features `w + L` long
+     * and `w` wide, so an elongation `E` asks for `L = (E - 1) w`. Earth's drumlins have a mean
+     * elongation of 2.9 with a long tail past 10 (Clark, Hughes and others, *Size and shape
+     * characteristics of drumlins*, Quat. Sci. Rev. 28, 2009), and a hummock of the noise is half
+     * its wavelength across, so `L = (2.9 - 1) / 2` wavelengths. A length on the ground, so a cell
+     * near a pole averages as much flow line as one at the equator, and the figure is the same at
+     * every grid.
      */
-    private const val STREAMLINE_CELLS = 6
+    private const val STREAMLINE_HUMMOCK_WAVELENGTHS = (EARTH_DRUMLIN_ELONGATION - 1.0) / 2.0
 
     /**
      * Hummocks per basin wavelength: the sheet's hummocky lowering is three times finer than the
@@ -3340,16 +3385,21 @@ object GlaciationStage {
     private const val MIN_MEANINGFUL_BEND_METRES = 1f
 
     /**
-     * How far past an ice sheet's margin its own bend is carried, in flexural parameters.
+     * How far from the ice's load its bend reaches, in flexural parameters: three pi, past which
+     * what the plate answers is the far field.
      *
-     * Three, where a plate's answer to a load has fallen to a few percent of its peak: a line
-     * load's bend on a continuous plate, `exp(-x / alpha) (cos(x / alpha) + sin(x / alpha))` of its
-     * peak, crosses zero at three quarters of pi flexural parameters and has its forebulge, 4.3% of
-     * the peak and upward, at pi, so the fade, which falls linearly to nothing here, cuts most of the
-     * forebulge and the moat's outer part. What that cuts from the ice's Airy volume is measured, not
-     * assumed (`IsostasyTest`, the ice bed's budget). See [iceLoadDepression].
+     * A sheet's margin bends the plate as the edge of a half-plane load, and outside the margin the
+     * bend is `(w_Airy / 2) exp(-x) cos(x)` with `x` the distance in flexural parameters, the
+     * code's `(4 D / dRho g)^(1/4)` ([Isostasy.Flexure.flexuralParameterMetres]): it crosses zero at
+     * `pi / 2`, lifts the ground in a forebulge 3.3% of Airy's depression high at `3 pi / 4`, and
+     * crosses again at `3 pi / 2`. Its envelope `(w_Airy / 2) exp(-x)` is four parts in a hundred
+     * thousand of Airy at three pi, three centimeters under three kilometers of ice and under the
+     * meter floor for any ice thinner than ninety kilometers, so the moat, the forebulge and every
+     * later swell lie inside it. Measured on the standard worlds' own ice, the plate's answer past it
+     * is the far field to two centimeters (docs/DESIGN_LEDGER.md, TH1-3e3). In flexural parameters,
+     * so in kilometers on the ground, and it scales with the plate.
      */
-    private const val FLEXURAL_PARAMETERS_OF_REACH = 3.0
+    private const val BEND_REACH_FLEXURAL_PARAMETERS = 3.0 * kotlin.math.PI
 
     /** The least thickness any glacier is credited with. See where [GlacialMass] is filled in. */
     private const val MIN_THICKNESS = 0.5f

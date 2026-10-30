@@ -70,12 +70,8 @@ class GpuDistance private constructor(override val name: String) : DistanceAccel
         if (isSource.size != cellCount) return null
         val nearest = IntArray(cellCount) { if (isSource[it]) it else -1 }
         if (nearest.none { it >= 0 }) return nearest
-        val tables = FloatArray(2 * cellsDown + frame.halfTurnColumns + 1)
-        for (row in 0 until cellsDown) {
-            tables[row] = frame.cosLatitude[row].toFloat()
-            tables[cellsDown + row] = frame.sinSquaredHalfRowGap[row].toFloat()
-        }
-        for (gap in 0..frame.halfTurnColumns) tables[2 * cellsDown + gap] = frame.sinSquaredHalfColumnGap[gap].toFloat()
+        // The frame's own float tables, the ones the ice flow's kernel and its processor reference read.
+        val tables = frame.floatTables
         val schedule = JumpFloodDistance.passSchedule(cellsAcross, cellsDown, weighted = weighted != null)
 
         return GlContext.run("Jump flood on the ground") {

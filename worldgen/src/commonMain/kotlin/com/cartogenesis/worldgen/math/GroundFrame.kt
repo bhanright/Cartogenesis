@@ -89,6 +89,62 @@ class GroundFrame(
         half * half
     }
 
+    /**
+     * The three tables above in float, one after another, as a graphics card is handed them and as
+     * every processor reference a card is held to reads them: [cosLatitude] by row from 0,
+     * [sinSquaredHalfRowGap] by gap from [cellsDown], and [sinSquaredHalfColumnGap] by gap from
+     * `2 * cellsDown`. Each value is the double table's rounded once, so a card that uploads this
+     * array and the processor that reads it start from the same bits; laid out in one array
+     * because a compute pass is promised only eight storage bindings.
+     */
+    val floatTables: FloatArray by lazy {
+        val tables = FloatArray(2 * cellsDown + halfTurnColumns + 1)
+        for (row in 0 until cellsDown) {
+            tables[row] = cosLatitude[row].toFloat()
+            tables[cellsDown + row] = sinSquaredHalfRowGap[row].toFloat()
+        }
+        for (gap in 0..halfTurnColumns) tables[2 * cellsDown + gap] = sinSquaredHalfColumnGap[gap].toFloat()
+        tables
+    }
+
+    /** The planet's diameter in kilometers, rounded once to a float: what [floatChordKm] scales by. */
+    val floatDiameterKm: Float = (2.0 * radiusKm).toFloat()
+
+    /**
+     * The straight chord through the planet between the centers of two cells, in kilometers, in
+     * float from [floatTables]: `diameter * sqrt(h)` with `h` the haversine, summed as `row term +
+     * cos(phi1) * cos(phi2) * column term` in that order, the order a card's kernel computes it in.
+     * The chord is short of the arc by `theta^2 / 24` of it, four parts in ten million at one cell
+     * of 1,024 rows, which is why a step's length can be read without an arc sine.
+     */
+    fun floatChordKm(columnA: Int, rowA: Int, columnB: Int, rowB: Int): Float {
+        val tables = floatTables
+        var rows = rowA - rowB
+        if (rows < 0) rows = -rows
+        val haversine = tables[cellsDown + rows] +
+            tables[rowA] * tables[rowB] * tables[2 * cellsDown + columnGap(columnA, columnB)]
+        return floatDiameterKm * kotlin.math.sqrt(haversine)
+    }
+
+    /**
+     * The bearing the great circle from the center of [fromCell] toward the center of [toCell]
+     * sets out on, in degrees clockwise from north, -180 to 180: the directed bearing a step or a
+     * line of sight has on the ground where it starts. No row's center is a pole, so it is defined
+     * for every pair of distinct cells, and a step across a pole is read as the sphere reads it:
+     * from row 0 to the cell half a turn round on row 0 it sets out due north.
+     */
+    fun initialBearingDegrees(fromCell: Int, toCell: Int): Double {
+        val rowFrom = rowOf(fromCell)
+        val rowTo = rowOf(toCell)
+        var columns = columnOf(toCell) - columnOf(fromCell)
+        if (columns > halfTurnColumns) columns -= cellsAcross
+        if (columns < -halfTurnColumns) columns += cellsAcross
+        val eastward = 2.0 * PI * columns / cellsAcross
+        val east = sin(eastward) * cosLatitude[rowTo]
+        val north = cosLatitude[rowFrom] * sinLatitude[rowTo] - sinLatitude[rowFrom] * cosLatitude[rowTo] * cos(eastward)
+        return kotlin.math.atan2(east, north) * 180.0 / PI
+    }
+
     /** The column a cell lies in, and its row. */
     fun columnOf(cell: Int): Int = cell % cellsAcross
     fun rowOf(cell: Int): Int = cell / cellsAcross

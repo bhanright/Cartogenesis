@@ -10,6 +10,7 @@ import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
 import com.cartogenesis.worldgen.pipeline.ClimateStage
 import com.cartogenesis.worldgen.pipeline.GlaciationStage
+import com.cartogenesis.worldgen.pipeline.IceSheet
 import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.OceanStage
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
@@ -968,21 +969,23 @@ class IsostasyTest : BorrowsSharedWorlds() {
      * changes sign, a forebulge and oscillating tails round a positive core, so the identity holds
      * only for the signed volume over the whole sphere. The clause reads every cell, land and sea,
      * each through its own half of the ruler and weighed by its ground, since the stage sinks the
-     * sea floor under grounded ice and under a moat as it sinks the land; and the stage's fade
-     * writes nothing past three flexural parameters of the ice, so the whole world's volume is the
-     * sheet's and its reach's.
+     * sea floor under grounded ice and under a moat as it sinks the land. The stage writes the
+     * plate's whole answer, its moat and forebulge with it, and nothing past three pi flexural
+     * parameters of the load, where it is the far field; so the world's volume is the sheet's and
+     * its reach's.
      *
-     * The stage does not write all of it, and what it leaves out is measured rather than allowed
-     * for: [iceBedBudget] runs the stage's own bend ([GlaciationStage.iceLoadBendMeters]) on a disc
-     * of ice, with the datum the plate's mean takes out, the far field the stage refers the bend to,
-     * the fade, and the one-meter floor each read as a share of the disc's Airy volume. The bar is
-     * their sum.
+     * What the stage leaves out is bounded term by term, each bound read off something other than
+     * the volume the clause measures, so their sum is a bar and not the result restated
+     * ([IceBedBounds]): the tail past the reach by the kernel's envelope along the ice's margin, the
+     * one-meter floor by the cells it drops at a meter each, the plate's own datum by its volume
+     * measured on discs at every latitude (`FlexureOnTheSphereTest`), and the far field by how far
+     * the ground past the reach strays from it.
      *
      * Per cell, a bound the kernel makes rigorous: no cell sinks by more than Airy's share of the
-     * thickest ice within three flexural parameters of it, times one and the share of the kernel's
-     * volume that lies in its negative lobes, measured on a one-cell load ([negativeLobeShare]). And
-     * kept as a check on the plumbing rather than on the physics, the deepest interior cell's
-     * sinking against the stage's own bend of the world's own ice there: one, by construction.
+     * thickest ice within the bend's reach of it, times one and the share of the kernel's volume
+     * that lies in its negative lobes, measured on a one-cell load ([negativeLobeShare]). And kept
+     * as a check on the plumbing rather than on the physics, the deepest interior cell's sinking
+     * against the stage's own bend of the world's own ice there: one, by construction.
      *
      * The thickness is `IceSheet`'s Vialov profile, read off the stage's own tally, and both worlds
      * carry the ice on the map, since the surface write is not an isostasy setting, so the
@@ -1045,11 +1048,19 @@ class IsostasyTest : BorrowsSharedWorlds() {
         }
         assertTrue("seed $seed carries no ice, so there is no load to weigh", iceVolume > 0.0)
         val realized = sunk / (airyRatio * iceVolume)
-        val budget = iceBedBudget(config)
+        val bounds = IceBedBounds.of(config, frozen, thickness)
+        val written = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
+        val whole = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness) }
+        val ideal = airyRatio * onTheGround(frame, thickness)
         println(
-            ("ISOSTASY ice seed %d: the bed sank %.4f of Airy's share of the ice's volume on the ground, every cell;" +
-                " the budget on a disc: the datum %+.4f, the far field %+.4f, the fade %+.4f, the floor %+.4f, so %.4f to %.4f")
-                .format(Locale.ROOT, seed, realized, budget.datum, budget.farField, budget.fade, budget.floor, 1 - budget.allowed, 1 + budget.allowed)
+            ("ISOSTASY ice seed %d: the bed sank %.4f of Airy's share of the ice's volume on the ground, every cell; the stage's bend" +
+                " of it holds %.4f whole and %.4f as written; the bounds: the tail past %.1f flexural parameters %.5f, the floor %.5f (%.5f at a meter a cell)," +
+                " the datum %.5f, the far field %.5f (%.3f m off it at worst, over %.3f of the ground), so %.4f to %.4f")
+                .format(
+                    Locale.ROOT, seed, realized, onTheGround(frame, whole) / ideal, onTheGround(frame, written) / ideal,
+                    IceBedBounds.REACH_FLEXURAL_PARAMETERS, bounds.tail, bounds.floor, bounds.floorAtAMeter, bounds.datum, bounds.farField,
+                    bounds.farFieldSpreadMeters, bounds.groundPastTheReach, 1 - bounds.allowed, 1 + bounds.allowed
+                )
         )
 
         // The local bound, and the plumbing.
@@ -1058,12 +1069,11 @@ class IsostasyTest : BorrowsSharedWorlds() {
         var worstAt = -1
         for (cell in sinking.indices) {
             if (sinking[cell] <= 1f) continue
-            val nearbyThickest = thickestWithin(frame, thickness, cell, BOUND_REACH_FLEXURAL_PARAMETERS * alphaKm)
+            val nearbyThickest = thickestWithin(frame, thickness, cell, IceBedBounds.REACH_FLEXURAL_PARAMETERS * alphaKm)
             if (nearbyThickest <= 0f) continue
             val share = sinking[cell] / (airyRatio * nearbyThickest * (1 + lobes))
             if (share > worstShare) { worstShare = share; worstAt = cell }
         }
-        val written = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
         var deepestInterior = -1
         for (cell in sinking.indices) {
             if (!onTheSheet[cell] || thickness[cell] < thickest * INTERIOR_SHARE_OF_THICKEST) continue
@@ -1071,34 +1081,24 @@ class IsostasyTest : BorrowsSharedWorlds() {
         }
         println(
             ("ISOSTASY ice seed %d: per cell, the kernel's negative lobes hold %.4f of its volume; the cell nearest its bound" +
-                " sinks %.3f of Airy's share of the thickest ice within %.0f flexural parameters, times %.4f (at %d, %d);" +
+                " sinks %.3f of Airy's share of the thickest ice within %.1f flexural parameters, times %.4f (at %d, %d);" +
                 " the deepest interior cell sinks %.0f m under %.0f m of ice, %.3f of its own column's Airy share and %.4f of" +
                 " the stage's own bend there")
                 .format(
-                    Locale.ROOT, seed, lobes, worstShare, BOUND_REACH_FLEXURAL_PARAMETERS, 1 + lobes,
+                    Locale.ROOT, seed, lobes, worstShare, IceBedBounds.REACH_FLEXURAL_PARAMETERS, 1 + lobes,
                     worstAt % cellsAcross, worstAt / cellsAcross, sinking[deepestInterior], thickness[deepestInterior],
                     sinking[deepestInterior] / (airyRatio * thickness[deepestInterior]), sinking[deepestInterior] / written[deepestInterior]
                 )
         )
-        // Recorded at TH1-3e. The plate keeps the ice's volume (the world's own ice, bent with no
-        // datum taken out, holds 0.999 of Airy's share) and the far field, read past the plate's
-        // reach, moves it by 0.3%; what takes the rest is the fade, which starts at the ice's own
-        // margin and so cuts the moat's outer part: 11.7% of the Airy volume of seed 7's ice at 256
-        // rows, against 1.2% of a disc the size of Greenland's sheet (docs/DESIGN_LEDGER.md, TH1-3e2;
-        // docs/TODO.md).
-        KnownFailures.expect("TH1-3e: the fade from the ice's margin cuts the moats of seed 7's ice", "0.886") {
-            if (abs(realized - 1) > budget.allowed) {
-                throw RecordedViolation(
-                    "the bed sank %.4f of Airy's share of the ice's volume, outside the %.4f to %.4f the stage's own budget leaves".format(
-                        Locale.ROOT, realized, 1 - budget.allowed, 1 + budget.allowed
-                    ),
-                    "%.3f".format(Locale.ROOT, realized)
-                )
-            }
-        }
+        assertTrue(
+            "the bed sank %.4f of Airy's share of the ice's volume, outside the %.4f to %.4f the stage's bounds leave".format(
+                Locale.ROOT, realized, 1 - bounds.allowed, 1 + bounds.allowed
+            ),
+            abs(realized - 1) <= bounds.allowed
+        )
         assertTrue(
             "a cell at (${worstAt % cellsAcross}, ${worstAt / cellsAcross}) sinks %.3f of the most the plate can press it,".format(Locale.ROOT, worstShare) +
-                " Airy's share of the thickest ice within three flexural parameters times one and the kernel's negative lobes",
+                " Airy's share of the thickest ice within the bend's reach times one and the kernel's negative lobes",
             worstShare <= 1.0
         )
         assertEquals(
@@ -1107,17 +1107,13 @@ class IsostasyTest : BorrowsSharedWorlds() {
         )
 
         // The edge of the load: ground off the sheet within [MOAT_REACH_FLEXURAL_PARAMETERS]
-        // flexural parameters of it on the ground, which is where a load's basin lies. Measured
-        // from the sheet with the row scale, so the reach is kilometers and not cells.
-        val fromTheSheet = FloatArray(cellsAcross * cellsDown) { if (onTheSheet[it]) 0f else JumpFloodDistance.INFINITE }
-        JumpFloodDistance.run(
-            cellsAcross, cellsDown, fromTheSheet, IntArray(cellsAcross * cellsDown) { if (onTheSheet[it]) it else -1 },
-            config.cellHeightInCellWidths
-        )
-        val moatReachCells = MOAT_REACH_FLEXURAL_PARAMETERS * alphaKm / config.cellWidthKm
+        // flexural parameters of it on the ground, which is where a load's basin lies.
+        val fromTheSheetKm = FloatArray(cellsAcross * cellsDown) { if (onTheSheet[it]) 0f else JumpFloodDistance.INFINITE }
+        JumpFloodDistance.run(frame, fromTheSheetKm, IntArray(cellsAcross * cellsDown) { if (onTheSheet[it]) it else -1 })
+        val moatReachKm = MOAT_REACH_FLEXURAL_PARAMETERS * alphaKm
         var deepestMoat = 0.0
         for (cell in sinking.indices) {
-            if (!world.sea.isLand[cell] || onTheSheet[cell] || fromTheSheet[cell] > moatReachCells) continue
+            if (!world.sea.isLand[cell] || onTheSheet[cell] || fromTheSheetKm[cell] > moatReachKm) continue
             if (sinking[cell] > deepestMoat) deepestMoat = sinking[cell].toDouble()
         }
         println(
@@ -1140,24 +1136,179 @@ class IsostasyTest : BorrowsSharedWorlds() {
         )
     }
 
-    /** What the stage's bend of a sheet leaves out of its Airy volume, each as a share of it. */
-    private class IceBedBudget(val datum: Double, val farField: Double, val fade: Double, val floor: Double) {
-        /** The band the whole world's sinking may stray from Airy's share by: the four together, each counted against it. */
-        val allowed: Double get() = abs(datum) + abs(farField) + abs(fade) + abs(floor)
+    /**
+     * The stage writes a sheet's whole bend, its moat and its forebulge, on a disc of ice the size
+     * of Greenland's (docs/DESIGN_LEDGER.md, TH1-3e3).
+     *
+     * Against the plate's own answer to the disc, read here apart from the stage: the flexure's
+     * bend referred to the mean of the ground past the bend's reach, with nothing faded and nothing
+     * floored. The stage's written bend holds that whole bend's volume within what its one-meter
+     * floor can drop, the dropped cells' own bends by magnitude, and a part in ten thousand for the
+     * floats ([DISC_WRITTEN_VOLUME_SLACK]); and its forebulge, the upward
+     * bend between [FOREBULGE_INNER_FLEXURAL_PARAMETERS] and [FOREBULGE_OUTER_FLEXURAL_PARAMETERS]
+     * off the load, where a step edge lifts the ground highest at `3 pi / 4`, stands at least
+     * [FOREBULGE_WRITTEN_SHARE] of the whole bend's there. A fade over three flexural parameters
+     * from the margin cut both: a tenth of a percent of the volume on the ground, the moat's outer
+     * part and the forebulge nearly cancelling, and two thirds of the forebulge.
+     *
+     * Printed beside them, the disc's profile against a step edge's: the moat's depth, where it
+     * crosses zero, the forebulge's height and place, and the bend's outer extent.
+     */
+    @Test
+    fun `the stage writes a disc's whole moat and forebulge`() {
+        val config = WorldGenConfig.forRows(DISC_SEED, SharedWorlds.DETAIL_ROWS)
+        val frame = GroundFrame.of(config)
+        val (frozen, thickness) = budgetDisc(config)
+        val alphaKm = Isostasy.Flexure(config).flexuralParameterMetres / 1_000.0
+        val toLoadKm = groundDistanceToLoadKm(frame, thickness)
+        val whole = wholeBendMeters(config, frozen, thickness, toLoadKm)
+        val written = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
+        val wholeVolume = onTheGround(frame, whole)
+        val writtenVolume = onTheGround(frame, written)
+        var droppedMagnitude = 0.0
+        for (cell in whole.indices) if (abs(whole[cell]) < IceBedBounds.FLOOR_METERS) droppedMagnitude += frame.cosLatitude[frame.rowOf(cell)] * abs(whole[cell])
+        val writtenTolerance = droppedMagnitude / wholeVolume + DISC_WRITTEN_VOLUME_SLACK
+        var wholeUpward = 0.0
+        var writtenUpward = 0.0
+        for (cell in whole.indices) {
+            val outKm = toLoadKm[cell]
+            if (outKm < FOREBULGE_INNER_FLEXURAL_PARAMETERS * alphaKm || outKm > FOREBULGE_OUTER_FLEXURAL_PARAMETERS * alphaKm) continue
+            wholeUpward = maxOf(wholeUpward, -whole[cell].toDouble())
+            writtenUpward = maxOf(writtenUpward, -written[cell].toDouble())
+        }
+        val airyRatio = config.isostasy.iceDensity / config.isostasy.mantleDensity
+        val ideal = airyRatio * onTheGround(frame, thickness)
+        println(
+            ("ISOSTASY disc %.0f km across at %.0f N, %.0f m thick, on %d rows: the plate's whole bend holds %.5f of Airy's volume," +
+                " the stage's written %.5f, %.5f of the whole apart against the floor's %.5f; the forebulge rises %.1f m whole and %.1f m written, %.3f of it; %s")
+                .format(
+                    Locale.ROOT, BUDGET_DISC_KM, Math.toDegrees(BUDGET_DISC_LATITUDE), BUDGET_DISC_METERS, config.height,
+                    wholeVolume / ideal, writtenVolume / ideal, abs(writtenVolume - wholeVolume) / wholeVolume, writtenTolerance,
+                    wholeUpward, writtenUpward, writtenUpward / wholeUpward, profileAgainstTheStepEdge(frame, whole, frozen, toLoadKm, alphaKm)
+                )
+        )
+        assertTrue(
+            "the stage writes %.5f of the disc's whole bend, more than the %.5f its floor can drop off it".format(
+                Locale.ROOT, writtenVolume / wholeVolume, writtenTolerance
+            ),
+            abs(writtenVolume - wholeVolume) / wholeVolume <= writtenTolerance
+        )
+        assertTrue(
+            "the stage writes %.3f of the disc's forebulge, under %.2f".format(Locale.ROOT, writtenUpward / wholeUpward, FOREBULGE_WRITTEN_SHARE),
+            writtenUpward >= FOREBULGE_WRITTEN_SHARE * wholeUpward
+        )
     }
 
     /**
-     * The stage's own bend of a disc of ice, read as four shares of the disc's Airy volume on the
-     * ground: what is left after the plate's mean is taken out (the datum, nothing if the pieces
-     * keep their volume), what referring the bend to the ice-free ground moves (the far field),
-     * what the fade over three flexural parameters cuts, and what the one-meter floor drops.
+     * What the stage's bend of a sheet may leave out of its Airy volume, each term a share of that
+     * volume and bounded by something other than the volume itself, so the four do not add up to
+     * the result they bound.
      *
-     * The disc is [BUDGET_DISC_KM] across at [BUDGET_DISC_LATITUDE], a Vialov dome
-     * [BUDGET_DISC_METERS] thick at its middle on [config]'s grid: a sheet the size of Greenland's,
-     * since a load's edges are what the fade and the far field cut and a smaller sheet has more edge
-     * for its volume.
+     * - [tail]: past [REACH_FLEXURAL_PARAMETERS] of the load the stage writes nothing. A half-plane
+     *   load's bend outside its edge lies under `(w_Airy / 2) exp(-x / alpha)`, so what lies past
+     *   `a` flexural parameters of a margin is at most `(w_Airy alpha / 2) exp(-a)` per unit length
+     *   of it, `w_Airy` being Airy's share of the thickest ice within three flexural parameters of
+     *   each margin cell and the margin's length each margin cell's ground diagonal, an upper bound
+     *   by at most the square root of two for a staircase. A geometric figure, not the bend's.
+     * - [floor]: what the one-meter floor drops within the reach is at most the dropped cells' own
+     *   bends, each read off the stage's bend unfloored and counted by its magnitude over its ground,
+     *   whatever its sign. Counted at the whole meter each, the floor's worst case ([floorAtAMeter],
+     *   printed), the bound is wider than the loss a fade from the margin cut, so a bar of it could
+     *   not see one (docs/DESIGN_LEDGER.md, TH1-3e3). Past the reach the bend is the far field's
+     *   residue, whose sum over that ground the far field's subtraction makes nothing.
+     * - [datum]: the plate's own volume, kept within [DATUM_SHARE] on discs at every latitude
+     *   (`FlexureOnTheSphereTest`), its resamples and blends included.
+     * - [farField]: the level subtracted is the mean of the ground past the reach, which strays from
+     *   it by [farFieldSpreadMeters] at most; a level that far off moves every written cell by as
+     *   much, so that over the ground the stage writes.
+     *
+     * The bar is their sum and [ALLOWED_SLACK], a part in a thousand for the floats.
      */
-    private fun iceBedBudget(config: WorldGenConfig): IceBedBudget {
+    private class IceBedBounds(
+        val tail: Double,
+        val floor: Double,
+        val floorAtAMeter: Double,
+        val datum: Double,
+        val farField: Double,
+        val farFieldSpreadMeters: Double,
+        val groundPastTheReach: Double
+    ) {
+        val allowed: Double get() = tail + floor + datum + farField + ALLOWED_SLACK
+
+        companion object {
+            /** The stage's bend's reach, in flexural parameters: `GlaciationStage`'s three pi. */
+            const val REACH_FLEXURAL_PARAMETERS = 3.0 * PI
+
+            /** The flexure's volume on the ground, kept within 0.998 to 1.001 of the load's Airy volume on discs from the equator to 85 degrees. */
+            const val DATUM_SHARE = 0.002
+
+            /** The bar's slack for float rounding: a part in a thousand. */
+            const val ALLOWED_SLACK = 1e-3
+
+            /** The reach the margin's thickest ice is looked for in: three flexural parameters, the plate's own spread. */
+            const val MARGIN_THICKEST_REACH_FLEXURAL_PARAMETERS = 3.0
+
+            fun of(config: WorldGenConfig, frozen: BooleanArray, thickness: FloatArray): IceBedBounds {
+                val frame = GroundFrame.of(config)
+                val alphaKm = Isostasy.Flexure(config).flexuralParameterMetres / 1_000.0
+                val reachKm = REACH_FLEXURAL_PARAMETERS * alphaKm
+                val airyRatio = config.isostasy.iceDensity / config.isostasy.mantleDensity
+                var airyVolume = 0.0
+                for (cell in thickness.indices) airyVolume += cellKm2(frame, cell) * airyRatio * thickness[cell]
+
+                val margin = IceSheet.marginCells(config, frozen)
+                var tailVolume = 0.0
+                for (cell in margin.indices) {
+                    if (!margin[cell]) continue
+                    val wAiry = airyRatio * thickestWithinFor(frame, thickness, cell, MARGIN_THICKEST_REACH_FLEXURAL_PARAMETERS * alphaKm)
+                    if (wAiry <= 0.0) continue
+                    val row = frame.rowOf(cell)
+                    val diagonalKm = sqrt(frame.eastWestStepKm[row] * frame.eastWestStepKm[row] + frame.cellHeightKm * frame.cellHeightKm)
+                    tailVolume += wAiry * alphaKm / 2 * kotlin.math.exp(-REACH_FLEXURAL_PARAMETERS) * diagonalKm
+                }
+
+                val unfloored = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness) }
+                val toLoadKm = groundDistanceToLoadKm(frame, thickness)
+                var flooredVolume = 0.0
+                var flooredAtAMeter = 0.0
+                var spread = 0.0
+                var pastGround = 0.0
+                var allGround = 0.0
+                var writtenGroundKm2 = 0.0
+                for (cell in unfloored.indices) {
+                    val area = cellKm2(frame, cell)
+                    allGround += area
+                    val bend = abs(unfloored[cell].toDouble())
+                    if (bend >= FLOOR_METERS) writtenGroundKm2 += area
+                    if (toLoadKm[cell] > reachKm) {
+                        pastGround += area
+                        spread = maxOf(spread, bend)
+                    } else if (bend < FLOOR_METERS) {
+                        flooredVolume += bend * area
+                        flooredAtAMeter += FLOOR_METERS * area
+                    }
+                }
+                return IceBedBounds(
+                    tail = tailVolume / airyVolume,
+                    floor = flooredVolume / airyVolume,
+                    floorAtAMeter = flooredAtAMeter / airyVolume,
+                    datum = DATUM_SHARE,
+                    farField = spread * writtenGroundKm2 / airyVolume,
+                    farFieldSpreadMeters = spread,
+                    groundPastTheReach = pastGround / allGround
+                )
+            }
+
+            /** The stage's floor, a meter: `GlaciationStage`'s least bend it writes. */
+            const val FLOOR_METERS = 1.0
+        }
+    }
+
+    /**
+     * The budget's disc, a Vialov dome [BUDGET_DISC_KM] across at [BUDGET_DISC_LATITUDE] and
+     * [BUDGET_DISC_METERS] thick at its middle on [config]'s grid: its frozen mask and thickness.
+     */
+    private fun budgetDisc(config: WorldGenConfig): Pair<BooleanArray, FloatArray> {
         val frame = GroundFrame.of(config)
         val cells = config.width * config.height
         val frozen = BooleanArray(cells)
@@ -1171,25 +1322,66 @@ class IsostasyTest : BorrowsSharedWorlds() {
             // Vialov's profile, `(1 - r^(4/3))^(3/8)` of the middle's thickness at `r` of the way out.
             thickness[cell] = (BUDGET_DISC_METERS * Math.pow(1.0 - Math.pow(fromCenter / radiusKm, 4.0 / 3.0), 3.0 / 8.0)).toFloat()
         }
-        val airyRatio = config.isostasy.iceDensity / config.isostasy.mantleDensity
-        fun onTheGround(field: FloatArray): Double {
-            var sum = 0.0
-            for (cell in field.indices) sum += frame.cosLatitude[frame.rowOf(cell)] * field[cell]
-            return sum
+        return frozen to thickness
+    }
+
+    /**
+     * The plate's whole answer to the ice on [frozen], read apart from the stage: the flexure's bend
+     * less the mean of the ground past [IceBedBounds.REACH_FLEXURAL_PARAMETERS] of the load, every
+     * cell kept, nothing faded or floored.
+     */
+    private fun wholeBendMeters(config: WorldGenConfig, frozen: BooleanArray, thickness: FloatArray, toLoadKm: FloatArray): FloatArray {
+        val frame = GroundFrame.of(config)
+        val flexure = Isostasy.Flexure(config)
+        val load = FloatArray(thickness.size) { if (frozen[it]) Isostasy.loadPascals(thickness[it], config.isostasy.iceDensity, config.isostasy.gravity) else 0f }
+        val bent = FloatArray(load.size).also { flexure.deflectionMetres(load, it) }
+        val reachKm = IceBedBounds.REACH_FLEXURAL_PARAMETERS * flexure.flexuralParameterMetres / 1_000.0
+        var far = 0.0
+        var farGround = 0.0
+        for (cell in bent.indices) {
+            if (toLoadKm[cell] <= reachKm) continue
+            val ground = frame.cosLatitude[frame.rowOf(cell)]
+            far += ground * bent[cell]
+            farGround += ground
         }
-        val ideal = airyRatio * onTheGround(thickness)
-        val load = FloatArray(cells) { if (frozen[it]) Isostasy.loadPascals(thickness[it], config.isostasy.iceDensity, config.isostasy.gravity) else 0f }
-        val bent = FloatArray(cells).also { Isostasy.Flexure(config).deflectionMetres(load, it) }
-        // The plate bends the load less its mean over the ground, which bends nothing: its Airy answer
-        // put back, the bend's volume is the whole load's.
-        val datum = onTheGround(bent) / ideal
-        val referred = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, taper = false) }
-        val faded = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness) }
-        val floored = runBlocking { GlaciationStage.iceLoadBendMeters(config, frozen, thickness, floor = true) }
-        val referredShare = onTheGround(referred) / ideal
-        val fadedShare = onTheGround(faded) / ideal
-        val flooredShare = onTheGround(floored) / ideal
-        return IceBedBudget(datum, referredShare - 1 - datum, fadedShare - referredShare, flooredShare - fadedShare)
+        val level = (far / farGround).toFloat()
+        return FloatArray(bent.size) { bent[it] - level }
+    }
+
+    /**
+     * The disc's bend off the load against a step edge's, `(w_Airy / 2) exp(-x) cos x`: the moat's
+     * depth beside the load, where the bend crosses zero (the step edge's `pi / 2`), the forebulge's
+     * height and place (3.3% of Airy at `3 pi / 4`), and the farthest the bend stands a meter off
+     * nothing, all by ground in rings a quarter of a flexural parameter wide.
+     */
+    private fun profileAgainstTheStepEdge(frame: GroundFrame, bend: FloatArray, frozen: BooleanArray, toLoadKm: FloatArray, alphaKm: Double): String {
+        val rings = 40
+        val sum = DoubleArray(rings)
+        val ground = DoubleArray(rings)
+        for (cell in bend.indices) {
+            if (frozen[cell]) continue
+            val ring = (toLoadKm[cell] / (alphaKm / 4)).toInt()
+            if (ring >= rings) continue
+            val weight = frame.cosLatitude[frame.rowOf(cell)]
+            sum[ring] += weight * bend[cell]
+            ground[ring] += weight
+        }
+        var zeroAt = Double.NaN
+        var bulge = 0.0
+        var bulgeAt = Double.NaN
+        var lastMeterAt = Double.NaN
+        for (ring in 0 until rings) {
+            if (ground[ring] <= 0.0) continue
+            val mean = sum[ring] / ground[ring]
+            val at = (ring + 0.5) / 4
+            if (zeroAt.isNaN() && mean < 0.0) zeroAt = at
+            if (-mean > bulge) { bulge = -mean; bulgeAt = at }
+            if (abs(mean) >= 1.0) lastMeterAt = at
+        }
+        val moat = if (ground[0] > 0.0) sum[0] / ground[0] else 0.0
+        return "the moat %.1f m beside the load, crossing zero at %.2f flexural parameters (a step edge's 1.57), the forebulge %.1f m at %.2f (2.36), a meter off nothing to %.2f".format(
+            Locale.ROOT, moat, zeroAt, bulge, bulgeAt, lastMeterAt
+        )
     }
 
     /**
@@ -1218,23 +1410,8 @@ class IsostasyTest : BorrowsSharedWorlds() {
     }
 
     /** The thickest ice within [reachKm] of [cell] on the ground. */
-    private fun thickestWithin(frame: GroundFrame, thickness: FloatArray, cell: Int, reachKm: Double): Float {
-        val row = frame.rowOf(cell)
-        val column = frame.columnOf(cell)
-        val rowsOut = kotlin.math.ceil(reachKm / frame.cellHeightKm).toInt()
-        var thickest = 0f
-        for (rowStep in -rowsOut..rowsOut) {
-            val landingRow = row + rowStep
-            if (landingRow < 0 || landingRow >= frame.cellsDown) continue
-            val columnsOut = kotlin.math.ceil(reachKm / frame.eastWestStepKm[landingRow]).toInt().coerceAtMost(frame.halfTurnColumns)
-            for (columnStep in -columnsOut..columnsOut) {
-                val other = frame.cellAt(column, row, columnStep, rowStep)
-                if (other < 0 || frame.distanceKm(cell, other) > reachKm) continue
-                if (thickness[other] > thickest) thickest = thickness[other]
-            }
-        }
-        return thickest
-    }
+    private fun thickestWithin(frame: GroundFrame, thickness: FloatArray, cell: Int, reachKm: Double): Float =
+        thickestWithinFor(frame, thickness, cell, reachKm).toFloat()
 
     /**
      * How far inside the ice every frozen cell stands, in cells, by a two-pass chamfer sweep from
@@ -1501,11 +1678,6 @@ class IsostasyTest : BorrowsSharedWorlds() {
         /** How thick, as a share of the thickest ice on the world, counts as a sheet's interior. */
         const val INTERIOR_SHARE_OF_THICKEST = 0.5f
 
-        /**
-         * How far round a cell the thickest ice that bounds its sinking is looked for, in flexural
-         * parameters: three, the stage's own reach for the ice's bend.
-         */
-        const val BOUND_REACH_FLEXURAL_PARAMETERS = 3.0
 
         /**
          * How far the deepest interior cell's sinking may stand from the stage's own bend of the
@@ -1523,6 +1695,26 @@ class IsostasyTest : BorrowsSharedWorlds() {
         const val BUDGET_DISC_METERS = 3_000.0
         val BUDGET_DISC_LATITUDE = 72.0 * PI / 180
 
+        /** The settings the disc's grid borrows; only the settings are read, so any seed draws the same disc. */
+        const val DISC_SEED = 7L
+
+        /** The disc's written volume's slack past what the floor drops, for the floats: a part in ten thousand. */
+        const val DISC_WRITTEN_VOLUME_SLACK = 1e-4
+
+        /**
+         * Where the forebulge is read, in flexural parameters off the load: from 1.5, past where a
+         * step edge's bend crosses zero at `pi / 2`, to 3, past its peak at `3 pi / 4`.
+         */
+        const val FOREBULGE_INNER_FLEXURAL_PARAMETERS = 1.5
+        const val FOREBULGE_OUTER_FLEXURAL_PARAMETERS = 3.0
+
+        /**
+         * How much of the plate's forebulge the stage must write: half. Written whole it is all of
+         * it but where the floor drops the last meter; a fade over three flexural parameters from
+         * the margin left a fifth.
+         */
+        const val FOREBULGE_WRITTEN_SHARE = 0.5
+
         /**
          * How far the bend's volume over the ground may stand from nothing, as a share of the
          * load's own Airy volume: the pieces' volume kept to a part in a hundred
@@ -1530,4 +1722,42 @@ class IsostasyTest : BorrowsSharedWorlds() {
          */
         const val BEND_MEAN_SHARE_OF_LOAD = 0.01
     }
+}
+
+/** The ground one cell covers, in square kilometers. */
+private fun cellKm2(frame: GroundFrame, cell: Int): Double = frame.eastWestStepKm[frame.rowOf(cell)] * frame.cellHeightKm
+
+/** [field] summed over the ground, each cell weighed by the cosine of its row's latitude. */
+private fun onTheGround(frame: GroundFrame, field: FloatArray): Double {
+    var sum = 0.0
+    for (cell in field.indices) sum += frame.cosLatitude[frame.rowOf(cell)] * field[cell]
+    return sum
+}
+
+/** How far each cell stands from the ice that weighs something, on the ground, in kilometers. */
+private fun groundDistanceToLoadKm(frame: GroundFrame, thickness: FloatArray): FloatArray {
+    val distance = FloatArray(thickness.size) { if (thickness[it] > 0f) 0f else JumpFloodDistance.INFINITE }
+    JumpFloodDistance.run(frame, distance, IntArray(thickness.size) { if (thickness[it] > 0f) it else -1 })
+    return distance
+}
+
+/** The thickest ice within [reachKm] of [cell] on the ground, the haversine compared against the reach's. */
+private fun thickestWithinFor(frame: GroundFrame, thickness: FloatArray, cell: Int, reachKm: Double): Double {
+    val row = frame.rowOf(cell)
+    val column = frame.columnOf(cell)
+    val rowsOut = kotlin.math.ceil(reachKm / frame.cellHeightKm).toInt()
+    val half = sin(reachKm / (2 * frame.radiusKm))
+    val reachHaversine = half * half
+    var thickest = 0f
+    for (rowStep in -rowsOut..rowsOut) {
+        val landingRow = row + rowStep
+        if (landingRow < 0 || landingRow >= frame.cellsDown) continue
+        val columnsOut = kotlin.math.ceil(reachKm / frame.eastWestStepKm[landingRow]).toInt().coerceAtMost(frame.halfTurnColumns)
+        for (columnStep in -columnsOut..columnsOut) {
+            val other = frame.cellAt(column, row, columnStep, rowStep)
+            if (other < 0 || thickness[other] <= thickest || frame.haversineBetween(cell, other) > reachHaversine) continue
+            thickest = thickness[other]
+        }
+    }
+    return thickest.toDouble()
 }

@@ -1,5 +1,6 @@
 package com.cartogenesis.desktop
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.pipeline.DistanceAccelerator
 import com.cartogenesis.worldgen.pipeline.IceSheet
 import com.cartogenesis.worldgen.pipeline.IceSheetAccelerator
@@ -45,10 +46,11 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         domeMetresOfMargin: FloatArray,
         divideKmOfMargin: FloatArray,
         metresPerFieldUnit: Float,
-        cellHeightInCellWidths: Float,
+        frame: GroundFrame,
         cellSpanKm: Float
     ): IceSheetAccelerator.Sheet? {
         if (cellsAcross <= 0 || cellsDown <= 0) return null
+        if (frame.cellsAcross != cellsAcross || frame.cellsDown != cellsDown) return null
         val cellCount = cellsAcross.toLong() * cellsDown
         if (cellCount != marginDistanceKm.size.toLong() ||
             cellCount != nearestMarginCell.size.toLong() ||
@@ -61,7 +63,7 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         return GlContext.run("Ice sheet profile") {
             if (profileProgram == 0 || flowProgram == 0) return@run null
 
-            val buffers = IntArray(9)
+            val buffers = IntArray(10)
             GL43C.glGenBuffers(buffers)
             try {
                 // A boolean has no storage width the card agrees on, so the mask crosses as words.
@@ -76,6 +78,10 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                 upload(buffers[DOME_BINDING], DOME_BINDING, domeMetresOfMargin)
                 upload(buffers[DIVIDE_BINDING], DIVIDE_BINDING, divideKmOfMargin)
                 upload(buffers[SHAPE_BINDING], SHAPE_BINDING, IceSheet.VIALOV_SHAPE)
+                // The frame's tables, the floats the processor's reference reads, for the flow pass;
+                // bound to the divide's point once the profile is done with it, below.
+                GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffers[TABLES_BUFFER])
+                GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, frame.floatTables, GL43C.GL_STATIC_DRAW)
                 if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
 
                 val groupsAcross = (cellsAcross + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE
@@ -97,15 +103,17 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffers[OUT_BINDING])
                 GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, thickness)
 
-                // The flow's receivers take the binding the dome had, which the profile is done with.
+                // The flow's receivers take the binding the dome had, and the frame's tables the
+                // divide's, both of which the profile is done with.
                 GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, FLOW_BINDING, buffers[FLOW_BUFFER])
+                GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, TABLES_BINDING, buffers[TABLES_BUFFER])
                 GL43C.glUseProgram(flowProgram)
                 GL43C.glUniform1i(uniform(flowProgram, "uWidth"), cellsAcross)
                 GL43C.glUniform1i(uniform(flowProgram, "uHeight"), cellsDown)
                 GL43C.glUniform1f(
                     uniform(flowProgram, "uMetresPerFieldUnit"), metresPerFieldUnit
                 )
-                GL43C.glUniform1f(uniform(flowProgram, "uRowScale"), cellHeightInCellWidths)
+                GL43C.glUniform1f(uniform(flowProgram, "uDiameterKm"), frame.floatDiameterKm)
                 GL43C.glDispatchCompute(groupsAcross, groupsDown, 1)
                 GL43C.glMemoryBarrier(GL43C.GL_BUFFER_UPDATE_BARRIER_BIT)
 
@@ -199,8 +207,18 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         private const val DIVIDE_BINDING = 6
         private const val SHAPE_BINDING = 7
 
-        /** Where the receivers' buffer sits among the nine; bound at [FLOW_BINDING] for the flow pass. */
+        /** Where the receivers' buffer sits among the ten; bound at [FLOW_BINDING] for the flow pass. */
         private const val FLOW_BUFFER = 8
+
+        /** Where the frame's tables sit among the ten; bound at [TABLES_BINDING] for the flow pass. */
+        private const val TABLES_BUFFER = 9
+
+        /**
+         * The flow pass reads the frame's tables at the divide's binding point, which only the
+         * profile reads: [GroundFrame.floatTables] as one array, a row's latitude cosine, then the
+         * haversine's row term by gap, then its column term by gap.
+         */
+        private const val TABLES_BINDING = 6
 
         /**
          * The receivers get a buffer of their own rather than being written back over the bed.
@@ -316,13 +334,18 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
         """.trimIndent()
 
         /**
-         * The flow: the neighbour of the eight that the ice *surface* falls to fastest per unit of
+         * The flow: the neighbor of the eight that the ice *surface* falls to fastest per unit of
          * ground walked, and -1 where none of them is lower.
          *
          * `IceSheet.steepestDescent`, including its tie-break to the lower cell index, which is
-         * not a detail: a tie here decides a bearing, and a bearing decides where a trough goes.
-         * `precise` on every value the choice is made from, the surface included: the qualifier
-         * reaches back only within one function, so `surfaceAt` holds its own.
+         * not a detail: a tie here decides a bearing, and a bearing decides where a trough goes. Its
+         * neighbors are the sphere's, a step past a pole landing on the same row half a turn round
+         * as `GroundFrame.cellAt` lands it, and a step's length is the chord `GroundFrame.floatChordKm`
+         * reads, from the same uploaded floats and summed in the same order. `precise` on every value
+         * the choice is made from, the surface included: the qualifier reaches back only within one
+         * function, so `surfaceAt` and `chordKm` hold their own. Its square root is the driver's,
+         * which the specification allows a few units in the last place, so the two devices may break
+         * a tie that close differently, which `GpuIceSheetTest` reads cell by cell.
          */
         private val FLOW_SOURCE = """
             #version 430
@@ -332,15 +355,26 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
             layout(std430, binding = 3) readonly buffer Sheet { uint onTheSheet[]; };
             layout(std430, binding = 4) readonly buffer Out { float thickness[]; };
             layout(std430, binding = 5) writeonly buffer Flow { int receiver[]; };
+            layout(std430, binding = 6) readonly buffer Tables { float tables[]; };
 
             uniform int uWidth;
             uniform int uHeight;
             uniform float uMetresPerFieldUnit;
-            uniform float uRowScale;
+            uniform float uDiameterKm;
 
             float surfaceAt(int cell) {
                 precise float surface = bed[cell] + thickness[cell] / uMetresPerFieldUnit;
                 return surface;
+            }
+
+            float chordKm(int x, int y, int nx, int ny) {
+                int rowGap = abs(y - ny);
+                int columnGap = abs(x - nx) % uWidth;
+                if (columnGap > uWidth - columnGap) columnGap = uWidth - columnGap;
+                precise float haversine = tables[uHeight + rowGap] +
+                    tables[y] * tables[ny] * tables[2 * uHeight + columnGap];
+                precise float chord = uDiameterKm * sqrt(haversine);
+                return chord;
             }
 
             void main() {
@@ -354,17 +388,20 @@ class GpuIceSheet private constructor(override val name: String) : IceSheetAccel
                 int best = -1;
                 float bestGradient = 0.0;
                 for (int rowStep = -1; rowStep <= 1; ++rowStep) {
-                    int ny = y + rowStep;
-                    if (ny < 0 || ny >= uHeight) continue;
                     for (int columnStep = -1; columnStep <= 1; ++columnStep) {
                         if (rowStep == 0 && columnStep == 0) continue;
-                        int nx = (x + columnStep + uWidth) % uWidth;
+                        int ny = y + rowStep;
+                        // A whole turn added first: GLSL leaves the remainder of a negative undefined.
+                        int nx = x + columnStep + uWidth;
+                        // Past a pole, down the meridian half a turn round.
+                        if (ny < 0) { ny = -ny - 1; nx += uWidth / 2; }
+                        else if (ny >= uHeight) { ny = 2 * uHeight - ny - 1; nx += uWidth / 2; }
+                        if (ny < 0 || ny >= uHeight) continue;
+                        nx = nx % uWidth;
                         int neighbour = ny * uWidth + nx;
                         precise float fall = here - surfaceAt(neighbour);
                         if (fall <= 0.0) continue;
-                        float across = float(columnStep);
-                        float down = float(rowStep) * uRowScale;
-                        precise float walked = sqrt(across * across + down * down);
+                        precise float walked = chordKm(x, y, nx, ny);
                         precise float gradient = fall / walked;
                         if (gradient > bestGradient ||
                             (gradient == bestGradient && neighbour < best)) {

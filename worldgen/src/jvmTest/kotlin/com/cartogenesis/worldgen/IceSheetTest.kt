@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.ReliefWindowShape
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.ClimateStage
@@ -163,6 +164,15 @@ class IceSheetTest : BorrowsSharedWorlds() {
      * dome is owes [RADIAL_SHARE] of its cells outward and a mean bearing inside
      * [RADIAL_ANGLE_SHARE] of that indifferent 90.
      *
+     * All of it on the ground ([GroundFrame]): the neighborhood is the cells within
+     * [NEAR_THE_DOME_KM] of the dome on the great circle, the radial bearing the great circle's at
+     * the cell away from the dome, and a step's bearing the one the great circle to its receiver
+     * sets out on, across a pole as the frame continues it. The eight neighbors offer bearings that
+     * bunch toward north and south as the latitude rises, a diagonal setting out `atan2(1, cos phi)`
+     * from east, so a step can miss the downhill bearing by half the larger gap: 22.5 degrees at the
+     * equator, 31.7 at 60, 37.7 at 75 and 42.5 at 85, the mean about half that, inside the bar's
+     * 67.5 at every latitude a dome stands at (see `IceSheet.steepestDescent`).
+     *
      * The second is **reported and not asserted**, and this is a finding rather than a claim. For
      * a direction spread evenly over the circle the mean of `|cos|` against a fixed bearing is
      * `2 / pi` = 0.637; a field streamlined along the flow should stand below it, its gradient
@@ -258,11 +268,12 @@ class IceSheetTest : BorrowsSharedWorlds() {
      * whose sheet has a dome to read, with every cell's flow turned a quarter from the bearing the
      * ice took, fails it.
      *
-     * A quarter turn on square cells keeps every step a step to a neighbor and the neighborhood
-     * the same cells, and takes from the flow only its knowledge of where the dome is, which is
-     * what the clause exists to see. Probed before it was written: 50.1% outward at 93.2 degrees
-     * off radial, an indifferent bearing's own numbers, where the flow the stage drew reads 90.1%
-     * at 49.3.
+     * A quarter turn of each step's ground bearing, to the neighbor whose bearing lies nearest the
+     * turned one, keeps every step a step to a neighbor and the neighborhood the same cells, and
+     * takes from the flow only its knowledge of where the dome is, which is what the clause exists
+     * to see. Probed before it was written, on the sheet's own bearings: 50.1% outward at 93.2
+     * degrees off radial, an indifferent bearing's own numbers, where the flow the stage drew reads
+     * 90.1% at 49.3.
      */
     @Test
     fun `the flow clause fails a flow turned a quarter from the ice's own`() {
@@ -294,16 +305,27 @@ class IceSheetTest : BorrowsSharedWorlds() {
         }
         val measured = measure(seed)
         val config = measured.config
+        val frame = GroundFrame.of(config)
         val flow = measured.mass!!.sheetFlowReceiver
-        val w = config.width
+        // Each step's ground bearing turned a quarter clockwise, east becoming south, and the
+        // neighbor whose own ground bearing lies nearest it taken: a quarter turn means the same on
+        // a cell of any shape, and every step stays a step to a neighbor.
         val turned = IntArray(flow.size) { cell ->
             val receiver = flow[cell]
             if (receiver < 0) return@IntArray -1
-            val east = acrossOf(receiver, cell, w)
-            val south = receiver / w - cell / w
-            // (east, south) turned a quarter is (-south, east): east becomes south and south west.
-            val row = cell / w + east
-            if (row < 0 || row >= config.height) -1 else row * w + Math.floorMod(cell % w - south, w)
+            val wanted = frame.initialBearingDegrees(cell, receiver) + QUARTER_TURN_DEGREES
+            var nearest = -1
+            var nearestGap = Double.MAX_VALUE
+            val column = frame.columnOf(cell)
+            val row = frame.rowOf(cell)
+            for (rowStep in -1..1) for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val neighbor = frame.cellAt(column, row, columnStep, rowStep)
+                if (neighbor < 0) continue
+                val gap = bearingGapDegrees(frame.initialBearingDegrees(cell, neighbor), wanted)
+                if (gap < nearestGap) { nearestGap = gap; nearest = neighbor }
+            }
+            nearest
         }
         val own = readFlow(measured, flow)!!
         val control = readFlow(measured, turned)!!
@@ -334,13 +356,16 @@ class IceSheetTest : BorrowsSharedWorlds() {
     }
 
     /**
-     * The flow within [NEAR_THE_DOME_KM] of [measured]'s dome, read off [flow]; null if there is no
-     * sheet. The dome is the highest *surface*, which is what the ice runs down, and not the
-     * thickest ice, which is wherever the bed happens to be deepest: reading the bearing about the
-     * thickest ice measures the bed.
+     * The flow within [NEAR_THE_DOME_KM] of [measured]'s dome on the ground, read off [flow]; null
+     * if there is no sheet. The dome is the highest *surface*, which is what the ice runs down, and
+     * not the thickest ice, which is wherever the bed happens to be deepest: reading the bearing
+     * about the thickest ice measures the bed. The disc is every cell within that distance on the
+     * ground, sheet or not, so a sheet is read as filling its neighborhood by ground and not by a
+     * count of cells that are slivers near a pole.
      */
     private fun readFlow(measured: Measured, flow: IntArray): FlowReading? {
         val config = measured.config
+        val frame = GroundFrame.of(config)
         val sheet = measured.mass!!.onTheSheet
         val surface = measured.carved.relativeElevation.data
         var dome = -1
@@ -349,40 +374,33 @@ class IceSheetTest : BorrowsSharedWorlds() {
             if (dome < 0 || surface[cell] > surface[dome]) dome = cell
         }
         if (dome < 0) return null
-        val nearDomeCells = config.cellsFor(NEAR_THE_DOME_KM)
         var outward = 0
         var near = 0
+        var disc = 0
         var angles = 0.0
         for (cell in sheet.indices) {
+            val fromDomeKm = frame.distanceKm(cell, dome)
+            if (fromDomeKm <= 0.0 || fromDomeKm > NEAR_THE_DOME_KM) continue
+            disc++
             if (!sheet[cell] || flow[cell] < 0) continue
-            val awayX = acrossOf(cell, dome, config.width).toDouble()
-            val awayY = (cell / config.width - dome / config.width).toDouble() * config.cellHeightInCellWidths
-            val fromDome = sqrt(awayX * awayX + awayY * awayY)
-            if (fromDome <= 0.0 || fromDome > nearDomeCells) continue
             near++
-            val stepX = acrossOf(flow[cell], cell, config.width).toDouble()
-            val stepY = (flow[cell] / config.width - cell / config.width).toDouble() * config.cellHeightInCellWidths
-            val step = sqrt(stepX * stepX + stepY * stepY)
-            val alignment = (awayX * stepX + awayY * stepY) / (fromDome * step)
-            angles += Math.toDegrees(kotlin.math.acos(alignment.coerceIn(-1.0, 1.0)))
-            if (alignment > 0.0) outward++
+            val radial = frame.initialBearingDegrees(cell, dome) + HALF_TURN_DEGREES
+            val offRadial = bearingGapDegrees(frame.initialBearingDegrees(cell, flow[cell]), radial)
+            angles += offRadial
+            if (offRadial < QUARTER_TURN_DEGREES) outward++
         }
         return FlowReading(
-            near, discCells(config),
+            near, disc.toDouble(),
             if (near == 0) 0f else outward.toFloat() / near,
             if (near == 0) 0.0 else angles / near
         )
     }
 
-    /**
-     * How many cells a disc of [NEAR_THE_DOME_KM] holds on this grid.
-     *
-     * The clause measures distance in cell widths with the rows scaled by
-     * `cellHeightInCellWidths`, so the disc is round in those units and an ellipse in cells.
-     */
-    private fun discCells(config: WorldGenConfig): Double {
-        val radiusInCellWidths = NEAR_THE_DOME_KM / config.cellWidthKm
-        return PI * radiusInCellWidths * radiusInCellWidths / config.cellHeightInCellWidths
+    /** The angle between two bearings in degrees, the short way round: 0 to 180. */
+    private fun bearingGapDegrees(first: Double, second: Double): Double {
+        var gap = kotlin.math.abs(first - second) % (2 * HALF_TURN_DEGREES)
+        if (gap > HALF_TURN_DEGREES) gap = 2 * HALF_TURN_DEGREES - gap
+        return gap
     }
 
     /**
@@ -881,13 +899,17 @@ class IceSheetTest : BorrowsSharedWorlds() {
         /** How far from the dome a bearing is still the dome's, in kilometres. */
         const val NEAR_THE_DOME_KM = 500.0
 
+        /** A quarter and a half of a turn, in degrees. */
+        const val QUARTER_TURN_DEGREES = 90.0
+        const val HALF_TURN_DEGREES = 180.0
+
         /**
          * How much of the disc [NEAR_THE_DOME_KM] describes a sheet has to fill before the
          * bearings inside it are a dome's rather than a margin's.
          *
          * **A third, derived, where this was a bare 100 cells.** The neighbourhood the clause
-         * reads is a disc of [NEAR_THE_DOME_KM] measured in cell widths, so on the reference grid
-         * it holds about `PI * 21.3 * 42.7` = 2,860 cells when a sheet fills it. What the clause
+         * reads is a disc of [NEAR_THE_DOME_KM] on the ground, every cell within it counted, so it
+         * holds the more cells the nearer the pole it stands. What the clause
          * separates is a flow that knows its dome — two thirds of the ice running outward at 67.5
          * degrees off radial — from a bearing that does not, at 50% and 90. Sample size is not
          * what decides that: 250 cells put the standard error of the outward share at three points,

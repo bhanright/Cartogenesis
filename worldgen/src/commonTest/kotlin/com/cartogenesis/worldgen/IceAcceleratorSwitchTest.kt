@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.IceSheet
@@ -125,7 +126,7 @@ class IceAcceleratorSwitchTest {
             domeMetresOfMargin: FloatArray,
             divideKmOfMargin: FloatArray,
             metresPerFieldUnit: Float,
-            cellHeightInCellWidths: Float,
+            frame: GroundFrame,
             cellSpanKm: Float
         ): IceSheetAccelerator.Sheet {
             calls++
@@ -134,10 +135,7 @@ class IceAcceleratorSwitchTest {
             val thickness = FloatArray(onTheSheet.size) {
                 if (onTheSheet[it]) SENTINEL_THICKNESS_METRES else 0f
             }
-            val flow = IceSheet.flowReceivers(
-                cellsAcross, cellsDown, bedRelative, thickness, onTheSheet, metresPerFieldUnit,
-                cellHeightInCellWidths
-            )
+            val flow = IceSheet.flowReceivers(frame, bedRelative, thickness, onTheSheet, metresPerFieldUnit)
             return IceSheetAccelerator.Sheet(thickness, flow)
         }
 

@@ -87,11 +87,11 @@ internal object SedimentFill {
         val isSource: BooleanArray,
         /** Whether each cell's surface was carried to it across a corner, where the grading's march, which steps across sides, cannot reach. */
         val reachedAtACornerOnly: BooleanArray,
-        /** How many times the surface was graded before the cells it covers stood still, or the most it may be. */
+        /** How many passes the plain was graded in before the cells it covers stood still, or the most it may take. */
         val gradings: Int,
-        /** Whether the cells it covers stood still within those gradings. */
+        /** Whether the cells it covers stood still within those passes. */
         val cameToRest: Boolean,
-        /** The most cells one regrading added to the plain or took from it. */
+        /** The most cells one pass added to the plain or took from it. */
         val mostCellsMovedInAPass: Int
     )
 
@@ -626,11 +626,15 @@ internal object SedimentFill {
      * [DELTA_FORESET_METRES_PER_KM] from its own surface for as far as it lies past the front, or on
      * its own floor where that is higher. Hung from each cell's own surface, the top rises with the
      * front at every cell and never jumps, so the grain laid rises with the front without a step
-     * and the front is found by halving; the surface it hangs from rises at the plain's 0.095 m/km
-     * against the foreset's tens of meters, so a foreset hung from the front's own surface would
-     * stand within a few meters of this one. At the near end, a front as far inside the land as the
-     * deepest fill takes to fall away down the foreset, nothing is laid; at the far end, the
-     * farthest cell's distance, the plain is full, which is what it holds.
+     * and the front is found by halving. The surface it hangs from rises at the plains' gradient
+     * ([com.cartogenesis.worldgen.model.SeaConfig.filledPlainMetresPerKm]), a fraction of a meter a
+     * kilometer against the foreset's 17.5, so a foreset hung from the front's own surface would
+     * differ from this one by no more than the plain's rise along the foreset's run, tens of meters
+     * where the foreset falls kilometers (docs/DESIGN_LEDGER.md, TH1-3e4). With the front as far
+     * inside the land as the deepest fill takes to fall away down the foreset nothing is laid; with
+     * the front at the farthest cell's distance the plain is full, which is what it holds; and the
+     * front can stand inside the land, where a sag owed little against a deep shore builds no
+     * topset at all and its foreset falls from below the plain at the shore.
      *
      * Two controlled approximations. The shore is a source along its whole length, where the grain
      * reaches it at the rivers' mouths and builds lobes there (docs/TODO.md); and nothing passes the
@@ -781,14 +785,19 @@ internal object SedimentFill {
      * down the grid's diagonal (docs/DESIGN_LEDGER.md, TH1-3e4).
      *
      * **Cover and surface together.** The claim judged each valley cell against the surface its own
-     * path gave it, and the graded surface differs from that, so the two are brought to agree: a
-     * backfilled cell whose floor stands at or above the graded surface is given back, with every
-     * cell claimed through it, and a valley cell beside the plain draining onto it whose floor now
-     * stands below the surface it would take is claimed, and the surface is graded again over the
-     * new cover, until a grading moves no cell or [MAX_PLAIN_GRADINGS] are spent. A cell joined to
-     * the rest only at a corner, which the march cannot cross, takes its surface from the lowest of
-     * its neighbors with one plus the gradient over the ground between them, and grades any cells
-     * beyond it, so every cell has a way down.
+     * path gave it, and the graded surface differs from that, so the two are brought to agree pass
+     * by pass: the backfilled cells whose floor stands at or above the graded surface are given
+     * back, with every cell claimed through them, and the surface graded again; the valley cells
+     * beside the plain draining onto it whose floor stands below the surface they would take are
+     * claimed, and the surface graded again; until a pass moves no cell or [MAX_PLAIN_GRADINGS]
+     * passes are spent. A cell given back is not claimed again, so a valley on the knife's edge of
+     * the surface cannot come and go from pass to pass. A cell joined to the rest only at a corner,
+     * which the march cannot cross, takes its surface from the lowest of its neighbors with one plus
+     * the gradient over the ground between them, and grades any cells beyond it, so every cell has a
+     * way down.
+     *
+     * The march is the processor's: it settles one cell at a time in the order of its arrival,
+     * serial by construction, once or twice a pass over the plain's own cells and no others.
      */
     private class Plains(
         config: WorldGenConfig,
@@ -818,7 +827,10 @@ internal object SedimentFill {
         /** Which plain last claimed each cell, so a plain claims a cell once. */
         private val claimedBy = IntArray(ground.size) { -1 }
 
-        /** The neighbor each claimed cell was claimed from, -1 at a source: the claim's own tree, which a prune follows. */
+        /**
+         * The neighbor each claimed cell was claimed from, -1 at a source and at a basin's own cell
+         * whose claimer was given back: the claim's own tree, which a prune follows.
+         */
         private val claimer = IntArray(ground.size) { -1 }
 
         /** Each claimed cell's surface, in the height field's units. */
@@ -913,10 +925,12 @@ internal object SedimentFill {
                 FloatArray(plainCells.size) { surfaceAt[plainCells[it]].toFloat() },
                 BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
             )
+            for (cell in sources) marked[cell] = true
+            val isSource = BooleanArray(plainCells.size) { marked[plainCells[it]] }
+            for (cell in sources) marked[cell] = false
             plainDrawn?.invoke(
                 DrawnPlain(
-                    basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own,
-                    BooleanArray(plainCells.size) { claimer[plainCells[it]] < 0 },
+                    basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own, isSource,
                     BooleanArray(plainCells.size) { acrossACorner[plainCells[it]] },
                     passes, cameToRest, mostMoved
                 )
@@ -1035,17 +1049,17 @@ internal object SedimentFill {
         private fun giveBackWhatTheSurfaceLeft(basin: Int, members: ArrayList<Int>, givenBack: ArrayList<Int>): Int {
             val count = members.size
             for ((index, cell) in members.withIndex()) indexOf[cell] = index
-            // The claim's tree, each claimed cell under the neighbor it was claimed from.
+            // The claim's tree, each claimed cell under the neighbor it was claimed from. A basin's
+            // own cell claimed through a valley cell since given back has no claimer left.
+            fun claimerIndex(cell: Int): Int = claimer[cell].let { if (it < 0) -1 else indexOf[it] }
             val childStart = IntArray(count + 1)
-            for (cell in members) if (claimer[cell] >= 0) childStart[indexOf[claimer[cell]] + 1]++
+            for (cell in members) claimerIndex(cell).let { if (it >= 0) childStart[it + 1]++ }
             for (index in 0 until count) childStart[index + 1] += childStart[index]
             val children = IntArray(childStart[count])
             val placed = IntArray(count)
             for (cell in members) {
-                val from = claimer[cell]
-                if (from < 0) continue
-                val at = indexOf[from]
-                children[childStart[at] + placed[at]++] = cell
+                val at = claimerIndex(cell)
+                if (at >= 0) children[childStart[at] + placed[at]++] = cell
             }
             // Pruned: a backfilled cell the surface no longer stands over, and the valley claimed
             // through it, whose water reached the plain only by way of it. The basin's own cells
@@ -1062,7 +1076,8 @@ internal object SedimentFill {
                     val at = indexOf[gone]
                     for (child in childStart[at] until childStart[at + 1]) {
                         val next = children[child]
-                        if (basinOf[next] != basin && !marked[next]) {
+                        if (basinOf[next] == basin) claimer[next] = -1
+                        else if (!marked[next]) {
                             marked[next] = true
                             stack.add(next)
                         }
@@ -2036,11 +2051,12 @@ internal object SedimentFill {
     private const val BASIN_LEVEL_BISECTIONS = 30
 
     /**
-     * The most times a plain's surface is graded while its cover and its surface are brought to
-     * agree ([Plains]): a ceiling, not a count. Each grading after the first follows the cells the
-     * one before moved, backfilled valleys the surface left given back or ones it reached claimed;
-     * a plain that has not come to rest by the last keeps the surface that grading gave its cover.
-     * See docs/DESIGN_LEDGER.md, TH1-3e4, for how many the worlds take.
+     * The most passes a plain is graded in while its cover and its surface are brought to agree
+     * ([Plains]): a ceiling, not a count. Each pass after the first follows the cells the one
+     * before moved, the backfilled valleys the surface left given back and the ones it reached
+     * claimed, each followed by a grading; a plain that has not come to rest by the last keeps the
+     * surface its last grading gave its cover. See docs/DESIGN_LEDGER.md, TH1-3e4, for how many the
+     * worlds take.
      */
     internal const val MAX_PLAIN_GRADINGS = 8
 

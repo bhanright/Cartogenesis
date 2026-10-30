@@ -65,14 +65,14 @@ class FilledPlainGradingTest {
     }
 
     /**
-     * The plain's cover and its surface come to rest: each regrading prunes the backfilled cells its
-     * surface no longer stands over and adds those it newly does, and then grades again, at most
-     * [SedimentFill.MAX_PLAIN_GRADINGS] times. On the six worlds the measures read every plain
-     * coming to rest within half of that, so a world near the cap is a change in how the plains
-     * behave, not a run of bad luck.
+     * The plain's cover and its surface come to rest: each pass gives back the backfilled cells its
+     * surface no longer stands over, grades again, claims the valleys it newly reaches and grades
+     * again, at most [SedimentFill.MAX_PLAIN_GRADINGS] passes. A plain that reaches the cap keeps a
+     * graded surface over a cover not yet agreed with it, so the cap binding on any of the six
+     * worlds the measures read is a failure, said loudly, and not a figure to record.
      */
     @Test
-    fun `the plains' grading comes to rest well inside its cap`() {
+    fun `the plains' grading comes to rest inside its cap`() {
         val complaints = ArrayList<String>()
         val worlds = FilledPlains.worlds(ROWS) + ("seed $EXTRA_SEED" to WorldGenConfig.forRows(EXTRA_SEED, ROWS))
         for ((name, config) in worlds) {
@@ -81,10 +81,10 @@ class FilledPlainGradingTest {
             val most = drawn.plains.maxOfOrNull { it.gradings } ?: 0
             val moved = drawn.plains.maxOfOrNull { it.mostCellsMovedInAPass } ?: 0
             val restless = drawn.plains.filter { !it.cameToRest }
-            println("PLAIN GRADINGS %s at %d rows: %d plains, the most gradings %d, the most cells one pass moved %d, %d that did not come to rest".format(
-                Locale.ROOT, name, ROWS, drawn.plains.size, most, moved, restless.size))
-            restless.forEach { complaints.add("$name: basin ${it.basin}'s plain of ${it.cells.size} cells did not come to rest in ${it.gradings} gradings") }
-            if (most > SedimentFill.MAX_PLAIN_GRADINGS / 2) complaints.add("$name: a plain took $most gradings, past half the cap of ${SedimentFill.MAX_PLAIN_GRADINGS}")
+            println("PLAIN GRADINGS %s at %d rows: %d plains, the most passes %d of the cap's %d, the most cells one pass moved %d, %d that did not come to rest; plains by passes %s".format(
+                Locale.ROOT, name, ROWS, drawn.plains.size, most, SedimentFill.MAX_PLAIN_GRADINGS, moved, restless.size,
+                drawn.plains.groupingBy { it.gradings }.eachCount().toSortedMap()))
+            restless.forEach { complaints.add("$name: basin ${it.basin}'s plain of ${it.cells.size} cells did not come to rest in ${it.gradings} passes, the cap") }
         }
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }

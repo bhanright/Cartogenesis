@@ -252,11 +252,9 @@ class SatelliteStyleTest {
         val before = SatelliteGround.of(world)
         val after = SatelliteGround.of(greener)
         // Snow lies over the cover and an ice sheet is white whatever grows, so the clause is asked
-        // where the ground shows; and where none of the open ground is wet, since a bog's olive is
-        // greener than the open cover that more cover would lay over it (LT1).
+        // where the ground shows.
         val ground = world.sea.isLand.indices.filter {
-            world.sea.isLand[it] && byteOf(before.climate[it], 2) < 0.05f && density[it] < 0.7f &&
-                (before.lowland[it] and 0xFF) == 0 && (after.lowland[it] and 0xFF) == 0
+            world.sea.isLand[it] && byteOf(before.climate[it], 2) < 0.05f && density[it] < 0.7f
         }
         assertTrue(ground.size >= FEWEST_DESERT_CELLS, "only ${ground.size} cells to measure")
         val beforeGreen = ground.map { greenness(SatelliteGround.groundColor(before, it)) }.average()

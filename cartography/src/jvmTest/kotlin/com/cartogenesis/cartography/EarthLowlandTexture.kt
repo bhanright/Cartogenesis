@@ -47,6 +47,11 @@ internal object EarthLowlandTexture {
     fun meanColors(lowlandClass: LowlandTexture.LowlandClass): Map<String, String> =
         rows.filter { it.lowlandClass == lowlandClass.label && it.statistic == "mean_color_srgb" }.associate { it.region to it.median }
 
+    /** Earth's mean linear luminance of the class, its regions' figures averaged; null when none is held. */
+    fun meanLuminance(lowlandClass: LowlandTexture.LowlandClass): Double? =
+        rows.filter { it.lowlandClass == lowlandClass.label && it.statistic == "mean_luminance" }
+            .map { it.median.toDouble() }.takeIf { it.isNotEmpty() }?.average()
+
     private fun pooled(lowlandClass: LowlandTexture.LowlandClass, statistic: String, band: String, window: String): Band? =
         rows.firstOrNull {
             it.region == "pooled" && it.lowlandClass == lowlandClass.label && it.statistic == statistic &&

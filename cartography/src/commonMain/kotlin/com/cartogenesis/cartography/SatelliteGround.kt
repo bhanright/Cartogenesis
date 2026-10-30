@@ -60,7 +60,14 @@ import kotlin.math.tan
  *    drainage proxy from the ground each cell drains and its runoff over its slope, with the
  *    floodplains along the trunk rivers, drawn where the canopy does not hide it ([lowlandOf]).
  *  - **Straw** is the open cover's cured grass where the drier half of the year brings little of
- *    its rain, and **tundra** the moss, lichen and peat between the plants above the tree line.
+ *    its rain, and its dormant grass in the months too cool to grow but free of snow; **tundra**
+ *    the moss, lichen and peat between the plants above the tree line.
+ *  - **River woodland and floodplain forest** follow the floodplains in every climate: the valley
+ *    floor's woodland and meadow where the open ground would be bare, and the floodplain's forest,
+ *    lighter than the canopy about it, under the cover.
+ *  - **Seasonal canopy** is the semi-deciduous forest of the rainforest's dry rim, lighter than the
+ *    evergreen core, by the dry season's length; a switch ([SatelliteGround.SEASONAL_CANOPY_SHOWN])
+ *    turns it off, leaving the canopy one shade.
  *  - **Snow and frost** are the share of the year a cell spends below freezing, from its warmest
  *    and coldest months, masked by a canopy that stands above the snow.
  *
@@ -77,9 +84,11 @@ internal object SatelliteGround {
     /**
      * The surface of every cell of [world], packed for upload and for [groundColor].
      *
-     * Sea cells carry zeros: the raster draws the water there and never asks.
+     * Sea cells carry zeros: the raster draws the water there and never asks. [seasonalCanopy] is
+     * the switch on the seasonal canopy's tone ([SEASONAL_CANOPY_SHOWN]): off, its byte is zero in
+     * every cell, which [groundColor] draws as the canopy's one shade to the bit.
      */
-    fun of(world: WorldMap): SatelliteSurface {
+    fun of(world: WorldMap, seasonalCanopy: Boolean = SEASONAL_CANOPY_SHOWN): SatelliteSurface {
         val cellsAcross = world.width
         val cellsDown = world.height
         val cellCount = cellsAcross * cellsDown
@@ -129,6 +138,7 @@ internal object SatelliteGround {
         val climate = IntArray(cellCount)
         val terrain = IntArray(cellCount)
         val lowlandWord = IntArray(cellCount)
+        val canopyWord = IntArray(cellCount)
         val cover = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!land[cell]) continue
@@ -196,9 +206,17 @@ internal object SatelliteGround {
                 density, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
             )
             lowlandWord[cell] = pack(openWet, lowland.straw[cell], lowland.tundra[cell], lowland.mire[cell])
+            // The semi-deciduous tone is the canopy's, so it is carried as the share of the cell the
+            // canopy covers: the grass of a dry savanna under the same climate keeps its own tone.
+            val seasonal = if (seasonalCanopy) {
+                lowland.seasonalShareOfCanopy[cell] * closureOf(density) * (1f - exposure)
+            } else {
+                0f
+            }
+            canopyWord[cell] = toByte(lowland.floodplain[cell]) or (toByte(seasonal) shl 8)
             cover[cell] = density
         }
-        return SatelliteSurface(composition, climate, terrain, cover, lowlandWord)
+        return SatelliteSurface(composition, climate, terrain, cover, lowlandWord, canopyWord)
     }
 
     /**
@@ -256,10 +274,11 @@ internal object SatelliteGround {
     }
 
     /**
-     * The color of a land cell's ground from its packed [composition], [climate], [terrain] and
-     * [lowland] and its living [cover], before the relief: the bare ground mixed from its surfaces,
-     * the wind's streaks laid over the dry ground, the cover over that where the rock does not
-     * break through it, the wet ground where the cover is open, and the snow over everything.
+     * The color of a land cell's ground from its packed [composition], [climate], [terrain],
+     * [lowland] and [canopy] and its living [cover], before the relief: the bare ground mixed from
+     * its surfaces, the wind's streaks laid over the dry ground, the cover over that where the rock
+     * does not break through it, the wet ground and the river woodland where the cover is open, and
+     * the snow over everything.
      *
      * The cover shows as a closed canopy from [CLOSED_FOREST_COVER] up, less what the rock breaks
      * through and what saturated ground opens to mire. The bare ground is mixed in sRGB as it always
@@ -267,9 +286,11 @@ internal object SatelliteGround {
      * linear light, through [LINEAR_OF_BYTE] and back by
      * [SRGB_STEP_OF_LINEAR]'s table, so no power is taken on either side. Every step is a float
      * lerp or a table read in one fixed order and the channel is truncated once at the end, which
-     * is what lets the shader's copy (`GpuRaster.satelliteGround`) agree to the bit.
+     * is what lets the shader's copy (`GpuRaster.satelliteGround`) agree to the bit. A share of zero
+     * adds zero to a finite color, so a byte left at zero leaves every channel as the lerps before
+     * it made it.
      */
-    fun groundColor(composition: Int, climate: Int, terrain: Int, cover: Float, lowland: Int): Int {
+    fun groundColor(composition: Int, climate: Int, terrain: Int, cover: Float, lowland: Int, canopy: Int): Int {
         val shares = FloatArray(SHARE_COUNT)
         shares[RED] = byteAt(composition, 0) * UNIT_PER_BYTE
         shares[ROCK_SHARE] = byteAt(composition, 1) * UNIT_PER_BYTE
@@ -301,13 +322,23 @@ internal object SatelliteGround {
         shares[TUNDRA_SHARE] = byteAt(lowland, 2) * UNIT_PER_BYTE
         shares[STRAW_SHARE] = byteAt(lowland, 1) * UNIT_PER_BYTE * open
         shares[WET_SHARE] = byteAt(lowland, 0) * UNIT_PER_BYTE
+        // The floodplain is wooded in every climate: its open share is the river's woodland where
+        // the upland's would be bare ground. Under the cover it is the floodplain's own forest in
+        // the tropics alone: outside them the same saturated ground is mire, which the mire byte
+        // already opens and the wet ground draws, and the mire covers the floodplain wholly there
+        // (the floodplain is part of the wet ground, and the wet ground is all mire), so the
+        // floodplain less the mire is the tropical floodplain, exactly, from bytes both sides hold.
+        val floodplain = byteAt(canopy, 0) * UNIT_PER_BYTE
+        shares[FLOODPLAIN_SHARE] = floodplain - min(floodplain, mire)
+        shares[RIVER_WOODLAND_SHARE] = floodplain * open
+        shares[SEASONAL_SHARE] = byteAt(canopy, 1) * UNIT_PER_BYTE
         return argb(channel(16, shares), channel(8, shares), channel(0, shares))
     }
 
     /** [groundColor] for one cell of a [SatelliteSurface]. */
     fun groundColor(surface: SatelliteSurface, cell: Int): Int = groundColor(
         surface.composition[cell], surface.climate[cell], surface.terrain[cell], surface.cover[cell],
-        surface.lowland[cell]
+        surface.lowland[cell], surface.canopy[cell]
     )
 
     private const val RED = 0
@@ -325,7 +356,10 @@ internal object SatelliteGround {
     private const val TUNDRA_SHARE = 12
     private const val STRAW_SHARE = 13
     private const val WET_SHARE = 14
-    private const val SHARE_COUNT = 15
+    private const val FLOODPLAIN_SHARE = 15
+    private const val RIVER_WOODLAND_SHARE = 16
+    private const val SEASONAL_SHARE = 17
+    private const val SHARE_COUNT = 18
 
     private fun channel(shift: Int, shares: FloatArray): Int {
         fun of(color: Int): Float = ((color shr shift) and 0xFF).toFloat()
@@ -346,13 +380,19 @@ internal object SatelliteGround {
         bare += (of(ROCK) - bare) * shares[ROCK_SHARE]
         bare += (of(SALT) - bare) * shares[SALT_SHARE]
         bare *= shares[STREAK_LIGHT]
-        // From here in linear light: the open ground is wet where the drainage makes it so, the
-        // cover's own tone goes from the open to the closed by how much of the ground it covers,
-        // so trees thinned on a mire read as the open cover, and cures to straw where it is open, and the cover and the open ground mix by area.
+        // From here in linear light: the open ground is wet where the drainage makes it so and
+        // wooded where a floodplain's groundwater roots trees, the cover's own tone goes from the
+        // open to the closed by how much of the ground it covers, so trees thinned on a mire read
+        // as the open cover; it is the floodplain's forest along the rivers and the semi-deciduous
+        // forest's at the rainforest's dry rim, and cures to straw where it is open; and the cover
+        // and the open ground mix by area.
         var ground = linearOfSrgb(bare.coerceIn(0f, BYTE_TOP))
         ground += (linearOf(WET_GROUND) - ground) * shares[WET_SHARE]
+        ground += (linearOf(RIVER_WOODLAND) - ground) * shares[RIVER_WOODLAND_SHARE]
         val shown = shares[SHOWN]
-        var living = linearOf(OPEN_COVER) + (linearOf(CLOSED_CANOPY) - linearOf(OPEN_COVER)) * shown
+        var living = linearOf(GREEN_COVER) + (linearOf(CLOSED_CANOPY) - linearOf(GREEN_COVER)) * shown
+        living += (linearOf(FLOODPLAIN_FOREST) - living) * shares[FLOODPLAIN_SHARE]
+        living += (linearOf(SEASONAL_CANOPY) - living) * shares[SEASONAL_SHARE]
         living += (linearOf(STRAW) - living) * shares[STRAW_SHARE]
         ground += (living - ground) * shown
         var drawn = srgbOfLinear(ground)
@@ -411,13 +451,14 @@ internal object SatelliteGround {
 
     /**
      * The palette in the order the shader reads it from its color table: humid soil, arid soil,
-     * iron red, sand, rock, salt, open cover, closed canopy, snow, hamada, blush, wash, reg,
-     * straw, tundra ground, wet ground.
+     * iron red, sand, rock, salt, green cover, closed canopy, snow, hamada, blush, wash, reg,
+     * straw, tundra ground, wet ground, floodplain forest, seasonal canopy, river woodland.
      */
     val PALETTE: IntArray
         get() = intArrayOf(
-            HUMID_SOIL, ARID_SOIL, IRON_RED, SAND, ROCK, SALT, OPEN_COVER, CLOSED_CANOPY, SNOW,
-            HAMADA, BLUSH, WASH, REG, STRAW, TUNDRA_GROUND, WET_GROUND
+            HUMID_SOIL, ARID_SOIL, IRON_RED, SAND, ROCK, SALT, GREEN_COVER, CLOSED_CANOPY, SNOW,
+            HAMADA, BLUSH, WASH, REG, STRAW, TUNDRA_GROUND, WET_GROUND, FLOODPLAIN_FOREST,
+            SEASONAL_CANOPY, RIVER_WOODLAND
         )
 
     /**
@@ -429,8 +470,8 @@ internal object SatelliteGround {
         get() = PALETTE + IntArray(LINEAR_OF_BYTE.size) { LINEAR_OF_BYTE[it].toRawBits() } +
             IntArray(SRGB_STEP_OF_LINEAR.size) { SRGB_STEP_OF_LINEAR[it].toRawBits() }
 
-    /** Where [COLOR_TABLE]'s [LINEAR_OF_BYTE] starts, after the sixteen colors of [PALETTE], and its [SRGB_STEP_OF_LINEAR]. */
-    const val LINEAR_TABLE_SLOT: Int = 16
+    /** Where [COLOR_TABLE]'s [LINEAR_OF_BYTE] starts, after the nineteen colors of [PALETTE], and its [SRGB_STEP_OF_LINEAR]. */
+    const val LINEAR_TABLE_SLOT: Int = 19
     const val STEP_TABLE_SLOT: Int = LINEAR_TABLE_SLOT + 256
 
     /*
@@ -469,13 +510,31 @@ internal object SatelliteGround {
     const val SALT: Int = 0xFFE6E2D8.toInt()
 
     /**
-     * Open living cover in its growing season, the cover's own tone where it is sparse: the green
-     * season of two open savannas, the Serengeti-Mara plains and the Sahel's savanna in Chad and
-     * Sudan, each site's snow-free year less its four dry months, in linear light, and the two
-     * averaged. At twenty kilometers the soil between the grass shows through even in the rains,
-     * so it is an olive-brown, not a lawn's green.
+     * Herbaceous cover at full density in its growing season: the grass itself, since
+     * [groundColor] lays the bare ground between the plants by the share the cover leaves open.
+     * The mean in linear light of four grasslands where the Copernicus land cover is herbaceous on
+     * nine tenths of each cell or more, with cropland and built-up land at most a twentieth, water
+     * and wetland at most a twentieth and the slope at most a degree: the Flint Hills and Osage
+     * tallgrass in May and June (#39461E), the Llanos of the Apure and Meta in their rains, June to
+     * October (#373A19), the South Sudan plains, July to October (#3B441D), and the Bateke
+     * plateau's grasslands, November to April (#2D3B15). Each reflects more green than red, as a
+     * closed sward does and soil does not; the Nebraska Sand Hills (#5B5636) and the Serengeti in
+     * its rains (#545230) reflect more red, their sand and soil showing between the grass, and are
+     * left out for that. Luminance 0.045, Earth's olive. Unmasked pasture in the English Midlands,
+     * the Humid Pampa and Canterbury reads within a sixth of it (1.11, 1.14 and 0.84 times).
+     *
+     * Above [GRASSLAND_READABILITY_FLOOR], so it is not lifted; the floor is the owner's rule of
+     * readability, not Earth's figure.
      */
-    const val OPEN_COVER: Int = 0xFF68593A.toInt()
+    const val GREEN_COVER: Int = 0xFF36401B.toInt()
+
+    /**
+     * The darkest a grassland may read on average, by the owner's rule of readability: #1E4012,
+     * linear luminance 0.040. Realism governs the climate; the map must also stay recognizable to
+     * its reader, so where Earth's grass sampled darker its luminance would be lifted to this in
+     * linear light, its hue kept. Not Earth's figure: Earth's full grass is a little lighter.
+     */
+    const val GRASSLAND_READABILITY_FLOOR: Int = 0xFF1E4012.toInt()
 
     /**
      * A closed canopy, broadleaf or conifer: Earth's closed forest, the mean in linear light of six
@@ -523,14 +582,60 @@ internal object SatelliteGround {
     const val REG: Int = 0xFFC8B491.toInt()
 
     /**
-     * Cured grass in the dry season: the mean in linear light of four open grasslands in their dry
-     * or cured months, the Sahel's savanna in Chad and Sudan (December to March), the
-     * Serengeti-Mara plains (July to October), the High Plains of Montana and Wyoming and the
-     * Nebraska Sand Hills (spring and fall, snow-free). A fifth, the Sahelian grassland north of
-     * 13 degrees, reads twice as bright and is left out: its brightness is the sand under its
-     * thin grass, which the bare ground already draws.
+     * Cured and dormant grass, snow-free: the same four grasslands as [GREEN_COVER] out of their
+     * growing seasons, the Flint Hills in March and November (#5D4930), the Llanos (#50472B) and
+     * the South Sudan plains (#56462C) January to March, the Bateke plateau June to August
+     * (#464325), and the Serengeti plains' dry season, July to October (#6E593B), under the same
+     * land-cover mask; the mean in linear light, luminance 0.073. The dry tropical months carry
+     * their burns, as a composite of them does.
      */
-    const val STRAW: Int = 0xFF6E5B3B.toInt()
+    const val STRAW: Int = 0xFF594B2F.toInt()
+
+    /**
+     * The floodplain itself along the rainforest's great rivers, the varzea and igapo forest with
+     * the lakes and meadows among its trees, the tone a cell takes where the floodplain covers all of
+     * it: the Amazon's main stem from 61 to 55 W and 3.5 to 1.5 S under the rainforest mask Earth's
+     * texture was read with, on the 146 cells a tenth or more open water and wetland, over the
+     * twelve months; luminance 0.026, half again the basin's forest (#19280B, 0.017). Those cells
+     * are a fifth open water and a fifth wetland, so the tone carries the belt's water with it, and
+     * an open-water share along the rivers must not add it a second time. The whole box, terra
+     * firme between the belts included, reads #1F2B0C: the floodplain's tone diluted by the ground
+     * the floodplain share already leaves out.
+     */
+    const val FLOODPLAIN_FOREST: Int = 0xFF273010.toInt()
+
+    /**
+     * The semi-deciduous forest at the rainforest's dry rim, where the drier half of the year brings
+     * a fifth of its rain or less and the canopy thins and yellows in the dry months: the mean in
+     * linear light of two rim forests where evergreen and deciduous closed broadleaf forest cover
+     * nine tenths of each cell or more with cropland and built-up land at most a twentieth, the
+     * Chiquitania (63 to 60 W, 18 to 15 S, #1E2D0E) and the Mato Grosso rim (58 to 52 W, 13 to
+     * 10 S, #1A290C), over their twelve months; luminance 0.020, a sixth lighter than the Amazon's
+     * forest, against an evergreen core under the same mask (70 to 62 W, 4 S to 1 N) of #162509.
+     */
+    const val SEASONAL_CANOPY: Int = 0xFF1D2B0D.toInt()
+
+    /**
+     * The gallery woodland a grassland river's floodplain carries on its shallow groundwater, where
+     * the upland between the grasses is bare: broadleaf forest in leaf, the mean in linear light of
+     * the Ozark-Ouachita and southern Appalachian deciduous forests in June to August (#1A2C0C and
+     * #1D2F0C, the endmembers of `lowland-texture/earth-endmembers.csv`), luminance 0.022, darker
+     * than [GREEN_COVER]. Too few cells of the Great Plains' own valley floors are woodland to
+     * sample it there: gallery forests are 3 to 7 km of trees across the Platte's, the Arkansas's
+     * and the Red's valleys, and the three cells of the plains' flat valley floors with trees on
+     * half their ground or more read #5D5033; at a tenth of the cell or more the 32 such cells,
+     * four tenths trees and nearly half grass, read #5E5334, luminance 0.088, lighter than the
+     * sward at full density but darker than the plains' own grass about them (0.123). The share is
+     * the floodplain's, so the tone is the woodland's own and the cell mixes it by that share.
+     */
+    const val RIVER_WOODLAND: Int = 0xFF1C2E0C.toInt()
+
+    /**
+     * Whether the seasonal canopy's tone ([SEASONAL_CANOPY]) is drawn: the owner's switch on the
+     * one term that breaks the forest's single shade. Off, the canopy word's seasonal byte is zero
+     * and the ground is the one-shade canopy to the bit.
+     */
+    const val SEASONAL_CANOPY_SHOWN: Boolean = true
 
     /**
      * Open tundra in summer: the mean in linear light of the Yamal-Gydan tundra and the Barren
@@ -939,6 +1044,16 @@ internal object SatelliteGround {
     private const val STRAWLESS_DRY_HALF_SHARE = 0.35f
 
     /**
+     * The drier half-year's share of the year's rain over which a tropical canopy goes from the
+     * semi-deciduous forest of the rainforest's dry rim to the evergreen core: wholly
+     * semi-deciduous at a fifth and below (the Chiquitania and the Mato Grosso rim, three to five
+     * dry months), evergreen from two fifths, where no month is dry (the Rio Negro and the upper
+     * Solimoes). On the same calendar half-years as the straw ([FULL_STRAW_DRY_HALF_SHARE]).
+     */
+    private const val SEMIDECIDUOUS_DRY_HALF_SHARE = 0.2f
+    private const val EVERGREEN_DRY_HALF_SHARE = 0.4f
+
+    /**
      * The living cover at which a cell is closed forest as the satellite composites' land cover
      * counts it: seven tenths, the Copernicus Global Land Service's closed forest, tree canopy over
      * 70 percent, the class the [CLOSED_CANOPY] endmembers were sampled from, gaps and all. The
@@ -976,10 +1091,11 @@ internal object SatelliteGround {
 
     /**
      * The months over which a dry season cures the grass: a drier half-year colder than the first
-     * cures nothing, its cover dormant under the cold and its snowy months out of the composites;
-     * one warmer than the second cures it fully. Five degrees is the conventional base of the
-     * thermal growing season; ten is the tree line's month, past which the season is a growing
-     * one everywhere.
+     * cures nothing, its cover dormant under the cold rather than cured (the dormant months are
+     * [strawShareOfSnowFreeYear]'s other term) and its snowy months out of the composites; one
+     * warmer than the second cures it fully. Five degrees is the conventional base of the thermal
+     * growing season; ten is the tree line's month, past which the season is a growing one
+     * everywhere.
      */
     private const val GROWTH_START_C = 5f
     private const val GROWTH_FULL_C = TREE_LINE_WARMEST_C
@@ -1263,14 +1379,20 @@ internal object SatelliteGround {
         return Drainage(area, FloatArray(land.size) { discharge[it].toFloat() })
     }
 
-    /** The lowlands' three shares a land cell carries, each 0 to 1, 0 at sea ([lowlandOf]). */
+    /** The lowlands' shares a land cell carries, each 0 to 1, 0 at sea ([lowlandOf]). */
     internal class Lowland(
         val wet: FloatArray,
         val straw: FloatArray,
         val tundra: FloatArray,
         /** The share of the ground that is open mire instead of the canopy the climate would grow. */
         val mire: FloatArray,
-        val drainageIndex: FloatArray
+        val drainageIndex: FloatArray,
+        /** The share of the cell the rivers' floodplains cover, in every climate. */
+        val floodplain: FloatArray,
+        /** The channels' own wetness before it is laid across their valley floors: the census's control on [floodplain]. */
+        val channelWetness: FloatArray,
+        /** How much of a tropical canopy is semi-deciduous, by the dry season's length; 0 outside the tropics. */
+        val seasonalShareOfCanopy: FloatArray
     )
 
     /**
@@ -1301,11 +1423,19 @@ internal object SatelliteGround {
      * **Mire** is the wet share outside the tropics ([TROPICAL_COLDEST_C]), where saturated ground
      * opens the canopy.
      *
-     * **Straw** is the drier half-year's share of the year's rain, [FULL_STRAW_DRY_HALF_SHARE] to
-     * [STRAWLESS_DRY_HALF_SHARE], where that half is warm enough to grow in ([GROWTH_START_C]), and
+     * **Straw** is the share of the snow-free year the open cover is not green
+     * ([strawShareOfSnowFreeYear]): the dormant months, and the growing months the dry season cures,
+     * by the drier half-year's share of the year's rain, [FULL_STRAW_DRY_HALF_SHARE] to
+     * [STRAWLESS_DRY_HALF_SHARE], where that half is warm enough to grow in ([GROWTH_START_C]); and
      * **tundra** the warmest month below the tree line's 10 C, blended [TREE_LINE_BLEND_C] either
      * side. Both edges follow the latitude for a real reason,
      * and [groundColor] lays both, and the wet, on the open share of the ground alone.
+     *
+     * **Floodplain** is the floodplains' share in every climate, which [groundColor] draws as river
+     * woodland on the open ground and floodplain forest under the cover. **Seasonal** is how much of
+     * a tropical canopy is semi-deciduous, by the drier half-year's share,
+     * [SEMIDECIDUOUS_DRY_HALF_SHARE] to [EVERGREEN_DRY_HALF_SHARE], gated by the same tropical blend
+     * as the mire, so it is zero wherever the coldest month is under 16 C.
      */
     internal fun lowlandOf(
         world: WorldMap,
@@ -1355,6 +1485,7 @@ internal object SatelliteGround {
         val straw = FloatArray(land.size)
         val tundra = FloatArray(land.size)
         val mire = FloatArray(land.size)
+        val seasonal = FloatArray(land.size)
         val climate = world.climate
         for (cell in land.indices) {
             if (!land[cell]) continue
@@ -1367,19 +1498,42 @@ internal object SatelliteGround {
             val year = julyHalf + januaryHalf
             val dryHalfShare = if (year > 0f) min(julyHalf, januaryHalf) / year else 0f
             val dryHalfC = if (julyHalf <= januaryHalf) climate.julyTemperature.data[cell] else climate.januaryTemperature.data[cell]
-            straw[cell] = (1f - smoothstep(FULL_STRAW_DRY_HALF_SHARE, STRAWLESS_DRY_HALF_SHARE, dryHalfShare)) *
+            val curing = (1f - smoothstep(FULL_STRAW_DRY_HALF_SHARE, STRAWLESS_DRY_HALF_SHARE, dryHalfShare)) *
                 smoothstep(GROWTH_START_C, GROWTH_FULL_C, dryHalfC)
+            straw[cell] = strawShareOfSnowFreeYear(
+                climate.summerTemperature.data[cell], climate.winterTemperature.data[cell], curing
+            )
             val tropical = smoothstep(
                 TROPICAL_COLDEST_C - TREE_LINE_BLEND_C, TROPICAL_COLDEST_C + TREE_LINE_BLEND_C,
                 climate.winterTemperature.data[cell]
             )
             mire[cell] = wet[cell] * (1f - tropical)
+            seasonal[cell] = (1f - smoothstep(SEMIDECIDUOUS_DRY_HALF_SHARE, EVERGREEN_DRY_HALF_SHARE, dryHalfShare)) * tropical
             tundra[cell] = 1f - smoothstep(
                 TREE_LINE_WARMEST_C - TREE_LINE_BLEND_C, TREE_LINE_WARMEST_C + TREE_LINE_BLEND_C,
                 climate.summerTemperature.data[cell]
             )
         }
-        return Lowland(wet, straw, tundra, mire, index.data)
+        return Lowland(wet, straw, tundra, mire, index.data, floodplain, channelWetness, seasonal)
+    }
+
+    /**
+     * The share of a snow-free year's composite in which the open cover is not green, 0 to 1: the
+     * months the grass is dormant, below [GROWTH_START_C] but above freezing, and of the growing
+     * months the share the dry season cures ([curing]), over the months free of snow.
+     *
+     * The year is the sinusoid between the warmest and the coldest month that [frozenShareOfYear]
+     * takes, the pair the snow is read from, so the frozen share is the same one the snow's share
+     * is drawn from; the dormant share is the same sinusoid's share under [GROWTH_START_C] less its
+     * share under 0 C. A composite keeps the snow-free months, so the sum is divided by the share
+     * of the year they are: `(dormant + (1 - dormant - frozen) * curing) / (1 - frozen)`, and 0
+     * where the whole year is frozen.
+     */
+    internal fun strawShareOfSnowFreeYear(warmestMonthC: Float, coldestMonthC: Float, curing: Float): Float {
+        val frozen = frozenShareOfYear(warmestMonthC, coldestMonthC)
+        if (frozen >= 1f) return 0f
+        val dormant = frozenShareOfYear(warmestMonthC - GROWTH_START_C, coldestMonthC - GROWTH_START_C) - frozen
+        return ((dormant + (1f - dormant - frozen) * curing) / (1f - frozen)).coerceIn(0f, 1f)
     }
 
     /**
@@ -1606,19 +1760,28 @@ internal object SatelliteGround {
  * drought. [terrain] holds the hamada's stone, the pale wash of wadis and fans, the pinkish buff of
  * partly reddened ground, and how far the rock breaks through the living cover. [lowland] holds
  * four, the share of the open ground that is wet by its drainage, the straw of a long dry season, the tundra above the tree
- * line and the open mire the wet ground makes of a canopy outside the tropics. [cover]
- * is the living cover, 0 to 1. All five are row-major, a cell each.
+ * line and the open mire the wet ground makes of a canopy outside the tropics. [canopy] holds two,
+ * low first: the floodplains' share of the cell, and the share the seasonal canopy covers; its top
+ * two bytes are zero, so the card can carry it beside the lowland word's top byte in one exact
+ * float. [cover] is the living cover, 0 to 1. All six are row-major, a cell each.
  */
 class SatelliteSurface internal constructor(
     val composition: IntArray,
     val climate: IntArray,
     val terrain: IntArray,
     val cover: FloatArray,
-    val lowland: IntArray
+    val lowland: IntArray,
+    val canopy: IntArray
 ) {
     /** The same surface with [climate] in place of its own, for a reading that changes one byte of it. */
-    internal fun withClimate(climate: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland)
+    internal fun withClimate(climate: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
 
     /** The same surface with [lowland] in place of its own: the counterfactual without the lowlands' shares. */
-    internal fun withLowland(lowland: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland)
+    internal fun withLowland(lowland: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+
+    /** The same surface with [canopy] in place of its own: the counterfactual without the floodplains or the seasonal canopy. */
+    internal fun withCanopy(canopy: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
+
+    /** The same surface with [cover] in place of its own, its bytes kept: a counterfactual of the living cover alone. */
+    internal fun withCover(cover: FloatArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland, canopy)
 }

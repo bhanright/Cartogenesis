@@ -131,6 +131,12 @@ class SatelliteStyleTest {
 
         /** Open ground, by the living cover, for the wet ground's optics. */
         const val OPEN_COVER = 0.3f
+
+        /**
+         * Where the tropical gate the mire and the seasonal canopy share is shut: the coldest
+         * month's 18 C less the 2 C blend, `SatelliteGround`'s tropical climates.
+         */
+        const val TROPICAL_GATE_CLOSED_C = 16f
     }
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
@@ -286,6 +292,7 @@ class SatelliteStyleTest {
         assertContentEquals(surface.terrain, again.terrain)
         assertContentEquals(surface.cover, again.cover)
         assertContentEquals(surface.lowland, again.lowland)
+        assertContentEquals(surface.canopy, again.canopy)
     }
 
     /**
@@ -317,6 +324,213 @@ class SatelliteStyleTest {
     }
 
     /**
+     * The seasonal canopy's byte is zero outside the tropics, by the same gate the mire takes (the
+     * coldest month's 18 C, blended 2 C either side, so zero wherever it is under 16 C); the
+     * floodplain's byte is laid in every climate. Shown failing on a forced seasonal byte.
+     */
+    @Test
+    fun `the seasonal canopy stays in the tropics and the floodplains ride every climate`() {
+        val world = lowlandWorld
+        val surface = SatelliteGround.of(world)
+        val land = world.sea.isLand
+        val winter = world.climate.winterTemperature.data
+        fun outsideTheTropics(of: SatelliteSurface) = land.indices.count {
+            land[it] && winter[it] < TROPICAL_GATE_CLOSED_C && byteOf(of.canopy[it], 1) > 0f
+        }
+        val forced = surface.withCanopy(IntArray(land.size) { surface.canopy[it] or (0xFF shl 8) })
+        val seasonalCells = land.indices.count { land[it] && byteOf(surface.canopy[it], 1) > 0f }
+        val coldFloodplains = land.indices.count { land[it] && winter[it] < TROPICAL_GATE_CLOSED_C && byteOf(surface.canopy[it], 0) > 0f }
+        println("SATELLITE canopy bytes: seasonal on $seasonalCells cells, ${outsideTheTropics(surface)} of them outside the tropics; " +
+            "the forced control ${outsideTheTropics(forced)}; floodplain bytes on $coldFloodplains cells outside the tropics")
+        assertEquals(0, outsideTheTropics(surface), "the seasonal canopy reached outside the tropics")
+        assertTrue(outsideTheTropics(forced) > 0, "the clause passed a seasonal byte forced on everywhere")
+        assertTrue(seasonalCells > 0, "no cell carries the seasonal canopy")
+        assertTrue(coldFloodplains > 0, "the floodplains were not laid outside the tropics")
+    }
+
+    /**
+     * The owner's switch: with the seasonal canopy off, every land cell's ground is the color an
+     * independent copy of the arithmetic draws without the seasonal term at all
+     * ([referenceGroundColor], the sequence as it stood before the term, with the floodplains), and
+     * the same as the surface drawn with the term on and its byte forced to zero. The card is held
+     * to the processor with the switch off by `GpuRasterTest`, so both match the reference.
+     */
+    @Test
+    fun `with the seasonal canopy off the ground is the one-shade canopy to the bit`() {
+        val world = lowlandWorld
+        val on = SatelliteGround.of(world)
+        val off = SatelliteGround.of(world, seasonalCanopy = false)
+        val land = world.sea.isLand
+        val zeroed = on.withCanopy(IntArray(land.size) { on.canopy[it] and 0xFF })
+        var unlikeReference = 0
+        var unlikeZeroed = 0
+        var moved = 0
+        var landCells = 0
+        for (cell in land.indices) {
+            if (!land[cell]) continue
+            landCells++
+            assertEquals(0, off.canopy[cell] ushr 8, "the switch left a seasonal byte at cell $cell")
+            val drawn = SatelliteGround.groundColor(off, cell)
+            if (drawn != referenceGroundColor(off, cell)) unlikeReference++
+            if (drawn != SatelliteGround.groundColor(zeroed, cell)) unlikeZeroed++
+            if (drawn != SatelliteGround.groundColor(on, cell)) moved++
+        }
+        val renderedOff = MapRasterizer.rasterize(world, RenderOptions(style = MapStyle.SATELLITE, seasonalCanopy = false))
+        val renderedOn = MapRasterizer.rasterize(world, RenderOptions(style = MapStyle.SATELLITE))
+        val pixelsMoved = renderedOff.indices.count { renderedOff[it] != renderedOn[it] }
+        println("SATELLITE seasonal switch off: $unlikeReference of $landCells land cells unlike the reference, $unlikeZeroed unlike the zeroed byte; " +
+            "the term moves $moved cells and $pixelsMoved pixels of the render")
+        assertEquals(0, unlikeReference, "with the switch off, $unlikeReference cells differ from the arithmetic without the term")
+        assertEquals(0, unlikeZeroed, "with the switch off, $unlikeZeroed cells differ from the zeroed byte")
+        assertTrue(moved > 0 && pixelsMoved > 0, "the seasonal canopy changes nothing with the switch on")
+    }
+
+    /**
+     * The control on the reference itself: a reference that left out the floodplains, or that
+     * drew the seasonal term, must disagree with the drawn ground somewhere, or its agreement says
+     * nothing about the order of the lerps.
+     */
+    @Test
+    fun `the seasonal switch's reference catches a changed sequence`() {
+        val world = lowlandWorld
+        val on = SatelliteGround.of(world)
+        val off = SatelliteGround.of(world, seasonalCanopy = false)
+        val land = world.sea.isLand
+        val withoutFloodplains = land.indices.count {
+            land[it] && SatelliteGround.groundColor(off, it) != referenceGroundColor(off, it, floodplains = false)
+        }
+        val againstTheTerm = land.indices.count {
+            land[it] && SatelliteGround.groundColor(on, it) != referenceGroundColor(on, it)
+        }
+        println("SATELLITE seasonal reference controls: without the floodplains $withoutFloodplains cells differ; the term drawn against it $againstTheTerm")
+        assertTrue(withoutFloodplains > 0 && againstTheTerm > 0, "the reference cannot tell a changed sequence")
+    }
+
+    /**
+     * River woodland and floodplain forest are drawn only on a floodplain: wherever the
+     * floodplains' share is zero the canopy word's floodplain byte is zero and the ground is the
+     * ground without it. True by construction; shown failing on a floodplain byte forced on
+     * everywhere.
+     */
+    @Test
+    fun `river woodland is zero where the floodplain share is zero`() {
+        val world = lowlandWorld
+        val surface = SatelliteGround.of(world)
+        val share = SatelliteGround.lowlandOf(world).floodplain
+        val land = world.sea.isLand
+        val bare = surface.withCanopy(IntArray(land.size) { surface.canopy[it] and 0xFF00 })
+        val forced = surface.withCanopy(IntArray(land.size) { surface.canopy[it] or 0xFF })
+        fun woodedOffTheFloodplain(of: SatelliteSurface) = land.indices.count {
+            land[it] && share[it] == 0f &&
+                ((of.canopy[it] and 0xFF) != 0 || SatelliteGround.groundColor(of, it) != SatelliteGround.groundColor(bare, it))
+        }
+        val floodplainCells = land.indices.count { land[it] && share[it] > 0f }
+        println("SATELLITE river woodland: $floodplainCells floodplain cells; off them ${woodedOffTheFloodplain(surface)} drawn wooded, " +
+            "the forced control ${woodedOffTheFloodplain(forced)}")
+        assertEquals(0, woodedOffTheFloodplain(surface), "woodland drawn off the floodplains")
+        assertTrue(woodedOffTheFloodplain(forced) > 0, "the clause passed a floodplain byte forced on everywhere")
+    }
+
+    /**
+     * The owner's floor of readability, shown able to fail: the same surface with every grassland
+     * cell's cover forced up to a closed forest's ([SatelliteSurface.withCover]) reads darker than
+     * the floor, while the world as drawn reads at or above it. Held on every world of the deep tier
+     * by `LowlandTextureTest`.
+     */
+    @Test
+    fun `the grassland floor catches grassland drawn as forest`() {
+        val world = lowlandWorld
+        val surface = SatelliteGround.of(world)
+        val floor = LowlandTexture.GRASSLAND_FLOOR_LUMINANCE
+        val drawn = LowlandTexture.grassland(world, surface)
+        val luminance = LowlandTexture.luminanceOf(world, surface)
+        val grass = LowlandTexture.grasslandMask(world, LowlandTexture.groundSlopeDegrees(world), luminance)
+        val forested = surface.withCover(FloatArray(grass.size) { if (grass[it]) SatelliteGround.CLOSED_FOREST_COVER else surface.cover[it] })
+        val control = LowlandTexture.grassland(world, forested)
+        println("SATELLITE grassland floor: ${drawn.cells} cells read Y %.4f as drawn, %.4f as forest, against %.4f"
+            .format(drawn.meanLuminance, control.meanLuminance, floor))
+        assertTrue(drawn.cells >= FEWEST_DESERT_CELLS, "only ${drawn.cells} grassland cells")
+        assertTrue(drawn.meanLuminance >= floor, "the grassland reads Y %.4f, under the floor %.4f".format(drawn.meanLuminance, floor))
+        assertTrue(control.meanLuminance < floor, "the floor passed grassland drawn as closed forest: Y %.4f".format(control.meanLuminance))
+    }
+
+    /**
+     * [SatelliteGround.groundColor] written out again, independently, as it stood before the
+     * seasonal canopy's term: the bare ground, the wet ground and the river woodland, the living
+     * cover with the tropical floodplain's forest and the straw, and the snow, in the same order and on the
+     * same tables. With [floodplains] false it leaves the floodplains out too, its own control.
+     */
+    private fun referenceGroundColor(surface: SatelliteSurface, cell: Int, floodplains: Boolean = true): Int {
+        val composition = surface.composition[cell]
+        val climate = surface.climate[cell]
+        val terrain = surface.terrain[cell]
+        val cover = surface.cover[cell]
+        val lowland = surface.lowland[cell]
+        val canopy = surface.canopy[cell]
+        fun share(word: Int, index: Int) = ((word ushr (index * 8)) and 0xFF) * SatelliteGround.UNIT_PER_BYTE
+        val red = share(composition, 0)
+        val rock = share(composition, 1)
+        val sand = share(composition, 2)
+        val salt = share(composition, 3)
+        val streak = (((climate and 0xFF) - SatelliteGround.STREAK_ZERO_BYTE) * SatelliteGround.UNIT_PER_STREAK_BYTE)
+        val riverbank = share(climate, 1)
+        val snow = share(climate, 2)
+        val arid = share(climate, 3)
+        val stone = share(terrain, 0)
+        val wash = share(terrain, 1)
+        val blush = share(terrain, 2)
+        val exposure = share(terrain, 3)
+        val streakedSand = (sand * (1f + SatelliteGround.SAND_STREAK * streak)).coerceIn(0f, 1f)
+        val streakLight = 1f + SatelliteGround.STREAK_CONTRAST * streak * arid
+        val trees = ((cover - SatelliteGround.OPEN_FOREST_COVER) * SatelliteGround.TREES_PER_COVER).coerceIn(0f, 1f)
+        val wooded = trees * trees * (3f - 2f * trees)
+        val closure = kotlin.math.min(cover * (1f + (SatelliteGround.CLOSURE_PER_COVER - 1f) * wooded), 1f)
+        val mire = share(lowland, 3)
+        val shown = kotlin.math.max(closure * (1f - exposure) * (1f - mire), riverbank)
+        val barren = arid * (1f - cover)
+        val open = 1f - shown
+        val tundra = share(lowland, 2)
+        val straw = share(lowland, 1) * open
+        val wet = share(lowland, 0)
+        val floodplain = if (floodplains) share(canopy, 0) else 0f
+        val riverWoodland = floodplain * open
+        val table = SatelliteGround.LINEAR_OF_BYTE
+        val steps = SatelliteGround.SRGB_STEP_OF_LINEAR
+        fun channel(shift: Int): Int {
+            fun of(color: Int) = ((color shr shift) and 0xFF).toFloat()
+            fun linear(color: Int) = table[(color shr shift) and 0xFF]
+            var soil = of(SatelliteGround.HUMID_SOIL) + (of(SatelliteGround.ARID_SOIL) - of(SatelliteGround.HUMID_SOIL)) * arid
+            soil += (of(SatelliteGround.REG) - soil) * barren
+            soil += (of(SatelliteGround.TUNDRA_GROUND) - soil) * tundra
+            var bare = soil + (of(SatelliteGround.HAMADA) - soil) * stone
+            bare += (of(SatelliteGround.SAND) - bare) * streakedSand
+            bare += (of(SatelliteGround.BLUSH) - bare) * blush
+            bare += (of(SatelliteGround.IRON_RED) - bare) * red
+            bare += (of(SatelliteGround.WASH) - bare) * wash
+            bare += (of(SatelliteGround.ROCK) - bare) * rock
+            bare += (of(SatelliteGround.SALT) - bare) * salt
+            bare *= streakLight
+            val clampedBare = bare.coerceIn(0f, 255f)
+            val below = kotlin.math.min(kotlin.math.floor(clampedBare).toInt(), 254)
+            var ground = table[below] + (table[below + 1] - table[below]) * (clampedBare - below)
+            ground += (linear(SatelliteGround.WET_GROUND) - ground) * wet
+            ground += (linear(SatelliteGround.RIVER_WOODLAND) - ground) * riverWoodland
+            var living = linear(SatelliteGround.GREEN_COVER) +
+                (linear(SatelliteGround.CLOSED_CANOPY) - linear(SatelliteGround.GREEN_COVER)) * shown
+            living += (linear(SatelliteGround.FLOODPLAIN_FOREST) - living) * (floodplain - kotlin.math.min(floodplain, mire))
+            living += (linear(SatelliteGround.STRAW) - living) * straw
+            ground += (living - ground) * shown
+            val clamped = ground.coerceIn(table[0], table[255])
+            var low = 0
+            while (low < 254 && table[low + 1] <= clamped) low++
+            var drawn = low.toFloat() + (clamped - table[low]) * steps[low]
+            drawn += (of(SatelliteGround.SNOW) - drawn) * snow
+            return kotlin.math.floor(drawn).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
+    /**
      * The lowlands' census controls. A field ruled along the rows and one ruled along a diagonal,
      * laid where the wet ground is and read as the wet ground's layer is, must each be caught, or
      * the wet ground's passing says nothing. The drainage proxy before it is spread on the ground
@@ -345,6 +559,9 @@ class SatelliteStyleTest {
         val middle = (SatelliteGround.SATURATION_START_LOG + SatelliteGround.SATURATION_FULL_LOG) / 2f
         val raw = GeometryGuard.read(Layer("the drainage proxy unspread", Contours.ofField(lowland.drainageIndex, middle, frame, land), smoothField = true), frame, JUDGE)
         println("SATELLITE control, the drainage proxy unspread: " + HELD.joinToString("; ") { "${it.name} ${raw.outcome(it)} (${raw.describe(it)})" })
+        // The floodplains' control: the channels' wetness before it is laid across the valley floors.
+        val channels = GeometryGuard.read(Layer("the channels' wetness unspread", Contours.ofField(lowland.channelWetness, 0.5f, frame, land), smoothField = true), frame, JUDGE)
+        println("SATELLITE control, the channels' wetness unspread: " + HELD.joinToString("; ") { "${it.name} ${channels.outcome(it)} (${channels.describe(it)})" })
     }
 
     @Test
@@ -529,21 +746,26 @@ class SatelliteStyleTest {
 
     /**
      * The layers the lowlands add: the wet ground's level sets at three levels, the straw's and
-     * the tundra's, and the color each one makes, as the ground's light with it over the light
-     * without it, traced at a tenth. The straw's and the tundra's follow the latitude for a real
-     * reason, the dry season's belts and the warmest month's isotherm, and are held to the zonal
-     * control's ratios; the wet ground's is not.
+     * the tundra's, the floodplains' and the seasonal canopy's, and the color each one makes, as
+     * the ground's light with it over the light without it, traced at a tenth. The straw's, the
+     * tundra's and the seasonal canopy's follow the latitude for a real reason, the dry season's
+     * belts, the warmest month's isotherm and the tropics' coldest month, and are held to the
+     * zonal control's ratios; the wet ground's and the floodplains' are not.
      */
     private fun lowlandLayersOf(world: WorldMap, surface: SatelliteSurface): List<LayerReading> {
         val frame = GridFrame.of(world.config)
         val land = world.sea.isLand
         fun share(index: Int) = FloatArray(land.size) { if (land[it]) byteOf(surface.lowland[it], index) else 0f }
+        fun canopyShare(index: Int) = FloatArray(land.size) { if (land[it]) byteOf(surface.canopy[it], index) else 0f }
         fun without(index: Int): SatelliteSurface {
             val mask = (0xFF shl (index * 8)).inv()
             return surface.withLowland(IntArray(land.size) { surface.lowland[it] and mask })
         }
-        fun change(index: Int): FloatArray {
-            val bare = without(index)
+        fun withoutCanopy(index: Int): SatelliteSurface {
+            val mask = (0xFF shl (index * 8)).inv()
+            return surface.withCanopy(IntArray(land.size) { surface.canopy[it] and mask })
+        }
+        fun change(index: Int, bare: SatelliteSurface = without(index)): FloatArray {
             return FloatArray(land.size) {
                 if (!land[it]) 0f else {
                     val with = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(surface, it))
@@ -562,7 +784,11 @@ class SatelliteStyleTest {
             Layer("satellite wet ground's color", Contours.ofField(change(0), COLOR_CHANGE_SHARE, frame, land), smoothField = true),
             Layer("satellite straw's color", Contours.ofField(change(1), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true),
             Layer("satellite tundra ground's color", Contours.ofField(change(2), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true),
-            Layer("satellite mire's color", Contours.ofField(change(3), COLOR_CHANGE_SHARE, frame, land), smoothField = true)
+            Layer("satellite mire's color", Contours.ofField(change(3), COLOR_CHANGE_SHARE, frame, land), smoothField = true),
+            Layer("satellite floodplains", Contours.ofField(canopyShare(0), 0.5f, frame, land), smoothField = true),
+            Layer("satellite seasonal canopy", Contours.ofField(canopyShare(1), 0.5f, frame, land), smoothField = true, followsLatitude = true),
+            Layer("satellite river woodland's and floodplain forest's color", Contours.ofField(change(0, withoutCanopy(0)), COLOR_CHANGE_SHARE, frame, land), smoothField = true),
+            Layer("satellite seasonal canopy's color", Contours.ofField(change(1, withoutCanopy(1)), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true)
         )
         return layers.map { GeometryGuard.read(it, frame, JUDGE) }
     }

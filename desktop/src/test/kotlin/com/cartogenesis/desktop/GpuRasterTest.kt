@@ -204,7 +204,9 @@ class GpuRasterTest {
 
     /**
      * The Satellite style's ground alone, exactly: with the relief, the coast and the lakes off,
-     * every land pixel the card draws is the processor's to the bit.
+     * every land pixel the card draws is the processor's to the bit, with the seasonal canopy's
+     * switch on and off. Off, the processor's ground is itself held to an independent copy of the
+     * arithmetic without the term (`SatelliteStyleTest`), so the card matches that too.
      *
      * The bound above allows a channel a level at each truncation the relief and the overlays add,
      * which would hide a ground that drifted by a level in every cell. The ground has one truncation
@@ -216,29 +218,33 @@ class GpuRasterTest {
         val found = GpuRaster.createOrNull()
         val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
         val world = WORLD
-        val options = RenderOptions(
-            view = MapView.FANTASY, style = MapStyle.SATELLITE,
-            showHillshade = false, showCoastline = false, showLakes = false
-        )
-        val recipe = assertNotNull(RasterRecipe.of(world, options))
-        val onGpu = assertNotNull(runBlocking { gpu.rasterize(recipe) })
-        val onCpu = MapRasterizer.rasterize(world, options)
         val land = world.sea.isLand
-        var landPixels = 0
-        var differing = 0
-        var worst = 0
-        for (cell in land.indices) {
-            if (!land[cell]) continue
-            landPixels++
-            var pixel = 0
-            for (shift in 0..16 step 8) {
-                pixel = maxOf(pixel, abs(((onCpu[cell] shr shift) and 0xFF) - ((onGpu[cell] shr shift) and 0xFF)))
+        for (seasonalCanopy in listOf(true, false)) {
+            val options = RenderOptions(
+                view = MapView.FANTASY, style = MapStyle.SATELLITE,
+                showHillshade = false, showCoastline = false, showLakes = false,
+                seasonalCanopy = seasonalCanopy
+            )
+            val recipe = assertNotNull(RasterRecipe.of(world, options))
+            val onGpu = assertNotNull(runBlocking { gpu.rasterize(recipe) })
+            val onCpu = MapRasterizer.rasterize(world, options)
+            var landPixels = 0
+            var differing = 0
+            var worst = 0
+            for (cell in land.indices) {
+                if (!land[cell]) continue
+                landPixels++
+                var pixel = 0
+                for (shift in 0..16 step 8) {
+                    pixel = maxOf(pixel, abs(((onCpu[cell] shr shift) and 0xFF) - ((onGpu[cell] shr shift) and 0xFF)))
+                }
+                if (pixel > 0) differing++
+                worst = maxOf(worst, pixel)
             }
-            if (pixel > 0) differing++
-            worst = maxOf(worst, pixel)
+            val switch = if (seasonalCanopy) "on" else "off"
+            println("RASTER satellite ground alone, seasonal canopy $switch: $differing of $landPixels land pixels differ, worst $worst")
+            assertTrue(differing == 0, "seasonal canopy $switch: $differing of $landPixels land pixels of the satellite ground differ, worst by $worst")
         }
-        println("RASTER satellite ground alone: $differing of $landPixels land pixels differ, worst $worst")
-        assertTrue(differing == 0, "$differing of $landPixels land pixels of the satellite ground differ, worst by $worst")
     }
 
     /** The same device, the same world, twice: the export must not change between runs. */

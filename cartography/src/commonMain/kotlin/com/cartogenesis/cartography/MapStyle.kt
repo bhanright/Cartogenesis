@@ -4,9 +4,9 @@ import com.cartogenesis.worldgen.pipeline.Biome
 import kotlinx.serialization.Serializable
 
 /**
- * [MapStyle.NATURAL]'s sea, sampled off a Blue Marble photograph (its note says how), which
- * [MapStyle.SATELLITE] shares because it is the same photograph's water. Top-level rather than in
- * the companion, which is not yet built while the entries are.
+ * [MapStyle.NATURAL]'s sea, sampled off a Blue Marble photograph (its note says how), whose stops
+ * and shelf [SATELLITE_OCEAN_RAMP] keeps with its colors darkened. Top-level rather than in the
+ * companion, which is not yet built while the entries are.
  */
 private val NATURAL_OCEAN_RAMP = intArrayOf(
     0xFF001731.toInt(), // the deepest lit water at 0.85^6: the abyss no lit disc shows
@@ -18,6 +18,37 @@ private val NATURAL_OCEAN_RAMP = intArrayOf(
     0xFF003E84.toInt(), // the deepest lit open water: 2nd percentile of (120,230)-(220,400)
     0xFF004892.toInt(), // open Pacific off Baja, (148,338)-(180,366)
     0xFF09839C.toInt() // sunlit shelf, Hudson Bay, (296,206)-(320,226)
+)
+
+/**
+ * [MapStyle.SATELLITE]'s sea: [NATURAL_OCEAN_RAMP]'s nine stops at the same even spacing, read by
+ * the same code on the processor and the card, with only their colors changed. The open ocean of
+ * a true-color composite is a deep navy, darker than the photograph's cobalt the Natural ramp keeps,
+ * and the shelves still have to outline the coasts, so:
+ *
+ *  - **the sunlit shelf** stays the photograph's Hudson Bay turquoise, unchanged, so the shelf
+ *    stands apart from the ocean beyond it;
+ *  - **the open water off the slope** keeps its luminance (0.067 to 0.066) and turns from cobalt
+ *    toward navy, a little red added, so the step from the shelf to the ocean is the same step;
+ *  - **the deeper stops** darken progressively, by a fifth to a quarter in linear luminance
+ *    (0.0083 to 0.0062 at the abyss), and turn the same way toward navy, so the darkest water
+ *    reads navy and not black-blue.
+ *
+ * Each step from one stop to the next keeps the old ramp's ratio of luminance within a few
+ * percent (1.31 to 1.37 for the deep six, against 1.31 to 1.38), so the seafloor's ridges and
+ * basins show through the ramp as they did; the one larger step is from open water to the shelf
+ * edge's stop, 1.63 against 1.31, which outlines the shelves.
+ */
+private val SATELLITE_OCEAN_RAMP = intArrayOf(
+    0xFF08102E.toInt(), // the abyss, a quarter darker than Natural's, toward navy
+    0xFF0A1435.toInt(),
+    0xFF0C183E.toInt(),
+    0xFF0F1D49.toInt(),
+    0xFF122355.toInt(),
+    0xFF162A63.toInt(),
+    0xFF1C3574.toInt(), // the deepest lit open water, a fifth darker than Natural's
+    0xFF24468A.toInt(), // the open water off the slope, Natural's luminance in navy
+    0xFF09839C.toInt() // sunlit shelf, Hudson Bay, as Natural's
 )
 
 /** [MapStyle.NATURAL]'s land ramp, coast first; its note says where each stop was sampled. */
@@ -177,13 +208,14 @@ enum class MapStyle(
      *
      * The application's default. Where [NATURAL] is a ramp modulated by the climate and washed
      * with the biomes, this one has no ramp on land at all: see [SatelliteGround] for every field
-     * and the source of every color. The sea, the water, the ink and the space around the sheet
-     * are [NATURAL]'s, which were sampled off the same kind of photograph.
+     * and the source of every color. The water, the ink and the space around the sheet are
+     * [NATURAL]'s, which were sampled off the same kind of photograph; the sea is that ramp darkened
+     * toward navy ([SATELLITE_OCEAN_RAMP]).
      */
     SATELLITE(
         label = "Satellite",
         detail = "The ground as seen from orbit",
-        oceanRamp = NATURAL_OCEAN_RAMP,
+        oceanRamp = SATELLITE_OCEAN_RAMP,
         // Read only where a view keys the land by height alone; the fantasy view paints the land
         // from the surface instead.
         landRamp = NATURAL_LAND_RAMP,
@@ -706,8 +738,8 @@ enum class MapStyle(
         label = "Natural",
         detail = "Satellite colors",
         // Abyss first, and nine stops rather than the usual five, because of where this generator
-        // actually asks to be painted. `relativeElevation` normalises the sea floor by its deepest
-        // trench, so half of every ocean reads within a tenth of the surface: measured over the
+        // actually asks to be painted. `relativeElevation` measures the sea floor against the scale's
+        // deepest ocean (`WorldScale.seaHalfOfField`), so half of every ocean reads within a tenth of the surface: measured over the
         // author's two worlds at 2048, the sea's deciles along this ramp are 0.00 0.63 0.76 0.86
         // 0.90 0.91 0.93 0.94 0.96 0.97 0.98. A five-stop ramp spreads its top segment over a
         // quarter of the range and therefore over most of the water, which painted the whole sea

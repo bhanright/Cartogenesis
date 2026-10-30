@@ -205,6 +205,42 @@ internal object LowlandTexture {
                 slopeDegrees[cell] <= LOWLAND_SLOPE_DEGREES
         }
 
+    /**
+     * The grassland cells the owner's floor of readability is held on: open herbaceous cover
+     * outside the desert and tundra classes, which is the steppe's and the savanna's lowland cells
+     * ([classMask]: their biomes, on ground no steeper than [LOWLAND_SLOPE_DEGREES], lakes left
+     * out), read with the snow's share at zero and before the relief, as every class here is.
+     */
+    fun grasslandMask(world: WorldMap, slopeDegrees: DoubleArray, luminance: DoubleArray): BooleanArray {
+        val steppe = classMask(world, LowlandClass.STEPPE, slopeDegrees, luminance)
+        val savanna = classMask(world, LowlandClass.SAVANNA, slopeDegrees, luminance)
+        return BooleanArray(luminance.size) { steppe[it] || savanna[it] }
+    }
+
+    /** One world's grassland cells and their mean linear luminance, weighted by each cell's ground area. */
+    class GrasslandReading(val cells: Int, val meanLuminance: Double)
+
+    /** [world]'s grassland ([grasslandMask]) read off [surface]: the area-weighted mean luminance the floor is held to. */
+    fun grassland(world: WorldMap, surface: SatelliteSurface): GrasslandReading {
+        val luminance = luminanceOf(world, surface)
+        val mask = grasslandMask(world, groundSlopeDegrees(world), luminance)
+        val frame = GroundFrame.of(world.config)
+        var weighted = 0.0
+        var area = 0.0
+        var cells = 0
+        for (cell in mask.indices) {
+            if (!mask[cell]) continue
+            val groundSquareKm = frame.eastWestStepKm[cell / world.width] * frame.cellHeightKm
+            weighted += groundSquareKm * luminance[cell]
+            area += groundSquareKm
+            cells++
+        }
+        return GrasslandReading(cells, if (area > 0.0) weighted / area else Double.NaN)
+    }
+
+    /** The linear luminance of the owner's grassland floor, [SatelliteGround.GRASSLAND_READABILITY_FLOOR]. */
+    val GRASSLAND_FLOOR_LUMINANCE: Double get() = luminanceOfColor(SatelliteGround.GRASSLAND_READABILITY_FLOOR)
+
     /** Every class of [world]'s Satellite ground, read; classes with no cells are left out. */
     fun read(world: WorldMap, surface: SatelliteSurface = SatelliteGround.of(world)): List<Reading> =
         read(world, snowFreeColors(world, surface))

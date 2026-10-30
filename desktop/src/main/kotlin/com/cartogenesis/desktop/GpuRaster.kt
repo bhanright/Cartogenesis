@@ -1033,19 +1033,22 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             /*
              * SatelliteGround.groundColor, step for step: the bare ground mixed from its surfaces in
              * sRGB, the tundra's ground with them, the wind's streaks over the dry ground; then in
-             * linear light the wet share of the open ground, and the living cover over it where the rock
-             * does not break through, cured to straw where it is open; back to
+             * linear light the wet share of the open ground and its river woodland, and the living
+             * cover over it where the rock does not break through, the floodplain's forest and the
+             * seasonal canopy in it, cured to straw where it is open; back to
              * sRGB, and the snow over all, in floats in the processor's order and truncated once.
              * The palette is ColorsA, in SatelliteGround.PALETTE's order, its linear-light tables
              * after it; the surface's bytes are IndexA, IndexB and ColorsB (its terrain, a word a
-             * cell on this view), its lowland word is ScalarA's low three bytes and ScalarB's top one, and
-             * the living cover is ScalarC.
+             * cell on this view), its lowland word is ScalarA's low three bytes and ScalarB's lowest
+             * byte, its canopy word ScalarB's two bytes above that, and the living cover is ScalarC.
              */
             vec3 satelliteGround(int i) {
                 int composition = indexA[i];
                 int climate = indexB[i];
                 int terrain = int(colorsB[i]);
-                int lowland = int(scalarA[i]) | (int(scalarB[i]) << 24);
+                int packedB = int(scalarB[i]);
+                int lowland = int(scalarA[i]) | ((packedB & 0xFF) << 24);
+                int canopy = packedB >> 8;
                 precise float red = float(byteOf(composition, 0u)) * uUnitPerByte;
                 precise float rock = float(byteOf(composition, 1u)) * uUnitPerByte;
                 precise float sand = float(byteOf(composition, 2u)) * uUnitPerByte;
@@ -1071,6 +1074,10 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float tundra = float(byteOf(lowland, 2u)) * uUnitPerByte;
                 precise float straw = float(byteOf(lowland, 1u)) * uUnitPerByte * open;
                 precise float wet = float(byteOf(lowland, 0u)) * uUnitPerByte;
+                precise float floodplain = float(byteOf(canopy, 0u)) * uUnitPerByte;
+                precise float floodplainForest = floodplain - min(floodplain, mire);
+                precise float riverWoodland = floodplain * open;
+                precise float seasonal = float(byteOf(canopy, 1u)) * uUnitPerByte;
 
                 vec3 humidSoil = unpack(colorsA[0]);
                 vec3 aridSoil = unpack(colorsA[1]);
@@ -1101,9 +1108,12 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     linearOfSrgb(clampedBare.r), linearOfSrgb(clampedBare.g), linearOfSrgb(clampedBare.b)
                 );
                 ground = ground + (linearOfColor(colorsA[15]) - ground) * wet;
+                ground = ground + (linearOfColor(colorsA[18]) - ground) * riverWoodland;
                 vec3 openLinear = linearOfColor(colorsA[6]);
                 vec3 closedLinear = linearOfColor(colorsA[7]);
                 precise vec3 living = openLinear + (closedLinear - openLinear) * shown;
+                living = living + (linearOfColor(colorsA[16]) - living) * floodplainForest;
+                living = living + (linearOfColor(colorsA[17]) - living) * seasonal;
                 living = living + (linearOfColor(colorsA[13]) - living) * straw;
                 ground = ground + (living - ground) * shown;
                 precise vec3 surface = vec3(srgbOfLinear(ground.r), srgbOfLinear(ground.g), srgbOfLinear(ground.b));

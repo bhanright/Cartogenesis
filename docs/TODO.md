@@ -302,14 +302,6 @@
   tolerance apart is a wedge on the ground, not a hairpin, and stays with the crease reading: seed
   42's floodplain deposits carry a 176 degree crease of 6.10 at (671, 508), 89 S, under the bar of
   6.15 by 0.05, in that family. 2026-10-29, TH1-3e3.
-- **The ice flows down its surface by the sheet's slopes (TH1-3e1, measured; armed clause failing).**
-  The sheets' surfaces are drawn on the ground's distances now, but the flow down them
-  (`IceSheet.flowReceivers` and its card twin in `GpuIceSheet`) weighs each of its eight neighbors by
-  the equator's step east, and `IceSheetTest`'s flow clause reads its radial bearings on the sheet
-  too. Seed 878210's sheet at 2,048 rows now flows outward on 57.7% of its cells near the dome at a
-  mean 79.6 degrees off radial, against the bar's 67% and 67.5 (TH1-2 to TH1-3d: passing). The
-  flow's steps are a row's own (`GroundSteps.atRow`), which the brief leaves to the sweep with the
-  other `groundSteps` readers; the clause's bearings go to the ground with them. 2026-10-29, TH1-3e1.
 - **Only the ice's floods take the card (TH1-3e1, recorded).** `DistanceAccelerator` floods the
   ground on the card and the ice sheet's device carries it, so the glaciation stage's two margin
   floods run there when the reader chose the card. The other floods (the climate's distance to
@@ -656,16 +648,6 @@
   within four degrees). The summit of a dome is flat, the bend is deepest under its thickest ice, and
   the surface sinks by the bend, so a closed hollow ten to twenty meters deep stands on top; the ice's
   flow would fill it, which is this entry's continuity, not the plate's. 2026-10-29, TH1-3e.
-- **The ice load's fade cuts the moat from the margin (TH1-3e, measured; recorded in `IsostasyTest`).**
-  `GlaciationStage.iceLoadBendMeters` fades the ice's bend by `1 - distance / 3 alpha` from the ice's
-  own margin, so it writes only part of the moat, whose bend runs out to three quarters of pi
-  flexural parameters, and a little of the forebulge, at pi. Restated as an integral, `IsostasyTest`'s
-  ice bed reads the whole world's sinking at 0.886 of Airy's share of the ice's volume on seed 7 at
-  256 rows: the plate keeps the volume (0.999 of it with no datum taken out), the far field read past
-  the reach moves it 0.3%, and the fade cuts 11.7%, where on a disc the size of Greenland's sheet it
-  cuts 1.2%. A fade that began past the moat, at its zero crossing, and ran out past the forebulge
-  would write the plate's whole answer; it moves every glaciated world and is the owner's call.
-  2026-10-29, TH1-3e.
 - **The plate's card passes are slower than the processor's (TH1-3e, measured; kept for the rule).**
   `GpuIsostasy` gathers the caps' load and assembles the bend in 9.2 ms on the parity fixture at 512
   rows against the processor's 5.6 ms (that figure includes the comparison's loops), an RTX 3070 Ti:
@@ -2310,10 +2292,6 @@
   share of cells), and the ice-sheet biome at 3.9 to 4.1% of the land's cells and 1.8 to 2.5% of its
   area (Earth 10.1%). The guards that hold a figure to Earth's read it per cell; reading them on the
   sphere is a change of its own. 2026-10-08, K2.
-- **The sheet's streamlines are a count of cells (K1).** `GlaciationStage.STREAMLINE_CELLS`, six
-  cells of flow line, is 141 km on the 512 by 512 grid's 23.4 km cells and 35 km on the 5.9 km cells
-  of 1,024 rows, against hummocks 154 km long, so the drumlins' elongation falls as the grid is
-  refined. Restating it on the ground moves every glaciated world. 2026-10-05, K1.
 - **The coast pen is a share of the sheet (K1).** `MapRasterizer.COAST_SHARE_OF_MAP_WIDTH` is one
   pixel of the 2,048-pixel sheet it was matched on, where the river pen is now a width on the
   ground (`RiverPen.FULL_STROKE_KM`); on a planet three times as wide the coast is drawn three

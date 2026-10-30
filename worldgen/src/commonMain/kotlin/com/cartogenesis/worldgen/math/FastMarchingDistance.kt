@@ -124,6 +124,123 @@ object FastMarchingDistance {
         return if (twoSided >= maxOf(across, along)) twoSided else oneSided
     }
 
+    /**
+     * [run]'s march over a list of cells, for a caller that runs many small marches on one world:
+     * the plains of one laying of the sediment, each over its own cells. A march over the whole
+     * grid allocates and scans every cell of it, which repeated per plain is the grid's cell count
+     * times the plains'; this keeps its scratch between calls and resets after each only the cells
+     * that call was handed, so a march costs its own cells.
+     *
+     * The update is [arrivalFromNeighbours]'s, the same eikonal solution from the settled
+     * neighbors across and along, a pole crossed as the ground crosses it. Arrivals are doubles
+     * throughout and the heap orders them as doubles, so a cell is settled after every cell that
+     * arrived before it however little earlier, and none stands higher than a settled side
+     * neighbor's arrival plus the cost of the step between them. Not thread-safe: one per caller.
+     */
+    class OverCells(private val frame: GroundFrame) {
+        private val arrival = DoubleArray(frame.cellCount) { Double.POSITIVE_INFINITY }
+        private val listed = BooleanArray(frame.cellCount)
+        private val settled = BooleanArray(frame.cellCount)
+        private var heapArrivals = DoubleArray(INITIAL_HEAP_ENTRIES)
+        private var heapCells = IntArray(INITIAL_HEAP_ENTRIES)
+        private var heapSize = 0
+
+        /**
+         * The arrival at each of the first [count] of [cells], written to [arrivalOut] at the same
+         * index: the least over the sources of a source's head start plus [costPerKm] times the
+         * ground walked from it, through the listed cells alone and across their sides.
+         * [headStart] holds each source's own arrival at its index, finite, and
+         * [Double.POSITIVE_INFINITY] at every other cell's; a cell no path reaches comes out
+         * infinite. [costPerKm] is positive, in the arrivals' unit per kilometer of ground.
+         */
+        fun run(cells: IntArray, count: Int, headStart: DoubleArray, costPerKm: Double, arrivalOut: DoubleArray) {
+            try {
+                for (index in 0 until count) {
+                    val cell = cells[index]
+                    listed[cell] = true
+                    if (headStart[index] < arrival[cell]) {
+                        arrival[cell] = headStart[index]
+                        push(headStart[index], cell)
+                    }
+                }
+                while (heapSize > 0) {
+                    val cell = pop()
+                    if (settled[cell]) continue
+                    settled[cell] = true
+                    val row = cell / frame.cellsAcross
+                    val column = cell - row * frame.cellsAcross
+                    offer(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm)
+                    offer(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm)
+                    offer(frame.northOf(cell), costPerKm)
+                    offer(frame.southOf(cell), costPerKm)
+                }
+                for (index in 0 until count) arrivalOut[index] = arrival[cells[index]]
+            } finally {
+                for (index in 0 until count) {
+                    val cell = cells[index]
+                    arrival[cell] = Double.POSITIVE_INFINITY
+                    listed[cell] = false
+                    settled[cell] = false
+                }
+                heapSize = 0
+            }
+        }
+
+        private fun offer(cell: Int, costPerKm: Double) {
+            if (!listed[cell] || settled[cell]) return
+            val at = arrivalFromNeighbours(cell, frame, costPerKm) { near ->
+                if (settled[near]) arrival[near] else Double.POSITIVE_INFINITY
+            }
+            if (at < arrival[cell]) {
+                arrival[cell] = at
+                push(at, cell)
+            }
+        }
+
+        private fun push(at: Double, cell: Int) {
+            if (heapSize == heapArrivals.size) {
+                heapArrivals = heapArrivals.copyOf(heapSize * 2)
+                heapCells = heapCells.copyOf(heapSize * 2)
+            }
+            var slot = heapSize++
+            while (slot > 0) {
+                val parentSlot = (slot - 1) / 2
+                if (heapArrivals[parentSlot] <= at) break
+                heapArrivals[slot] = heapArrivals[parentSlot]
+                heapCells[slot] = heapCells[parentSlot]
+                slot = parentSlot
+            }
+            heapArrivals[slot] = at
+            heapCells[slot] = cell
+        }
+
+        /** The cell of the earliest entry, removed; a cell lowered since it was pushed has a stale entry the march skips. */
+        private fun pop(): Int {
+            val earliest = heapCells[0]
+            val lastArrival = heapArrivals[--heapSize]
+            val lastCell = heapCells[heapSize]
+            var slot = 0
+            while (true) {
+                val left = 2 * slot + 1
+                if (left >= heapSize) break
+                val right = left + 1
+                val child = if (right < heapSize && heapArrivals[right] < heapArrivals[left]) right else left
+                if (heapArrivals[child] >= lastArrival) break
+                heapArrivals[slot] = heapArrivals[child]
+                heapCells[slot] = heapCells[child]
+                slot = child
+            }
+            heapArrivals[slot] = lastArrival
+            heapCells[slot] = lastCell
+            return earliest
+        }
+
+        private companion object {
+            /** Entries the heap starts with room for; it doubles as a march needs. */
+            const val INITIAL_HEAP_ENTRIES = 1_024
+        }
+    }
+
     private fun march(
         frame: GroundFrame,
         distance: FloatArray,

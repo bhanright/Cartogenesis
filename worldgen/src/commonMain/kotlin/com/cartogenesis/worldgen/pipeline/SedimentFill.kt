@@ -39,9 +39,10 @@ import kotlin.math.tan
  * downstream or to the sea. The sea's own sags on cratons are basins too, sea standing on
  * wholly continental crust that was never stretched. A basin is as old as most of the crust under
  * it and fills from its floor; one that its catchment can fill in its age is filled to its outlet,
- * its sediment a plain graded along the rivers that filled it ([Plains]), and passes what is left
+ * its sediment a plain graded on the ground from its outlet ([Plains]), and passes what is left
  * downstream, Bohacs's overfilled lake basin (AAPG Bulletin 84, 1999), as Michigan's cratonic
- * basin is filled.
+ * basin is filled. A sag it cannot fill is built out from its shores toward its deep water
+ * ([buildOutFromTheLand]), and a lake it cannot fill fills its deep water first.
  *
  * **The margin.** Each river mouth's sediment raises the sea floor round it to the shelf's level,
  * its front advancing as a delta's does, at the flux it is given over the whole foreset it must
@@ -150,7 +151,13 @@ internal object SedimentFill {
          * The shelf each cell the margins' fill raised belongs to once every pool is counted, named by
          * its lowest mouth; -1 on every cell no front took. One entry per cell, row-major.
          */
-        val shelfOwner: IntArray = IntArray(0)
+        val shelfOwner: IntArray = IntArray(0),
+        /**
+         * The ground with the basins' sediment on it and not yet the margins', in the height
+         * field's units: what the basins' guards read, since the margins' fronts build into a
+         * cratonic sea's deep water too. Empty where nothing was laid.
+         */
+        val heightAfterBasins: FloatArray = FloatArray(0)
     )
 
     /**
@@ -311,13 +318,14 @@ internal object SedimentFill {
                     if (ground[cell] < low) depositGrain[cell] += table.grainForRise((low - ground[cell]) * metresPerField)
                 }
                 basinsKept += grainToLevel(cells, ground, low, metresPerField, table)
+            } else if (owed > 0.0 && basin >= closedBasinCount) {
+                basinsKept += buildOutFromTheLand(basin, plain, plains, owed, ground, depositGrain, metresPerField, table)
             } else if (owed > 0.0) {
-                // A cratonic sea it has not filled: the plain built out from the land lowered by as
-                // much as leaves room for what it was owed, so the sea it keeps is the part nearest
-                // the open sea, as a coastal plain progrades over a sag. A closed basin owed more
-                // than its lake holds is full to its spill and its plain built partly above it: the
-                // plain lowered the same way, its own cells floored at the spill.
-                val floor = if (basin < closedBasinCount) level[cells[0]] else Float.NEGATIVE_INFINITY
+                // A closed basin owed more than its lake holds is full to its spill and its plain
+                // built partly above it: the plain lowered by as much as leaves room for what it was
+                // owed, its own cells floored at the spill, which fills the lake to its spill rather
+                // than by depth.
+                val floor = level[cells[0]]
                 var low = 0f
                 var high = plain.deepestFill(ground)
                 repeat(BASIN_LEVEL_BISECTIONS) {
@@ -332,6 +340,9 @@ internal object SedimentFill {
 
         // What the basins laid is ground for the margins' sediment to lie on.
         for (cell in 0 until cellCount) if (depositGrain[cell] > 0.0) groundMetres[cell] += table.riseForGrain(depositGrain[cell])
+        val heightAfterBasins = FloatArray(cellCount) {
+            if (depositGrain[it] <= 0.0) ground[it] else ground[it] + (table.riseForGrain(depositGrain[it]) / metresPerField).toFloat()
+        }
 
         // The margins: each mouth's rate over its margin's age.
         val marginAgeMyr = marginAges(config, plates, isOcean)
@@ -398,7 +409,7 @@ internal object SedimentFill {
                 deliveredPerMyr, upliftPerMyr, deliveredPerMyr * steadyShare + quietPerMyr, routedPerMyr, basinsReceived, basinsKept, basinsPassedOn,
                 marginsReceived, marginsKept, subducted, basinsFilled, basinCount
             ),
-            isOcean, trench, shelfSource, shelfTakenByPool, owner
+            isOcean, trench, shelfSource, shelfTakenByPool, owner, heightAfterBasins
         )
     }
 
@@ -603,6 +614,58 @@ internal object SedimentFill {
     }
 
     /**
+     * Lays a cratonic sea its catchment cannot fill, [owed] meters of grain on a cell less than its
+     * [plain] holds, as Earth's underfilled epicontinental seas fill: from their shores, where the
+     * rivers bring the grain in, their deltas and clinoforms building out over the sag while its
+     * deep water far from the land starves (Hudson Bay, the Black Sea, the Gulf of Mexico). Returns
+     * the grain laid.
+     *
+     * The plain is built out to a front a distance on the ground from the sag's land, walked
+     * through the plain ([Plains.distanceFromLandKm]): within the front every cell stands at the
+     * plain's surface, and beyond it each cell stands under a delta's foreset falling
+     * [DELTA_FORESET_METRES_PER_KM] from its own surface for as far as it lies past the front, or on
+     * its own floor where that is higher. Hung from each cell's own surface, the top rises with the
+     * front at every cell and never jumps, so the grain laid rises with the front without a step
+     * and the front is found by halving; the surface it hangs from rises at the plain's 0.095 m/km
+     * against the foreset's tens of meters, so a foreset hung from the front's own surface would
+     * stand within a few meters of this one. At the near end, a front as far inside the land as the
+     * deepest fill takes to fall away down the foreset, nothing is laid; at the far end, the
+     * farthest cell's distance, the plain is full, which is what it holds.
+     *
+     * Two controlled approximations. The shore is a source along its whole length, where the grain
+     * reaches it at the rivers' mouths and builds lobes there (docs/TODO.md); and nothing passes the
+     * foreset's toe into the deep water as a bottomset or a turbidite.
+     */
+    private fun buildOutFromTheLand(
+        basin: Int,
+        plain: Plain,
+        plains: Plains,
+        owed: Double,
+        ground: FloatArray,
+        depositGrain: DoubleArray,
+        metresPerField: Double,
+        table: GrainRise
+    ): Double {
+        val fromLandKm = plains.distanceFromLandKm(plain)
+        val foresetPerKm = DELTA_FORESET_METRES_PER_KM / metresPerField
+        var nearKm = -plain.deepestFill(ground) / foresetPerKm
+        var farKm = fromLandKm.maxOrNull() ?: 0.0
+        fun grainTo(frontKm: Double) = plain.grainBuiltOutTo(frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+        var frontKm = (nearKm + farKm) / 2
+        var laid = grainTo(frontKm)
+        var halvings = 1
+        while (abs(laid - owed) > FRONT_RESIDUAL_SHARE * owed && halvings < MOST_FRONT_HALVINGS) {
+            if (laid > owed) farKm = frontKm else nearKm = frontKm
+            frontKm = (nearKm + farKm) / 2
+            laid = grainTo(frontKm)
+            halvings++
+        }
+        plain.layBuiltOutTo(frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+        trace?.invoke("sag $basin built out: front $frontKm km of ${fromLandKm.maxOrNull()} km, laid $laid of $owed, residual ${abs(laid - owed) / owed} after $halvings halvings")
+        return laid
+    }
+
+    /**
      * A basin's filled plain: the cells its sediment's surface stands over, ascending, and that
      * surface on each, in the height field's units.
      */
@@ -638,6 +701,43 @@ internal object SedimentFill {
             return (table.grainForRise((top - ground[cell]) * metresPerField) - depositGrain[cell]).coerceAtLeast(0.0)
         }
 
+        /**
+         * The grain the plain takes built out to a front [frontKm] from its land: every cell within
+         * the front at the surface, every cell beyond it under a foreset falling [foresetPerKm]
+         * (height-field units a kilometer of ground) from its own surface for as far as it lies past
+         * the front, [fromLandKm] each cell's distance, and none where that stands below the ground;
+         * less what [depositGrain] already holds, as [grainBelow].
+         */
+        fun grainBuiltOutTo(
+            frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
+            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
+        ): Double {
+            var grain = 0.0
+            for ((index, cell) in cells.withIndex()) {
+                grain += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+            }
+            return grain
+        }
+
+        /** Lays the plain built out to [frontKm] into [depositGrain]: see [grainBuiltOutTo]. */
+        fun layBuiltOutTo(
+            frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
+            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
+        ) {
+            for ((index, cell) in cells.withIndex()) {
+                depositGrain[cell] += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+            }
+        }
+
+        private fun grainBuiltOutAt(
+            index: Int, cell: Int, frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
+            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
+        ): Double {
+            val top = surface[index] - foresetPerKm * maxOf(0.0, fromLandKm[index] - frontKm)
+            if (ground[cell] >= top) return 0.0
+            return (table.grainForRise((top - ground[cell]) * metresPerField) - depositGrain[cell]).coerceAtLeast(0.0)
+        }
+
         /** How far the surface stands above the ground at its deepest, in the height field's units. */
         fun deepestFill(ground: FloatArray): Float {
             var deepest = 0f
@@ -649,33 +749,46 @@ internal object SedimentFill {
     /**
      * The surfaces of the basins' filled plains, each the outcome of the rivers that fill it.
      *
-     * A basin is filled by the rivers that cross it, and they cross it where its floor leads them:
-     * down the sag's flanks to its axis and along the axis to the outlet, as Earth's filled plains
-     * carry their trunk rivers along the axis of the sag that subsides most under them (the Ob across
-     * West Siberia, the Amazon along its lowland, the Ganges along its foredeep, the Mississippi
-     * down its embayment). So each plain's drainage is drawn on its own floor: a priority flood from
-     * the outlet that takes the floor's cells lowest first, each joining from the neighbor that
-     * reached it, which is the way the water from it ran while the basin was still a basin. The
-     * surface is that drainage graded: each cell stands above the one its water flows to by a
-     * gradient times the step between them, so it rises from the outlet along the rivers' own
-     * paths, every cell has a way down, and the rivers on it run where the rivers that built it ran
-     * rather than straight down a gradient laid from the outlet. Earth's plains were read as a rise
-     * over the straight distance from the sea
-     * ([com.cartogenesis.worldgen.model.SeaConfig.filledPlainMetresPerKm]) and a river's path is
-     * longer than that line, so the gradient along the paths is that rise over the plain's own
-     * sinuosity, its paths' summed length over the straight distances from their outlets.
+     * **What it covers.** A basin is filled by the rivers that cross it, and they cross it where
+     * its floor leads them, down the sag's flanks to its axis and along the axis to the outlet, as
+     * Earth's filled plains carry their trunk rivers along the axis of the sag that subsides most
+     * under them (the Ob across West Siberia, the Amazon along its lowland, the Ganges along its
+     * foredeep, the Mississippi down its embayment). So each plain's extent is claimed on its own
+     * floor by a priority flood from the outlet that takes the floor's cells lowest first, as the
+     * water from them ran while the basin was still a basin. An aggrading plain backfills the
+     * mouths of the valleys that drain into it as its surface rises past their floors, as an
+     * alluvial plain onlaps its tributaries, so the claim runs on up a valley outside the basin for
+     * as long as its floor stands below the surface and stops where the floor rises above it; a
+     * plain laid over its basin's own cells alone dams every tributary whose floor its rising edge
+     * overtops, and leaves a lake in each. The valleys a plain backfills include the basins above
+     * it, laid before it in the order the basins are filled: a closed basin in a tributary valley
+     * that spilled onto the sag holds water to the plain's surface once the plain stands above its
+     * old spill, and the plain fills it to that surface, as an aggrading plain buries the lakes in
+     * its tributaries' mouths. A closed basin's outlet is its spillway and a cratonic sea's the open
+     * sea beside it.
      *
-     * An aggrading plain backfills the mouths of the valleys that drain into it as its surface
-     * rises past their floors, as an alluvial plain onlaps its tributaries, so the drainage runs on
-     * up a valley outside the basin for as long as its floor stands below the graded surface and
-     * stops where the floor rises above it. A plain laid over its basin's own cells alone dams every
-     * tributary whose floor its rising edge overtops, and leaves a lake in each.
+     * **Its surface.** Earth's aggrading plains are smooth, their interfluves a few meters over
+     * their channel belts, and the rise they were read at
+     * ([com.cartogenesis.worldgen.model.SeaConfig.filledPlainMetresPerKm]) is a rise over the
+     * distance from the sea. So the surface is the outlet's level and that gradient times the
+     * ground's distance from the outlet, walked inside the plain: fast marching over the plain's own
+     * cells ([FastMarchingDistance.OverCells]), on the sphere, from the outlet's cells at their own
+     * levels. The gradient is a regional mean, a controlled approximation of a plain and not a
+     * river's profile, which would steepen with the grain and slacken with the discharge; the plain
+     * stays the same smooth incline whatever its rivers carry. Graded along the claim's own
+     * eight-neighbor paths instead, two cells side by side on paths of different lengths stood a
+     * hundred meters apart, and on a flat floor those paths run as the flood's straight chains
+     * down the grid's diagonal (docs/DESIGN_LEDGER.md, TH1-3e4).
      *
-     * The valleys a plain backfills include the basins above it, laid before it in the order the
-     * basins are filled: a closed basin in a tributary valley that spilled onto the sag holds water
-     * to the plain's surface once the plain stands above its old spill, and the plain fills it to
-     * that surface, as an aggrading plain buries the lakes in its tributaries' mouths. A closed
-     * basin's outlet is its spillway and a cratonic sea's the open sea beside it.
+     * **Cover and surface together.** The claim judged each valley cell against the surface its own
+     * path gave it, and the graded surface differs from that, so the two are brought to agree: a
+     * backfilled cell whose floor stands at or above the graded surface is given back, with every
+     * cell claimed through it, and a valley cell beside the plain draining onto it whose floor now
+     * stands below the surface it would take is claimed, and the surface is graded again over the
+     * new cover, until a grading moves no cell or [MAX_PLAIN_GRADINGS] are spent. A cell joined to
+     * the rest only at a corner, which the march cannot cross, takes its surface from the lowest of
+     * its neighbors with one plus the gradient over the ground between them, and grades any cells
+     * beyond it, so every cell has a way down.
      */
     private class Plains(
         config: WorldGenConfig,
@@ -690,49 +803,73 @@ internal object SedimentFill {
         private val table: GrainRise,
         private val laidBasin: BooleanArray
     ) {
+        private val frame = GroundFrame.of(config)
         private val cellsAcross = config.width
         private val cellsDown = config.height
-        private val widthMetres = config.cellWidthKm * METRES_PER_KILOMETRE
-        private val heightMetres = config.cellHeightKm * METRES_PER_KILOMETRE
-        private val diagonalMetres = hypot(widthMetres, heightMetres)
-        private val risePerMetre = config.sea.filledPlainMetresPerKm / METRES_PER_KILOMETRE / metresPerField
-        private val surfaceAt = FloatArray(ground.size)
+
+        /** The plains' rise, in the height field's units a kilometer of ground. */
+        private val risePerKm = config.sea.filledPlainMetresPerKm / metresPerField
+
+        /** A diagonal step's ground from each row to the row south of it, km: the great circle between two neighbors' centers. */
+        private val diagonalSouthKm = DoubleArray(cellsDown - 1) { row -> frame.distanceKm(row * cellsAcross, (row + 1) * cellsAcross + 1) }
+
+        private val march = FastMarchingDistance.OverCells(frame)
 
         /** Which plain last claimed each cell, so a plain claims a cell once. */
         private val claimedBy = IntArray(ground.size) { -1 }
 
-        /** Each claimed cell's outlet, where its path down the plain ends, and that path's length, meters. */
-        private val rootOf = IntArray(ground.size)
-        private val pathMetres = DoubleArray(ground.size)
+        /** The neighbor each claimed cell was claimed from, -1 at a source: the claim's own tree, which a prune follows. */
+        private val claimer = IntArray(ground.size) { -1 }
 
-        private fun riseOver(from: Int, to: Int): Float = (risePerMetre * stepMetres(from, to)).toFloat()
+        /** Each claimed cell's surface, in the height field's units. */
+        private val surfaceAt = DoubleArray(ground.size)
 
-        /** The plain over [basin], whose own cells are [cells]: its drainage drawn and graded from its outlet. */
+        /** Whether each claimed cell's surface came to it across a corner. */
+        private val acrossACorner = BooleanArray(ground.size)
+
+        /** Scratch for one plain: each cell's place in its list, and a mark per cell. */
+        private val indexOf = IntArray(ground.size) { -1 }
+        private val marked = BooleanArray(ground.size)
+
+        /** Whether the plain being drawn has given each cell back, so as not to claim it again. */
+        private val wasGivenBack = BooleanArray(ground.size)
+
+        /** The surface each valley cell is offered while a plain extends, infinite where none is. */
+        private val offeredSurface = DoubleArray(ground.size) { Double.POSITIVE_INFINITY }
+
+        /** The plain over [basin], whose own cells are [cells]: its cover claimed and its surface graded from its outlet. */
         fun of(basin: Int, cells: IntArray): Plain {
+            val members = ArrayList<Int>()
+            val sources = ArrayList<Int>()
+            val sourceSurface = ArrayList<Double>()
             val heap = LongMinHeap(cellsAcross)
-            val claimed = ArrayList<Int>()
-            fun claim(cell: Int, surface: Float, root: Int, path: Double) {
+            fun claim(cell: Int, surface: Double, from: Int) {
                 claimedBy[cell] = basin
                 surfaceAt[cell] = surface
-                rootOf[cell] = root
-                pathMetres[cell] = path
-                claimed.add(cell)
+                claimer[cell] = from
+                acrossACorner[cell] = false
+                members.add(cell)
                 heap.push(FlowRouting.encode(ground[cell], cell))
+            }
+            fun source(cell: Int, surface: Double) {
+                claim(cell, surface, -1)
+                sources.add(cell)
+                sourceSurface.add(surface)
             }
             if (basin < firstCratonicSea) {
                 // The last of the basin's cells on its water's way out, a step above its spillway.
                 var exit = cells[0]
                 while (parent[exit] >= 0 && basinOf[parent[exit]] == basin) exit = parent[exit]
                 val spillway = parent[exit]
-                claim(exit, level[exit] + if (spillway >= 0) riseOver(exit, spillway) else 0f, exit, 0.0)
+                source(exit, level[exit] + if (spillway >= 0) riseOver(exit, spillway) else 0.0)
             } else {
                 // Every cell beside the open sea, a step above the sea's own surface.
                 for (cell in cells) {
-                    var lowest = Float.MAX_VALUE
+                    var lowest = Double.POSITIVE_INFINITY
                     FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
                         if (isOcean[next] && basinOf[next] < firstCratonicSea) lowest = minOf(lowest, level[next] + riseOver(cell, next))
                     }
-                    if (lowest < Float.MAX_VALUE) claim(cell, lowest, cell, 0.0)
+                    if (lowest < Double.POSITIVE_INFINITY) source(cell, lowest)
                 }
             }
             while (!heap.isEmpty()) {
@@ -741,62 +878,293 @@ internal object SedimentFill {
                 FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
                     if (claimedBy[next] == basin) return@forEachNeighbour
                     val surface = here + riseOver(cell, next)
-                    val inBasin = basinOf[next] == basin
-                    val laidOrNoBasin = basinOf[next] < 0 || laidBasin[basinOf[next]]
-                    // Only a valley whose water runs onto this cell: the ground beyond a closed
-                    // basin's spillway falls away from the plain and drains to the sea, and a plain
-                    // that took it would bury the whole country downstream to the spill's height.
-                    val drainsHere = parent[next] == cell
-                    val backfilled = laidOrNoBasin && drainsHere && !isOcean[next] && standingAt(next) < surface
-                    if (inBasin || backfilled) claim(next, surface, rootOf[cell], pathMetres[cell] + stepMetres(cell, next))
+                    if (basinOf[next] == basin || backfills(cell, next, surface)) claim(next, surface, cell)
                 }
             }
-            // The rivers' paths are longer than the straight line from their outlet by the network's
-            // own sinuosity, and Earth's plains rise at the measured gradient over the straight
-            // distance, so the rise along the paths is that gradient over the plain's sinuosity.
-            var alongPaths = 0.0
-            var straight = 0.0
-            for (cell in claimed) {
-                alongPaths += pathMetres[cell]
-                straight += straightMetres(cell, rootOf[cell])
+
+            // Graded, then brought to agree with its cover pass by pass: each pass gives back what
+            // the surface left and grades again, so the cells it claims are judged against the
+            // surface that stands without what it gave back, and grades again once more if it
+            // claimed any. A pass that moves nothing is the rest.
+            grade(basin, members, sources, sourceSurface)
+            var passes = 1
+            var cameToRest = false
+            var mostMoved = 0
+            val givenBack = ArrayList<Int>()
+            while (true) {
+                val pruned = giveBackWhatTheSurfaceLeft(basin, members, givenBack)
+                if (pruned > 0) grade(basin, members, sources, sourceSurface)
+                val added = claimWhatTheSurfaceReaches(basin, members)
+                if (pruned + added == 0) {
+                    cameToRest = true
+                    break
+                }
+                if (added > 0) grade(basin, members, sources, sourceSurface)
+                mostMoved = maxOf(mostMoved, pruned + added)
+                passes++
+                if (passes == MAX_PLAIN_GRADINGS) break
             }
-            val sinuosity = if (straight > 0.0) (alongPaths / straight).coerceAtLeast(1.0) else 1.0
-            val plainCells = claimed.toIntArray()
+            for (cell in givenBack) wasGivenBack[cell] = false
+
+            val plainCells = members.toIntArray()
             plainCells.sort()
             val plain = Plain(
                 plainCells,
-                FloatArray(plainCells.size) {
-                    val cell = plainCells[it]
-                    val root = rootOf[cell]
-                    surfaceAt[root] + ((surfaceAt[cell] - surfaceAt[root]) / sinuosity).toFloat()
-                },
+                FloatArray(plainCells.size) { surfaceAt[plainCells[it]].toFloat() },
                 BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
             )
             plainDrawn?.invoke(
                 DrawnPlain(
                     basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own,
-                    BooleanArray(plainCells.size) { rootOf[plainCells[it]] == plainCells[it] },
-                    BooleanArray(plainCells.size), 1, true, 0
+                    BooleanArray(plainCells.size) { claimer[plainCells[it]] < 0 },
+                    BooleanArray(plainCells.size) { acrossACorner[plainCells[it]] },
+                    passes, cameToRest, mostMoved
                 )
             )
             return plain
         }
 
-        /** The cell's ground with what the basins laid before have put on it, in the height field's units. */
-        private fun standingAt(cell: Int): Float =
-            if (depositGrain[cell] <= 0.0) ground[cell] else ground[cell] + (table.riseForGrain(depositGrain[cell]) / metresPerField).toFloat()
-
-        private fun stepMetres(from: Int, to: Int): Double = when {
-            from / cellsAcross == to / cellsAcross -> widthMetres
-            from % cellsAcross == to % cellsAcross -> heightMetres
-            else -> diagonalMetres
+        /**
+         * Each of [plain]'s cells' distance on the ground from its land, km, through the plain: from
+         * its cells on land, the valleys it backfills, and its own cells of sea beside land, where a
+         * sag's grain comes in. A cell no path through the plain's sides reaches is put at the
+         * largest distance any reached cell has, so it is filled last.
+         */
+        fun distanceFromLandKm(plain: Plain): DoubleArray {
+            val count = plain.cells.size
+            val headStart = DoubleArray(count) { index ->
+                val cell = plain.cells[index]
+                if (!isOcean[cell] || (plain.own[index] && touchesLand(cell))) 0.0 else Double.POSITIVE_INFINITY
+            }
+            val distanceKm = DoubleArray(count)
+            march.run(plain.cells, count, headStart, 1.0, distanceKm)
+            var farthest = 0.0
+            for (distance in distanceKm) if (distance < Double.POSITIVE_INFINITY) farthest = maxOf(farthest, distance)
+            for (index in 0 until count) if (distanceKm[index] == Double.POSITIVE_INFINITY) distanceKm[index] = farthest
+            return distanceKm
         }
 
-        /** The straight distance between two cells on the map, meters, the shorter way round in longitude. */
-        private fun straightMetres(from: Int, to: Int): Double {
-            val across = abs(from % cellsAcross - to % cellsAcross).let { minOf(it, cellsAcross - it) }
-            val down = abs(from / cellsAcross - to / cellsAcross)
-            return hypot(across * widthMetres, down * heightMetres)
+        private fun touchesLand(cell: Int): Boolean {
+            val column = cell % cellsAcross
+            val row = cell / cellsAcross
+            for (rowStep in -1..1) for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                if (neighbour >= 0 && !isOcean[neighbour]) return true
+            }
+            return false
+        }
+
+        /**
+         * Whether [next], a neighbor of the claimed [cell], is a valley the plain backfills at
+         * [surface]: its water runs onto [cell], it is land and laid or in no basin, and its floor
+         * stands below the surface. The ground beyond a closed basin's spillway falls away from the
+         * plain and drains to the sea, and a plain that took it would bury the whole country
+         * downstream to the spill's height.
+         */
+        private fun backfills(cell: Int, next: Int, surface: Double): Boolean {
+            val laidOrNoBasin = basinOf[next] < 0 || laidBasin[basinOf[next]]
+            return laidOrNoBasin && parent[next] == cell && !isOcean[next] && standingAt(next) < surface
+        }
+
+        /**
+         * Grades the surface of [basin]'s plain over [members]: the march from [sources] at their own surfaces, and then
+         * across each corner it could not cross, from the lowest neighbor already graded, and on
+         * through the cells beyond it, until every member has a surface.
+         */
+        private fun grade(basin: Int, members: ArrayList<Int>, sources: List<Int>, sourceSurface: List<Double>) {
+            val count = members.size
+            val cells = members.toIntArray()
+            for ((index, cell) in cells.withIndex()) {
+                indexOf[cell] = index
+                acrossACorner[cell] = false
+            }
+            // Arrivals count up from the lowest source, so the march's doubles keep their digits.
+            val base = sourceSurface.minOrNull() ?: 0.0
+            var headStart = DoubleArray(count) { Double.POSITIVE_INFINITY }
+            for ((at, cell) in sources.withIndex()) headStart[indexOf[cell]] = sourceSurface[at] - base
+            val arrival = DoubleArray(count)
+            march.run(cells, count, headStart, risePerKm, arrival)
+            for (index in 0 until count) surfaceAt[cells[index]] = base + arrival[index]
+            // The cells the march left, joined to the graded plain only at corners: each beside a
+            // graded cell takes its surface across the corner and grades the rest of its piece.
+            while (true) {
+                val left = ArrayList<Int>()
+                for (index in 0 until count) if (arrival[index] == Double.POSITIVE_INFINITY) left.add(index)
+                if (left.isEmpty()) break
+                val pieceCells = IntArray(left.size) { cells[left[it]] }
+                headStart = DoubleArray(left.size) { Double.POSITIVE_INFINITY }
+                var entered = false
+                for ((at, cell) in pieceCells.withIndex()) {
+                    val column = cell % cellsAcross
+                    val row = cell / cellsAcross
+                    var lowest = Double.POSITIVE_INFINITY
+                    for (rowStep in -1..1) for (columnStep in -1..1) {
+                        if (rowStep == 0 && columnStep == 0) continue
+                        val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                        if (neighbour < 0 || claimedBy[neighbour] != basin || arrival[indexOf[neighbour]] == Double.POSITIVE_INFINITY) continue
+                        lowest = minOf(lowest, surfaceAt[neighbour] + risePerKm * stepKm(neighbour, cell))
+                    }
+                    if (lowest < Double.POSITIVE_INFINITY) {
+                        headStart[at] = lowest - base
+                        acrossACorner[cell] = true
+                        entered = true
+                    }
+                }
+                // A plain is claimed through its cells' eight neighbors, so every piece touches a
+                // graded one; none entered would be a cover with a cell claimed from nowhere.
+                check(entered) { "a plain's cells are joined to its outlet by no neighbor" }
+                val pieceArrival = DoubleArray(left.size)
+                march.run(pieceCells, left.size, headStart, risePerKm, pieceArrival)
+                for ((at, index) in left.withIndex()) {
+                    if (pieceArrival[at] == Double.POSITIVE_INFINITY) continue
+                    arrival[index] = pieceArrival[at]
+                    surfaceAt[cells[index]] = base + pieceArrival[at]
+                }
+            }
+            for (cell in cells) indexOf[cell] = -1
+        }
+
+        /**
+         * Gives back the backfilled cells of [basin]'s plain whose floor stands at or above its
+         * graded surface, with every cell claimed through them, and adds them to [givenBack], not to
+         * be claimed again while this plain is drawn; returns how many. Giving cells back only
+         * lengthens the ground walked to the rest, so the surface over every cell left rises, and
+         * none of them is given back on its account.
+         */
+        private fun giveBackWhatTheSurfaceLeft(basin: Int, members: ArrayList<Int>, givenBack: ArrayList<Int>): Int {
+            val count = members.size
+            for ((index, cell) in members.withIndex()) indexOf[cell] = index
+            // The claim's tree, each claimed cell under the neighbor it was claimed from.
+            val childStart = IntArray(count + 1)
+            for (cell in members) if (claimer[cell] >= 0) childStart[indexOf[claimer[cell]] + 1]++
+            for (index in 0 until count) childStart[index + 1] += childStart[index]
+            val children = IntArray(childStart[count])
+            val placed = IntArray(count)
+            for (cell in members) {
+                val from = claimer[cell]
+                if (from < 0) continue
+                val at = indexOf[from]
+                children[childStart[at] + placed[at]++] = cell
+            }
+            // Pruned: a backfilled cell the surface no longer stands over, and the valley claimed
+            // through it, whose water reached the plain only by way of it. The basin's own cells
+            // stay whatever they were claimed through.
+            val prunedCells = ArrayList<Int>()
+            val stack = ArrayList<Int>()
+            for (cell in members) {
+                if (basinOf[cell] == basin || marked[cell] || standingAt(cell) < surfaceAt[cell]) continue
+                stack.add(cell)
+                marked[cell] = true
+                while (stack.isNotEmpty()) {
+                    val gone = stack.removeAt(stack.size - 1)
+                    prunedCells.add(gone)
+                    val at = indexOf[gone]
+                    for (child in childStart[at] until childStart[at + 1]) {
+                        val next = children[child]
+                        if (basinOf[next] != basin && !marked[next]) {
+                            marked[next] = true
+                            stack.add(next)
+                        }
+                    }
+                }
+            }
+            for (cell in members) indexOf[cell] = -1
+            if (prunedCells.isNotEmpty()) {
+                for (cell in prunedCells) {
+                    claimedBy[cell] = -1
+                    claimer[cell] = -1
+                    if (!wasGivenBack[cell]) givenBack.add(cell)
+                    wasGivenBack[cell] = true
+                }
+                members.removeAll { marked[it] }
+            }
+            for (cell in prunedCells) marked[cell] = false
+            return prunedCells.size
+        }
+
+        /**
+         * Claims for [basin]'s plain the valley cells beside it whose water runs onto it and whose
+         * floor stands below the surface they would take there, and on up each valley as far as its
+         * floor stays under the surface; returns how many. A march of its own from the plain's edge,
+         * the plain as it stands for its sources: each valley cell is reached at the march's update
+         * from its graded neighbors across and along, or across a corner where it has none
+         * ([surfaceToCome]), earliest first, and joining offers its neighbors the surface on to them,
+         * so each cell joins at the surface the next grading gives it unless the valley joins two
+         * parts of the plain. A cell given back is not claimed again.
+         */
+        private fun claimWhatTheSurfaceReaches(basin: Int, members: ArrayList<Int>): Int {
+            val heap = LongMinHeap(cellsAcross)
+            val offered = ArrayList<Int>()
+            fun offer(next: Int) {
+                if (claimedBy[next] == basin || wasGivenBack[next] || basinOf[next] == basin) return
+                val drainsTo = parent[next]
+                if (drainsTo < 0 || claimedBy[drainsTo] != basin) return
+                val surface = surfaceToCome(basin, next)
+                if (!backfills(drainsTo, next, surface) || surface >= offeredSurface[next]) return
+                if (offeredSurface[next] == Double.POSITIVE_INFINITY) offered.add(next)
+                offeredSurface[next] = surface
+                heap.push((surface.toFloat().toRawBits().toLong() shl 32) or next.toLong())
+            }
+            fun offerNeighbours(cell: Int) {
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { offer(it) }
+            }
+            for (index in 0 until members.size) offerNeighbours(members[index])
+            var added = 0
+            while (!heap.isEmpty()) {
+                val next = (heap.pop() and CELL_INDEX_MASK).toInt()
+                if (claimedBy[next] == basin) continue
+                claimedBy[next] = basin
+                claimer[next] = parent[next]
+                surfaceAt[next] = offeredSurface[next]
+                acrossACorner[next] = false
+                members.add(next)
+                added++
+                offerNeighbours(next)
+            }
+            for (cell in offered) offeredSurface[cell] = Double.POSITIVE_INFINITY
+            return added
+        }
+
+        /** The surface [cell] would take beside [basin]'s plain as it stands: see [claimWhatTheSurfaceReaches]. */
+        private fun surfaceToCome(basin: Int, cell: Int): Double {
+            val across = FastMarchingDistance.arrivalFromNeighbours(cell, frame, risePerKm) { near ->
+                if (claimedBy[near] == basin) surfaceAt[near] else Double.POSITIVE_INFINITY
+            }
+            if (across < Double.POSITIVE_INFINITY) return across
+            val column = cell % cellsAcross
+            val row = cell / cellsAcross
+            var lowest = Double.POSITIVE_INFINITY
+            for (rowStep in -1..1) for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                if (neighbour >= 0 && claimedBy[neighbour] == basin) lowest = minOf(lowest, surfaceAt[neighbour] + risePerKm * stepKm(neighbour, cell))
+            }
+            return lowest
+        }
+
+        /** The cell's ground with what the basins laid before have put on it, in the height field's units. */
+        private fun standingAt(cell: Int): Double =
+            if (depositGrain[cell] <= 0.0) ground[cell].toDouble() else ground[cell] + table.riseForGrain(depositGrain[cell]) / metresPerField
+
+        /** The plain's rise over the ground from [from] to its neighbor [to], in the height field's units. */
+        private fun riseOver(from: Int, to: Int): Double = risePerKm * stepKm(from, to)
+
+        /**
+         * The ground between [from] and [to], neighbors among each other's eight on the sphere, km:
+         * a row's own step east or west, the step along a meridian, the great circle between
+         * diagonal neighbors, and the great circle for a step across a pole.
+         */
+        private fun stepKm(from: Int, to: Int): Double {
+            val rowFrom = from / cellsAcross
+            val rowTo = to / cellsAcross
+            val columnGap = frame.columnGap(from % cellsAcross, to % cellsAcross)
+            return when {
+                rowFrom == rowTo && columnGap == 1 -> frame.eastWestStepKm[rowFrom]
+                columnGap == 0 && abs(rowFrom - rowTo) == 1 -> frame.cellHeightKm
+                columnGap == 1 && abs(rowFrom - rowTo) == 1 -> diagonalSouthKm[minOf(rowFrom, rowTo)]
+                else -> frame.distanceKm(from, to)
+            }
         }
     }
 
@@ -1666,6 +2034,40 @@ internal object SedimentFill {
      * few kilometers, and thirty take it below a millimeter.
      */
     private const val BASIN_LEVEL_BISECTIONS = 30
+
+    /**
+     * The most times a plain's surface is graded while its cover and its surface are brought to
+     * agree ([Plains]): a ceiling, not a count. Each grading after the first follows the cells the
+     * one before moved, backfilled valleys the surface left given back or ones it reached claimed;
+     * a plain that has not come to rest by the last keeps the surface that grading gave its cover.
+     * See docs/DESIGN_LEDGER.md, TH1-3e4, for how many the worlds take.
+     */
+    internal const val MAX_PLAIN_GRADINGS = 8
+
+    /**
+     * How steeply a delta's front falls into a sag its rivers cannot fill, meters a kilometer of
+     * ground ([buildOutFromTheLand]): a degree, 17.5 m/km. Earth's delta fronts stand at a fraction
+     * of a degree to a few: Patruno, Hampson and Jackson's compilation of modern and ancient
+     * deltaic clinoforms (*Quantitative characterisation of deltaic and subaqueous clinoforms*,
+     * Earth-Science Reviews 142, 2015) puts the foresets of sand-prone deltas building at the
+     * shoreline at 0.1 to 2.7 degrees and those of mud-prone deltas at 0.03 to 1.5, while the
+     * subaqueous sand fronts of steep, narrow shelves reach 23. A degree is a round figure inside
+     * both shoreline ranges, not a fit, and gentler than a margin's continental slope
+     * ([com.cartogenesis.worldgen.model.SeaConfig.continentalSlopeDegrees]). What it decides is how
+     * far past its front a sag's fill tapers, a deep floor's depth over the slope.
+     */
+    internal val DELTA_FORESET_METRES_PER_KM = tan(DELTA_FORESET_DEGREES * PI / DEGREES_PER_HALF_TURN) * METRES_PER_KILOMETRE
+    private const val DELTA_FORESET_DEGREES = 1.0
+
+    /**
+     * How near a sag's front must come to laying what the sag is owed, as a share of it: a
+     * thousandth of the part in a million the books close to (`SedimentBooksTest`), so the residuals
+     * of every sag on a world together stay far inside it.
+     */
+    private const val FRONT_RESIDUAL_SHARE = 1e-9
+
+    /** The most halvings of a sag's front: a double's mantissa and more, past which a halving moves nothing. */
+    private const val MOST_FRONT_HALVINGS = 64
 
     /**
      * How close to the shelf's level a sea cell must stand to be the shelf a front is built from, in

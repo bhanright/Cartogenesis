@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
+import com.cartogenesis.worldgen.pipeline.SedimentFill
 import java.util.Locale
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
@@ -99,9 +100,28 @@ internal object FilledPlains {
      * The margins' sediment lies under the sea and the rounds' own fans are in the eroded ground,
      * so what stands on land is the basins' fill.
      */
-    fun of(world: WorldMap): BooleanArray {
-        val laid = SeaLevelStage.layAndCut(world.erosion, world.plates, world.config)
-        return BooleanArray(world.sea.isLand.size) { world.sea.isLand[it] && laid.fill.depositMetres[it] >= LEAST_FILL_METRES }
+    fun of(world: WorldMap): BooleanArray = maskOf(world, SeaLevelStage.layAndCut(world.erosion, world.plates, world.config))
+
+    private fun maskOf(world: WorldMap, laid: SeaLevelStage.Laid): BooleanArray =
+        BooleanArray(world.sea.isLand.size) { world.sea.isLand[it] && laid.fill.depositMetres[it] >= LEAST_FILL_METRES }
+
+    /**
+     * The graded plains the sediment's laying drew in the laying that stands, with [of]'s mask and
+     * the laying itself: what the guards on the plains' grading read ([SedimentFill.plainDrawn]).
+     */
+    class Drawn(val plain: BooleanArray, val plains: List<SedimentFill.DrawnPlain>, val laid: SeaLevelStage.Laid)
+
+    /** [world]'s plains as [Drawn] holds them. */
+    fun drawn(world: WorldMap): Drawn {
+        val seen = ArrayList<SedimentFill.DrawnPlain>()
+        SedimentFill.plainDrawn = { seen.add(it) }
+        val laid = try {
+            SeaLevelStage.layAndCut(world.erosion, world.plates, world.config)
+        } finally {
+            SedimentFill.plainDrawn = null
+        }
+        // Each laying draws every basin's plain once, so the laying that stands drew the last of them.
+        return Drawn(maskOf(world, laid), seen.takeLast(laid.fill.books.basinsCount), laid)
     }
 
     /**

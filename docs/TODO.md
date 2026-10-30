@@ -229,6 +229,45 @@
   a pole), and the scour's score blur (`GlaciationStage.scour`, a square window of `SCORE_BLUR`
   cells, which is rule 13's thresholded square as well as the sheet's width). `GroundSteps.atRow`
   gives a row's own steps and nothing adopts it yet. 2026-10-29, TH1-3e1.
+- **The scour basins near the poles are slivers down the meridians (TH1-3e3, traced; the glaciation
+  stage's).** At aa45f552, 512 rows, seed 42's largest scour basins within 8 degrees of a pole run 8
+  or 9 rows north to south and 15 or 16 columns east to west: 313 to 352 km down a meridian and 23 to
+  50 km across it on the ground (basin 17, 61 cells, rows 2 to 10 and columns 672 to 686, 352 by 23
+  km), and seed 7's likewise (basin 2, rows 12 to 18 and columns 1014 to 1022, 274 by 33 km). On 9745016a seed 42's
+  largest was 18 rows by 9 columns at 87 to 89 S, 700 km by about 15, the scour basins' crease at
+  (944, 507), 6.43. Three causes in `GlaciationStage.scour`, all counted on the sheet: the score's
+  noise lattice (`GroundLattice`) advances by columns, so its features near a pole are `1 / cos(lat)`
+  narrower on the ground east to west than north to south; the hollowness window (`meanRadius`) and
+  the score's blur (`SCORE_BLUR`) are squares of cells, reaching as many columns as rows, a few
+  kilometers of ground east to west against tens or hundreds north to south; and the basins' area
+  bounds (`minBasinCells`, `maxBasinCells`) are counts of the equator's cells. The two windows are
+  radii counted in cells and go onto each row's ground width (`GroundFrame.eastWestStepKm`) with the
+  ice flow's rewrite; the lattice wants a noise read on the sphere, and the areas are the sweep's.
+  None reaches the census's bars at 512 rows today, so the census does not flag them; the slots are
+  shorter than the 674 km arm a hairpin needs to reach the crease bar. 2026-10-29, TH1-3e3.
+- **A biome edge along the parallel where the cell's summer changes calendar half (TH1-3e3, traced;
+  the climate's, for the owner's decision).** Seed 42's biome edge at (290, 250), 68.0 steps along
+  a row against the smooth class's 61.0, is the parallel between rows 249 and 250 (1.9 N): north of
+  it savanna and monsoon forest, south of it tropical seasonal forest, along all 61 columns probed
+  (260 to 320), where the rainfall is continuous across the line (1,199 and 1,218 mm, the July
+  half 2.2 times the January half on both sides). `ClimateStage.localSummerIsJulyHalf` takes a cell's
+  summer as whichever calendar half is warmer, and the halves' temperatures differ by
+  `seasonalTemperature`'s departures, functions of the latitude blended by the marine share only; the
+  July-less-January sign flips between rows 248 and 249 along all 61 columns (the half-years' own
+  temperatures are not in the result; the biome flips a row further south), so the cell's summer
+  half, and with it `classify`'s summer and winter shares, invert along a parallel. The edge is the classifier's
+  discontinuity, not the climate's: the summer share goes from 2.2 to 0.45 between two rows of the
+  same rain. A seasonality read from the wetter and drier halves rather than the warmer and cooler
+  would remove it, and moves every world's tropics. 2026-10-29, TH1-3e3.
+- **The guard's hairpins: what the sheet can read of them (TH1-3e3, recorded; the guard's).** A
+  hairpin is read on the sheet (`Hairpins`) by its walls' stretches along a grid line and by a width
+  held in columns that the ground would have moved. The held width reads only across the columns: a
+  trough running east and west is as many rows wide on the ground at every latitude, so a trench
+  stepped a row every few columns is told from a natural one only where its walls lie on the
+  lattice. And a slot of constant columns that runs from a pole until its walls are more than the
+  tolerance apart is a wedge on the ground, not a hairpin, and stays with the crease reading: seed
+  42's floodplain deposits carry a 176 degree crease of 6.10 at (671, 508), 89 S, under the bar of
+  6.15 by 0.05, in that family. 2026-10-29, TH1-3e3.
 - **The ice flows down its surface by the sheet's slopes (TH1-3e1, measured; armed clause failing).**
   The sheets' surfaces are drawn on the ground's distances now, but the flow down them
   (`IceSheet.flowReceivers` and its card twin in `GpuIceSheet`) weighs each of its eight neighbors by

@@ -68,6 +68,32 @@ class GeometryControlTest {
          */
         const val POLAR_ISLANDS = 16
 
+        /**
+         * The polar slots' place: three columns wide from row 3 to row 29 of 512, 88.6 to 79.6
+         * degrees, about where the census's polar creases stood (seed 7's at row 11). A column
+         * there is 1 to 7 km of ground, so the slot is 3 to 21 km wide, inside the simplifier's
+         * 43 km on every row, and 26 rows long, 1,017 km: a hairpin whose arms reach past the
+         * crease bar.
+         */
+        const val SLOT_WEST_COLUMN = 200
+        const val SLOT_WIDTH_COLUMNS = 3
+        const val SLOT_FIRST_ROW = 3
+        const val SLOT_LAST_ROW = 29
+
+        /** How many rows the stepped trench runs before it steps a column east. */
+        const val STEP_ROWS = 4
+
+        /**
+         * The natural troughs: from 88.5 to 80 degrees down a meridian, 946 km, 18 km wide on
+         * average and wandering 8 km either way, so both walls lie within the simplifier's 43 km of
+         * one straight line and of each other, as the stamped slots' do.
+         */
+        const val TROUGH_NEAR_LATITUDE_DEGREES = 88.5
+        const val TROUGH_FAR_LATITUDE_DEGREES = 80.0
+        const val TROUGH_WIDTH_KM = 18.0
+        const val TROUGH_WANDER_KM = 8.0
+        val TROUGH_SEEDS = longArrayOf(311L, 312L, 313L)
+
         /** The audit tier's census, seven worlds, whose bars sit a little higher. */
         val AUDIT_JUDGE = Judge.forCensus(7)
 
@@ -173,6 +199,52 @@ class GeometryControlTest {
         println(row("rectangle 60x30 cells at 75 deg, on the ground", stampReading))
         assertTrue(Detector.RIGHT_ANGLES in flagged(stampReading),
             "a rectangle stamped in cells at 75 degrees is not caught on the ground: ${stampReading.describe(Detector.RIGHT_ANGLES)}")
+    }
+
+    /**
+     * Narrow slots near a pole, as the census's polar creases were: a trough a few columns wide
+     * running down the columns, where a column is a few kilometers of ground and the simplifier's
+     * tolerance, the equator's cell, holds both walls, so the trough comes out as one straight run
+     * out and one back, a hairpin. Read as a crease it is flagged whatever drew it. The three
+     * stamped in cells, on one column, along the diagonal, and stepped a column every few rows,
+     * keep a width in cells on every row that the ground could not keep, and are the grid's; the
+     * trough laid on the ground, wandering and widening as a natural one does, is not.
+     */
+    @Test
+    fun `a narrow slot at a pole is judged by the lattice and not as a crease`() {
+        val globe = GridFrame.of(WorldGenConfig.forRows(seed = 0L, rows = 512))
+        fun reading(name: String, mask: BooleanArray) = GeometryGuard.read(Layer(name, Contours.ofMask(mask, globe)), globe, JUDGE)
+        val southFirstRow = globe.cellsDown - SLOT_LAST_ROW
+        val stamped = listOf(
+            "slot down a column, north" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, 0),
+            "slot down a column, south" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, southFirstRow, southFirstRow + SLOT_LAST_ROW - SLOT_FIRST_ROW, 0),
+            "slot along the diagonal" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, 1),
+            "trench stepped every $STEP_ROWS rows" to Controls.slotInCells(globe, SLOT_WEST_COLUMN, SLOT_WIDTH_COLUMNS, SLOT_FIRST_ROW, SLOT_LAST_ROW, STEP_ROWS)
+        )
+        val nearKm = Math.toRadians(90.0 - TROUGH_NEAR_LATITUDE_DEGREES) * globe.radiusKm
+        val farKm = Math.toRadians(90.0 - TROUGH_FAR_LATITUDE_DEGREES) * globe.radiusKm
+        val natural = TROUGH_SEEDS.mapIndexed { index, seed ->
+            "natural trough, seed $seed" to Controls.naturalTroughAtThePole(
+                globe, seed, (index + 0.5) * globe.worldWidthKm / TROUGH_SEEDS.size, nearKm, farKm, TROUGH_WIDTH_KM, TROUGH_WANDER_KM
+            )
+        }
+        val failures = ArrayList<String>()
+        for ((fixture, gridMade) in stamped.map { it to true } + natural.map { it to false }) {
+            val (name, mask) = fixture
+            val read = reading(name, mask)
+            println(row(name, read))
+            for (detector in listOf(Detector.CREASES, Detector.FACETS, Detector.ALIGNED_SIDE)) {
+                println("POLAR SLOT $name ${detector.name}: ${read.outcome(detector)} ${read.describe(detector)}")
+            }
+            val flags = flagged(read)
+            if (gridMade) {
+                if (Detector.FACETS !in flags) failures.add("$name: not caught as a facet: ${read.describe(Detector.FACETS)}")
+                if (Detector.CREASES in flags) failures.add("$name: read as a crease: ${read.describe(Detector.CREASES)}")
+            } else if (flags.isNotEmpty()) {
+                failures.add("$name: flagged by $flags: " + flags.joinToString(" | ") { read.describe(it) })
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
 
     @Test

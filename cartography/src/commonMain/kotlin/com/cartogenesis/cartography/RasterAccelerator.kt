@@ -101,7 +101,8 @@ object RasterView {
  * The satellite view also carries its surface's terrain in [colorsB], a packed word a cell
  * rather than a color table: the one int buffer that view leaves free. Its lowland word
  * ([SatelliteSurface.lowland]) rides in [scalarA] and [scalarB], its low three bytes and its top
- * byte, each a float holding an integer under 2^24 and so exact; and [colorsA] is [SatelliteGround.COLOR_TABLE], the
+ * byte, and [scalarB] carries the canopy word's two bytes ([SatelliteSurface.canopy]) above that
+ * top byte, each float holding an integer under 2^24 and so exact; and [colorsA] is [SatelliteGround.COLOR_TABLE], the
  * palette followed by the floats of its linear-light tables.
  *
  * [elevation] and [land] are always present: the relief shading, the coastline pass and half the
@@ -360,6 +361,9 @@ class RasterRecipe(
         private const val LOW_THREE_BYTES = 0xFFFFFF
         private const val TOP_BYTE_SHIFT = 24
 
+        /** Where the canopy word's two bytes sit in the second float: above the lowland word's top byte. */
+        private const val CANOPY_SHIFT = 8
+
         /** The values [land] carries a cell as. The shader reads the same three numbers. */
         const val OPEN_SEA: Byte = 0
         const val LAND: Byte = 1
@@ -432,15 +436,17 @@ class RasterRecipe(
                     // carried further: its wind traces and its drought are bytes before either
                     // path reads them.
                     if (style.satellite) {
-                        val surface = SatelliteGround.of(world)
+                        val surface = SatelliteGround.of(world, options.seasonalCanopy)
                         indexA = surface.composition
                         indexB = surface.climate
                         colorsB = surface.terrain
                         vegetation = surface.cover
-                        // Its low three bytes and its top byte, each under 2^24, so a float carries
-                        // each exactly.
+                        // The lowland word's low three bytes, and its top byte with the canopy
+                        // word's two above it: each under 2^24, so a float carries each exactly.
                         scalarA = FloatArray(cellCount) { (surface.lowland[it] and LOW_THREE_BYTES).toFloat() }
-                        scalarB = FloatArray(cellCount) { (surface.lowland[it] ushr TOP_BYTE_SHIFT).toFloat() }
+                        scalarB = FloatArray(cellCount) {
+                            ((surface.lowland[it] ushr TOP_BYTE_SHIFT) or (surface.canopy[it] shl CANOPY_SHIFT)).toFloat()
+                        }
                         colorsA = SatelliteGround.COLOR_TABLE
                     } else if (style.climateTint > 0f) {
                         scalarA = ClimateTint.drynessField(world)

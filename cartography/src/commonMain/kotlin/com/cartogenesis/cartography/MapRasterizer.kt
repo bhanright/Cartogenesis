@@ -98,7 +98,14 @@ data class RenderOptions(
      * Off by default: a graticule is what turns a picture of a world into a chart of one, and most
      * readers want the picture first. See [Graticule].
      */
-    val showGraticule: Boolean = false
+    val showGraticule: Boolean = false,
+    /**
+     * Draw the seasonal canopy's tone in [MapStyle.SATELLITE]: the semi-deciduous forest at the
+     * rainforest's dry rim, lighter than the evergreen core. The switch on the one term that breaks
+     * the forest's single shade; off, the canopy is one shade to the bit. Read by no other style.
+     * See [SatelliteGround.SEASONAL_CANOPY_SHOWN].
+     */
+    val seasonalCanopy: Boolean = SatelliteGround.SEASONAL_CANOPY_SHOWN
 ) {
     /** The political view is realm colour — borders are implied by it and always drawn. */
     val bordersVisible: Boolean get() = showBorders || view == MapView.POLITICAL
@@ -325,7 +332,7 @@ object MapRasterizer {
         val flattestSlope =
             if (contoured) Isobaths.flattestSlope(world.config, cellsAcross, cellsDown) else 0f
         val isobathStencil = Isobaths.slopeStencil(world.config.cellWidthKm)
-        val surface = if (painted && style.satellite) SatelliteGround.of(world) else null
+        val surface = if (painted && style.satellite) SatelliteGround.of(world, options.seasonalCanopy) else null
 
         for (cell in 0 until cellCount) {
             val column = cell % cellsAcross

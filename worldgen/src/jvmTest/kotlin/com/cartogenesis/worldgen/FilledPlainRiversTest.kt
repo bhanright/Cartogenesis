@@ -45,7 +45,8 @@ import org.junit.Assert.assertTrue
  *   the cone and the Gaussian belt, so they cannot tell a plain built by its trunks from either.
  * - The plains' mean rise to their outlets, Earth's about 0.02 to 0.2 m/km; the trunks' grade against
  *   their bearing on the ground; the share of cells whose course the second grading moved; the cells
- *   the plain took by ancestry beside a cell it left; and the cells it took by burying a plain above.
+ *   the plain took by ancestry beside a cell it left; and the cells of plains above where its
+ *   candidates stopped.
  * - **One mouth.** The share of the ground entering each cratonic sea's plain off the land around
  *   it that leaves by the plain's largest mouth, pooled. Earth's filled cratonic plains take most of
  *   it by one mouth (the Ob West Siberia's, the Amazon its lowland's, the Mississippi its
@@ -477,12 +478,12 @@ internal object PlainRivers {
     /**
      * The plains' valley cells taken while the cell their water ran to was not, a wall of the
      * grading or never reached: the cells their ancestry admitted beside a cell the surface left; and
-     * the cells taken by way of a plain above, which they bury.
+     * the cells another plain had taken that their candidates stopped at.
      */
     fun admittedBeside(drawn: FilledPlains.Drawn): String {
         var valleyCells = 0
         var besideACellLeft = 0
-        var throughAnotherPlain = 0
+        var stoppedAtAnotherPlain = 0
         for (plain in drawn.plains) {
             val onThePlain = HashSet<Int>(plain.cells.size * 2)
             plain.cells.forEach { onThePlain.add(it) }
@@ -491,10 +492,10 @@ internal object PlainRivers {
                 valleyCells++
                 if (plain.drainsTo[index] !in onThePlain) besideACellLeft++
             }
-            throughAnotherPlain += plain.takenThroughAnotherPlain
+            stoppedAtAnotherPlain += plain.stoppedAtAnotherPlain
         }
-        return "%d of %d valley cells taken beside the cell their water ran to, which the plain left; %d taken by way of a plain above".format(
-            Locale.ROOT, besideACellLeft, valleyCells, throughAnotherPlain
+        return "%d of %d valley cells taken beside the cell their water ran to, which the plain left; the candidates stopped at %d cells another plain had taken".format(
+            Locale.ROOT, besideACellLeft, valleyCells, stoppedAtAnotherPlain
         )
     }
 

@@ -105,11 +105,8 @@ internal object SedimentFill {
         val tiedOnTheFloor: BooleanArray,
         /** The cell each cell's water ran to before the fill, the fill's own flood's, which the plain's candidates were found up: a cell of the grid or -1. */
         val drainsTo: IntArray,
-        /**
-         * How many of the plain's cells were candidates only by way of a cell another basin's plain
-         * had taken, up the floor's paths: the cells a plain takes where it buries a basin above it.
-         */
-        val takenThroughAnotherPlain: Int,
+        /** How many cells the plain's candidates stopped at, up the floor's paths, because another basin's plain had taken them. */
+        val stoppedAtAnotherPlain: Int,
         /**
          * The courses over each grading's surface, the floor's catchments' first and the plain's own
          * courses' second: what set the second grading's grades, and what the rivers on the plain
@@ -815,14 +812,13 @@ internal object SedimentFill {
      * basin's own cells alone dams every tributary whose floor its rising edge overtops, and leaves
      * a lake in each. The valleys a plain may backfill are the ground whose water reached the basin
      * down the fill's own flood before the basin filled ([parent]), land in no basin or in a basin
-     * already laid, found once a plain by flooding up those paths from the basin's own cells. They
-     * include the basins above it, laid before it in the order the basins are filled: a closed basin
-     * in a tributary valley that spilled onto the sag holds water to the plain's surface once the
-     * plain stands above its old spill, and the plain fills it to that surface, as an aggrading
-     * plain buries the lakes in its tributaries' mouths. The ground beyond a closed basin's spillway
-     * drains away from the basin, so it is never a candidate, and no plain pours over its spillway
-     * to bury the country downstream to the spill's height. A closed basin's outlet is its spillway
-     * and a cratonic sea's the open sea beside it.
+     * already laid, found once a plain by flooding up those paths from the basin's own cells and
+     * stopping at the sea, at a basin not yet laid and at the cells another basin's plain has taken:
+     * a plain drawn before it, higher in the order the basins are filled, keeps its cover, and the
+     * plain below laps against it. The ground beyond a closed basin's spillway drains away from the
+     * basin, so it is never a candidate, and no plain pours over its spillway to bury the country
+     * downstream to the spill's height. A closed basin's outlet is its spillway and a cratonic sea's
+     * the open sea beside it.
      *
      * **Its surface.** A plain is built by its rivers, and each grades its bed at the slope its
      * catchment sets, the trunk flattest ([FlintsLaw]), the ground between them at the nearest
@@ -946,7 +942,6 @@ internal object SedimentFill {
         private val indexOf = IntArray(ground.size) { -1 }
         private val marked = BooleanArray(ground.size)
         private val isCandidate = BooleanArray(ground.size)
-        private val throughAnotherPlain = BooleanArray(ground.size)
 
         /**
          * The cells whose water ran to each cell before the fill, down [parent]: those of cell `c`
@@ -1011,7 +1006,7 @@ internal object SedimentFill {
                             FloatArray(plainCells.size) { floor.catchmentKm2[plainCells[it]].toFloat() },
                             BooleanArray(plainCells.size) { floor.tiedAtIndex[plainCells[it]] },
                             IntArray(plainCells.size) { parent[plainCells[it]] },
-                            plainCells.count { throughAnotherPlain[it] },
+                            candidates.stoppedAtAnotherPlain,
                             listOf(firstCourses.observed(), secondCourses.observed())
                         )
                     )
@@ -1026,7 +1021,6 @@ internal object SedimentFill {
                 for (index in 0 until candidates.count) {
                     val cell = candidates.cells[index]
                     isCandidate[cell] = false
-                    throughAnotherPlain[cell] = false
                     decision[cell] = UNDECIDED
                     acrossACorner[cell] = false
                 }
@@ -1044,15 +1038,14 @@ internal object SedimentFill {
             return cells.filter { besideTheOpenSea(it) }.toIntArray()
         }
 
-        /** A plain's candidates, the first [count] of [cells]: see [candidatesOf]. */
-        private class Candidates(val cells: IntArray, val count: Int)
+        /** A plain's candidates, the first [count] of [cells], and the cells another plain had taken that the flood stopped at: see [candidatesOf]. */
+        private class Candidates(val cells: IntArray, val count: Int, val stoppedAtAnotherPlain: Int)
 
         /**
          * [basin]'s candidates, marked in [isCandidate]: its own cells, then every cell whose water
          * reached them down [parent] that is land and in no basin or in one laid, found by flooding
-         * up [upstreamCells] and stopping at the sea and at a basin not yet laid, each cell after the
-         * one its water ran to. [throughAnotherPlain] marks those found by way of a cell another
-         * basin's plain had taken.
+         * up [upstreamCells] and stopping at the sea, at a basin not yet laid and at a cell another
+         * basin's plain has taken ([takenBy]), each cell after the one its water ran to.
          */
         private fun candidatesOf(basin: Int, own: IntArray): Candidates {
             var found = IntArray(maxOf(own.size * 2, cellsAcross))
@@ -1063,6 +1056,7 @@ internal object SedimentFill {
                 isCandidate[cell] = true
             }
             for (cell in own) add(cell)
+            var stopped = 0
             var next = 0
             while (next < count) {
                 val cell = found[next++]
@@ -1071,11 +1065,14 @@ internal object SedimentFill {
                     if (isCandidate[up] || isOcean[up]) continue
                     val upBasin = basinOf[up]
                     if (upBasin >= 0 && upBasin != basin && !laidBasin[upBasin]) continue
+                    if (takenBy[up] >= 0 && takenBy[up] != basin) {
+                        stopped++
+                        continue
+                    }
                     add(up)
-                    throughAnotherPlain[up] = throughAnotherPlain[cell] || (takenBy[up] >= 0 && takenBy[up] != basin)
                 }
             }
-            return Candidates(found, count)
+            return Candidates(found, count, stopped)
         }
 
 

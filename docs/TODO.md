@@ -7,22 +7,49 @@
   Siberian taiga within a few percent of one another in luminance (0.014) and the Ozark and
   Appalachian broadleaf forests about 1.5 times brighter (0.020 and 0.023); a darker jungle than the
   temperate forest, from those samples, is for later. 2026-10-30, LT1.
-- **The lowlands' texture outside Earth's spread (LT1, measured; recorded in
+- **The lowlands' texture outside Earth's spread (LT1 and LT1b, measured; recorded in
   `LowlandTextureTest`).** Pooled over seeds 42, 7, 99, 1234, 1066 and the site's world at 1,024
-  rows, the boreal lowlands sit inside Earth's 16th to 84th percentiles in every band and in the
-  dark share; four classes do not. The **rainforest** reads 0.016 to 0.019 of fractional contrast
-  against Earth's 0.055 to 0.062 and no dark share against 0.09: the canopy hides the drainage
-  proxy's wet ground, and Earth's rainforest texture is mostly its floodplains' open water and
-  meadow, which needs the share of open water a cell holds (LT2). The **tundra**'s dark share, 0.16
-  against 0.218, wants the same ponds; its 250 to 500 km band, 0.118 against 0.060, is the class
-  holding cold, arid ground far from the tree line. The **savanna** and the **steppe** are more
-  contrasty than the Sahel and the Great Plains (125 to 250 km: 0.128 and 0.140 against 0.068 and
-  0.083; dark share 0.25 and 0.27 against 0.12 and 0.17): the savanna was before LT1 too, and both
-  were pushed further by mixing the cover in linear light over a bare ground brighter and more
-  varied than Earth's (their mean luminance 0.22 to 0.29 against Earth's 0.13 and 0.14). Read on
-  the old color model with LT1's surface, seeds 42 and 1234's steppe and savanna stay where they were before
-  LT1, so the move is the color model's and not the ground's re-measurement. The dry country's
-  bare palette against Earth's soils is the open question. 2026-10-30, LT1.
+  rows, five classes do not sit wholly inside Earth's 16th to 84th percentiles. The **rainforest**
+  reads 0.031 and 0.024 of fractional contrast at 62.5-125 and 125-250 km against Earth's 0.039 to
+  0.081 and 0.042 to 0.094 (0.016 and 0.019 before LT1b), its dark share 0.009 against 0.09.
+  Earth's rainforest texture is not mostly its floodplains' open water: the cells that hold water,
+  wetland or an open patch are its light side and explain 41 percent of the Amazon's variance and
+  25 percent of the Congo's, and the rest, rms 7 to 10 percent, lies inside pure canopy, where its
+  dark cells are dark in six to nine of the composite's twelve months: a single year's cloud and
+  haze residue and phenology no field predicts. LT1b draws the part a world's fields carry (the
+  floodplain forest, the seasonal canopy), which at 62.5-125 km is the square root of the Amazon's
+  explained share of Earth's median, 0.035; the bands are reported, not judged. The **boreal**
+  lowlands' finest band (0.065 against 0.069 to 0.133) and dark share (0.100 against 0.172 to
+  0.293) fell outside at LT1b, when the open cover became the grass itself rather than grass with
+  its soil counted twice (`SatelliteGround.GREEN_COVER`): the openings and mires no longer read far
+  lighter than the canopy (diagnosed on seeds 42 and 1234: neither the dormant straw nor the canopy
+  word moves them by more than 0.02), and the class's mean, 0.028, came nearer Earth's 0.017 to
+  0.022. Earth's boreal openings are moss, shrub and open larch, an endmember not sampled; the
+  drainage proxy's saturation span was calibrated against the boreal dark share with the old cover
+  and is due a second reading. The **tundra**'s dark share, 0.16 against 0.218, wants the ponds of
+  LT2; its two longer bands, 0.103 and 0.127 against 0.074 to 0.099 and 0.053 to 0.080, are the
+  class holding cold, arid ground far from the tree line, and its finest is just short. The
+  **savanna** and the **steppe** are more contrasty than the Sahel and the Great Plains (125-250
+  km: 0.147 and 0.153 against 0.068 and 0.083; dark share 0.28 and 0.29 against 0.12 and 0.17) and
+  about twice as bright (0.225 and 0.239 against 0.139 and 0.125): their cover is a few tenths of
+  the ground and the bare ground between, the dry country's soils, is brighter than Earth's under
+  its grass. Earth's own bare deserts read as bright as the palette (class 60 at 0.9 or more: the
+  Tenere 0.39 and the Djourab 0.42 against `REG` 0.47 and `SAND` 0.57; the Tanezrouft and the
+  Grand Erg Oriental, outside the land-cover tiles, 0.31 and 0.40 unmasked), so the open question
+  is the soil under a grassland's grass and the cover's share there, not the desert's colors.
+  2026-10-30, LT1 and LT1b.
+- **The dormant straw undercounts a tallgrass prairie's year (LT1b, measured).** The straw byte
+  counts the snow-free months below 5 C as dormant (`SatelliteGround.strawShareOfSnowFreeYear`),
+  from the warmest and coldest months' sinusoid. For the Flint Hills (26.7 and -1.6 C) it gives a
+  fifth of the snow-free year (0.198), where Blue Marble Next Generation's snow-free year sits 0.47
+  of the way from the growing season's tone (May and June, luminance 0.053) to the dormant one
+  (March and November, 0.074): the prairie's late summer senesces and its spring greens late, which
+  a dry season's share of the rain does not see in a summer-rain climate. 2026-10-30, LT1b.
+- **Two Satellite clauses moved by LT1b, for the one re-record.** On seed 969495 at 512 rows,
+  "colder summers bare more alpine rock" reads the opened ground's green less red 3.4 then -5.7, a
+  fall of 9.1 against its bar of 10 (the base read 1.7 then -8.5, 10.2): the green cover and the
+  rock now sit nearer in green less red than the old brown cover did. "More living cover is greener
+  ground" reads 10 cells less green (28 on the base, armed at 0). 2026-10-30, LT1b.
 - **A river's green corridor reads the equator's cell for its discharge (LT1, recorded; the river
   stage's).** `SatelliteGround.riverCorridors` turns `RiverResult.flowAccumulation`, millimeters
   summed over cells, into cubic kilometers by the equator's cell area, because the stage keeps no

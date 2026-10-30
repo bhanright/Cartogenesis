@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.MarineSediment
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
+import com.cartogenesis.worldgen.pipeline.SedimentFill
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.test.Test
@@ -16,6 +17,10 @@ import org.junit.Assert.assertTrue
  *
  * Until TH1-3 the rounds' sediment that reached the sea left the model at the coast: on 455d43f1
  * the sea floor the cut drew was the eroded ground, with nothing laid on it.
+ *
+ * The plains are laid in their channels' frame (docs/DESIGN_LEDGER.md, TH1-3e4d), the grain that
+ * puts a cell's channel at its plain's level found by bisection; every such solve ends within the
+ * grain table's own step of its level ([SedimentFill.CHANNEL_SOLVE_RESIDUAL_METRES]).
  */
 class SedimentBooksTest {
 
@@ -24,7 +29,21 @@ class SedimentBooksTest {
         val complaints = ArrayList<String>()
         for (seed in SharedWorlds.STANDARD_SEEDS) {
             val world = SharedWorlds.world(WorldGenConfig.forRows(seed, SharedWorlds.COARSE_ROWS))
-            val laid = SeaLevelStage.layAndCut(world.erosion, world.plates, world.config)
+            var solves = 0
+            var worstResidualMetres = 0.0
+            SedimentFill.channelSolved = { residual ->
+                solves++
+                worstResidualMetres = maxOf(worstResidualMetres, residual)
+            }
+            val laid = try {
+                SeaLevelStage.layAndCut(world.erosion, world.plates, world.config)
+            } finally {
+                SedimentFill.channelSolved = null
+            }
+            println("SEDIMENT BOOKS seed %d: %d channel solves, the worst %.2e m from its level".format(Locale.ROOT, seed, solves, worstResidualMetres))
+            if (worstResidualMetres > SedimentFill.CHANNEL_SOLVE_RESIDUAL_METRES) {
+                complaints.add("seed $seed: a channel solve ends $worstResidualMetres m from its level")
+            }
             val books = laid.fill.books
             val margins = books.marginsKept + books.subducted
             val basins = books.basinsKept + books.basinsPassedOn

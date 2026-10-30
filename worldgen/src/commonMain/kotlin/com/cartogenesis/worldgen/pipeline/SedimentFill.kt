@@ -72,6 +72,12 @@ internal object SedimentFill {
     internal var plainDrawn: ((DrawnPlain) -> Unit)? = null
 
     /**
+     * Handed, for the books' guard, how far each solve of the grain that puts a cell's channel at a
+     * plain's level ends from that level, meters ([ChannelLevels.grainFor]); null in the pipeline.
+     */
+    internal var channelSolved: ((Double) -> Unit)? = null
+
+    /**
      * One basin's graded plain as [Plains] drew it, before any of it is laid: what the guards on the
      * plains' surface read. Every array is one entry per cell of [cells].
      */
@@ -81,7 +87,10 @@ internal object SedimentFill {
         val isCratonicSea: Boolean,
         /** The plain's cells, ascending: the basin's own and the valleys it backfills. */
         val cells: IntArray,
-        /** The graded surface over each, in the height field's units. */
+        /**
+         * The graded surface over each, in the height field's units: its channels' level, which the
+         * mean ground stands over by the relief the fill leaves uncovered ([ChannelLevels]).
+         */
         val surface: FloatArray,
         /** Whether each cell is the basin's own, rather than a valley the plain backfills. */
         val isOwn: BooleanArray,
@@ -328,6 +337,16 @@ internal object SedimentFill {
         val depositGrain = DoubleArray(cellCount)
         val crustAge = plates.crustAgeMyr.data
         val table = GrainRise(isostasy)
+        // The plains are graded on their channels and laid in that frame: each land cell's relief
+        // over its channel, the rivers' own (ChannelFrame), no lower than the sea it is laid against.
+        val reliefMetres = UnresolvedRelief.meters(config, plates.orogenicExcessKm.data, plates.rockErodibility.data)
+        val levels = ChannelLevels(
+            ground,
+            FloatArray(cellCount) { cell ->
+                if (isOcean[cell]) 0f else minOf(reliefMetres[cell], ((ground[cell] - shorelineHeight) * metresPerField).toFloat()).coerceAtLeast(0f)
+            },
+            metresPerField, table
+        )
 
         // Each plain backfills the valleys that drain onto it, the basins above it already laid
         // among them, so it reads what each cell holds so far.
@@ -335,7 +354,7 @@ internal object SedimentFill {
         // The rivers' catchments over the floor the plains are laid on, once for every plain of
         // this laying: what each plain's grade is set by ([FloorCatchments], [FlintsLaw]).
         val floorCatchments = FloorCatchments.over(GroundFrame.of(config), ground, isOcean, basinOf, closedBasinCount, shorelineHeight)
-        val plains = Plains(config, ground, isOcean, basinOf, closedBasinCount, parent, level, metresPerField, depositGrain, table, laidBasin, floorCatchments)
+        val plains = Plains(config, ground, isOcean, basinOf, closedBasinCount, parent, level, metresPerField, depositGrain, table, laidBasin, floorCatchments, levels)
 
         // The basins, highest spill first, so a full basin's overflow reaches the one below it
         // before that one is filled.
@@ -355,10 +374,10 @@ internal object SedimentFill {
             val owed = (rateIntoBasin[basin] * ageMyr - laidInBasin[basin]).coerceAtLeast(0.0)
             basinsReceived += owed
             val plain = plains.of(basin, cells)
-            val roomToSpill = plain.grainBelow(0f, ground, depositGrain, metresPerField, table)
+            val roomToSpill = plain.grainBelow(0f, levels, depositGrain)
             trace?.invoke("basin $basin ${if (basin < closedBasinCount) "closed" else "cratonic sea"}: ${cells.size} cells, owed $owed, room $roomToSpill, plain ${plain.cells.size} cells")
             if (owed >= roomToSpill) {
-                plain.lay(0f, ground, depositGrain, metresPerField, table)
+                plain.lay(0f, levels, depositGrain)
                 basinsKept += roomToSpill
                 basinsFilled++
                 // What a full basin passes on, as the rate that carries it over the basin's age.
@@ -375,38 +394,36 @@ internal object SedimentFill {
                     if (downstream >= 0) rateIntoSea[downstream] += ratePassed
                     else if (downstream != -basin - 1) rateIntoBasin[-downstream - 1] += ratePassed
                 }
-            } else if (owed > 0.0 && basin < closedBasinCount && owed < grainToLevel(cells, ground, level[cells[0]], metresPerField, table)) {
+            } else if (owed > 0.0 && basin < closedBasinCount && owed < grainToLevel(cells, levels, spillChannel(cells, level, basinOf, parent, levels))) {
                 // A lake it has not filled: what the rivers bring settles out over the lake's floor
                 // and is swept into its deep water, so the floor fills deepest first and flat, and
                 // the lake keeps its own shore, standing shallower. Laid as a plain from the outlet
                 // instead, the water it left was a disc around the outlet, a round lake in every
                 // basin the sediment half filled.
-                var low = cells.minOf { ground[it] }
-                var high = level[cells[0]]
+                var low = cells.minOf { levels.channelAt(it, 0.0).toFloat() }
+                var high = spillChannel(cells, level, basinOf, parent, levels)
                 repeat(BASIN_LEVEL_BISECTIONS) {
                     val middle = (low + high) / 2f
-                    if (grainToLevel(cells, ground, middle, metresPerField, table) < owed) low = middle else high = middle
+                    if (grainToLevel(cells, levels, middle) < owed) low = middle else high = middle
                 }
-                for (cell in cells) {
-                    if (ground[cell] < low) depositGrain[cell] += table.grainForRise((low - ground[cell]) * metresPerField)
-                }
-                basinsKept += grainToLevel(cells, ground, low, metresPerField, table)
+                for (cell in cells) depositGrain[cell] += levels.grainFor(cell, low.toDouble(), 0.0)
+                basinsKept += grainToLevel(cells, levels, low)
             } else if (owed > 0.0 && basin >= closedBasinCount) {
-                basinsKept += buildOutFromTheLand(basin, plain, plains, owed, ground, depositGrain, metresPerField, table)
+                basinsKept += buildOutFromTheLand(basin, plain, plains, owed, levels, depositGrain, metresPerField)
             } else if (owed > 0.0) {
                 // A closed basin owed more than its lake holds is full to its spill and its plain
                 // built partly above it: the plain lowered by as much as leaves room for what it was
                 // owed, its own cells floored at the spill, which fills the lake to its spill rather
                 // than by depth.
-                val floor = level[cells[0]]
+                val floor = spillChannel(cells, level, basinOf, parent, levels)
                 var low = 0f
-                var high = plain.deepestFill(ground)
+                var high = plain.deepestFill(levels)
                 repeat(BASIN_LEVEL_BISECTIONS) {
                     val middle = (low + high) / 2f
-                    if (plain.grainBelow(middle, ground, depositGrain, metresPerField, table, floor) > owed) low = middle else high = middle
+                    if (plain.grainBelow(middle, levels, depositGrain, floor) > owed) low = middle else high = middle
                 }
-                basinsKept += plain.grainBelow(high, ground, depositGrain, metresPerField, table, floor)
-                plain.lay(high, ground, depositGrain, metresPerField, table, floor)
+                basinsKept += plain.grainBelow(high, levels, depositGrain, floor)
+                plain.lay(high, levels, depositGrain, floor)
             }
             laidBasin[basin] = true
         }
@@ -679,12 +696,16 @@ internal object SedimentFill {
         return here
     }
 
-    /** The grain it takes to raise every one of [cells] standing below [level] to it, meters on a cell, under water. */
-    private fun grainToLevel(cells: IntArray, ground: FloatArray, level: Float, metresPerField: Double, table: GrainRise): Double {
+    /** The grain it takes to raise every one of [cells] whose channel stands below [level] to it, meters on a cell, under water. */
+    private fun grainToLevel(cells: IntArray, levels: ChannelLevels, level: Float): Double {
         var grain = 0.0
-        for (cell in cells) if (ground[cell] < level) grain += table.grainForRise((level - ground[cell]) * metresPerField)
+        for (cell in cells) grain += levels.grainFor(cell, level.toDouble(), 0.0)
         return grain
     }
+
+    /** The channel of a closed basin's spillway, the basin of [cells], at the basin's spill [level]: its spill, less its own relief. */
+    private fun spillChannel(cells: IntArray, level: FloatArray, basinOf: IntArray, parent: IntArray, levels: ChannelLevels): Float =
+        (level[cells[0]] - levels.reliefField(spillwayOf(cells[0], basinOf, parent))).toFloat()
 
     /**
      * Lays a cratonic sea its catchment cannot fill, [owed] meters of grain on a cell less than its
@@ -718,16 +739,15 @@ internal object SedimentFill {
         plain: Plain,
         plains: Plains,
         owed: Double,
-        ground: FloatArray,
+        levels: ChannelLevels,
         depositGrain: DoubleArray,
-        metresPerField: Double,
-        table: GrainRise
+        metresPerField: Double
     ): Double {
         val fromLandKm = plains.distanceFromLandKm(plain)
         val foresetPerKm = DELTA_FORESET_METRES_PER_KM / metresPerField
-        var nearKm = -plain.deepestFill(ground) / foresetPerKm
+        var nearKm = -plain.deepestFill(levels) / foresetPerKm
         var farKm = fromLandKm.maxOrNull() ?: 0.0
-        fun grainTo(frontKm: Double) = plain.grainBuiltOutTo(frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+        fun grainTo(frontKm: Double) = plain.grainBuiltOutTo(frontKm, fromLandKm, foresetPerKm, levels, depositGrain)
         var frontKm = (nearKm + farKm) / 2
         var laid = grainTo(frontKm)
         var halvings = 1
@@ -737,88 +757,129 @@ internal object SedimentFill {
             laid = grainTo(frontKm)
             halvings++
         }
-        plain.layBuiltOutTo(frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+        plain.layBuiltOutTo(frontKm, fromLandKm, foresetPerKm, levels, depositGrain)
         trace?.invoke("sag $basin built out: front $frontKm km of ${fromLandKm.maxOrNull()} km, laid $laid of $owed, residual ${abs(laid - owed) / owed} after $halvings halvings")
         return laid
     }
 
     /**
-     * A basin's filled plain: the cells its sediment's surface stands over, ascending, and that
-     * surface on each, in the height field's units.
+     * The plains' channel frame (docs/DESIGN_LEDGER.md, TH1-3e4d). A plain is graded on its
+     * channels, so its surface is a channel level, and laid in that frame: a cell is filled until
+     * its channel stands at the plain's level, its mean ground then over the channel by the relief
+     * finer than a cell that the fill leaves uncovered ([UnresolvedRelief.buriedRelief]). At a
+     * plain's thin edge the fill meets the hills' channels, as an alluvial plain onlaps its
+     * valleys' floors and not their slopes, and the mean ground goes to the bedrock's; under a fill
+     * that covers the crests the channel is the mean. Laid on the means instead with the relief
+     * buried only on the rivers' routing surface, the buried interior was routed at the plain's
+     * level and its thin rim the relief lower, and a plain's water ran out to its rim and round it.
+     *
+     * The relief is each land cell's [ChannelFrame.reliefAt], meters, none at sea; a cell with none
+     * is laid on its mean as before, to the bit. The books are kept in grain as before: the grain
+     * that puts a channel at a level is found by bisection between the grain whose rise alone would
+     * reach it and the grain whose rise reaches it with the whole relief over it, the channel rising
+     * with the grain between, in the grain table's own steps.
+     */
+    private class ChannelLevels(
+        val ground: FloatArray,
+        /** Each cell's relief over its channel on the bare bedrock, meters, row-major. */
+        private val reliefMetres: FloatArray,
+        private val metresPerField: Double,
+        private val table: GrainRise
+    ) {
+        /** [cell]'s relief over its channel on the bare bedrock, in the height field's units. */
+        fun reliefField(cell: Int): Double = reliefMetres[cell] / metresPerField
+
+        /** [cell]'s channel holding [grain] meters of grain, in the height field's units. */
+        fun channelAt(cell: Int, grain: Double): Double {
+            val relief = reliefMetres[cell]
+            if (grain <= 0.0) return ground[cell] - relief / metresPerField
+            val standing = UnresolvedRelief.buriedRelief(relief, table.thicknessForGrain(grain).toFloat())
+            return ground[cell] + (table.riseForGrain(grain) - standing) / metresPerField
+        }
+
+        /**
+         * The grain [cell] holds with its channel at [top], no less than [laid], meters on a cell. A
+         * cell with no relief reads its rise alone, as before; a cell the bare rise would bury past
+         * its crests takes that; any other is bisected to the grain table's step.
+         */
+        fun grainFor(cell: Int, top: Double, laid: Double): Double {
+            val relief = reliefMetres[cell]
+            if (relief <= 0f) {
+                if (ground[cell] >= top) return laid
+                return maxOf(laid, table.grainForRise((top - ground[cell]) * metresPerField))
+            }
+            if (channelAt(cell, laid) >= top) return laid
+            val bare = table.grainForRise(((top - ground[cell]) * metresPerField).coerceAtLeast(0.0))
+            if (table.thicknessForGrain(bare) >= UnresolvedRelief.CRESTS_COVERED_PER_RELIEF * relief) return maxOf(laid, bare)
+            var low = maxOf(laid, bare)
+            var high = table.grainForRise((top - ground[cell]) * metresPerField + relief)
+            repeat(CHANNEL_LEVEL_BISECTIONS) {
+                val middle = (low + high) / 2
+                if (channelAt(cell, middle) < top) low = middle else high = middle
+            }
+            channelSolved?.invoke(abs(channelAt(cell, high) - top) * metresPerField)
+            return high
+        }
+    }
+
+    /**
+     * A basin's filled plain: the cells its sediment covers, ascending, and the level of its
+     * channels over each, in the height field's units ([ChannelLevels]).
      */
     private class Plain(val cells: IntArray, val surface: FloatArray, val own: BooleanArray) {
 
         /**
-         * The grain it takes to raise every cell below the surface less [drop] to it, meters on a
-         * cell, under water: what the cell needs over the ground, less what [depositGrain] already
-         * holds there from a basin laid before.
+         * The grain it takes to raise every cell whose channel stands below the surface less [drop]
+         * to it, meters on a cell, under water: what the cell needs over the ground, less what
+         * [depositGrain] already holds there from a basin laid before.
          */
-        fun grainBelow(
-            drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise,
-            floor: Float = Float.NEGATIVE_INFINITY
-        ): Double {
+        fun grainBelow(drop: Float, levels: ChannelLevels, depositGrain: DoubleArray, floor: Float = Float.NEGATIVE_INFINITY): Double {
             var grain = 0.0
-            for ((index, cell) in cells.withIndex()) grain += grainAt(index, cell, drop, floor, ground, depositGrain, metresPerField, table)
+            for ((index, cell) in cells.withIndex()) grain += grainAt(index, cell, drop, floor, levels, depositGrain)
             return grain
         }
 
         /** Lays the surface less [drop], the basin's own cells no lower than [floor], into [depositGrain]. */
-        fun lay(
-            drop: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise,
-            floor: Float = Float.NEGATIVE_INFINITY
-        ) {
-            for ((index, cell) in cells.withIndex()) depositGrain[cell] += grainAt(index, cell, drop, floor, ground, depositGrain, metresPerField, table)
+        fun lay(drop: Float, levels: ChannelLevels, depositGrain: DoubleArray, floor: Float = Float.NEGATIVE_INFINITY) {
+            for ((index, cell) in cells.withIndex()) depositGrain[cell] += grainAt(index, cell, drop, floor, levels, depositGrain)
         }
 
-        private fun grainAt(
-            index: Int, cell: Int, drop: Float, floor: Float, ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
-        ): Double {
+        private fun grainAt(index: Int, cell: Int, drop: Float, floor: Float, levels: ChannelLevels, depositGrain: DoubleArray): Double {
             val top = if (own[index]) maxOf(surface[index] - drop, floor) else surface[index] - drop
-            if (ground[cell] >= top) return 0.0
-            return (table.grainForRise((top - ground[cell]) * metresPerField) - depositGrain[cell]).coerceAtLeast(0.0)
+            return levels.grainFor(cell, top.toDouble(), depositGrain[cell]) - depositGrain[cell]
         }
 
         /**
          * The grain the plain takes built out to a front [frontKm] from its land: every cell within
          * the front at the surface, every cell beyond it under a foreset falling [foresetPerKm]
          * (height-field units a kilometer of ground) from its own surface for as far as it lies past
-         * the front, [fromLandKm] each cell's distance, and none where that stands below the ground;
-         * less what [depositGrain] already holds, as [grainBelow].
+         * the front, [fromLandKm] each cell's distance, and none where that stands below its
+         * channel; less what [depositGrain] already holds, as [grainBelow].
          */
-        fun grainBuiltOutTo(
-            frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
-            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
-        ): Double {
+        fun grainBuiltOutTo(frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double, levels: ChannelLevels, depositGrain: DoubleArray): Double {
             var grain = 0.0
-            for ((index, cell) in cells.withIndex()) {
-                grain += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
-            }
+            for ((index, cell) in cells.withIndex()) grain += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, levels, depositGrain)
             return grain
         }
 
         /** Lays the plain built out to [frontKm] into [depositGrain]: see [grainBuiltOutTo]. */
-        fun layBuiltOutTo(
-            frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
-            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
-        ) {
+        fun layBuiltOutTo(frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double, levels: ChannelLevels, depositGrain: DoubleArray) {
             for ((index, cell) in cells.withIndex()) {
-                depositGrain[cell] += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, ground, depositGrain, metresPerField, table)
+                depositGrain[cell] += grainBuiltOutAt(index, cell, frontKm, fromLandKm, foresetPerKm, levels, depositGrain)
             }
         }
 
         private fun grainBuiltOutAt(
-            index: Int, cell: Int, frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double,
-            ground: FloatArray, depositGrain: DoubleArray, metresPerField: Double, table: GrainRise
+            index: Int, cell: Int, frontKm: Double, fromLandKm: DoubleArray, foresetPerKm: Double, levels: ChannelLevels, depositGrain: DoubleArray
         ): Double {
             val top = surface[index] - foresetPerKm * maxOf(0.0, fromLandKm[index] - frontKm)
-            if (ground[cell] >= top) return 0.0
-            return (table.grainForRise((top - ground[cell]) * metresPerField) - depositGrain[cell]).coerceAtLeast(0.0)
+            return levels.grainFor(cell, top, depositGrain[cell]) - depositGrain[cell]
         }
 
-        /** How far the surface stands above the ground at its deepest, in the height field's units. */
-        fun deepestFill(ground: FloatArray): Float {
+        /** How far the surface stands above the bare bedrock's channel at its deepest, in the height field's units. */
+        fun deepestFill(levels: ChannelLevels): Float {
             var deepest = 0f
-            for ((index, cell) in cells.withIndex()) deepest = maxOf(deepest, surface[index] - ground[cell])
+            for ((index, cell) in cells.withIndex()) deepest = maxOf(deepest, (surface[index] - levels.channelAt(cell, 0.0)).toFloat())
             return deepest
         }
     }
@@ -882,14 +943,14 @@ internal object SedimentFill {
      * **Cover and surface together.** Each grading decides the plain's cover and its surface in one
      * march from the outlet over the candidates ([FastMarchingDistance.OverCells.grow]): as each
      * candidate settles, at the least surface any path through the plain gives it, it joins if its
-     * floor stands below that surface and is a wall the plain stops against if not, and the basin's
-     * own cells always join. So every cell is judged against the very surface it gets. A valley cell
-     * joins on its ancestry, its water reaching the basin, and not on whether the cell its water runs
-     * to joined, since that cell may not have settled when it does; a valley cell can so join beside
-     * a wall, and the cells that do are counted (docs/DESIGN_LEDGER.md, TH1-3e4c). A candidate joined
-     * to the plain only at a corner, which the march cannot cross, takes its surface from the lowest
-     * of its neighbors on the plain with one plus its own grade over the ground between them, and its
-     * piece is grown on by the same rule, so every cell has a way down.
+     * channel ([ChannelLevels]) stands below that surface and is a wall the plain stops against if
+     * not, and the basin's own cells always join. So every cell is judged against the very surface it
+     * gets. A valley cell joins on its ancestry, its water reaching the basin, and not on whether the
+     * cell its water runs to joined, since that cell may not have settled when it does; a valley cell
+     * can so join beside a wall, and the cells that do are counted (docs/DESIGN_LEDGER.md, TH1-3e4c).
+     * A candidate joined to the plain only at a corner, which the march cannot cross, takes its
+     * surface from the lowest of its neighbors on the plain with one plus its own side cost over the
+     * ground between them, and its piece is grown on by the same rule, so every cell has a way down.
      *
      * The marches are the processor's: each settles one cell at a time in the order of its arrival,
      * serial by construction, the belts' over the floor once a laying and over each plain once, and
@@ -909,7 +970,9 @@ internal object SedimentFill {
         private val table: GrainRise,
         private val laidBasin: BooleanArray,
         /** The rivers' catchments over the floor, which set each cell's grade in a plain's first grading. */
-        private val floor: FloorCatchments
+        private val floor: FloorCatchments,
+        /** The channel frame the plains are graded and laid in. */
+        private val levels: ChannelLevels
     ) {
         private val frame = GroundFrame.of(config)
         private val cellsAcross = config.width
@@ -1169,7 +1232,7 @@ internal object SedimentFill {
          * up [upstreamCells] and stopping at the sea and at a basin not yet laid, each cell after the
          * one its water ran to. A cell another basin's plain has taken is a candidate like any other:
          * the plain buries it only where its surface stands over what that plain laid there
-         * ([standingAt]), and laps against it elsewhere (docs/DESIGN_LEDGER.md, TH1-3e4d).
+         * ([channelStandingAt]), and laps against it elsewhere (docs/DESIGN_LEDGER.md, TH1-3e4d).
          */
         private fun candidatesOf(basin: Int, own: IntArray): Candidates {
             var found = IntArray(maxOf(own.size * 2, cellsAcross))
@@ -1214,7 +1277,7 @@ internal object SedimentFill {
             var admitted = IntArray(cellsAcross)
             var admittedCount = 0
             val admission = FastMarchingDistance.OverCells.Admission { cell, arrival ->
-                val joins = basinOf[cell] == basin || standingAt(cell) < base + arrival
+                val joins = basinOf[cell] == basin || channelStandingAt(cell) < base + arrival
                 decision[cell] = if (joins) ADMITTED else WALL
                 surfaceAt[cell] = base + arrival
                 if (joins) {
@@ -1333,7 +1396,7 @@ internal object SedimentFill {
                 plainCells, receiver, catchmentKm2, inflowKm2,
                 FloatArray(count) { (cellSideCost[plainCells[it]] * metresPerField).toFloat() },
                 FloatArray(count) { cellBeltKm2[plainCells[it]].toFloat() },
-                walls, FloatArray(walls.size) { surfaceAt[walls[it]].toFloat() }, FloatArray(walls.size) { standingAt(walls[it]).toFloat() }
+                walls, FloatArray(walls.size) { surfaceAt[walls[it]].toFloat() }, FloatArray(walls.size) { channelStandingAt(walls[it]).toFloat() }
             )
         }
 
@@ -1394,8 +1457,9 @@ internal object SedimentFill {
          */
         private fun sourceSurface(basin: Int, cell: Int): Double {
             if (basin < firstCratonicSea) {
+                // The exit's channel: the spill less its own relief, as a cell of a plain stands.
                 val spillway = parent[cell]
-                return level[cell] + if (spillway >= 0) beltRiseOnto(spillway, cell) else 0.0
+                return level[cell] - levels.reliefField(cell) + if (spillway >= 0) beltRiseOnto(spillway, cell) else 0.0
             }
             var lowest = Double.POSITIVE_INFINITY
             FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
@@ -1435,9 +1499,8 @@ internal object SedimentFill {
             return false
         }
 
-        /** The cell's ground with what the basins laid before have put on it, in the height field's units. */
-        private fun standingAt(cell: Int): Double =
-            if (depositGrain[cell] <= 0.0) ground[cell].toDouble() else ground[cell] + table.riseForGrain(depositGrain[cell]) / metresPerField
+        /** The cell's channel with what the basins laid before have put on it, in the height field's units ([ChannelLevels]). */
+        private fun channelStandingAt(cell: Int): Double = levels.channelAt(cell, depositGrain[cell])
 
         /** The plain's rise over the ground from [from] onto its neighbor [to], at [to]'s side cost, in the height field's units. */
         private fun riseOnto(from: Int, to: Int): Double = cellSideCost[to] * stepKm(from, to)
@@ -2348,6 +2411,13 @@ internal object SedimentFill {
     private const val BASIN_LEVEL_BISECTIONS = 30
 
     /**
+     * The bisections that put a cell's channel at a plain's level ([ChannelLevels.grainFor]): 24,
+     * which halve a bracket of the grain for a cell's whole relief to 6e-8 of it, under a millimeter
+     * for any relief under 16 km and far inside the grain table's own decimeter step.
+     */
+    private const val CHANNEL_LEVEL_BISECTIONS = 24
+
+    /**
      * What the routing surface reads everywhere off the plain being routed, in the height field's
      * units: higher than any ground, so no course over a plain leaves it but at a source.
      */
@@ -2394,5 +2464,8 @@ internal object SedimentFill {
 
     /** The grain table's thickness step and reach, meters: a decimeter, to fifteen kilometers. */
     private const val TABLE_STEP_METRES = 0.1
+
+    /** How near a solve must put a channel to its level, meters: the grain table's own step ([TABLE_STEP_METRES]). */
+    internal const val CHANNEL_SOLVE_RESIDUAL_METRES = TABLE_STEP_METRES
     private const val TABLE_THICKNESS_METRES = 15_000.0
 }

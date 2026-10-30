@@ -33,6 +33,7 @@ class FilledPlainCourseTest {
         var plainCourse = 0
         var elsewhereRuns = 0
         var elsewhereCourse = 0
+        var longestOnPlain = 0
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
             val plain = FilledPlains.of(world)
@@ -49,13 +50,20 @@ class FilledPlainCourseTest {
             )
             plainRuns += onPlain.size
             plainCourse += onCells
+            longestOnPlain = maxOf(longestOnPlain, onPlain.maxOfOrNull { it.length } ?: 0)
             elsewhereRuns += offPlain.size
             elsewhereCourse += offCells
         }
         val plainRate = PER_THOUSAND * plainRuns / plainCourse.coerceAtLeast(1)
         val elsewhereRate = PER_THOUSAND * elsewhereRuns / elsewhereCourse.coerceAtLeast(1)
-        println("PLAIN COURSES pooled: %.2f ruled runs per thousand cells of course on the filled plains, %.2f elsewhere".format(Locale.ROOT, plainRate, elsewhereRate))
+        println("PLAIN COURSES pooled: %.2f ruled runs per thousand cells of course on the filled plains, %.2f elsewhere; the longest on the plains %d steps".format(Locale.ROOT, plainRate, elsewhereRate, longestOnPlain))
         assertTrue("no course crosses a filled plain, so there is nothing to measure", plainCourse > 0)
+        // The plains graded by their rivers' catchments run no straighter than the plains before
+        // either grading on the ground, 10.09 a thousand cells with runs of at most 45 steps
+        // (docs/DESIGN_LEDGER.md, TH1-3e4b): graded at one gradient from the outlet, their rivers
+        // ran down a cone in ruled lines, 15.67 a thousand and 96 steps due north.
+        assertTrue("the rivers on the filled plains run in ruled lines %.2f times a thousand cells of course, past %.2f".format(Locale.ROOT, plainRate, MOST_RULED_RUNS_PER_THOUSAND), plainRate <= MOST_RULED_RUNS_PER_THOUSAND)
+        assertTrue("a river on a filled plain runs ruled for $longestOnPlain steps, past ${LONGEST_RULED_RUN - 1}", longestOnPlain < LONGEST_RULED_RUN)
         // Recorded, not armed: the ruled course on seed 42's plain is gone with the graded plain,
         // but the plains still carry half as many ruled runs again as the land elsewhere, 8.99
         // against 5.90 a thousand cells (TH1-3: 10.17 against 7.10), the plain's surface graded
@@ -88,6 +96,14 @@ class FilledPlainCourseTest {
         const val ROWS = 1_024
 
         const val PER_THOUSAND = 1_000.0
+
+        /**
+         * The plains' ruled runs a thousand cells of course, and their longest run in steps, before
+         * the plains were graded on the ground (TH1-3e4): what grading them by their rivers must not
+         * exceed, so the ground's grading does not straighten the rivers the claim's chains drew.
+         */
+        const val MOST_RULED_RUNS_PER_THOUSAND = 10.09
+        const val LONGEST_RULED_RUN = 45
     }
 }
 

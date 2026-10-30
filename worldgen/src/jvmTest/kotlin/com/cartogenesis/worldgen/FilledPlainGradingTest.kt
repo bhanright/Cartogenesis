@@ -10,16 +10,15 @@ import org.junit.Assert.assertTrue
 
 /**
  * The filled plains are graded on the ground, smooth from their outlets (docs/DESIGN_LEDGER.md,
- * TH1-3e4; docs/CONVENTIONS.md, rule 13).
+ * TH1-3e4 and TH1-3e4b; docs/CONVENTIONS.md, rule 13).
  *
- * Earth's aggrading plains are smooth to a few meters across their interfluves, and the rise they
- * were read at (`SeaConfig.filledPlainMetresPerKm`) is a rise over the distance from the sea. So
- * no two cells side by side on a plain may differ by more than that gradient over the ground
- * between them. Until TH1-3e4 the surface was graded along each cell's eight-neighbor path from its
- * outlet, divided by the plain's sinuosity: on a flat floor those paths are the priority flood's
- * straight chains, two neighbors on different chains stood a hundred meters apart, and on the
- * site's world the step was a trench five cells wide down the grid's diagonal that the rivers
- * filled as a straight lake.
+ * Earth's aggrading plains are smooth to a few meters across their interfluves, each cell graded
+ * at the slope its rivers' catchment sets (`FlintsLaw`). So no two cells side by side on a plain may
+ * differ by more than the steeper one's grade over the ground between them. Until TH1-3e4 the
+ * surface was graded along each cell's eight-neighbor path from its outlet, divided by the plain's
+ * sinuosity: on a flat floor those paths are the priority flood's straight chains, two neighbors on
+ * different chains stood a hundred meters apart, and on the site's world the step was a trench
+ * five cells wide down the grid's diagonal that the rivers filled as a straight lake.
  *
  * Read at 1,024 rows, the grid the application draws, on the census's four worlds and the site's,
  * over every plain's cells that are land and filled ([FilledPlains.of]).
@@ -27,7 +26,7 @@ import org.junit.Assert.assertTrue
 class FilledPlainGradingTest {
 
     @Test
-    fun `no two neighbors on a filled plain differ by more than its gradient over the ground between them`() {
+    fun `no two neighbors on a filled plain differ by more than the steeper one's grade over the ground between them`() {
         val complaints = ArrayList<String>()
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
@@ -102,8 +101,8 @@ class FilledPlainGradingTest {
 }
 
 /**
- * The rise between side neighbors on the filled plains, against the plains' gradient over the
- * ground between them, read off the plains [SedimentFill] drew ([FilledPlains.Drawn]).
+ * The rise between side neighbors on the filled plains, against the steeper of the two cells'
+ * grades over the ground between them, read off the plains [SedimentFill] drew ([FilledPlains.Drawn]).
  */
 internal class PlainSteps private constructor(
     val pairs: Int,
@@ -120,20 +119,20 @@ internal class PlainSteps private constructor(
 
     companion object {
         /**
-         * The bound's margin over the gradient times the ground between two cells: none. Each cell's
-         * surface is fast marching's update from its settled neighbors across and along, which is
-         * no higher than the one-sided solution from any one of them, that neighbor's surface plus
-         * the gradient over the step between them (`FastMarchingDistance.upwindSolution`), and a
-         * cell settled before its neighbor stands no higher than the neighbor. So the bound holds
-         * in exact arithmetic; what is allowed past it is the float the surface is kept in, half
-         * its last place on each side.
+         * The bound's margin over the steeper grade times the ground between two cells: none. Each
+         * cell's surface is fast marching's update from its settled neighbors across and along,
+         * which is no higher than the one-sided solution from any one of them, that neighbor's
+         * surface plus the cell's own grade over the step between them
+         * (`FastMarchingDistance.upwindSolution`), and a cell settled before its neighbor stands no
+         * higher than the neighbor. So of two neighbors the later stands no more than its own grade
+         * over the step above the earlier, and the bound holds in exact arithmetic; what is allowed
+         * past it is the float the surface is kept in, half its last place on each side.
          */
         const val DISCRETIZATION_MARGIN = 0.0
 
         fun read(config: WorldGenConfig, drawn: FilledPlains.Drawn): PlainSteps {
             val frame = GroundFrame.of(config)
             val metresPerField = config.scale.reliefSpanMetres.toDouble()
-            val gradientMetresPerKm = config.sea.filledPlainMetresPerKm.toDouble()
             val indexOf = IntArray(frame.cellCount) { -1 }
             val shares = ArrayList<Double>()
             val past = ArrayList<String>()
@@ -149,7 +148,7 @@ internal class PlainSteps private constructor(
                     val here = plain.surface[index]
                     val there = plain.surface[other]
                     val riseMetres = abs(here.toDouble() - there.toDouble()) * metresPerField
-                    val allowedMetres = gradientMetresPerKm * runKm
+                    val allowedMetres = maxOf(plain.gradeMetresPerKm[index], plain.gradeMetresPerKm[other]).toDouble() * runKm
                     val roundingMetres = Math.ulp(maxOf(abs(here), abs(there))).toDouble() * metresPerField
                     val share = riseMetres / allowedMetres
                     shares.add(share)

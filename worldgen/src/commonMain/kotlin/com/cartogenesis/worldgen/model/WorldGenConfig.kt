@@ -1593,7 +1593,14 @@ data class SeaConfig(
      * level, is 0.112 m/km over the West Siberian Plain (56 to 72 N, 65 to 84 E) and 0.078 over the
      * Amazon lowland (4 S to 1 N, 70 to 52 W) (docs/DESIGN_LEDGER.md, TH1-3). ETOPO5 gives
      * lowland heights in steps of a hundred feet, so this is a plain's mean rise and not its
-     * rivers' profile, which is all the fill asks of it.
+     * rivers' profile.
+     *
+     * Not what the fill grades a plain at: each cell is graded at the slope its rivers' catchment
+     * sets (Flint's law, `com.cartogenesis.worldgen.pipeline.FlintsLaw`), and this is what those
+     * grades must come to over a plain, the mean rise its guard reads it back as
+     * (docs/DESIGN_LEDGER.md, TH1-3e4b). The sea stage also reads it as a plain's rise across one
+     * cell, the most a coast across a filled plain may move before the sediment is laid again. Kept
+     * as a setting so the guard and the sea stage read Earth's figure from one place.
      */
     val filledPlainMetresPerKm: Float = 0.095f,
     /**

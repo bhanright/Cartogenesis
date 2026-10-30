@@ -236,6 +236,11 @@ class GeometryControlTest {
             for (detector in listOf(Detector.CREASES, Detector.FACETS, Detector.ALIGNED_SIDE)) {
                 println("POLAR SLOT $name ${detector.name}: ${read.outcome(detector)} ${read.describe(detector)}")
             }
+            for (hairpin in ComponentShapes.windows(Contours.ofMask(mask, globe), globe).flatMap { it.hairpins }) {
+                println("POLAR SLOT $name hairpin at %s: crease %.2f, slot %.0f km, the grid's for %.0f km (%s); the bar's arm %.0f km".format(
+                    cellAt(hairpin.atKm.first, hairpin.atKm.second, globe), hairpin.strength, hairpin.slotLengthKm, hairpin.gridLengthKm,
+                    hairpin.gridReason, NaturalTails.of(globe, LineClass.ROUGH).bars(JUDGE).creaseStrength * 8 * StraightRuns.toleranceKm(globe) / PI))
+            }
             val flags = flagged(read)
             if (gridMade) {
                 if (Detector.FACETS !in flags) failures.add("$name: not caught as a facet: ${read.describe(Detector.FACETS)}")
@@ -349,7 +354,7 @@ class GeometryControlTest {
         val middleWindows = ComponentShapes.windows(middleOutlines, SQUARE)
         val seamWindows = ComponentShapes.windows(seamOutlines, SQUARE)
         fun local(windows: List<ComponentShapes.Window>) = "longest aligned %.2f steps, longest run %.3f cell widths, strongest crease %.3f".format(
-            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.creaseStrength })
+            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.strongestJunction })
         lines.add("island in the middle: ${middleBig.describe(SQUARE)}; ${local(middleWindows)}")
         lines.add("island on the seam:   ${seamBig.describe(SQUARE)}; ${local(seamWindows)}")
         if (abs(middleBig.areaCells - seamBig.areaCells) > 1e-6 || abs(middleBig.fill - seamBig.fill) > 1e-9 ||
@@ -651,6 +656,16 @@ class GeometryControlTest {
             tails.parts.forEach { println("GEOMETRY TAILS $name part $it") }
             if (tails.windowsWithCornerPairs > 0) failures.add("the $name natural controls make ${tails.windowsWithCornerPairs} corner pairs")
             if (lines != LineClass.SMOOTH && tails.arcs > 0) failures.add("the $name natural controls fit ${tails.arcs} arcs")
+            // The hairpins the crease reading hands to the lattice's are held to the crease bar as
+            // well, so no natural control may make one the sheet reads as the grid's.
+            val canvas = NaturalTails.canvasFor(FRAME, lines)
+            val creaseBar = tails.bars(JUDGE).creaseStrength
+            val hairpins = NaturalTails.linesOf(canvas, lines).values.flatMap { ComponentShapes.windows(it, canvas) }.flatMap { it.hairpins }
+            val gridMade = hairpins.filter { it.isTheGrids(creaseBar, StraightRuns.toleranceKm(canvas)) }
+            println("GEOMETRY TAILS $name hairpins: %d, %d reaching the crease bar, %d the grid's; longest grid stretch %.0f km".format(
+                hairpins.size, hairpins.count { it.reaches(creaseBar, StraightRuns.toleranceKm(canvas)) }, gridMade.size,
+                hairpins.maxOfOrNull { it.gridLengthKm } ?: 0.0))
+            if (gridMade.isNotEmpty()) failures.add("the $name natural controls make ${gridMade.size} hairpins the sheet reads as the grid's")
         }
         val bars = NaturalTails.of(SQUARE, LineClass.ROUGH).bars(JUDGE)
         val windows = ArrayList<ComponentShapes.Window>()
@@ -676,7 +691,7 @@ class GeometryControlTest {
         println("GEOMETRY ENSEMBLE islands: %d rings, %d measured, %d windows; bars %s".format(rings.size, measured.size, windows.size, bars))
         println("GEOMETRY ENSEMBLE worst fill: %s".format(measured.maxByOrNull { it.fill }?.describe(SQUARE)))
         println("GEOMETRY ENSEMBLE worst windows: aligned %.1f steps, run %.1f cell widths, crease %.2f; %d corner pairs; %d arcs".format(
-            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.creaseStrength },
+            windows.maxOf { it.alignedSteps }, windows.maxOf { it.runCellWidths }, windows.maxOf { it.strongestJunction },
             windows.sumOf { it.cornerPairs }, arcs))
         // Why nine cells across: the fill natural rings reach by their width, measured or not.
         val bands = listOf(2.0, 4.0, 6.0, 9.0, 12.0, 1e9)
@@ -698,7 +713,9 @@ class GeometryControlTest {
         measured.filter { it.alignedRectangle && it.fill > bars.fill }.forEach { failures.add("a natural ring filled an aligned rectangle: ${it.describe(SQUARE)}") }
         windows.filter { it.alignedSteps > bars.alignedSteps }.forEach { failures.add("a natural window has an aligned side of %.1f steps".format(it.alignedSteps)) }
         windows.filter { it.runCellWidths > bars.runCellWidths }.forEach { failures.add("a natural window has a run of %.1f cell widths".format(it.runCellWidths)) }
-        windows.filter { it.creaseStrength > bars.creaseStrength }.forEach { failures.add("a natural window has a crease of %.2f".format(it.creaseStrength)) }
+        windows.filter { it.strongestJunction > bars.creaseStrength }.forEach { failures.add("a natural window has a crease of %.2f".format(it.strongestJunction)) }
+        windows.flatMap { it.hairpins }.filter { it.isTheGrids(bars.creaseStrength, StraightRuns.toleranceKm(SQUARE)) }
+            .forEach { failures.add("a natural island has a hairpin the sheet reads as the grid's: ${it.gridReason}") }
         if (windows.any { it.cornerPairs > 0 }) failures.add("a natural island has a corner pair")
         if (arcs > 0) failures.add("natural islands fitted circles:\n" + arcNotes.take(10).joinToString("\n"))
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))

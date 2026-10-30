@@ -68,25 +68,28 @@ class LowlandTextureTest {
          * The statistics outside Earth's spread today, by class, and why.
          *
          * - **Savanna** and **steppe**: more contrasty than the Sahel and the Great Plains, and
-         *   about twice as bright (docs/DESIGN_LEDGER.md, LT1b: 0.22 and 0.24 against 0.14 and 0.13).
+         *   about twice as bright (docs/DESIGN_LEDGER.md, LT1c: 0.24 and 0.25 against 0.14 and 0.13).
          *   Their cover is a few tenths of the ground, and the bare ground between, the dry country's
-         *   palette of soils, is brighter and more varied than Earth's under its grass; the river
-         *   woodland along their floodplains adds to the finest band of the steppe.
+         *   palette of soils, is brighter and more varied than Earth's under its grass. Laying the
+         *   river woodland and a dry floodplain's wetness on the woodland's share of the floodplain
+         *   took the dark ribbons out of both, and brought the steppe's finest band inside.
          * - **Tundra**: the dark share and the finest band are short of Earth's, whose tundra is
          *   dark with ponds a cell cannot hold, the lake-field share LT2 draws; and its longer bands
          *   are long, the class holding cold, arid ground away from the tree line as well.
-         * - **Boreal**: the finest band and the dark share fall short since the open cover is the
-         *   grass itself rather than grass with its soil counted twice (docs/DESIGN_LEDGER.md,
-         *   LT1b): the openings and mires the drainage makes in the forest no longer read far
-         *   lighter than the canopy about them, and the class's mean, 0.025 to 0.033, comes nearer
-         *   Earth's 0.017 to 0.022. Earth's boreal openings are moss, shrub and open larch, not
-         *   grass, an endmember not sampled yet.
+         * - **Boreal**: every band short of Earth's but the longest's lower reach, and the dark
+         *   share. The open cover is the boreal openings' own ground ([SatelliteGround.BOREAL_OPEN_GROUND],
+         *   moss, shrub and open larch sampled from Earth), which reads between the canopy and the
+         *   grass, so the openings and mires the drainage makes in the forest read nearer the canopy
+         *   about them than the grass did; the class's mean, 0.023 to 0.031, comes nearer Earth's
+         *   0.017 to 0.022 (docs/DESIGN_LEDGER.md, LT1c). On the Canadian Shield the cells' colors
+         *   unmix to fens and lakes darker than the forest (wetland 0.009, water 0.004, closed forest
+         *   0.013), which the worlds' wet ground, a little lighter than the canopy, does not draw.
          */
         val RECORDED_OUTSIDE: Map<LowlandTexture.LowlandClass, Set<String>> = mapOf(
             LowlandTexture.LowlandClass.SAVANNA to setOf("62.5-125 km", "125-250 km", DARK_SHARE, MEAN_LUMINANCE),
-            LowlandTexture.LowlandClass.STEPPE to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE, MEAN_LUMINANCE),
+            LowlandTexture.LowlandClass.STEPPE to setOf("125-250 km", "250-500 km", DARK_SHARE, MEAN_LUMINANCE),
             LowlandTexture.LowlandClass.TUNDRA to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE),
-            LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", DARK_SHARE)
+            LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE)
         )
 
         /**
@@ -352,9 +355,11 @@ class LowlandTextureTest {
      *   regressed on the term's relief falls, as Earth's does, by at least
      *   [LEAST_SHARE_OF_EARTH_CONTRAST] of [EARTH_CONTRAST_PER_RELIEF_METRE]. Shown failing on the
      *   term with its sign flipped.
-     * - **Conservation.** Each world's total drawn cover, area-weighted over land, within
-     *   [MOST_COVER_CHANGE] of the climate's. Shown failing on the term without its local mean
-     *   taken off and lifted by two hundredths of the band.
+     * - **Conservation.** Each world's total drawn cover, area-weighted over its land and over its
+     *   steppe, within [MOST_COVER_CHANGE] of the climate's. The land's total cannot fail: the band
+     *   is too small a share of a world's cover for any leak the controls make to reach a
+     *   hundredth of it. Over the steppe the clause is shown failing on the term without its local
+     *   mean taken off and lifted by two hundredths of the band.
      * - **The other classes.** The term alone (no woodland share, no open boreal ground on either
      *   side) moves the rainforest's, the savanna's, the boreal's and the tundra's mean light by
      *   under [MOST_OTHER_CLASS_MOVE] each. Shown failing on the term laid on its density band in
@@ -413,20 +418,25 @@ class LowlandTextureTest {
             if (!(asDrawn <= leastFall)) failures.add("$name: the steppe's contrast falls %+.4f per 100 m of relief, short of %+.4f".format(100 * asDrawn, 100 * leastFall))
             if (!(signFlipped <= leastFall)) flippedCaught = true
 
-            // Conservation.
-            fun coverChange(cover: FloatArray): Double {
+            // Conservation: over each world's land, the brief's figure, and over its steppe, where
+            // the term acts and a leak can show (the land's total dilutes it past any bar).
+            fun coverChange(cover: FloatArray, over: BooleanArray): Double {
                 var drawnTotal = 0.0
                 var climateTotal = 0.0
-                for (cell in land.indices) if (land[cell]) { drawnTotal += area[cell] * cover[cell]; climateTotal += area[cell] * density[cell] }
+                for (cell in over.indices) if (over[cell]) { drawnTotal += area[cell] * cover[cell]; climateTotal += area[cell] * density[cell] }
                 return drawnTotal / climateTotal - 1.0
             }
-            val change = coverChange(drawn)
-            val changeUnbalanced = coverChange(SatelliteGround.drawnCoverOf(world, unbalanced))
-            val changeLifted = coverChange(SatelliteGround.drawnCoverOf(world, lifted))
-            println("LOWLAND scarp $name: total cover changed %+.5f (without its local mean taken off %+.5f; lifted %.2f of the band as well %+.5f), at most %.2f"
-                .format(change, changeUnbalanced, CONSERVATION_CONTROL_LIFT, changeLifted, MOST_COVER_CHANGE))
-            if (kotlin.math.abs(change) > MOST_COVER_CHANGE) failures.add("$name: the total cover changed %+.5f".format(change))
-            if (kotlin.math.abs(changeLifted) > MOST_COVER_CHANGE) conservationCaught = true
+            val unbalancedCover = SatelliteGround.drawnCoverOf(world, unbalanced)
+            val liftedCover = SatelliteGround.drawnCoverOf(world, lifted)
+            for ((over, cells) in listOf("land" to land, "steppe" to steppe)) {
+                val change = coverChange(drawn, cells)
+                val changeUnbalanced = coverChange(unbalancedCover, cells)
+                val changeLifted = coverChange(liftedCover, cells)
+                println("LOWLAND scarp $name: cover over the $over changed %+.5f (without its local mean taken off %+.5f; lifted %.2f of the band as well %+.5f), at most %.2f"
+                    .format(change, changeUnbalanced, CONSERVATION_CONTROL_LIFT, changeLifted, MOST_COVER_CHANGE))
+                if (kotlin.math.abs(change) > MOST_COVER_CHANGE) failures.add("$name: the cover over the $over changed %+.5f".format(change))
+                if (over == "steppe" && kotlin.math.abs(changeLifted) > MOST_COVER_CHANGE) conservationCaught = true
+            }
 
             // The other classes, on the term alone.
             val withTerm = LowlandTexture.luminanceOf(world, SatelliteGround.of(world, scarpAlone))

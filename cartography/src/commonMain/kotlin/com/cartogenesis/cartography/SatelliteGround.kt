@@ -246,25 +246,25 @@ internal object SatelliteGround {
             val frozen = frozenShareOfYear(warmestMonthC, world.climate.winterTemperature.data[cell])
             // The cover as drawn, the climate's with the scarp woodland moved onto the relief: what
             // the snow is masked by, the wet ground opens and the color closes over.
-            val density = drawnCover[cell]
+            val livingCover = drawnCover[cell]
             val perennial = 1f - smoothstep(SNOW_LINE_LOW_C, SNOW_LINE_HIGH_C, warmestMonthC)
             val snow = if (world.climate.biome[cell] == Biome.ICE_SHEET) {
                 1f
             } else {
-                max(perennial, frozen * frozen * SEASONAL_SNOW_SHOWN) * (1f - CANOPY_ABOVE_SNOW * density)
+                max(perennial, frozen * frozen * SEASONAL_SNOW_SHOWN) * (1f - CANOPY_ABOVE_SNOW * livingCover)
             }
 
             composition[cell] = pack(red, rock, sand, salt.data[cell])
             climate[cell] = pack((streak + 1f) * HALF, riparian[cell], snow, dry)
             terrain[cell] = pack(stone, dry * washes[cell], blush, exposure)
             val openWet = wetShareOfOpenGround(
-                density, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
+                livingCover, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
             )
             lowlandWord[cell] = pack(openWet, lowland.straw[cell], lowland.tundra[cell], lowland.mire[cell])
             // The semi-deciduous tone is the canopy's, so it is carried as the share of the cell the
             // canopy covers: the grass of a dry savanna under the same climate keeps its own tone.
             val seasonal = if (seasonalCanopy) {
-                lowland.seasonalShareOfCanopy[cell] * closureOf(density) * (1f - exposure)
+                lowland.seasonalShareOfCanopy[cell] * closureOf(livingCover) * (1f - exposure)
             } else {
                 0f
             }
@@ -272,7 +272,7 @@ internal object SatelliteGround {
             val boreal = if (terms.borealOpenGround) lowland.borealOpenShare[cell] else 0f
             val tropical = if (terms.floodplainForestTropicalGate) lowland.tropical[cell] else 1f
             zone[cell] = zoneByte(tropical, boreal)
-            cover[cell] = density
+            cover[cell] = livingCover
         }
         return SatelliteSurface(composition, climate, terrain, cover, lowlandWord, canopyWord, zone, terms.woodlandShareOfFloodplain)
     }

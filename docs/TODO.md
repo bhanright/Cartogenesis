@@ -130,19 +130,53 @@
   flanks shorten its shelf only through what they take from its supply. A measure of a cell's
   exposure that does not see the grid (cones cast from the cells' whole areas, or a distance field
   from the shelf's edge) would let the flanks into the speed. 2026-10-28, TH1-3d.
-- **A narrow channel on seed 99 stays deep since TH1-3d (TH1-3d A, measured in part; `DrownedPitTest`
-  fails).** Deep water the land closes round reads 0.000061 of the land pooled over the four and
-  the site at 1,024 rows (TH1-3c 0.000047; Earth 0.000050): seed 99 0.000038 to 0.000093, seed 7
-  0.000052 to 0.000069, seed 42 0.000087 to 0.000088. On seed 99 the new deep water is one channel
-  one or two cells wide through the land at rows 466 to 495, columns 1,036 to 1,050, 200 to 290 m
-  deep, on wholly continental crust 37 to 51 cells from any plate boundary. On 8c091190 the fronts
-  of two mouths (rows 447 and 507) filled it to the shelf; now no front reaches it and not a grain
-  is laid there, though the fill counts it as sea. Neither the trench's line (none near) nor the
-  foreset's partial take (laid as a cone at the mouth instead, seed 99 read 0.000090). Likeliest,
-  not traced to the end: the laying's stand, 5.8 m lower on that world as the trench takes more,
-  closes a sill at the channel's mouth (cells 3 and 38 m deep on the final map), and the channel
-  falls to a sag's sea (`SedimentFill.labelCratonicSeas`), whose plain keeps the water nearest
-  its outlet. 2026-10-28, TH1-3d.
+- **A straight lake, a trench in a filled plain where two families of its drainage paths meet (TH1-3e3,
+  traced; rule 13; not fixed).** On the site's world (718106, fourteen plates, built from 512 rows) at
+  1,024 rows a lake runs five cells wide and 76 rows long down the sheet's south-east diagonal from
+  (row 842, column 220) to the ice's margin at (918, 280). The rounds' ground there is flat, 0 to 30 m
+  over the shore, with no trench in it. The trench is the sea stage's: `SedimentFill`'s plain over a
+  closed basin whose outlet lies at (653, 655), 2.3 km of sediment over the region, laid to a surface
+  graded along each cell's drainage path from the outlet (`Plains.of`). The paths are the priority
+  flood's eight-neighbor parents, and on a flat floor they run as straight chains down the grid's
+  diagonal; the lake's cells lie on one chain 22,700 km long by the plain's own steps (sinuosity 2.47),
+  the cells beside it on chains that run north round the lake above and back, 25,700 km, so at the plain's 0.095 m/km over its
+  sinuosity the surface steps 115 m between neighbors and the step is a straight trench the rivers
+  stage then fills as a lake. Two things in it are the grid's: the parents' D8 bearings, and the step's
+  lengths, which are the equator's cell width on every row (`Plains.stepMetres` and `straightMetres`,
+  for the sweep). A surface graded on the plain's own ground by an isotropic distance from its outlet
+  (the fast march inside the basin TH1-3 used) would have no such step; the rivers could keep the
+  drainage paths. The census reads it at once on that world (lakes, straight aligned side, 60.0 steps
+  along the south-east diagonal at (244, 879) against 33.5) but never reads that world; see the next
+  entry. 2026-10-29, TH1-3e3.
+- **The census never reads the site's world as the site builds it (TH1-3e3, measured).**
+  `GeometryGuardTest` reads seeds 7, 42, 1234 and 99 at 512 rows and `GeometryGuardAuditTest`
+  `WorldGenConfig.forRows(718106, 1024)`, the seed with the default plates and realms, which is another
+  world. Read through the census at 1,024 rows, the site's world (fourteen plates and twelve realms,
+  `WorldGenConfig(718106, 512, 512).atResolution(2048, 1024)`, Earth's crust, no `SiteSea`) fails
+  eleven of its layers' detectors on merged TH1-3e (aa45f552): the straight lake above (lakes and lakes' open water,
+  aligned side); lake, open-water and terrain-contour creases at the south pole (1821,1018), (1841,996),
+  (1883,978); isobath arcs of radius 13.2 cells at (1806,224) and (167,743); a scour basin's crease at
+  (1273,49); floodplain deposits' creases in ten places on rows 958 to 1023; a realm border running
+  north-south for 59 steps at (458,994); and five straight plate boundaries, the longest 111 cell
+  widths at (856,572). None is traced. 2026-10-29, TH1-3e3.
+- **A narrow channel on seed 99 stays deep: an underfilled sag's sea is laid deepest first (TH1-3d A,
+  traced at TH1-3e3; not fixed).** On TH1-3e's distances the channel stands where TH1-3d found it, one
+  or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to 296 m deep on wholly
+  continental crust, and is 0.000059 of seed 99's 0.000097 in `DrownedPitTest`. It is not a sill: every
+  cell of it is sea at the last laying, joined to the margins' sea at its south end. It lies on
+  unstretched continental crust, so `SedimentFill.labelCratonicSeas` makes it part of a sag's sea, and
+  that sag (15,814 cells) also holds a stray piece of ocean floor 3 to 5 km deep to its north. The sag is
+  owed 1.42e7 cell-meters of grain against room for 1.31e8, so it is laid as an underfilled cratonic sea,
+  the plain lowered until what lies under it is what it is owed; a lowered plain fills the deepest
+  ground first wherever it lies, so the stray hole takes the whole of it (up to 4,400 m laid there) and
+  the channel takes nothing, though bringing every cell of it to the shelf's level asks about 7,200
+  cell-meters of ground, a two-thousandth of what the sag is owed. The comment there says the plain is
+  built out from the land; the level cut lays it from the bottom up. What would do what the comment
+  says: lay an underfilled sag from its shore outward, bisecting on the ground distance from the sag's
+  land (a great-circle flood seeded on the land beside it) rather than on the plain's drop, so the
+  shallow water beside the land fills before the deep water far from it. Every underfilled sag on every
+  world moves (seed 99's last laying leaves 45 of its 1,007 basins and sags unfilled), so it is a change
+  of law for its own review, with the census on the new fronts. 2026-10-29, TH1-3e3.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as

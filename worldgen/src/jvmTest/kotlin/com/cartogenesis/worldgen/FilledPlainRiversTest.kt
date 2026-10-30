@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
  * ([FlintsLaw]), the trunk flattest, so the trunk is its low line, and the ground between its trunks
  * at the nearest trunk's grade (`ChannelBelt`). Read on the census's four worlds and the site's at
  * 1,024 rows, the grid the application draws, along the courses over the surface that stands
- * (`SedimentFill.PlainPass`), and held to three guards:
+ * (`SedimentFill.PlainPass`), and held to five guards:
  * - **The law's slope.** Over the reaches that grade at their own catchment, those whose belt
  *   catchment is within a tenth of what the course drains, the least-squares slope of ln S on ln A
  *   lies inside Earth's range of the exponent, 0.35 to 0.6 (Whipple and Tucker 1999; Gailleton and
@@ -38,11 +38,20 @@ import org.junit.Assert.assertTrue
  *   floor's own tree's ([SedimentFill.DrawnPlain.floorReceiver]), the water's paths before the basin
  *   filled. One and a half is a tolerance, not derived: the two trees are the same routing's in kind,
  *   and a march's straight rays ruled three to four times as often.
+ * - **The channel is the low line** ([PlainRivers.LowLine]). Of the steps the courses' trunks take
+ *   (10⁵ km² after the courses' own accumulation), at least [LEAST_LOW_LINE_SHARE] land on a cell of
+ *   the floor's own trunks: a plain built by its channels keeps its trunks where the floor's water
+ *   ran. A tolerance for the loops a channel cuts and the tributaries a trunk's apron captures, not
+ *   Earth's figure; the least path from the outlet kept 0.34 to 0.56 of them. The share that follows
+ *   the floor tree's own edge is printed, and the shortfall by its cause.
+ * - **Relief across the plain**, the height above the nearest trunk of 10⁵ km² of ground 50 to 100 km
+ *   from it, area-weighted: its median within 10 to 30 m and its 90th percentile under 60 m. The
+ *   median's band is the overbank's grade ([PlainApron]) over 50 to 100 km, 12.5 to 25 m, bracketed;
+ *   the Ganga's doabs stand 10 to 25 m over their rivers (Sinha and others 2005, from abstracts), an
+ *   upper bound, since much of that is incision. A regression guard: the least path from the outlet
+ *   at the trunks' grade left 5 m there, the cone 2 m.
  *
  * Reported beside them, and not guarded:
- * - **Relief across the plain**, the height above the nearest trunk of 10⁵ km² of ground 50 to 100 km
- *   from it, area-weighted median and 90th percentile. The bars proposed, 60 and 150 m, held on both
- *   the cone and the Gaussian belt, so they cannot tell a plain built by its trunks from either.
  * - The plains' mean rise to their outlets, Earth's about 0.02 to 0.2 m/km; the trunks' grade against
  *   their bearing on the ground; the share of cells whose course the second grading moved; the cells
  *   the plain took by ancestry beside a cell it left; and the cells of plains above where its
@@ -68,6 +77,7 @@ class FilledPlainRiversTest {
         val floorTree = PlainRivers.TrunkRuns()
         val plainCourses = PlainRivers.TrunkRuns()
         val relief = PlainRivers.Relief()
+        val lowLine = PlainRivers.LowLine()
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
             val drawn = FilledPlains.drawn(world)
@@ -88,6 +98,9 @@ class FilledPlainRiversTest {
             val worldRelief = PlainRivers.Relief().also { it.add(config, drawn) }
             relief.add(worldRelief)
             println("PLAIN RELIEF %s at %d rows: %s".format(Locale.ROOT, name, ROWS, worldRelief))
+            val worldLowLine = PlainRivers.LowLine().also { it.add(drawn) }
+            lowLine.add(worldLowLine)
+            println("PLAIN LOW LINE %s at %d rows: %s".format(Locale.ROOT, name, ROWS, worldLowLine))
             for (share in PlainRivers.mouthShares(world, drawn)) {
                 println("PLAIN MOUTHS %s at %d rows: %s".format(Locale.ROOT, name, ROWS, share))
                 entering += share.enteringKm2
@@ -105,6 +118,7 @@ class FilledPlainRiversTest {
         println("PLAIN TREES pooled: the floor's %s; the courses' %s; the courses' ruled runs a km of trunk %.2f times the floor's on the ground, %.2f in grid steps".format(
             Locale.ROOT, floorTree, plainCourses, plainCourses.groundRate() / floorTree.groundRate(), plainCourses.gridRate() / floorTree.gridRate()))
         println("PLAIN RELIEF pooled: $relief")
+        println("PLAIN LOW LINE pooled: $lowLine")
         println("PLAIN LAW pooled: $pooled")
         val complaints = ArrayList<String>()
         if (pooled.selfGradedSamples() == 0) complaints.add("no self-graded reach on the plains to fit")
@@ -119,6 +133,18 @@ class FilledPlainRiversTest {
         val treeRatio = plainCourses.groundRate() / floorTree.groundRate()
         if (!(treeRatio <= MOST_RULED_OVER_THE_FLOOR)) {
             complaints.add("the plains' trunks run ruled %.2f times as often a km as the floor's tree, past %.2f".format(Locale.ROOT, treeRatio, MOST_RULED_OVER_THE_FLOOR))
+        }
+        val lowLineShare = lowLine.share()
+        if (!(lowLineShare >= LEAST_LOW_LINE_SHARE)) {
+            complaints.add("%.3f of the plains' trunk steps land on the floor's trunks, under %.2f".format(Locale.ROOT, lowLineShare, LEAST_LOW_LINE_SHARE))
+        }
+        val reliefMedian = relief.quantileMetres(0.5)
+        val reliefNinetieth = relief.quantileMetres(0.9)
+        if (!(reliefMedian >= LEAST_RELIEF_METRES && reliefMedian <= MOST_RELIEF_METRES)) {
+            complaints.add("the plains stand %.1f m over their trunks 50 to 100 km from them on the median, outside %.0f to %.0f".format(Locale.ROOT, reliefMedian, LEAST_RELIEF_METRES, MOST_RELIEF_METRES))
+        }
+        if (!(reliefNinetieth < MOST_RELIEF_NINETIETH_METRES)) {
+            complaints.add("the plains' 90th percentile stands %.1f m over their trunks, past %.0f".format(Locale.ROOT, reliefNinetieth, MOST_RELIEF_NINETIETH_METRES))
         }
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }
@@ -141,6 +167,18 @@ class FilledPlainRiversTest {
 
         /** How much more often a km the plains' trunks may run ruled than the floor's tree's: a tolerance, not derived. */
         const val MOST_RULED_OVER_THE_FLOOR = 1.5
+
+        /** The least share of the trunks' steps on the floor's trunks: a declared tolerance for cut loops and captures, not Earth's. */
+        const val LEAST_LOW_LINE_SHARE = 0.8
+
+        /**
+         * The band the plains' median height over their trunks 50 to 100 km off stands in, m: the
+         * overbank's grade over that ground, 12.5 to 25 m, bracketed; and the most their 90th
+         * percentile may stand, m, a doab's twice over.
+         */
+        const val LEAST_RELIEF_METRES = 10.0
+        const val MOST_RELIEF_METRES = 30.0
+        const val MOST_RELIEF_NINETIETH_METRES = 60.0
     }
 }
 
@@ -202,6 +240,7 @@ internal object PlainRivers {
     class LawFit {
         private val every = Regression()
         private val selfGraded = Regression()
+        private val alongTheirChannels = Regression()
         private val trunkGrades = ArrayList<Double>()
         private val levels = ArrayList<Double>()
         private val levelsByBearing = Array(BEARING_BINS) { ArrayList<Double>() }
@@ -237,6 +276,7 @@ internal object PlainRivers {
                     if (!(gradeMetresPerKm > 0.0)) continue
                     every.add(ln(catchment), ln(gradeMetresPerKm))
                     if (abs(pass.beltCatchmentKm2[index] / catchment - 1.0) <= SELF_GRADED_SHARE) selfGraded.add(ln(catchment), ln(gradeMetresPerKm))
+                    if (plain.arrivedBy[index] == SedimentFill.DrawnPlain.TREE) alongTheirChannels.add(ln(catchment), ln(gradeMetresPerKm))
                     if (catchment >= TRUNK_CATCHMENT_KM2) {
                         trunkGrades.add(gradeMetresPerKm)
                         val level = gradeMetresPerKm / FlintsLaw.gradeMetresPerKm(catchment)
@@ -279,11 +319,12 @@ internal object PlainRivers {
             val trunks = trunkGrades.sorted()
             val inEarthsBand = trunks.count { it >= EARTH_TRUNK_LEAST_GRADE && it <= EARTH_TRUNK_MOST_GRADE }
             val rises = plainRises.sorted()
-            return ("%d reaches of courses draining %.0f km2 or more: ln S = %.3f ln A; %d of them self-graded: ln S = %.3f ln A; %d reaches of trunks over %.0f km2, " +
+            return ("%d reaches of courses draining %.0f km2 or more: ln S = %.3f ln A; %d of them self-graded: ln S = %.3f ln A; %d leaving a cell whose level came along its channel: ln S = %.3f ln A; %d reaches of trunks over %.0f km2, " +
                 "median grade %.4f m/km, %.3f of the law's on the median, %.3f of them at %.2f to %.2f m/km; by bearing %s; " +
                 "the plains' mean rise to their outlets %.4f m/km, %d plains, their medians %.4f (%.4f to %.4f)").format(
                 Locale.ROOT, every.samples, LAW_LEAST_CATCHMENT_KM2, if (every.samples > 1) every.slope() else Double.NaN,
                 selfGraded.samples, if (selfGraded.samples > 1) selfGraded.slope() else Double.NaN,
+                alongTheirChannels.samples, if (alongTheirChannels.samples > 1) alongTheirChannels.slope() else Double.NaN,
                 trunks.size, TRUNK_CATCHMENT_KM2, trunks.getOrElse(trunks.size / 2) { Double.NaN }, median(levels),
                 if (trunks.isEmpty()) 0.0 else inEarthsBand.toDouble() / trunks.size, EARTH_TRUNK_LEAST_GRADE, EARTH_TRUNK_MOST_GRADE,
                 (0 until BEARING_BINS).joinToString(", ") { bin ->
@@ -466,6 +507,73 @@ internal object PlainRivers {
             "%d cells %.0f to %.0f km from a trunk of %.0f km2 on %d plains: the median %.1f m above it, the 90th percentile %.1f m".format(
                 Locale.ROOT, heights.size, RELIEF_NEAREST_KM, RELIEF_FARTHEST_KM, TRUNK_CATCHMENT_KM2, plainsWithATrunk,
                 quantileMetres(MEDIAN_SHARE), quantileMetres(NINETIETH_SHARE)
+            )
+    }
+
+    /**
+     * Where the plains' trunks run against the floor's ([FilledPlainRiversTest]): each step of the
+     * last grading's courses from a cell draining [TRUNK_CATCHMENT_KM2] or more along them, landing on
+     * a cell of the floor's own trunks or not, and following the floor tree's own edge or not. A step
+     * that lands off the floor's trunks is put down to the apron where its cell took its level from
+     * its side, to a confluence where it lands on a cell draining on the floor to the floor receiver
+     * its own cell drains to, and to a capture of another branch otherwise. And the floor's trunk
+     * cells whose level did not come along their channel, by the cell that set it.
+     */
+    class LowLine {
+        var steps = 0
+        var onTheFloorsTrunks = 0
+        var alongTheFloorTree = 0
+        var apron = 0
+        var confluence = 0
+        var capture = 0
+        var floorTrunkCells = 0
+        var notAlongTheirChannel = 0
+
+        fun add(other: LowLine) {
+            steps += other.steps
+            onTheFloorsTrunks += other.onTheFloorsTrunks
+            alongTheFloorTree += other.alongTheFloorTree
+            apron += other.apron
+            confluence += other.confluence
+            capture += other.capture
+            floorTrunkCells += other.floorTrunkCells
+            notAlongTheirChannel += other.notAlongTheirChannel
+        }
+
+        fun add(drawn: FilledPlains.Drawn) {
+            for (plain in drawn.plains) {
+                val pass = plain.passes.last()
+                check(pass.cells.contentEquals(plain.cells)) { "basin ${plain.basin}'s last courses are not over its plain" }
+                val indexOf = HashMap<Int, Int>(plain.cells.size * 2)
+                plain.cells.forEachIndexed { index, cell -> indexOf[cell] = index }
+                for (index in plain.cells.indices) {
+                    if (plain.floorCatchmentKm2[index] >= TRUNK_CATCHMENT_KM2) {
+                        floorTrunkCells++
+                        if (plain.arrivedBy[index] != SedimentFill.DrawnPlain.TREE && !plain.isSource[index]) notAlongTheirChannel++
+                    }
+                    if (pass.catchmentKm2[index] < TRUNK_CATCHMENT_KM2) continue
+                    val receiver = pass.receiver[index]
+                    val below = if (receiver >= 0) indexOf[receiver] else null
+                    if (below == null) continue
+                    steps++
+                    if (receiver == plain.floorReceiver[index]) alongTheFloorTree++
+                    when {
+                        plain.floorCatchmentKm2[below] >= TRUNK_CATCHMENT_KM2 -> onTheFloorsTrunks++
+                        plain.arrivedBy[index] == SedimentFill.DrawnPlain.SIDE -> apron++
+                        plain.floorReceiver[below] == plain.floorReceiver[index] -> confluence++
+                        else -> capture++
+                    }
+                }
+            }
+        }
+
+        fun share(): Double = if (steps > 0) onTheFloorsTrunks.toDouble() / steps else Double.NaN
+
+        override fun toString(): String =
+            ("%d trunk steps, %.3f onto the floor's trunks, %.3f along the floor tree's own edge; off them: %d from cells the apron set, %d confluences, %d captures; " +
+                "%d of %d floor trunk cells, %.3f, took their level otherwise than along their channel").format(
+                Locale.ROOT, steps, share(), if (steps > 0) alongTheFloorTree.toDouble() / steps else Double.NaN, apron, confluence, capture,
+                notAlongTheirChannel, floorTrunkCells, if (floorTrunkCells > 0) notAlongTheirChannel.toDouble() / floorTrunkCells else Double.NaN
             )
     }
 

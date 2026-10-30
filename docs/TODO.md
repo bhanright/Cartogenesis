@@ -203,11 +203,6 @@
   six worlds the outlets went from 9 to 447 and their trough cells from 33 to 3,314. Each trough is cut
   by half the ice the patch delivers, so they are shallow, but they are many. Whether a patch inside a valley-ice field is a sheet at all, or the share should
   be of the frozen body's ground, is the owner's. 2026-10-30, TH1-3e4.
-- **The world cache's copy of seed 878210 at 1,024 rows fails its own digest (TH1-3e4, seen).** Stored
-  by `IceSheetTest` on a build of 05e2daab, the file reads back with `climate.openWaterEvaporationMm`
-  differing from the digest taken of the fresh world, twice in two reads, so `WorldDiskCache` refuses it
-  and the world is generated again. Not traced; a non-canonical NaN in the array, which a float's
-  write canonicalizes, would do it. 2026-10-30, TH1-3e4.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as

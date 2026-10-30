@@ -324,7 +324,7 @@ internal class GroundGaussian(private val frame: GroundFrame, sigmaKm: Double) {
         return smoothed
     }
 
-    /** Each row's sum about a column and the weight it read, kept while [atEach] runs: one entry per cell, the strip's centre. */
+    /** Each row's sum about a column and the weight it read, kept while [atEach] runs: one entry per cell, the strip's center. */
     private val stripSum: DoubleArray by lazy { DoubleArray(frame.cellCount) }
     private val stripWeight: DoubleArray by lazy { DoubleArray(frame.cellCount) }
     private val stripTaken: BooleanArray by lazy { BooleanArray(frame.cellCount) }
@@ -344,43 +344,43 @@ internal class GroundGaussian(private val frame: GroundFrame, sigmaKm: Double) {
                 var sum = 0.0
                 var total = 0.0
                 for (rows in -rowReach..rowReach) {
-                    val centre = frame.cellAt(column, row, 0, rows)
-                    if (centre < 0) continue
-                    if (!stripTaken[centre]) {
-                        takeStrip(centre, values, allowed)
-                        stripTaken[centre] = true
-                        taken.add(centre)
+                    val center = frame.cellAt(column, row, 0, rows)
+                    if (center < 0) continue
+                    if (!stripTaken[center]) {
+                        takeStrip(center, values, allowed)
+                        stripTaken[center] = true
+                        taken.add(center)
                     }
                     val rowTap = rowWeights[if (rows < 0) -rows else rows]
-                    sum += rowTap * stripSum[centre]
-                    total += rowTap * stripWeight[centre]
+                    sum += rowTap * stripSum[center]
+                    total += rowTap * stripWeight[center]
                 }
                 if (total > 0.0) sum / total else values[cell]
             }
         } finally {
-            for (centre in taken) stripTaken[centre] = false
+            for (center in taken) stripTaken[center] = false
         }
     }
 
-    /** The row's taps about [centre] over the cells [allowed] allows, into [stripSum] and [stripWeight] at [centre]. */
-    private fun takeStrip(centre: Int, values: DoubleArray, allowed: BooleanArray) {
+    /** The row's taps about [center] over the cells [allowed] allows, into [stripSum] and [stripWeight] at [center]. */
+    private fun takeStrip(center: Int, values: DoubleArray, allowed: BooleanArray) {
         val cellsAcross = frame.cellsAcross
-        val alongRow = frame.rowOf(centre)
+        val alongRow = frame.rowOf(center)
         val start = alongRow * cellsAcross
-        val centreColumn = frame.columnOf(centre)
+        val centerColumn = frame.columnOf(center)
         val taps = columnWeights[alongRow]
         var rowSum = 0.0
         var rowTotal = 0.0
         for (columns in -columnReach[alongRow]..columnReach[alongRow]) {
-            var at = centreColumn + columns
+            var at = centerColumn + columns
             if (at < 0) at += cellsAcross else if (at >= cellsAcross) at -= cellsAcross
             if (!allowed[start + at]) continue
             val tap = taps[if (columns < 0) -columns else columns]
             rowSum += tap * values[start + at]
             rowTotal += tap
         }
-        stripSum[centre] = rowSum
-        stripWeight[centre] = rowTotal
+        stripSum[center] = rowSum
+        stripWeight[center] = rowTotal
     }
 
     private companion object {

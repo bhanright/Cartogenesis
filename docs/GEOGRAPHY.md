@@ -1073,10 +1073,15 @@ the water: how much crust a planet has is its history's, not its ocean's.
 **A craton's sags are filled, and a filled basin is a plain.** Sediment fills the closed basins
 and the sea's sags on cratons, each as old as most of the crust under it, from its floor toward
 its outlet; a basin its catchment can fill is filled to its outlet and passes the rest on (Bohacs's
-overfilled lake basin), and its surface is a plain rising away from the outlet at Earth's filled
-plains' 0.095 m/km (the West Siberian Plain and the Amazon lowland on ETOPO5), over the distance on
-the ground walked inside the plain, so it is smooth from cell to cell as Earth's aggrading plains
-are (`FilledPlainGradingTest`). So a sag the sea reaches is a shallow sea only where its catchment
+overfilled lake basin), and its surface is a plain built by its rivers: each cell graded at the
+slope its rivers' catchment sets, Flint's law with Earth's exponent of 0.45 fitted to Earth's trunks
+and the Kosi megafan, the trunk flattest, over the distance on the ground walked inside the plain, so
+it is smooth from cell to cell as Earth's aggrading plains are (`FilledPlainGradingTest`) and falls
+across the valley to its trunk. The catchments are first the old floor's, its water taking the deep
+axis of the sag before it filled, then the plain's own courses'. A plain's mean rise to its outlet
+is read against the 0.095 m/km Earth's filled plains rise at from the sea (the West Siberian Plain
+and the Amazon lowland on ETOPO5), and its courses' slope against their catchments against Earth's
+exponent (`FilledPlainRiversTest`). So a sag the sea reaches is a shallow sea only where its catchment
 has not yet filled it, and the broad shallow seas that stood inside the continents are plains
 (`InlandSeaTest`, `SeaByPhaseTest`). A sag its catchment cannot fill is built out from its shores,
 the plain within a front and a delta's foreset beyond it, and its deep water far from the land

@@ -144,6 +144,21 @@
   on the branch, a lake's straight facet at (969, 978) near the south pole, the ice sheet's ground in
   an arc at (1871, 999), a biome edge's crease at (760, 738) and peoples' borders straight at (1210,
   152), (1090, 544) and (735, 781). 2026-10-30, TH1-3e4.
+  **TH1-3e4b:** the lake's straight facet at (969, 978), and seed 42's lakes' open water crease at
+  (1602, 979), were both B's (present at c2a1cfcc, before C): lakes the cone ponded on a frozen
+  cratonic-sea plain against the ice sheet's edge, the facet the lake's side along the ice margin.
+  Both are gone with the plain graded by its rivers' catchments. 2026-10-30, TH1-3e4b.
+- **Seed 1234's river courses in a sheet arc near the south pole (TH1-3e4b, measured; not
+  recorded).** The audit census's one new record on the coast, lake and river layers on the TH1-3e4b
+  branch: river courses in an arc of 13.1 cells' radius on the sheet, 143 degrees, 0.24 cells rms, at
+  (307, 1009), 87.4 S, present with the grading by catchments alone (0014b2a7), before the outlets'
+  change. It lies on a plain (basin 370's) whose courses run along the parallels, as rivers on the
+  polar plains do since TH1-3e4 (the longest ruled run on the plains, 140 steps, lies along row 1021
+  on the same world); on the ground a circle on the sheet there is some twenty-two times taller than
+  it is wide, a column 0.87 km across against a row's 19.6 km. Whether
+  a course curving on the sheet this near a pole is the map's defect or the per-row sweep's is the
+  owner's; the polar plains' courses along the parallels are the grading's (the entry on the rivers on
+  the filled plains). 2026-10-30, TH1-3e4b.
 - **A narrow channel on seed 99 stays deep: its sag's shore is long and deep, and the sag is built
   out from all of it (TH1-3d A, traced at TH1-3e3; the law changed at TH1-3e4, the channel not).** The
   channel stands one or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to
@@ -181,6 +196,27 @@
   longer stands over is given back. A cell given back is never claimed again, so a plain cannot
   cycle; a cover and surface found together in one march, each valley cell admitted as the front
   reaches it, would need no passes. 2026-10-30, TH1-3e4.
+  **TH1-3e4b: the first grading reaches the cap on four worlds.** Graded by the floor's catchments,
+  one plain on each of seeds 7, 42, 99 and 1234 (basins 796, 312, 947 and 584 at 1,024 rows, 1,310 to
+  26,685 cells) does not come to rest in eight passes: each pass claims more of the valleys above it,
+  their floors under a surface that rises at their trunks' gentle grade (seed 7's basin 796 grew from
+  27,377 to 44,315 cells over seven passes), and the second grading, by the plain's own courses, gives
+  most of that back and rests in three to five (to 25,787). `FilledPlainGradingTest` fails on it. The
+  cover and surface found together in one march is the proposal above. 2026-10-30, TH1-3e4b.
+- **The belt dilutes a trunk's catchment by a cell's width over its own (TH1-3e4b, measured; rule
+  14).** A plain's grades are set by each cell's catchment spread across a 30 km Gaussian belt
+  (`GroundGaussian` in `SedimentFill.Plains`), a mean, so a trunk one cell wide keeps about a cell's
+  width over the belt's, `w / (sqrt(2 pi) sigma)`, a quarter at 1,024 rows, of its catchment at its
+  own cell, and the interfluves beside it borrow the rest. Its trunks grade at a median 0.131 m/km over
+  10^5 km2 where the law gives 0.045 to 0.126 for their catchments, and the courses' slope against
+  catchment flattens to -0.25 from the law's -0.45. The share depends on the cell's width, so the same
+  river grades steeper on a finer grid. A belt that gives each cell the largest catchment whose belt
+  reaches it, weighted by the Gaussian (a dilation, not a mean), would keep a trunk's catchment whole
+  on any grid. 2026-10-30, TH1-3e4b.
+- **The plains' belt spreading has no card path (TH1-3e4b, recorded).** The grading's flood and its
+  marches are serial by construction; the Gaussian that spreads each catchment across its belt is a
+  per-cell pass over the grid once a laying and over each plain's cells for its second grading, on the
+  processor, and the sea stage has no accelerator to put it behind. 2026-10-30, TH1-3e4b.
 - **A plain's one-cell valleys on the diagonal are graded across their corners (TH1-3e4, measured).**
   The plain's march steps across sides, so a backfilled valley one cell wide down a diagonal is joined
   to the plain only at corners, and each of its cells takes its surface from the lowest neighbor with
@@ -194,15 +230,20 @@
   2019); neither was had as text at TH1-3e4 (the Greenland basins' attribute table refused the
   download, and the Antarctic one was not reached), and Zwally and others' drainage systems (2012)
   each hold several outlets, so do not calibrate one glacier. 2026-10-30, TH1-3e4.
-- **A frozen body of valley ice with small sheet patches cuts an outlet at nearly every exit (TH1-3e4,
-  measured).** An outlet's share is of its frozen body's sheet ground, so where the valley regime
-  takes most of a body and the sheet regime a few small patches, the bar is small and every patch's
-  exit passes it: on seed 42 at 1,024 rows a body of 8,664 frozen cells and 9,234 km2 of sheet cuts 41
-  outlets over 444 cells, two of 2,767 and 2,162 km2 cut 17 and 9, and bodies under 21,000 km2 of sheet
-  cut 81 of its 120 outlets; on seed 1234 such bodies cut 137 of 159, on seed 99 57 of 66, and over the
-  six worlds the outlets went from 9 to 447 and their trough cells from 33 to 3,314. Each trough is cut
-  by half the ice the patch delivers, so they are shallow, but they are many. Whether a patch inside a valley-ice field is a sheet at all, or the share should
-  be of the frozen body's ground, is the owner's. 2026-10-30, TH1-3e4.
+  **TH1-3e4b:** the bar is now never under 10,000 km2, Earth's trough-cutting outlets' least, which
+  binds on sheets under 500,000 km2; the 2% is still kept, not derived. 2026-10-30, TH1-3e4b.
+- **Large sheets cut fewer outlets than Earth's (TH1-3e4b, measured).** Since TH1-3e4b only a frozen
+  body whose sheet regime covers 50,000 km2 is a sheet with outlets, and an outlet drains its share of
+  that sheet and at least 10,000 km2 (`GlaciationStage.SMALLEST_OUTLET_CATCHMENT_SQUARE_KM`): over the
+  six worlds at 1,024 rows the outlets went from TH1-3e4's 447 to 41 (05e2daab: 9) and their trough
+  cells from 3,314 to 236 (33). The largest bodies cut few: seed 42's 4.06 million km2 of sheet two
+  (its largest exit 135,890 km2), the site's 7.35 million seven, seed 1066's 10.3 million one, where
+  Antarctica's 12 million km2 have 22 glacier systems over 100,000 km2 (Rignot and others, PNAS 116,
+  2019, table 1). The sheets' surface flow leaves by thousands of exits (6,069 on seed 42's largest),
+  each a small share, so the discharge Earth's sheets funnel into a few ice streams is spread round
+  the rim; the ice flow's convergence is the later ice-flow chunk's. Greenland's count of basins over
+  10,000 or 25,000 km2 would want Mouginot and others' basin polygons (a 4 MB binary shapefile; their
+  attribute table holds no area), not downloaded. 2026-10-30, TH1-3e4b.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as
@@ -519,6 +560,24 @@
   run along it, as the Ob and the Ganges do; the fill's compaction is `MarineSediment`'s already.
   Graded surface less the differential compaction of the column under it would put the axis back
   under the rivers without the claim's chains. A proposal, not built. 2026-10-30, TH1-3e4.
+  **TH1-3e4b: graded by their rivers' catchments, the plains' rivers still rule.** Each cell is now
+  graded at the slope Flint's law gives its catchment (`FlintsLaw`, `SedimentFill.Plains`), first the
+  old floor's (`FloorCatchments`), then the plain's own courses', each spread across a 30 km belt
+  (`GroundGaussian`). The ruled runs on the plains stand at 15.28 a thousand cells of course against
+  05e2daab's 10.09 and the cone's 15.67, the longest 140 steps (seed 1234, along row 1021); at low
+  latitudes, where no polar row inflates the count, 11.6 a thousand within 30 degrees of the equator
+  against the cone's 11.9 and 05e2daab's 6.9. The floor's tree is not ruled (5.6 to 8.4 runs a
+  thousand trunk cells); the courses over the first graded surface are (19 to 27), so the straightness
+  is the march's: an eikonal surface's courses are its rays, straight wherever the grade is uniform,
+  and the belt makes each trunk's grade uniform across 90 km while the interfluves all grade at one
+  cell's catchment. The belt's Gaussian mean also dilutes a trunk's catchment by a cell's width over
+  the belt's (the entry below). The courses' slope against catchment comes to ln S = -0.251 ln A
+  against Earth's -0.35 to -0.6 (`FilledPlainRiversTest`). Proposals, not built: a belt that spreads a
+  trunk's catchment undiluted; a plain graded as the steady state of a diffusive aggrading surface
+  (Paola, Heller and Angevine 1992) with its diffusivity set by discharge, whose flow lines turn
+  wherever the field is not uniform, rather than an eikonal distance whose rays are straight; and the
+  ruled-run counter read on the ground, since along a polar row a course follows a parallel.
+  2026-10-30, TH1-3e4b.
 - **The flat-crust control drowns at its rim too (TH1-3b, measured; recorded in
   `GroundTextureTest`).** The quiet land's sediment fills the cratons' sags on the control as on
   the worlds, so its drowned crust lies within 800 km of the crust's edge as the worlds' does

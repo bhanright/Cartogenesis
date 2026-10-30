@@ -60,6 +60,8 @@ internal data class GlacialMass(
     val outlets: Int,
     val outletCells: Int,
     val deepestOutletCutMetres: Float,
+    /** Every cell where the sheet's ice leaves the sheet, with what drained to it: see [SheetExits]. */
+    val sheetExits: SheetExits,
     val frozenCells: Int,
     /** Frozen cells with enough local relief for the ice to be channelled into a valley. */
     val channelledCells: Int,
@@ -113,6 +115,29 @@ internal data class GlacialMass(
     /** Sea floor taken out of the fjord basins, which is neither of the above. */
     val submarine: Double
 )
+
+/**
+ * The cells where a sheet's ice leaves the sheet, one entry each in every array: where its surface
+ * flow steps off the sheet regime or has nowhere lower to go. An observer for the outlets' guard;
+ * nothing in the pipeline reads it.
+ */
+internal class SheetExits(
+    /** The exit cells, ascending. */
+    val cells: IntArray,
+    /** The sheet's ground whose flow reaches each exit, km². */
+    val dischargeKm2: FloatArray,
+    /** The ground of ice the outlet share was taken of at each exit, km². */
+    val shareOfKm2: FloatArray,
+    /** Whether each exit drained enough to cut an outlet trough. */
+    val isOutlet: BooleanArray,
+    /** How many cells each exit's outlet trough was cut down, zero where it is no outlet. */
+    val troughCells: IntArray
+) {
+    companion object {
+        /** No sheet, or no outlets asked for: no exits. */
+        val NONE = SheetExits(IntArray(0), FloatArray(0), FloatArray(0), BooleanArray(0), IntArray(0))
+    }
+}
 
 /**
  * Step 3b: let the ice have its turn at the terrain.
@@ -971,6 +996,7 @@ object GlaciationStage {
                 outlets = outlets.outlets,
                 outletCells = outlets.cells,
                 deepestOutletCutMetres = outlets.deepestMetres,
+                sheetExits = outlets.exits,
                 frozenCells = frozenCount,
                 channelledCells = channelledCells,
                 glacierCells = glacierCells,
@@ -1172,7 +1198,7 @@ object GlaciationStage {
     }
 
     /** What the outlet troughs did, for the tally. */
-    private class OutletTally(val outlets: Int, val cells: Int, val deepestMetres: Float)
+    private class OutletTally(val outlets: Int, val cells: Int, val deepestMetres: Float, val exits: SheetExits = SheetExits.NONE)
 
     /**
      * The troughs the sheet's outlets cut, which are the fjords before the sea reaches them.
@@ -1259,7 +1285,15 @@ object GlaciationStage {
         var outlets = 0
         var cut = 0
         var deepestMetres = 0f
+        val exitCells = ArrayList<Int>()
+        val exitIsOutlet = ArrayList<Boolean>()
+        val exitTroughCells = ArrayList<Int>()
         for (cell in 0 until cellCount) {
+            if (sheet[cell] && surfaceFlow[cell].let { it < 0 || !sheet[it] }) {
+                exitCells.add(cell)
+                exitIsOutlet.add(dischargeKm2[cell] >= minDischargeKm2)
+                exitTroughCells.add(0)
+            }
             if (!sheet[cell] || dischargeKm2[cell] < minDischargeKm2) continue
             val leaves = surfaceFlow[cell]
             // An outlet is where the ice leaves the sheet. A cell whose surface still falls onto
@@ -1288,8 +1322,16 @@ object GlaciationStage {
                 walked = directions[walked]
                 steps++
             }
+            exitTroughCells[exitTroughCells.size - 1] = steps
         }
-        return OutletTally(outlets, cut, deepestMetres)
+        val exits = SheetExits(
+            exitCells.toIntArray(),
+            FloatArray(exitCells.size) { dischargeKm2[exitCells[it]] },
+            FloatArray(exitCells.size) { sheetKm2.toFloat() },
+            exitIsOutlet.toBooleanArray(),
+            exitTroughCells.toIntArray()
+        )
+        return OutletTally(outlets, cut, deepestMetres, exits)
     }
 
     /**

@@ -65,6 +65,35 @@ internal object SedimentFill {
     /** Handed a line about each laying's stages, for the probes; null in the pipeline. */
     internal var trace: ((String) -> Unit)? = null
 
+    /** Handed every basin's graded plain as it is drawn, for the guards; null in the pipeline. */
+    internal var plainDrawn: ((DrawnPlain) -> Unit)? = null
+
+    /**
+     * One basin's graded plain as [Plains] drew it, before any of it is laid: what the guards on the
+     * plains' surface read. Every array is one entry per cell of [cells].
+     */
+    internal class DrawnPlain(
+        val basin: Int,
+        /** Whether the basin is a sea's cratonic sag, its outlet the open sea beside it, rather than a closed basin. */
+        val isCratonicSea: Boolean,
+        /** The plain's cells, ascending: the basin's own and the valleys it backfills. */
+        val cells: IntArray,
+        /** The graded surface over each, in the height field's units. */
+        val surface: FloatArray,
+        /** Whether each cell is the basin's own, rather than a valley the plain backfills. */
+        val isOwn: BooleanArray,
+        /** Whether each cell is one the grading starts from: a closed basin's exit, or a sag's cell beside the open sea. */
+        val isSource: BooleanArray,
+        /** Whether each cell's surface was carried to it across a corner, where the grading's march, which steps across sides, cannot reach. */
+        val reachedAtACornerOnly: BooleanArray,
+        /** How many times the surface was graded before the cells it covers stood still, or the most it may be. */
+        val gradings: Int,
+        /** Whether the cells it covers stood still within those gradings. */
+        val cameToRest: Boolean,
+        /** The most cells one regrading added to the plain or took from it. */
+        val mostCellsMovedInAPass: Int
+    )
+
     /**
      * Where the land's sediment went, in meters of grain on a cell summed over the map (a cell's
      * area times this is the volume, on the map's own equal-cell reckoning as the rounds keep it).
@@ -734,7 +763,7 @@ internal object SedimentFill {
             val sinuosity = if (straight > 0.0) (alongPaths / straight).coerceAtLeast(1.0) else 1.0
             val plainCells = claimed.toIntArray()
             plainCells.sort()
-            return Plain(
+            val plain = Plain(
                 plainCells,
                 FloatArray(plainCells.size) {
                     val cell = plainCells[it]
@@ -743,6 +772,14 @@ internal object SedimentFill {
                 },
                 BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
             )
+            plainDrawn?.invoke(
+                DrawnPlain(
+                    basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own,
+                    BooleanArray(plainCells.size) { rootOf[plainCells[it]] == plainCells[it] },
+                    BooleanArray(plainCells.size), 1, true, 0
+                )
+            )
+            return plain
         }
 
         /** The cell's ground with what the basins laid before have put on it, in the height field's units. */

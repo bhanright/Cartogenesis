@@ -1096,7 +1096,7 @@ internal object SedimentFill {
          */
         private fun gradeByTheCourses(plainCells: IntArray, courses: Courses) {
             for ((index, cell) in plainCells.withIndex()) catchmentSpread[cell] = courses.catchmentKm2[index]
-            val spread = DoubleArray(plainCells.size) { belt.at(plainCells[it], catchmentSpread, onTheFloor) }
+            val spread = belt.atEach(plainCells, catchmentSpread, onTheFloor)
             for ((index, cell) in plainCells.withIndex()) {
                 cellGrade[cell] = gradeOf(spread[index])
                 catchmentSpread[cell] = floor.catchmentKm2[cell]

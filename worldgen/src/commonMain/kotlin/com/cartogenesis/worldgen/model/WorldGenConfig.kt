@@ -2783,8 +2783,8 @@ data class GlaciationConfig(
      * glaciers' catchments over each sheet's grounded area, the smallest share among the largest
      * catchments that together drain half the sheet: Mouginot and others' 260 Greenland basins
      * (PNAS 116, 2019) and Rignot and others' Antarctic ones (PNAS 116, 2019). Their tables were not
-     * to be had as text, and the drainage systems of Zwally and others (2012) each hold several
-     * outlets, so do not calibrate one glacier (docs/TODO.md).
+     * had as text, and the drainage systems of Zwally and others (2012) each hold several outlets,
+     * so do not calibrate one glacier (docs/TODO.md).
      */
     val outletTroughs: Boolean = true,
     val outletCatchment: Float = 0.02f,

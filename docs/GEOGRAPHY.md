@@ -1074,9 +1074,13 @@ the water: how much crust a planet has is its history's, not its ocean's.
 and the sea's sags on cratons, each as old as most of the crust under it, from its floor toward
 its outlet; a basin its catchment can fill is filled to its outlet and passes the rest on (Bohacs's
 overfilled lake basin), and its surface is a plain rising away from the outlet at Earth's filled
-plains' 0.095 m/km (the West Siberian Plain and the Amazon lowland on ETOPO5). So a sag the sea
-reaches is a shallow sea only where its catchment has not yet filled it, and the broad shallow
-seas that stood inside the continents are plains (`InlandSeaTest`, `SeaByPhaseTest`).
+plains' 0.095 m/km (the West Siberian Plain and the Amazon lowland on ETOPO5), over the distance on
+the ground walked inside the plain, so it is smooth from cell to cell as Earth's aggrading plains
+are (`FilledPlainGradingTest`). So a sag the sea reaches is a shallow sea only where its catchment
+has not yet filled it, and the broad shallow seas that stood inside the continents are plains
+(`InlandSeaTest`, `SeaByPhaseTest`). A sag its catchment cannot fill is built out from its shores,
+the plain within a front and a delta's foreset beyond it, and its deep water far from the land
+starves, as Hudson Bay's and the Black Sea's do (`UnderfilledSagTest`).
 
 **Water the ocean cannot reach stands at its own level, whatever its size.** From H5 to TH1-1c the
 enclosure rule above stopped at the largest lake Earth has, 0.073% of the surface, and a larger

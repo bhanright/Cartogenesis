@@ -106,6 +106,19 @@ object FastMarchingDistance {
     }
 
     /**
+     * [arrivalFromNeighbours] where the cost per kilometer is the ground's own, [costPerKm] holding
+     * each cell's at its index on the grid: the update at [cell] steps at [cell]'s cost, which is the
+     * eikonal equation `|∇d| = cost` with the cost as a speed field (Sethian 1996). Every cell a
+     * march may reach must hold a positive cost.
+     */
+    inline fun arrivalFromNeighbours(
+        cell: Int,
+        frame: GroundFrame,
+        costPerKm: DoubleArray,
+        arrivalOf: (Int) -> Double
+    ): Double = arrivalFromNeighbours(cell, frame, costPerKm[cell], arrivalOf)
+
+    /**
      * The eikonal update from the nearer settled neighbor across, at [across], and the nearer
      * along, at [along], either infinite where none is settled: the two-sided solution of
      * `((d - a)/Δx)² + ((d - b)/Δy)² = 1` where both are settled and it comes out no nearer than
@@ -153,7 +166,30 @@ object FastMarchingDistance {
          * [Double.POSITIVE_INFINITY] at every other cell's; a cell no path reaches comes out
          * infinite. [costPerKm] is positive, in the arrivals' unit per kilometer of ground.
          */
-        fun run(cells: IntArray, count: Int, headStart: DoubleArray, costPerKm: Double, arrivalOut: DoubleArray) {
+        fun run(cells: IntArray, count: Int, headStart: DoubleArray, costPerKm: Double, arrivalOut: DoubleArray) =
+            march(cells, count, headStart, costPerKm, null, arrivalOut)
+
+        /**
+         * [run] with a cost per kilometer that is each cell's own, [costPerKm] holding it at the
+         * cell's index on the grid (not at its place in [cells]): the least over the sources of a
+         * source's head start plus the integral of the cost along the ground walked, each update
+         * stepping at the cost of the cell it settles ([arrivalFromNeighbours]). Every listed cell's
+         * cost is positive. A cell settled after a side neighbor stands no higher than that
+         * neighbor's arrival plus its own cost times the step between them, and no lower than the
+         * neighbor it leaned on.
+         */
+        fun run(cells: IntArray, count: Int, headStart: DoubleArray, costPerKm: DoubleArray, arrivalOut: DoubleArray) =
+            march(cells, count, headStart, 0.0, costPerKm, arrivalOut)
+
+        /** The march of both [run]s: each cell's cost is [costOf]'s entry where it is given, [uniformCostPerKm] where not. */
+        private fun march(
+            cells: IntArray,
+            count: Int,
+            headStart: DoubleArray,
+            uniformCostPerKm: Double,
+            costOf: DoubleArray?,
+            arrivalOut: DoubleArray
+        ) {
             try {
                 for (index in 0 until count) {
                     val cell = cells[index]
@@ -169,10 +205,10 @@ object FastMarchingDistance {
                     settled[cell] = true
                     val row = cell / frame.cellsAcross
                     val column = cell - row * frame.cellsAcross
-                    offer(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm)
-                    offer(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm)
-                    offer(frame.northOf(cell), costPerKm)
-                    offer(frame.southOf(cell), costPerKm)
+                    offer(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, uniformCostPerKm, costOf)
+                    offer(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, uniformCostPerKm, costOf)
+                    offer(frame.northOf(cell), uniformCostPerKm, costOf)
+                    offer(frame.southOf(cell), uniformCostPerKm, costOf)
                 }
                 for (index in 0 until count) arrivalOut[index] = arrival[cells[index]]
             } finally {
@@ -186,8 +222,9 @@ object FastMarchingDistance {
             }
         }
 
-        private fun offer(cell: Int, costPerKm: Double) {
+        private fun offer(cell: Int, uniformCostPerKm: Double, costOf: DoubleArray?) {
             if (!listed[cell] || settled[cell]) return
+            val costPerKm = costOf?.get(cell) ?: uniformCostPerKm
             val at = arrivalFromNeighbours(cell, frame, costPerKm) { near ->
                 if (settled[near]) arrival[near] else Double.POSITIVE_INFINITY
             }

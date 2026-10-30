@@ -54,6 +54,49 @@ class FastMarchingOverCellsTest {
         assertTrue(worst <= FLOAT_AGREEMENT, "the march over the cells parts from the grid's by $worst of the arrival")
     }
 
+    /**
+     * With a cost per cell, the march over a list arrives where the grid's weighted march does
+     * ([FastMarchingDistance.runWeighted], the eikonal equation with the cost as its speed field),
+     * and with every cell's cost the same it is the march at that one cost to the last bit: the
+     * filled plains, graded by each cell's own grade (docs/DESIGN_LEDGER.md, TH1-3e4b), take the
+     * first, and every other caller keeps the second.
+     */
+    @Test
+    fun `a cost per cell is the grid's weighted march, and one cost everywhere is the plain march`() {
+        val frame = GroundFrame.of(WorldGenConfig.forRows(0L, GRID_ROWS))
+        val random = Random(SEED + 1)
+        val permitted = BooleanArray(frame.cellCount) { random.nextDouble() < KEPT_SHARE }
+        val cells = (0 until frame.cellCount).filter { permitted[it] }.toIntArray()
+        val sources = cells.filter { random.nextDouble() < SOURCE_SHARE }.toSet()
+        // Costs over two decades, as the plains' grades run from a trunk's to one cell's own.
+        val slowness = FloatArray(frame.cellCount) { (LEAST_COST * Math.pow(COST_SPAN, random.nextDouble())).toFloat() }
+        val distance = FloatArray(frame.cellCount) { FastMarchingDistance.UNREACHED }
+        for (cell in sources) distance[cell] = 0f
+        FastMarchingDistance.runWeighted(frame, distance, permitted, slowness, IntArray(frame.cellCount))
+        val headStart = DoubleArray(cells.size) { if (cells[it] in sources) 0.0 else Double.POSITIVE_INFINITY }
+        val arrival = DoubleArray(cells.size)
+        val march = FastMarchingDistance.OverCells(frame)
+        march.run(cells, cells.size, headStart, DoubleArray(frame.cellCount) { slowness[it].toDouble() }, arrival)
+        var worst = 0.0
+        for ((index, cell) in cells.withIndex()) {
+            if (distance[cell] == FastMarchingDistance.UNREACHED) {
+                assertEquals(Double.POSITIVE_INFINITY, arrival[index], "a cell the grid's march never reaches is reached")
+                continue
+            }
+            worst = maxOf(worst, abs(arrival[index] - distance[cell]) / maxOf(distance[cell].toDouble(), LEAST_COST * frame.cellHeightKm))
+        }
+        println("FMM OVER CELLS WEIGHTED: %d cells, the largest difference from the grid's weighted march %.2e of the arrival".format(Locale.ROOT, cells.size, worst))
+        assertTrue(worst <= FLOAT_AGREEMENT, "the march with a cost per cell parts from the grid's by $worst of the arrival")
+
+        val oneCost = DoubleArray(cells.size)
+        march.run(cells, cells.size, headStart, ONE_COST, oneCost)
+        val oneCostEverywhere = DoubleArray(cells.size)
+        march.run(cells, cells.size, headStart, DoubleArray(frame.cellCount) { ONE_COST }, oneCostEverywhere)
+        for (index in cells.indices) {
+            assertEquals(oneCost[index].toRawBits(), oneCostEverywhere[index].toRawBits(), "cell ${cells[index]}: one cost as an array is not the one cost")
+        }
+    }
+
     /** One march leaves nothing behind for the next: two marches on one instance give what two fresh ones do. */
     @Test
     fun `a march leaves its scratch clean for the next`() {
@@ -123,6 +166,11 @@ class FastMarchingOverCellsTest {
          * in float, a part in ten million at each step, a few hundred steps across this grid.
          */
         const val FLOAT_AGREEMENT = 1e-5
+
+        /** The weighted fixture's costs: from this, over this span, log-uniform; and the one cost of its uniform half. */
+        const val LEAST_COST = 0.02
+        const val COST_SPAN = 100.0
+        const val ONE_COST = 0.7
 
         /** The disc's radius and the ring read inside it, in steps of the larger spacing. */
         const val DISC_STEPS = 30

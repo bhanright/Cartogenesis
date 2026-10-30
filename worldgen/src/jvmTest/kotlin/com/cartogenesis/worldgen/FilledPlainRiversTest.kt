@@ -12,53 +12,35 @@ import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
 /**
- * The rivers on the filled plains are the plains' builders, graded by what they drain and gathered
- * into trunks (docs/DESIGN_LEDGER.md, TH1-3e4b; docs/CONVENTIONS.md, rule 13).
+ * The rivers on the filled plains are the plains' builders, graded by what they drain
+ * (docs/DESIGN_LEDGER.md, TH1-3e4b; docs/CONVENTIONS.md, rule 13).
  *
- * A plain graded at one gradient from its outlet is a cone: its every fall points straight back to
- * the outlet, so its rivers run down it side by side to the coast or fan out from the outlet, each
- * its own course, and where the fall lies near a grid bearing each is a ruled line. A plain built
- * by its rivers grades each at the slope its catchment sets ([FlintsLaw]), the trunk flattest, so
- * the trunk is its low line and the rivers gather on it. Three things tell the two apart, each read
- * on the census's four worlds and the site's at 1,024 rows, the grid the application draws:
+ * A plain graded at one gradient from its outlet is a cone: every course on it grades alike,
+ * whatever it drains. A plain built by its rivers grades each at the slope its catchment sets
+ * ([FlintsLaw]), the trunk flattest, so the trunk is its low line. Along the plain's own courses, a
+ * course's grade falls with its catchment as Earth's do: the least-squares slope of ln S on ln A
+ * over every reach of the courses lies inside Earth's range of the exponent. On a cone the slope is
+ * nothing. Read on the census's four worlds and the site's at 1,024 rows, the grid the application
+ * draws.
  *
- * - **The law.** Along the plain's own courses, a course's grade falls with its catchment as
- *   Earth's do: the least-squares slope of ln S on ln A over every reach of the courses, inside
- *   Earth's range of the exponent. On a cone every course grades alike, and the slope is nothing.
- * - **One mouth.** A cratonic sea's plain takes the rivers entering it to the sea mostly by one
- *   mouth, as the Ob takes West Siberia's, the Amazon its lowland's and the Mississippi its
- *   embayment's. On a cone each river crosses to the nearest coast on its own.
- *
- * Junctions, a course cell with two or more courses draining into it, are reported beside the
- * mouths, on the plains and off them a 10,000 km² of ground, and not guarded: the cone's plains
- * already carry more of them than the land around them, the drawn courses being denser there, so
- * a bar on them could not tell the cone from a plain built by its rivers. So are the share of
- * cells whose course the second grading moved, and the ruled runs along the trunks of the floor's
- * tree and of the first grading's courses, which say whether a ruled trunk is the floor's or the
- * march's.
+ * Reported beside it, and not guarded:
+ * - **One mouth.** The share of the ground entering each cratonic sea's plain off the land around
+ *   it that leaves by the plain's largest mouth, pooled. Earth's filled cratonic plains take most of
+ *   it by one mouth (the Ob West Siberia's, the Amazon its lowland's, the Mississippi its
+ *   embayment's), but so does the cone, since the river stage gathers the entering rivers before
+ *   they reach its coast; a bar between the two would be fitted to them, not to Earth.
+ * - **Junctions**, a course cell with two or more courses draining into it, on the plains and off
+ *   them a 10,000 km² of ground: the cone's plains already carry more of them than the land around
+ *   them, the drawn courses being denser there.
+ * - The share of cells whose course the second grading moved, and the ruled runs along the trunks
+ *   of the floor's tree and of the first grading's courses, which say whether a ruled trunk is the
+ *   floor's or the march's.
  */
 class FilledPlainRiversTest {
 
     @Test
     fun `the plains' courses grade flatter the more ground they drain, as Flint's law has it`() {
         val pooled = PlainRivers.LawFit()
-        for ((name, config) in FilledPlains.worlds(ROWS)) {
-            val drawn = FilledPlains.drawn(SharedWorlds.world(config))
-            val fit = PlainRivers.LawFit().also { it.add(config, drawn) }
-            pooled.add(config, drawn)
-            println("PLAIN LAW %s at %d rows: %s".format(Locale.ROOT, name, fit))
-        }
-        println("PLAIN LAW pooled: $pooled")
-        val slope = pooled.slope()
-        assertTrue("no course on the plains to fit", pooled.samples > 0)
-        assertTrue(
-            "the plains' courses grade at ln S = %.3f ln A, outside Earth's %.2f to %.2f".format(Locale.ROOT, slope, -MOST_CONCAVITY, -LEAST_CONCAVITY),
-            slope <= -LEAST_CONCAVITY && slope >= -MOST_CONCAVITY
-        )
-    }
-
-    @Test
-    fun `a cratonic sea's plain takes the rivers entering it to the sea mostly by one mouth`() {
         var entering = 0.0
         var byTheLargest = 0.0
         val on = PlainRivers.Junctions()
@@ -66,6 +48,9 @@ class FilledPlainRiversTest {
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
             val drawn = FilledPlains.drawn(world)
+            val fit = PlainRivers.LawFit().also { it.add(config, drawn) }
+            pooled.add(config, drawn)
+            println("PLAIN LAW %s at %d rows: %s".format(Locale.ROOT, name, ROWS, fit))
             for (share in PlainRivers.mouthShares(world, drawn)) {
                 println("PLAIN MOUTHS %s at %d rows: %s".format(Locale.ROOT, name, ROWS, share))
                 entering += share.enteringKm2
@@ -77,11 +62,16 @@ class FilledPlainRiversTest {
             off.add(worldOff)
             println("PLAIN COURSES MOVED %s at %d rows: %s; %s".format(Locale.ROOT, name, ROWS, PlainRivers.receiverChange(drawn), PlainRivers.trunksTraced(config, drawn)))
         }
+        println("PLAIN MOUTHS pooled: %.3f of %.0f km2 entering the sags' plains leaves by each plain's largest mouth".format(
+            Locale.ROOT, if (entering > 0.0) byTheLargest / entering else 0.0, entering))
         println("PLAIN JUNCTIONS pooled: on the plains %s; off them %s".format(Locale.ROOT, on, off))
-        val share = if (entering > 0.0) byTheLargest / entering else 0.0
-        println("PLAIN MOUTHS pooled: %.3f of %.0f km2 entering the sags' plains leaves by each plain's largest mouth".format(Locale.ROOT, share, entering))
-        assertTrue("no river enters a sag's plain", entering > 0.0)
-        assertTrue("the sags' plains take %.3f of what enters them to the sea by their largest mouths, under %.2f".format(Locale.ROOT, share, LEAST_LARGEST_MOUTH_SHARE), share >= LEAST_LARGEST_MOUTH_SHARE)
+        println("PLAIN LAW pooled: $pooled")
+        val slope = pooled.slope()
+        assertTrue("no course on the plains to fit", pooled.samples > 0)
+        assertTrue(
+            "the plains' courses grade at ln S = %.3f ln A, outside Earth's %.2f to %.2f".format(Locale.ROOT, slope, -MOST_CONCAVITY, -LEAST_CONCAVITY),
+            slope <= -LEAST_CONCAVITY && slope >= -MOST_CONCAVITY
+        )
     }
 
     private companion object {
@@ -90,16 +80,6 @@ class FilledPlainRiversTest {
         /** Earth's range of the law's exponent ([FlintsLaw.CONCAVITY]): 0.35 to 0.6 (Whipple and Tucker 1999). */
         const val LEAST_CONCAVITY = 0.35
         const val MOST_CONCAVITY = 0.6
-
-        /**
-         * The least share of what enters the sags' plains that leaves by each plain's largest mouth,
-         * pooled: a half. Earth's filled cratonic plains take nearly all of it by one mouth, the Ob
-         * all of West Siberia's that comes off the Altai, the Kazakh uplands and the Urals, the
-         * Amazon its lowland's and the Mississippi its embayment's; a half is the least that is
-         * "most", and a cone, whose every river reaches its own stretch of coast, takes a few
-         * percent.
-         */
-        const val LEAST_LARGEST_MOUTH_SHARE = 0.5
     }
 }
 

@@ -109,9 +109,32 @@ class SatelliteStyleTest {
          */
         const val CRATON_AGE_MYR = 1_500f
         const val YOUNG_CRUST_AGE_MYR = 180f
+
+        /**
+         * Seed 42 at 512 rows, the gallery's world: humid lowlands, boreal and tropical, wide enough
+         * to fill the census's blocks with the wet ground's level lines, which [WORLD]'s deserts
+         * have too little of.
+         */
+        val LOWLAND_WORLD: WorldGenConfig = WorldGenConfig.forRows(seed = 42L, rows = 512)
+
+        /** Where the wet ground's level lines are traced: a quarter wet, half and three quarters. */
+        val WET_LEVELS = floatArrayOf(0.25f, 0.5f, 0.75f)
+
+        /** A color change that counts in the census's color layers: a tenth of the light, the dark share's step. */
+        const val COLOR_CHANGE_SHARE = 0.1f
+
+        /**
+         * The ruled controls' spacing, in cells: an irrational-looking pitch so the lines do not
+         * fall on a lattice of their own, and close enough that a world's land holds many of them.
+         */
+        const val RULED_PITCH_CELLS = 7.3
+
+        /** Open ground, by the living cover, for the wet ground's optics. */
+        const val OPEN_COVER = 0.3f
     }
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
+    private val lowlandWorld: WorldMap by lazy { SharedWorlds.world(LOWLAND_WORLD) }
 
     private fun redness(colour: Int): Int = ((colour shr 16) and 0xFF) - (colour and 0xFF)
     private fun greenness(colour: Int): Int = ((colour shr 8) and 0xFF) - ((colour shr 16) and 0xFF)
@@ -262,11 +285,71 @@ class SatelliteStyleTest {
         assertContentEquals(surface.climate, again.climate)
         assertContentEquals(surface.terrain, again.terrain)
         assertContentEquals(surface.cover, again.cover)
+        assertContentEquals(surface.lowland, again.lowland)
+    }
+
+    /**
+     * The wet ground's optics: wet ground darkens open ground and shows little under a closed
+     * canopy, which hides the water beneath it. Asked as a counterfactual of the gallery's world:
+     * the same surface with every cell wholly wet against none.
+     */
+    @Test
+    fun `wet ground darkens open ground and hides under a closed canopy`() {
+        val surface = SatelliteGround.of(lowlandWorld)
+        val land = lowlandWorld.sea.isLand
+        val wet = surface.withLowland(IntArray(land.size) { (surface.lowland[it] and 0xFFFFFF00.toInt()) or 0xFF })
+        val dry = surface.withLowland(IntArray(land.size) { surface.lowland[it] and 0xFFFFFF00.toInt() })
+        fun light(of: SatelliteSurface, cell: Int) = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(of, cell))
+        val snowless = land.indices.filter { land[it] && byteOf(surface.climate[it], 2) < 0.05f }
+        val open = snowless.filter { surface.cover[it] <= OPEN_COVER && byteOf(surface.terrain[it], 3) < 0.05f }
+        // Closed by the composites' own count, and on ground the drainage leaves under its canopy.
+        val closed = snowless.filter {
+            surface.cover[it] >= SatelliteGround.CLOSED_FOREST_COVER && byteOf(surface.terrain[it], 3) < 0.05f &&
+                (surface.lowland[it] ushr 24) == 0
+        }
+        assertTrue(open.size >= FEWEST_DESERT_CELLS && closed.size >= FEWEST_DESERT_CELLS, "only ${open.size} open and ${closed.size} closed cells")
+        val openRatio = open.map { light(wet, it) / light(dry, it) }.average()
+        val closedRatio = closed.map { light(wet, it) / light(dry, it) }.average()
+        println("SATELLITE wet ground: light wet over dry %.3f on %d open cells, %.3f on %d under a closed canopy"
+            .format(openRatio, open.size, closedRatio, closed.size))
+        assertTrue(openRatio < 1.0 - COLOR_CHANGE_SHARE, "wet open ground is not darker: %.3f".format(openRatio))
+        assertTrue(kotlin.math.abs(closedRatio - 1.0) < COLOR_CHANGE_SHARE / 2, "the wet ground shows under a closed canopy: %.3f".format(closedRatio))
+    }
+
+    /**
+     * The lowlands' census controls. A field ruled along the rows and one ruled along a diagonal,
+     * laid where the wet ground is and read as the wet ground's layer is, must each be caught, or
+     * the wet ground's passing says nothing. The drainage proxy before it is spread on the ground
+     * is reported beside them: thresholded raw it follows the routing's bearings.
+     */
+    @Test
+    fun `the lowland census catches ruled fields`() {
+        val world = lowlandWorld
+        val frame = GridFrame.of(world.config)
+        val land = world.sea.isLand
+        val across = world.width
+        fun ruled(position: (Int, Int) -> Double) = FloatArray(land.size) {
+            if (!land[it]) 0f else (0.5 + 0.5 * kotlin.math.sin(2.0 * Math.PI * position(it % across, it / across) / RULED_PITCH_CELLS)).toFloat()
+        }
+        val controls = listOf(
+            "ruled along the rows" to ruled { _, row -> row.toDouble() },
+            "ruled along a diagonal" to ruled { column, row -> (column + row) / kotlin.math.sqrt(2.0) }
+        )
+        for ((name, field) in controls) {
+            val reading = GeometryGuard.read(Layer("control $name", Contours.ofField(field, 0.5f, frame, land), smoothField = true), frame, JUDGE)
+            println("SATELLITE control, $name: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+            assertTrue(HELD.any { reading.outcome(it) == Outcome.VIOLATION }, "the census passed a field $name: " +
+                HELD.joinToString("; ") { "${it.name} ${reading.describe(it)}" })
+        }
+        val lowland = SatelliteGround.lowlandOf(world)
+        val middle = (SatelliteGround.SATURATION_START_LOG + SatelliteGround.SATURATION_FULL_LOG) / 2f
+        val raw = GeometryGuard.read(Layer("the drainage proxy unspread", Contours.ofField(lowland.drainageIndex, middle, frame, land), smoothField = true), frame, JUDGE)
+        println("SATELLITE control, the drainage proxy unspread: " + HELD.joinToString("; ") { "${it.name} ${raw.outcome(it)} (${raw.describe(it)})" })
     }
 
     @Test
     fun `the satellite's layers carry none of the grid's geometry`() {
-        val readings = layersOf(world, SatelliteGround.of(world))
+        val readings = layersOf(world, SatelliteGround.of(world)) + lowlandLayersOf(lowlandWorld, SatelliteGround.of(lowlandWorld))
         val failures = ArrayList<String>()
         readings.forEach { reading ->
             println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
@@ -440,6 +523,46 @@ class SatelliteStyleTest {
             level("satellite blush", share(surface.terrain, 2), 0.35f),
             level("satellite rock through the cover", share(surface.terrain, 3), 0.5f),
             Layer("satellite streaks", MapLayers.levelLines(streak, floatArrayOf(-STREAK_LEVEL, STREAK_LEVEL), frame, dry))
+        )
+        return layers.map { GeometryGuard.read(it, frame, JUDGE) }
+    }
+
+    /**
+     * The layers the lowlands add: the wet ground's level sets at three levels, the straw's and
+     * the tundra's, and the color each one makes, as the ground's light with it over the light
+     * without it, traced at a tenth. The straw's and the tundra's follow the latitude for a real
+     * reason, the dry season's belts and the warmest month's isotherm, and are held to the zonal
+     * control's ratios; the wet ground's is not.
+     */
+    private fun lowlandLayersOf(world: WorldMap, surface: SatelliteSurface): List<LayerReading> {
+        val frame = GridFrame.of(world.config)
+        val land = world.sea.isLand
+        fun share(index: Int) = FloatArray(land.size) { if (land[it]) byteOf(surface.lowland[it], index) else 0f }
+        fun without(index: Int): SatelliteSurface {
+            val mask = (0xFF shl (index * 8)).inv()
+            return surface.withLowland(IntArray(land.size) { surface.lowland[it] and mask })
+        }
+        fun change(index: Int): FloatArray {
+            val bare = without(index)
+            return FloatArray(land.size) {
+                if (!land[it]) 0f else {
+                    val with = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(surface, it))
+                    val withoutIt = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(bare, it))
+                    (kotlin.math.abs(with / withoutIt.coerceAtLeast(1e-6) - 1.0)).toFloat()
+                }
+            }
+        }
+        // The wet ground's own share of each cell, before the canopy decides how much of it shows.
+        val wet = SatelliteGround.lowlandOf(world).wet
+        val layers = WET_LEVELS.map { level ->
+            Layer("satellite wet ground at $level", Contours.ofField(wet, level, frame, land), smoothField = true)
+        } + listOf(
+            Layer("satellite straw", Contours.ofField(share(1), 0.5f, frame, land), smoothField = true, followsLatitude = true),
+            Layer("satellite tundra ground", Contours.ofField(share(2), 0.5f, frame, land), smoothField = true, followsLatitude = true),
+            Layer("satellite wet ground's color", Contours.ofField(change(0), COLOR_CHANGE_SHARE, frame, land), smoothField = true),
+            Layer("satellite straw's color", Contours.ofField(change(1), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true),
+            Layer("satellite tundra ground's color", Contours.ofField(change(2), COLOR_CHANGE_SHARE, frame, land), smoothField = true, followsLatitude = true),
+            Layer("satellite mire's color", Contours.ofField(change(3), COLOR_CHANGE_SHARE, frame, land), smoothField = true)
         )
         return layers.map { GeometryGuard.read(it, frame, JUDGE) }
     }

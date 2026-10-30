@@ -1,21 +1,25 @@
 package com.cartogenesis.cartography
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
-import com.cartogenesis.worldgen.math.GaussianBlur
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
+import com.cartogenesis.worldgen.pipeline.Runoff
+import com.cartogenesis.worldgen.pipeline.VegetationDensity
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /**
  * What the ground of each land cell is made of, as a satellite would see it: how much living cover
@@ -25,7 +29,9 @@ import kotlin.math.sqrt
  * is the world's own and not a noise laid over it:
  *
  *  - **Living cover** is the vegetation density, `ClimateResult.vegetationDensity`, mixed over the
- *    bare ground as a continuous share rather than a biome's step.
+ *    bare ground as a continuous share rather than a biome's step, and mixed as light mixes, in
+ *    linear light: a cell half under forest reflects half the forest's light and half the
+ *    ground's.
  *  - **Weathering** follows the crust's age (`PlateResult.crustAgeMyr`, a craton's 1,500 Myr and
  *    more where nothing deformed it since) on dry ground: young ground pale cream, middle-aged ground pinkish buff, and only
  *    the oldest sand iron red. Desert sands redden as an iron-oxide coat grows on grains a
@@ -44,14 +50,22 @@ import kotlin.math.sqrt
  *  - **Pale washes** are the wadi floors, by the ground each drains, and the alluvial fans at the
  *    foot of rough ground.
  *  - **White salt** is the playa floor of a closed basin, `LakeResult.playa`, softened by a
- *    Gaussian a cell across so a pan is not drawn as a block of cells.
+ *    Gaussian a few kilometers across so a pan is not drawn as a block of cells.
  *  - **Wind streaks** are the terrain's own small relief averaged along the prevailing wind
  *    upwind of each cell, so they run with the wind and bend where it bends. They move the sand's
  *    share and the light over all the dry ground.
  *  - **Green corridors** follow the rivers through dry country, as wide as their discharge
  *    makes their valley floors (`RiverResult.flowAccumulation`) and no higher than those floors.
+ *  - **Wet ground** is where the drainage gathers more water than the slope can carry away: a
+ *    drainage proxy from the ground each cell drains and its runoff over its slope, with the
+ *    floodplains along the trunk rivers, drawn where the canopy does not hide it ([lowlandOf]).
+ *  - **Straw** is the open cover's cured grass where the drier half of the year brings little of
+ *    its rain, and **tundra** the moss, lichen and peat between the plants above the tree line.
  *  - **Snow and frost** are the share of the year a cell spends below freezing, from its warmest
  *    and coldest months, masked by a canopy that stands above the snow.
+ *
+ * Every length is on the ground: distances, slopes, areas and blurs read each row's own east-west
+ * step from `GroundFrame`, so a feature near a pole is the size it is near the equator.
  *
  * The fields are worked out once on the processor and handed to both the processor's raster and
  * the graphics card as bytes, for the reason [ClimateTint]'s are: a drought or a wind trace solved
@@ -69,23 +83,14 @@ internal object SatelliteGround {
         val cellsAcross = world.width
         val cellsDown = world.height
         val cellCount = cellsAcross * cellsDown
-        val config = world.config
+        val frame = GroundFrame.of(world.config)
         val land = world.sea.isLand
-        val cellWidthKm = config.cellWidthKm
-        val cellHeightKm = config.cellHeightKm
-        val highestLandMetres = config.scale.highestLandMetres
-        val reliefSpanMetres = config.scale.reliefSpanMetres
-        val relative = world.sea.relativeElevation.data
+        val altitudeMetres = altitudeMetresOf(world)
+        val slopeDegrees = slopeDegrees(altitudeMetres, land, frame)
 
-        val altitudeMetres = FloatField(cellsAcross, cellsDown)
-        for (cell in 0 until cellCount) {
-            altitudeMetres.data[cell] = if (land[cell]) relative[cell] * highestLandMetres else 0f
-        }
-        val slopeDegrees = slopeDegrees(altitudeMetres, land, cellWidthKm, cellHeightKm)
-
-        val smallRelief = smallReliefInRegionalUnits(altitudeMetres, land, cellWidthKm, cellHeightKm)
-        val sediment = sedimentOf(world, altitudeMetres)
-        val traces = upwindTraces(world, smallRelief, sediment.shedMetres, cellWidthKm, cellHeightKm)
+        val smallRelief = smallReliefInRegionalUnits(altitudeMetres, land, frame)
+        val sediment = sedimentOf(world, altitudeMetres, frame)
+        val traces = upwindTraces(world, smallRelief, sediment.shedMetres, frame)
         val looseMetres = FloatArray(cellCount) { cell ->
             if (land[cell]) sediment.keptMetres[cell] + traces.supplyMetres[cell] else 0f
         }
@@ -99,34 +104,31 @@ internal object SatelliteGround {
             flatEnough.data[cell] =
                 1f - smoothstep(FLAT_GROUND_DEGREES, SAND_SHEDDING_DEGREES, slopeDegrees[cell])
         }
-        val flatness = landAverage(
-            flatEnough, land, SAND_SEA_SPREAD_KM / cellWidthKm, SAND_SEA_SPREAD_KM / cellHeightKm
-        )
+        val flatness = GroundGaussian(frame, SAND_SEA_SPREAD_KM).landAverage(flatEnough, land)
 
         // How far the dry ground has weathered toward red, by the crust's age and softened by a
         // Gaussian so the hues fade over a few tens of kilometers rather than stopping at the line
         // where one belt's age meets the next. Two stages of one process: a middle-aged surface has
         // gone pinkish buff, and only the oldest has gone iron red.
         val crustAge = world.plates.crustAgeMyr.copy()
-        GaussianBlur.apply(
-            crustAge, IRON_STAIN_SOFTENING_KM / cellWidthKm, IRON_STAIN_SOFTENING_KM / cellHeightKm
-        )
+        GroundGaussian(frame, IRON_STAIN_SOFTENING_KM).apply(crustAge)
 
         val salt = FloatField(cellsAcross, cellsDown)
         for (cell in 0 until cellCount) if (world.rivers.lakes.isPlaya(cell)) salt.data[cell] = 1f
-        GaussianBlur.apply(
-            salt, SALT_PAN_SOFTENING_KM / cellWidthKm, SALT_PAN_SOFTENING_KM / cellHeightKm
-        )
+        GroundGaussian(frame, SALT_PAN_SOFTENING_KM).apply(salt)
 
         val drought = FloatArray(cellCount) { cell -> if (land[cell]) ClimateTint.droughtAt(world, cell) else 0f }
-        val riparian = riverCorridors(world, altitudeMetres)
-        val washes = wadiAndFanWashes(world, altitudeMetres, slopeDegrees)
+        val drainage = drainageOf(world, frame)
+        val riparian = riverCorridors(world, altitudeMetres, frame)
+        val washes = wadiAndFanWashes(world, altitudeMetres, slopeDegrees, drainage.catchmentSquareKm, frame)
+        val lowland = lowlandOf(world, altitudeMetres, slopeDegrees, sediment.regionalAltitudeMetres, drainage, frame)
 
         val streakScale = streakScaleOf(traces.streak, land, drought)
 
         val composition = IntArray(cellCount)
         val climate = IntArray(cellCount)
         val terrain = IntArray(cellCount)
+        val lowlandWord = IntArray(cellCount)
         val cover = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!land[cell]) continue
@@ -190,21 +192,84 @@ internal object SatelliteGround {
             composition[cell] = pack(red, rock, sand, salt.data[cell])
             climate[cell] = pack((streak + 1f) * HALF, riparian[cell], snow, dry)
             terrain[cell] = pack(stone, dry * washes[cell], blush, exposure)
+            val openWet = wetShareOfOpenGround(
+                density, exposure, riparian[cell], lowland.wet[cell], lowland.mire[cell]
+            )
+            lowlandWord[cell] = pack(openWet, lowland.straw[cell], lowland.tundra[cell], lowland.mire[cell])
             cover[cell] = density
         }
-        return SatelliteSurface(composition, climate, terrain, cover)
+        return SatelliteSurface(composition, climate, terrain, cover, lowlandWord)
     }
 
     /**
-     * The color of a land cell's ground from its packed [composition], [climate] and [terrain]
-     * and its living [cover], before the relief: the bare ground mixed from its surfaces, the
-     * wind's streaks laid over the dry ground, the cover over that where the rock does not break
-     * through it, and the snow over everything.
-     *
-     * Every step is a float lerp in one fixed order and the channel is truncated once at the end,
-     * which is what lets the shader's copy (`GpuRaster.satelliteGround`) agree to the bit.
+     * How much of a cell's open ground is wet, 0 to 1: of what [groundColor] leaves open, the mire
+     * the wet ground opened in the canopy, all of it wet, and the wet ground's share, [wet], of the
+     * ground that was open already. Worked out once here and packed, so the color reads a share of
+     * the open ground and neither side divides.
      */
-    fun groundColor(composition: Int, climate: Int, terrain: Int, cover: Float): Int {
+    private fun wetShareOfOpenGround(
+        cover: Float,
+        exposure: Float,
+        riverbank: Float,
+        wet: Float,
+        mire: Float
+    ): Float {
+        val canopy = closureOf(cover) * (1f - exposure)
+        val shownBefore = max(canopy, riverbank)
+        val shown = max(canopy * (1f - mire), riverbank)
+        val open = 1f - shown
+        if (open <= 0f) return 0f
+        return ((shownBefore - shown) + (1f - shownBefore) * wet) / open
+    }
+
+    /**
+     * How much of a cell the cover shows over, from its living [cover]: the cover's own share
+     * where it is grass and shrub, and more as trees take it over, until a closed forest's
+     * ([CLOSED_FOREST_COVER]) reads as all canopy, because the ground between a forest's crowns
+     * is its own understory and litter and reads with them. The trees' share is a smoothstep from
+     * [OPEN_FOREST_COVER] to [CLOSED_FOREST_COVER], taken by multiplying rather than dividing, as
+     * the shader takes it.
+     */
+    private fun closureOf(cover: Float): Float {
+        val trees = ((cover - OPEN_FOREST_COVER) * TREES_PER_COVER).coerceIn(0f, 1f)
+        val wooded = trees * trees * (SMOOTHSTEP_THREE - SMOOTHSTEP_TWO * trees)
+        return min(cover * (1f + (CLOSURE_PER_COVER - 1f) * wooded), 1f)
+    }
+
+    /** The land's altitude above the shoreline in meters, per cell; 0 at sea. */
+    private fun altitudeMetresOf(world: WorldMap): FloatField {
+        val land = world.sea.isLand
+        val relative = world.sea.relativeElevation.data
+        val highestLandMetres = world.config.scale.highestLandMetres
+        val altitudeMetres = FloatField(world.width, world.height)
+        for (cell in land.indices) altitudeMetres.data[cell] = if (land[cell]) relative[cell] * highestLandMetres else 0f
+        return altitudeMetres
+    }
+
+    /** [lowlandOf] with its inputs worked out from [world], for a reader that asks for the shares alone. */
+    internal fun lowlandOf(world: WorldMap): Lowland {
+        val frame = GroundFrame.of(world.config)
+        val land = world.sea.isLand
+        val altitudeMetres = altitudeMetresOf(world)
+        val regional = GroundGaussian(frame, DRAINAGE_REGION_KM).landAverage(altitudeMetres, land)
+        return lowlandOf(world, altitudeMetres, slopeDegrees(altitudeMetres, land, frame), regional, drainageOf(world, frame), frame)
+    }
+
+    /**
+     * The color of a land cell's ground from its packed [composition], [climate], [terrain] and
+     * [lowland] and its living [cover], before the relief: the bare ground mixed from its surfaces,
+     * the wind's streaks laid over the dry ground, the cover over that where the rock does not
+     * break through it, the wet ground where the cover is open, and the snow over everything.
+     *
+     * The cover shows as a closed canopy from [CLOSED_FOREST_COVER] up, less what the rock breaks
+     * through and what saturated ground opens to mire. The bare ground is mixed in sRGB as it always
+     * was, the tundra's ground with it, and the cover, the straw and the wet ground over it in
+     * linear light, through [LINEAR_OF_BYTE] and back by
+     * [SRGB_STEP_OF_LINEAR]'s table, so no power is taken on either side. Every step is a float
+     * lerp or a table read in one fixed order and the channel is truncated once at the end, which
+     * is what lets the shader's copy (`GpuRaster.satelliteGround`) agree to the bit.
+     */
+    fun groundColor(composition: Int, climate: Int, terrain: Int, cover: Float, lowland: Int): Int {
         val shares = FloatArray(SHARE_COUNT)
         shares[RED] = byteAt(composition, 0) * UNIT_PER_BYTE
         shares[ROCK_SHARE] = byteAt(composition, 1) * UNIT_PER_BYTE
@@ -223,16 +288,26 @@ internal object SatelliteGround {
         // how much of the ground is sand as well as how much light comes off it.
         shares[STREAKED_SAND] = (sand * (1f + SAND_STREAK * streak)).coerceIn(0f, 1f)
         shares[STREAK_LIGHT] = 1f + STREAK_CONTRAST * streak * arid
-        shares[SHOWN] = max(cover * (1f - exposure), riverbank)
+        // Saturated ground outside the tropics is open mire whatever the climate would grow on it.
+        val closure = closureOf(cover)
+        val mire = byteAt(lowland, 3) * UNIT_PER_BYTE
+        val shown = max(closure * (1f - exposure) * (1f - mire), riverbank)
+        shares[SHOWN] = shown
         // The arid soil's ochre is a shrubland's, its scattered plants in it; where nothing
         // grows at all the ground is the bare reg's paler gray-buff.
         shares[BARREN] = arid * (1f - cover)
+        // The open share of the ground is what cures, what is tundra ground and what shows wet.
+        val open = 1f - shown
+        shares[TUNDRA_SHARE] = byteAt(lowland, 2) * UNIT_PER_BYTE
+        shares[STRAW_SHARE] = byteAt(lowland, 1) * UNIT_PER_BYTE * open
+        shares[WET_SHARE] = byteAt(lowland, 0) * UNIT_PER_BYTE
         return argb(channel(16, shares), channel(8, shares), channel(0, shares))
     }
 
     /** [groundColor] for one cell of a [SatelliteSurface]. */
     fun groundColor(surface: SatelliteSurface, cell: Int): Int = groundColor(
-        surface.composition[cell], surface.climate[cell], surface.terrain[cell], surface.cover[cell]
+        surface.composition[cell], surface.climate[cell], surface.terrain[cell], surface.cover[cell],
+        surface.lowland[cell]
     )
 
     private const val RED = 0
@@ -247,12 +322,19 @@ internal object SatelliteGround {
     private const val WASH_SHARE = 9
     private const val BLUSH_SHARE = 10
     private const val BARREN = 11
-    private const val SHARE_COUNT = 12
+    private const val TUNDRA_SHARE = 12
+    private const val STRAW_SHARE = 13
+    private const val WET_SHARE = 14
+    private const val SHARE_COUNT = 15
 
     private fun channel(shift: Int, shares: FloatArray): Int {
         fun of(color: Int): Float = ((color shr shift) and 0xFF).toFloat()
+        fun linearOf(color: Int): Float = LINEAR_OF_BYTE[(color shr shift) and 0xFF]
         var soil = of(HUMID_SOIL) + (of(ARID_SOIL) - of(HUMID_SOIL)) * shares[ARID]
         soil += (of(REG) - soil) * shares[BARREN]
+        // Above the tree line the ground between the plants is moss, lichen and peat, not soil;
+        // the rock, the sand and the salt lie over it as they lie over soil.
+        soil += (of(TUNDRA_GROUND) - soil) * shares[TUNDRA_SHARE]
         // The varnished stone first, as the ground the sand lies on; then the sand, then its
         // weathering, pink before red so that an old erg is red and a middle-aged one pink; then
         // the pale washes the floods leave over all of it, the rock and the salt.
@@ -264,29 +346,104 @@ internal object SatelliteGround {
         bare += (of(ROCK) - bare) * shares[ROCK_SHARE]
         bare += (of(SALT) - bare) * shares[SALT_SHARE]
         bare *= shares[STREAK_LIGHT]
+        // From here in linear light: the open ground is wet where the drainage makes it so, the
+        // cover's own tone goes from the open to the closed by how much of the ground it covers,
+        // so trees thinned on a mire read as the open cover, and cures to straw where it is open, and the cover and the open ground mix by area.
+        var ground = linearOfSrgb(bare.coerceIn(0f, BYTE_TOP))
+        ground += (linearOf(WET_GROUND) - ground) * shares[WET_SHARE]
         val shown = shares[SHOWN]
-        val green = of(SPARSE_GREEN) + (of(DENSE_GREEN) - of(SPARSE_GREEN)) * shown
-        var ground = bare + (green - bare) * shown
-        ground += (of(SNOW) - ground) * shares[SNOW_SHARE]
-        return floor(ground).toInt().coerceIn(0, 255)
+        var living = linearOf(OPEN_COVER) + (linearOf(CLOSED_CANOPY) - linearOf(OPEN_COVER)) * shown
+        living += (linearOf(STRAW) - living) * shares[STRAW_SHARE]
+        ground += (living - ground) * shown
+        var drawn = srgbOfLinear(ground)
+        drawn += (of(SNOW) - drawn) * shares[SNOW_SHARE]
+        return floor(drawn).toInt().coerceIn(0, 255)
     }
 
     /**
+     * An sRGB channel between bytes, as linear light: the table's two nearest entries, lerped. The
+     * table is the transfer function's at every byte, so at a whole byte this is exact and between
+     * bytes it is the chord, which is within a part in a thousand of the curve.
+     */
+    private fun linearOfSrgb(srgb: Float): Float {
+        val below = min(floor(srgb).toInt(), BYTE_TOP.toInt() - 1)
+        val past = srgb - below
+        return LINEAR_OF_BYTE[below] + (LINEAR_OF_BYTE[below + 1] - LINEAR_OF_BYTE[below]) * past
+    }
+
+    /**
+     * Linear light back to an sRGB channel between bytes, the inverse of [linearOfSrgb]: the last
+     * byte whose linear value is at or below it, found by halving, and the step past it by the
+     * reciprocal [SRGB_STEP_OF_LINEAR] holds, so neither side divides.
+     */
+    private fun srgbOfLinear(linear: Float): Float {
+        val clamped = linear.coerceIn(LINEAR_OF_BYTE[0], LINEAR_OF_BYTE[BYTE_TOP.toInt()])
+        var low = 0
+        var high = BYTE_TOP.toInt() - 1
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            if (LINEAR_OF_BYTE[middle] <= clamped) low = middle else high = middle - 1
+        }
+        return low.toFloat() + (clamped - LINEAR_OF_BYTE[low]) * SRGB_STEP_OF_LINEAR[low]
+    }
+
+    /** The top of a channel, 255, as a float. */
+    private const val BYTE_TOP = 255f
+
+    /**
+     * Each sRGB byte's linear light, 0 to 1, by the sRGB transfer function (IEC 61966-2-1):
+     * `c / 12.92` up to 0.04045 and `((c + 0.055) / 1.055)^2.4` above, `c` the byte over 255.
+     */
+    val LINEAR_OF_BYTE: FloatArray = FloatArray(256) { byte ->
+        val unit = byte / 255.0
+        (if (unit <= SRGB_LINEAR_KNEE) unit / SRGB_LINEAR_SLOPE else ((unit + SRGB_OFFSET) / (1.0 + SRGB_OFFSET)).pow(SRGB_GAMMA)).toFloat()
+    }
+
+    /** The reciprocal of each step of [LINEAR_OF_BYTE], from a byte to the next, in bytes per unit of light. */
+    val SRGB_STEP_OF_LINEAR: FloatArray = FloatArray(255) { byte ->
+        (1.0 / (LINEAR_OF_BYTE[byte + 1].toDouble() - LINEAR_OF_BYTE[byte].toDouble())).toFloat()
+    }
+
+    private const val SRGB_LINEAR_KNEE = 0.04045
+    private const val SRGB_LINEAR_SLOPE = 12.92
+    private const val SRGB_OFFSET = 0.055
+    private const val SRGB_GAMMA = 2.4
+
+    /**
      * The palette in the order the shader reads it from its color table: humid soil, arid soil,
-     * iron red, sand, rock, salt, sparse green, dense green, snow, hamada, blush, wash, reg.
+     * iron red, sand, rock, salt, open cover, closed canopy, snow, hamada, blush, wash, reg,
+     * straw, tundra ground, wet ground.
      */
     val PALETTE: IntArray
         get() = intArrayOf(
-            HUMID_SOIL, ARID_SOIL, IRON_RED, SAND, ROCK, SALT, SPARSE_GREEN, DENSE_GREEN, SNOW,
-            HAMADA, BLUSH, WASH, REG
+            HUMID_SOIL, ARID_SOIL, IRON_RED, SAND, ROCK, SALT, OPEN_COVER, CLOSED_CANOPY, SNOW,
+            HAMADA, BLUSH, WASH, REG, STRAW, TUNDRA_GROUND, WET_GROUND
         )
+
+    /**
+     * What the shader's color table holds: [PALETTE], then [LINEAR_OF_BYTE] and
+     * [SRGB_STEP_OF_LINEAR] as their floats' bits, so the card reads the same bits the processor
+     * mixes with.
+     */
+    val COLOR_TABLE: IntArray
+        get() = PALETTE + IntArray(LINEAR_OF_BYTE.size) { LINEAR_OF_BYTE[it].toRawBits() } +
+            IntArray(SRGB_STEP_OF_LINEAR.size) { SRGB_STEP_OF_LINEAR[it].toRawBits() }
+
+    /** Where [COLOR_TABLE]'s [LINEAR_OF_BYTE] starts, after the sixteen colors of [PALETTE], and its [SRGB_STEP_OF_LINEAR]. */
+    const val LINEAR_TABLE_SLOT: Int = 16
+    const val STEP_TABLE_SLOT: Int = LINEAR_TABLE_SLOT + 256
 
     /*
      * The colors, from true-color satellite composites — NASA's Blue Marble and its Next
      * Generation monthly mosaics, where a region of the surface fills many pixels of one kind.
-     * The five that `MapStyle.NATURAL` sampled pixel box by pixel box off a Blue Marble view of
-     * North America are reused at its measured values and say so; the others are the composites'
-     * typical values for regions the North American view does not show, not a fresh measurement.
+     * The bare ground's: the five that `MapStyle.NATURAL` sampled pixel box by pixel box off a Blue
+     * Marble view of North America are reused at its measured values and say so; the others are
+     * the composites' typical values for regions the North American view does not show, not a
+     * fresh measurement. The living cover's, the straw's, the tundra's and the wet ground's are
+     * measured: Blue Marble Next Generation's base mosaic for 2004, without its relief shading,
+     * decoded to linear light and averaged by ground area over cells about 20 km across at named
+     * sites, the month's snow left out (the endmembers of `lowland-texture/earth-endmembers.csv`
+     * in this module's tests, which name each site, its months and its land cover).
      */
 
     /** Bare soil under a humid climate: the Great Basin umber Natural sampled, shaded to 0.8. */
@@ -311,11 +468,25 @@ internal object SatelliteGround {
     /** Salt crust: the Salar de Uyuni and the Chott el Djerid, near white and a little warm. */
     const val SALT: Int = 0xFFE6E2D8.toInt()
 
-    /** Thin living cover, a steppe or a dry grassland: the southern plains olive Natural sampled. */
-    const val SPARSE_GREEN: Int = 0xFF797425.toInt()
+    /**
+     * Open living cover in its growing season, the cover's own tone where it is sparse: the green
+     * season of two open savannas, the Serengeti-Mara plains and the Sahel's savanna in Chad and
+     * Sudan, each site's snow-free year less its four dry months, in linear light, and the two
+     * averaged. At twenty kilometers the soil between the grass shows through even in the rains,
+     * so it is an olive-brown, not a lawn's green.
+     */
+    const val OPEN_COVER: Int = 0xFF68593A.toInt()
 
-    /** A closed canopy: the eastern woodland green Natural sampled. */
-    const val DENSE_GREEN: Int = 0xFF2C6504.toInt()
+    /**
+     * A closed canopy, broadleaf or conifer: Earth's closed forest, the mean in linear light of six
+     * forest endmembers, the central Amazon's terra firme and the central Congo basin over their
+     * twelve months, northwestern Ontario's spruce and the West Siberian dark taiga in summer, and
+     * the Ozark-Ouachita and southern Appalachian deciduous forests in leaf (#152409, #17230A,
+     * #172309, #17230A, #1A2C0C and #1D2F0C), luminance 0.017. The six agree within a factor of 1.6
+     * in luminance, and the tropical and boreal four within a few percent, so one shade stands for
+     * all of them; a darker jungle than the temperate forest is docs/TODO.md's.
+     */
+    const val CLOSED_CANOPY: Int = 0xFF18270A.toInt()
 
     /** Snow: the Greenland interior Natural sampled, red lifted one to meet green. */
     const val SNOW: Int = 0xFFCECECA.toInt()
@@ -350,6 +521,32 @@ internal object SatelliteGround {
      * Chihuahua's shrub-flecked ochre ([ARID_SOIL]).
      */
     const val REG: Int = 0xFFC8B491.toInt()
+
+    /**
+     * Cured grass in the dry season: the mean in linear light of four open grasslands in their dry
+     * or cured months, the Sahel's savanna in Chad and Sudan (December to March), the
+     * Serengeti-Mara plains (July to October), the High Plains of Montana and Wyoming and the
+     * Nebraska Sand Hills (spring and fall, snow-free). A fifth, the Sahelian grassland north of
+     * 13 degrees, reads twice as bright and is left out: its brightness is the sand under its
+     * thin grass, which the bare ground already draws.
+     */
+    const val STRAW: Int = 0xFF6E5B3B.toInt()
+
+    /**
+     * Open tundra in summer: the mean in linear light of the Yamal-Gydan tundra and the Barren
+     * Grounds of Kivalliq and Kitikmeot in July and August, moss, lichen, dwarf shrub and the
+     * ponds among them.
+     */
+    const val TUNDRA_GROUND: Int = 0xFF3A361C.toInt()
+
+    /**
+     * Wet ground open to the sky: the mean in linear light of four vegetated wetlands, the
+     * Vasyugan and Ob-Irtysh mires and the Hudson Bay Lowlands' bog and fen in summer, and the
+     * Sudd and the Pantanal in their flood seasons. Lake Chad's reed swamps and the Inner Niger
+     * Delta are left out: their cells are half open water or sand. Darker than open cover and a
+     * little lighter than a closed forest, as a bog in a forest is.
+     */
+    const val WET_GROUND: Int = 0xFF282C12.toInt()
 
     /**
      * How far one full streak brightens or darkens the dry ground it lies on, as a share of the
@@ -466,6 +663,13 @@ internal object SatelliteGround {
     private const val TREE_LINE_WARMEST_C = 10f
 
     /**
+     * How far either side of the tree line the ground goes from tundra's to the soil's, in degrees
+     * of the warmest month: two, as the snow line is blended, so the forest's edge is a gradient
+     * across the forest-tundra rather than the classifier's line.
+     */
+    private const val TREE_LINE_BLEND_C = 2f
+
+    /**
      * Where alpine cover gives out to scree and rock: the closed alpine grassland ends 600 to
      * 800 m above the tree line (Koerner 2003, Alpine Plant Life), which at the standard
      * atmosphere's 6.5 C a kilometer is 4 to 5 C cooler than the tree line's warmest month.
@@ -493,8 +697,8 @@ internal object SatelliteGround {
 
     /**
      * The ground length the slope is read over, in kilometers, so it is the same slope on every
-     * grid: the central difference spans this, rounded to whole cells and at least one each way,
-     * and a longer span is carried back to this one ([slopeDegrees]).
+     * grid and every row: the central difference spans this, rounded to whole cells and at least
+     * one each way, and a longer span is carried back to this one ([slopeDegrees]).
      */
     private const val SLOPE_BASELINE_KM = 12.0
 
@@ -612,7 +816,8 @@ internal object SatelliteGround {
     /**
      * The Nile's natural discharge below Aswan, about 84 cubic km a year, and the width of the
      * cultivated valley floor it waters between Aswan and Cairo, 10 to 15 km: the anchor of a
-     * river's green corridor ([riverCorridors]).
+     * river's green corridor ([riverCorridors]) and of its floodplain ([lowlandOf]), the valley
+     * floor being the plain the river floods.
      */
     private const val NILE_DISCHARGE_CUBIC_KM_PER_YEAR = 84.0
     private const val NILE_VALLEY_FLOOR_KM = 12.0
@@ -637,6 +842,14 @@ internal object SatelliteGround {
      * half, past which a river's green is its delta's or its basin's and the cover already says so.
      */
     private const val WIDEST_CORRIDOR_HALF_KM = 12f
+
+    /**
+     * The widest a floodplain is drawn either side of its channel, in kilometers: fifty, half the
+     * hundred kilometers the central Amazon's floodplain, the varzea and its lakes, spans at its
+     * widest (Junk 1997, The Central Amazon Floodplain). The Nile's law gives the Amazon's
+     * discharge about that width.
+     */
+    private const val WIDEST_FLOODPLAIN_HALF_KM = 50f
 
     /**
      * A wadi floor's width at a reference catchment, the anchor its square-root widening is drawn
@@ -667,13 +880,120 @@ internal object SatelliteGround {
     /** The cover a fully green river gives its banks: the irrigated Nile valley's, nearly closed. */
     private const val RIVERBANK_COVER = 0.8f
 
-
     /**
      * How much of the snow a closed canopy hides. Boreal forest in winter is dark in the
      * composites, the snow on the ground beneath and the crowns standing above it: about two
      * fifths of the white comes through a closed stand.
      */
     private const val CANOPY_ABOVE_SNOW = 0.6f
+
+    /**
+     * The gentlest slope the drainage proxy reads, in degrees over [SLOPE_BASELINE_KM]: a meter
+     * over the baseline, the vertical step of a DEM kept to whole meters, below which a cell's
+     * mean altitude says nothing about which way its water leaves. Without it a dead-flat cell
+     * would divide by zero.
+     */
+    private val GENTLEST_DRAINAGE_SLOPE_TANGENT = 1.0 / (SLOPE_BASELINE_KM * 1_000.0)
+
+    /**
+     * The least runoff the drainage proxy counts, in millimeters a year, so a cell that drains
+     * only dry ground reads the floor of the index rather than minus infinity: a millimeter,
+     * below the hyper-arid floor of rainfall (`Runoff.FLOOR_MM`) and far below any wetland's.
+     */
+    private const val LEAST_COUNTED_RUNOFF_MM = 1.0
+
+    /**
+     * The drainage proxy's span of saturation, in the natural log of its specific discharge over
+     * its slope (square meters a year): ground is dry below the first and wholly wet at the
+     * second. In TOPMODEL's steady state ground saturates where the water its catchment sends
+     * through each meter of contour, over its slope, exceeds what the soil can carry
+     * (Beven and Kirkby 1979), so the threshold is the log of a transmissivity; at twenty
+     * kilometers a cell's slope and catchment are not a hillslope's, so the span is calibrated
+     * rather than taken from a soil, against Earth's dark share in the boreal and tundra
+     * lowlands, where the wet ground shows (docs/DESIGN_LEDGER.md, LT1).
+     */
+    const val SATURATION_START_LOG = 14.5f
+    const val SATURATION_FULL_LOG = 17.5f
+
+    /**
+     * How far the drainage proxy is spread on the ground before its level sets are drawn, as a
+     * Gaussian's standard deviation in rows: one, so the kernel's width at half its height is over
+     * two cells, the least that takes the routing's eight bearings out of the proxy's level sets
+     * (the census's control on the unspread proxy, `SatelliteStyleTest`).
+     */
+    private const val DRAINAGE_SPREAD_ROWS = 1.5
+
+    /** How far the drainage proxy reads a basin's depth below its region, in kilometers: the sediment's region. */
+    private const val DRAINAGE_REGION_KM = SEDIMENT_REGION_KM
+
+    /**
+     * The drier half-year's share of the year's rain over which the open cover goes from cured
+     * straw to green, as a composite averages its seasons: the calendar half-years
+     * (`ClimateResult.julyHalfPrecipitation` and `januaryHalfPrecipitation`), a stated proxy
+     * since no monthly climate is kept. The Sahel's drier half brings a few percent of its rain
+     * and its savanna is straw in the dry-season composites; the Great Plains' a fifth to a
+     * quarter; a rainforest's drier half about a third and more, where nothing cures. Straw is
+     * full at a tenth and gone by [STRAWLESS_DRY_HALF_SHARE].
+     */
+    private const val FULL_STRAW_DRY_HALF_SHARE = 0.1f
+    private const val STRAWLESS_DRY_HALF_SHARE = 0.35f
+
+    /**
+     * The living cover at which a cell is closed forest as the satellite composites' land cover
+     * counts it: seven tenths, the Copernicus Global Land Service's closed forest, tree canopy over
+     * 70 percent, the class the [CLOSED_CANOPY] endmembers were sampled from, gaps and all. The
+     * vegetation density is that canopy's share of the ground (`VegetationDensity`'s ceilings are
+     * the same classes' bands). The ground between a forest's crowns carries its own understory
+     * and litter, which reads with the canopy, so a cover past this draws the endmember's tone
+     * ([closureOf]).
+     */
+    const val CLOSED_FOREST_COVER: Float = 0.7f
+
+    /** The canopy's share of a closed forest's tone per unit of cover, its reciprocal, so neither side divides. */
+    const val CLOSURE_PER_COVER: Float = 1f / CLOSED_FOREST_COVER
+
+    /**
+     * The living cover at which trees begin to take it over: fifteen hundredths, where the same
+     * land cover's open forest begins (tree canopy 15 to 70 percent; below it the cover is grass
+     * and shrub, whose gaps are bare ground and do not read as cover).
+     */
+    const val OPEN_FOREST_COVER: Float = 0.15f
+
+    /** The trees' share per unit of cover past [OPEN_FOREST_COVER], its span's reciprocal. */
+    const val TREES_PER_COVER: Float = 1f / (CLOSED_FOREST_COVER - OPEN_FOREST_COVER)
+
+    private const val SMOOTHSTEP_THREE = 3f
+    private const val SMOOTHSTEP_TWO = 2f
+
+    /**
+     * Koppen's tropical climates, the coldest month at or above 18 C, blended [TREE_LINE_BLEND_C]
+     * either side: there saturated ground carries swamp forest under a closed canopy, the Congo's
+     * Cuvette Centrale and the Amazon's flooded forests; outside them it is mire, bog and fen, open
+     * or sparsely treed, as the West Siberian and Hudson Bay lowlands are, because waterlogged peat
+     * roots no closed forest.
+     */
+    private const val TROPICAL_COLDEST_C = 18f
+
+    /**
+     * The months over which a dry season cures the grass: a drier half-year colder than the first
+     * cures nothing, its cover dormant under the cold and its snowy months out of the composites;
+     * one warmer than the second cures it fully. Five degrees is the conventional base of the
+     * thermal growing season; ten is the tree line's month, past which the season is a growing
+     * one everywhere.
+     */
+    private const val GROWTH_START_C = 5f
+    private const val GROWTH_FULL_C = TREE_LINE_WARMEST_C
+
+    /**
+     * The depth of soil that carries water above frozen ground or bedrock, in meters, for the
+     * drainage proxy's transmissivity, which is in proportion to it: under continuous permafrost
+     * only the active layer thaws, a few tens of centimeters to about a meter (Brown and others
+     * 1997, as `VegetationDensity` cites), against a soil profile of a meter or two elsewhere; so
+     * frozen ground saturates on a fraction of the drainage, which is why the tundra's lowlands are
+     * ponds and wet sedge on a desert's rainfall.
+     */
+    private const val ACTIVE_LAYER_METRES = 0.5
+    private const val SOIL_PROFILE_METRES = 2.0
 
     private const val HALF = 0.5f
     private const val SQUARE_METRES_PER_SQUARE_KM = 1e6
@@ -697,43 +1017,42 @@ internal object SatelliteGround {
     }
 
     /**
-     * The slope of the land in degrees as a baseline of [SLOPE_BASELINE_KM] would read it; 0 at
-     * sea.
+     * The slope of the land in degrees as a baseline of [SLOPE_BASELINE_KM] would read it on the
+     * ground; 0 at sea.
      *
-     * The central difference spans whole cells, at least one each way, so on a grid coarser than
-     * the baseline it reads over a longer one, and a longer baseline reads a gentler slope: relief
-     * grows more slowly than the length it is measured over. Earth's continents are self-affine
-     * over these scales with a Hurst exponent of about two thirds (Gagnon, Lovejoy and Schertzer
-     * 2006, 0.66 for the continents), so relief over a length L grows as L to that power and the
-     * mean slope as L to its excess over one. The measured slope is carried back to the
-     * baseline's by that law, so every threshold in degrees here means on every grid what it
-     * means on Earth over twelve kilometers.
+     * The central difference spans whole cells, at least one each way: down a column the row's
+     * height, along a row that row's own east-west step ([GroundFrame.eastWestStepKm]), so a slope
+     * near a pole is not read over a span the equator's width long. A span longer than the
+     * baseline reads a gentler slope, because relief grows more slowly than the length it is
+     * measured over: Earth's continents are self-affine over these scales with a Hurst exponent of
+     * about two thirds (Gagnon, Lovejoy and Schertzer 2006, 0.66 for the continents), so relief
+     * over a length L grows as L to that power and the mean slope as L to its excess over one.
+     * Each component is carried back from its own span to the baseline's by that law, so every
+     * threshold in degrees here means on every grid and every row what it means on Earth over
+     * twelve kilometers.
      */
-    internal fun slopeDegrees(
-        altitudeMetres: FloatField,
-        land: BooleanArray,
-        cellWidthKm: Double,
-        cellHeightKm: Double
-    ): FloatArray {
-        val reachColumns = (SLOPE_BASELINE_KM / 2.0 / cellWidthKm).roundToInt().coerceAtLeast(1)
-        val reachRows = (SLOPE_BASELINE_KM / 2.0 / cellHeightKm).roundToInt().coerceAtLeast(1)
-        val acrossMetres = 2.0 * reachColumns * cellWidthKm * METRES_PER_KM
-        val downMetres = 2.0 * reachRows * cellHeightKm * METRES_PER_KM
-        val measuredBaselineKm = 2.0 * reachColumns * cellWidthKm
-        val toBaseline = (measuredBaselineKm / SLOPE_BASELINE_KM).pow(1.0 - CONTINENTAL_HURST_EXPONENT)
+    internal fun slopeDegrees(altitudeMetres: FloatField, land: BooleanArray, frame: GroundFrame): FloatArray {
+        val reachRows = (SLOPE_BASELINE_KM / 2.0 / frame.cellHeightKm).roundToInt().coerceAtLeast(1)
+        val downKm = 2.0 * reachRows * frame.cellHeightKm
+        val southToBaseline = (downKm / SLOPE_BASELINE_KM).pow(1.0 - CONTINENTAL_HURST_EXPONENT)
         val cellsAcross = altitudeMetres.width
         val slope = FloatArray(land.size)
-        parallelChunks(0, land.size) { from, to ->
-            for (cell in from until to) {
-                if (!land[cell]) continue
-                val column = cell % cellsAcross
-                val row = cell / cellsAcross
-                val eastward = (altitudeMetres.sample(column + reachColumns, row) -
-                    altitudeMetres.sample(column - reachColumns, row)) / acrossMetres
-                val southward = (altitudeMetres.sample(column, row + reachRows) -
-                    altitudeMetres.sample(column, row - reachRows)) / downMetres
-                slope[cell] = (atan(sqrt(eastward * eastward + southward * southward) * toBaseline) *
-                    DEGREES_PER_RADIAN).toFloat()
+        parallelChunks(0, frame.cellsDown) { startRow, endRow ->
+            for (row in startRow until endRow) {
+                val stepKm = frame.eastWestStepKm[row]
+                val reachColumns = (SLOPE_BASELINE_KM / 2.0 / stepKm).roundToInt()
+                    .coerceIn(1, frame.halfTurnColumns)
+                val acrossKm = 2.0 * reachColumns * stepKm
+                val eastToBaseline = (acrossKm / SLOPE_BASELINE_KM).pow(1.0 - CONTINENTAL_HURST_EXPONENT)
+                for (column in 0 until cellsAcross) {
+                    val cell = row * cellsAcross + column
+                    if (!land[cell]) continue
+                    val eastward = (altitudeMetres.sample(column + reachColumns, row) -
+                        altitudeMetres.sample(column - reachColumns, row)) / (acrossKm * METRES_PER_KM) * eastToBaseline
+                    val southward = (altitudeMetres.sample(column, row + reachRows) -
+                        altitudeMetres.sample(column, row - reachRows)) / (downKm * METRES_PER_KM) * southToBaseline
+                    slope[cell] = (atan(sqrt(eastward * eastward + southward * southward)) * DEGREES_PER_RADIAN).toFloat()
+                }
             }
         }
         return slope
@@ -744,20 +1063,11 @@ internal object SatelliteGround {
      * relief has in its own region, so the streaks a plain draws read as plainly as a hill
      * country's. 0 at sea.
      */
-    internal fun smallReliefInRegionalUnits(
-        altitudeMetres: FloatField,
-        land: BooleanArray,
-        cellWidthKm: Double,
-        cellHeightKm: Double
-    ): FloatField {
+    internal fun smallReliefInRegionalUnits(altitudeMetres: FloatField, land: BooleanArray, frame: GroundFrame): FloatField {
         val average = altitudeMetres.copy()
-        GaussianBlur.apply(
-            average, STREAK_SOURCE_SPREAD_KM / cellWidthKm, STREAK_SOURCE_SPREAD_KM / cellHeightKm
-        )
+        GroundGaussian(frame, STREAK_SOURCE_SPREAD_KM).apply(average)
         val finest = altitudeMetres.copy()
-        GaussianBlur.apply(
-            finest, STREAK_SOURCE_FINEST_KM / cellWidthKm, STREAK_SOURCE_FINEST_KM / cellHeightKm
-        )
+        GroundGaussian(frame, STREAK_SOURCE_FINEST_KM).apply(finest)
         val small = FloatField(altitudeMetres.width, altitudeMetres.height)
         val power = FloatField(altitudeMetres.width, altitudeMetres.height)
         for (cell in land.indices) {
@@ -766,9 +1076,7 @@ internal object SatelliteGround {
             small.data[cell] = residual
             power.data[cell] = residual * residual
         }
-        GaussianBlur.apply(
-            power, STREAK_SOURCE_REGION_KM / cellWidthKm, STREAK_SOURCE_REGION_KM / cellHeightKm
-        )
+        GroundGaussian(frame, STREAK_SOURCE_REGION_KM).apply(power)
         for (cell in land.indices) {
             if (!land[cell]) continue
             val regional = max(sqrt(power.data[cell]), QUIETEST_RELIEF_METRES)
@@ -779,9 +1087,10 @@ internal object SatelliteGround {
 
     /**
      * What the erosion stage's work says about loose sediment, per land cell, in meters: what an
-     * eroding upland sheds ([shedMetres]) and what a sink keeps ([keptMetres]).
+     * eroding upland sheds ([shedMetres]) and what a sink keeps ([keptMetres]); and the land's
+     * altitude averaged over its region ([regionalAltitudeMetres]), which tells a basin.
      */
-    internal class Sediment(val shedMetres: FloatField, val keptMetres: FloatArray)
+    internal class Sediment(val shedMetres: FloatField, val keptMetres: FloatArray, val regionalAltitudeMetres: FloatArray)
 
     /**
      * The erosion's sources and sinks, from how far it lowered each cell against its region.
@@ -794,13 +1103,12 @@ internal object SatelliteGround {
      * material, one lowered less has kept it. A cell standing below its region's average ground is
      * a basin and keeps sediment too, by as much as it stands below it.
      */
-    internal fun sedimentOf(world: WorldMap, altitudeMetres: FloatField): Sediment {
+    internal fun sedimentOf(world: WorldMap, altitudeMetres: FloatField, frame: GroundFrame): Sediment {
         val config = world.config
         val land = world.sea.isLand
         val cellsAcross = world.width
         val cellsDown = world.height
-        val sigmaAcross = SEDIMENT_REGION_KM / config.cellWidthKm
-        val sigmaDown = SEDIMENT_REGION_KM / config.cellHeightKm
+        val region = GroundGaussian(frame, SEDIMENT_REGION_KM)
         val reliefSpanMetres = config.scale.reliefSpanMetres
         val beforeErosion = world.plates.height.data
         val afterErosion = world.erosion.height.data
@@ -809,8 +1117,8 @@ internal object SatelliteGround {
         for (cell in land.indices) {
             if (land[cell]) lowered.data[cell] = (beforeErosion[cell] - afterErosion[cell]) * reliefSpanMetres
         }
-        val regionalLowering = landAverage(lowered, land, sigmaAcross, sigmaDown)
-        val regionalAltitude = landAverage(altitudeMetres, land, sigmaAcross, sigmaDown)
+        val regionalLowering = region.landAverage(lowered, land)
+        val regionalAltitude = region.landAverage(altitudeMetres, land)
 
         val shed = FloatField(cellsAcross, cellsDown)
         val keptField = FloatField(cellsAcross, cellsDown)
@@ -821,30 +1129,9 @@ internal object SatelliteGround {
             if (againstRegion > 0f) shed.data[cell] = againstRegion
             kept[cell] = max(0f, -againstRegion) + max(0f, regionalAltitude[cell] - altitudeMetres.data[cell])
         }
-        val spreadKept = landAverage(
-            keptField, land, SAND_SEA_SPREAD_KM / config.cellWidthKm, SAND_SEA_SPREAD_KM / config.cellHeightKm
-        )
+        val spreadKept = GroundGaussian(frame, SAND_SEA_SPREAD_KM).landAverage(keptField, land)
         for (cell in land.indices) if (!land[cell]) spreadKept[cell] = 0f
-        return Sediment(shed, spreadKept)
-    }
-
-    /**
-     * [field]'s Gaussian average over the land alone: the blur of the field over the blur of the
-     * land mask, so a coast does not average its ground with the sea's zeros.
-     */
-    private fun landAverage(field: FloatField, land: BooleanArray, sigmaAcross: Double, sigmaDown: Double): FloatArray {
-        val sum = FloatField(field.width, field.height)
-        val weight = FloatField(field.width, field.height)
-        for (cell in land.indices) {
-            if (!land[cell]) continue
-            sum.data[cell] = field.data[cell]
-            weight.data[cell] = 1f
-        }
-        GaussianBlur.apply(sum, sigmaAcross, sigmaDown)
-        GaussianBlur.apply(weight, sigmaAcross, sigmaDown)
-        return FloatArray(land.size) { cell ->
-            if (weight.data[cell] > 0f) sum.data[cell] / weight.data[cell] else 0f
-        }
+        return Sediment(shed, spreadKept, regionalAltitude)
     }
 
     /**
@@ -858,8 +1145,12 @@ internal object SatelliteGround {
      * natural discharge of about 84 cubic km a year. A corridor narrower than a cell covers only
      * its share of the cell, so a small river's green thins and fades rather than being drawn a
      * cell wide.
+     *
+     * The discharge is the river stage's own, `RiverResult.flowAccumulation`, millimeters summed
+     * over cells, turned into cubic kilometers on the equator's cell: the stage keeps no areas, so
+     * a polar river's corridor is drawn a little wider than its water makes it (docs/TODO.md).
      */
-    internal fun riverCorridors(world: WorldMap, altitudeMetres: FloatField): FloatArray {
+    internal fun riverCorridors(world: WorldMap, altitudeMetres: FloatField, frame: GroundFrame): FloatArray {
         val config = world.config
         val land = world.sea.isLand
         val cellAreaSquareMetres = config.cellWidthKm * config.cellHeightKm * SQUARE_METRES_PER_SQUARE_KM
@@ -871,8 +1162,9 @@ internal object SatelliteGround {
             if (dischargeCubicKmPerYear <= 0.0) continue
             halfWidthKm[cell] = (HALF * NILE_VALLEY_FLOOR_KM *
                 sqrt(dischargeCubicKmPerYear / NILE_DISCHARGE_CUBIC_KM_PER_YEAR)).toFloat()
+                .coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
         }
-        val share = corridors(world, halfWidthKm, altitudeMetres)
+        val share = corridors(world, halfWidthKm, altitudeMetres, frame)
         for (cell in share.indices) share[cell] *= RIVERBANK_COVER
         return share
     }
@@ -887,17 +1179,22 @@ internal object SatelliteGround {
      * runoff it barely has. A fan is ground gentler than a hill country's within a few kilometers
      * of rough or rocky ground.
      */
-    internal fun wadiAndFanWashes(world: WorldMap, altitudeMetres: FloatField, slopeDegrees: FloatArray): FloatArray {
-        val config = world.config
+    internal fun wadiAndFanWashes(
+        world: WorldMap,
+        altitudeMetres: FloatField,
+        slopeDegrees: FloatArray,
+        catchmentSquareKm: FloatArray,
+        frame: GroundFrame
+    ): FloatArray {
         val land = world.sea.isLand
-        val catchment = catchmentSquareKm(world)
         val halfWidthKm = FloatArray(land.size)
         for (cell in land.indices) {
-            if (!land[cell] || catchment[cell] < WADI_SMALLEST_CATCHMENT_SQUARE_KM) continue
+            if (!land[cell] || catchmentSquareKm[cell] < WADI_SMALLEST_CATCHMENT_SQUARE_KM) continue
             halfWidthKm[cell] = (HALF * WADI_REFERENCE_FLOOR_KM *
-                sqrt(catchment[cell] / WADI_REFERENCE_CATCHMENT_SQUARE_KM)).toFloat()
+                sqrt(catchmentSquareKm[cell] / WADI_REFERENCE_CATCHMENT_SQUARE_KM)).toFloat()
+                .coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
         }
-        val wadis = corridors(world, halfWidthKm, altitudeMetres)
+        val wadis = corridors(world, halfWidthKm, altitudeMetres, frame)
 
         val uplands = FloatField(world.width, world.height)
         for (cell in land.indices) {
@@ -907,7 +1204,7 @@ internal object SatelliteGround {
             }
         }
         val nearUplands = uplands.copy()
-        GaussianBlur.apply(nearUplands, FAN_REACH_KM / config.cellWidthKm, FAN_REACH_KM / config.cellHeightKm)
+        GroundGaussian(frame, FAN_REACH_KM).apply(nearUplands)
         return FloatArray(land.size) { cell ->
             if (!land[cell]) {
                 0f
@@ -919,19 +1216,37 @@ internal object SatelliteGround {
         }
     }
 
-    /** The ground each land cell drains, its own included, in square kilometers. */
-    private fun catchmentSquareKm(world: WorldMap): FloatArray {
+    /**
+     * What each land cell drains, its own ground included, on the ground: [catchmentSquareKm], the
+     * area, and [dischargeCubicKmPerYear], the runoff that area sends through the cell
+     * (`Runoff.annualRunoffMm` over each cell's own ground). 0 at sea.
+     */
+    internal class Drainage(val catchmentSquareKm: FloatArray, val dischargeCubicKmPerYear: FloatArray)
+
+    /**
+     * The drainage tree `RiverResult.flowTarget` walks, accumulated in topological order: a cell
+     * flows on once everything above it has reached it, so its sums are complete before they are
+     * added downstream. Each cell's ground is its row's east-west step by a row's height, so a
+     * polar catchment is the ground it covers and not the equator's cells.
+     */
+    internal fun drainageOf(world: WorldMap, frame: GroundFrame): Drainage {
         val land = world.sea.isLand
         val target = world.rivers.flowTarget
-        val cellSquareKm = (world.config.cellWidthKm * world.config.cellHeightKm).toFloat()
-        // The drainage tree in topological order: a cell flows on once everything above it has
-        // reached it, so its area is complete before it is added downstream.
+        val cellsAcross = world.width
         val waiting = IntArray(land.size)
         for (cell in land.indices) {
             val next = target[cell]
             if (land[cell] && next >= 0 && land[next]) waiting[next]++
         }
-        val area = FloatArray(land.size) { if (land[it]) cellSquareKm else 0f }
+        val area = FloatArray(land.size)
+        val discharge = DoubleArray(land.size)
+        for (cell in land.indices) {
+            if (!land[cell]) continue
+            val groundSquareKm = frame.eastWestStepKm[cell / cellsAcross] * frame.cellHeightKm
+            area[cell] = groundSquareKm.toFloat()
+            discharge[cell] = Runoff.annualRunoffMm(world.climate, cell).toDouble() / MILLIMETRES_PER_METRE *
+                groundSquareKm * SQUARE_METRES_PER_SQUARE_KM / CUBIC_METRES_PER_CUBIC_KM
+        }
         val ready = IntArray(land.size)
         var readyCount = 0
         for (cell in land.indices) if (land[cell] && waiting[cell] == 0) ready[readyCount++] = cell
@@ -941,72 +1256,214 @@ internal object SatelliteGround {
             val next = target[cell]
             if (next < 0 || !land[next]) continue
             area[next] += area[cell]
+            discharge[next] += discharge[cell]
             waiting[next]--
             if (waiting[next] == 0) ready[readyCount++] = next
         }
-        return area
+        return Drainage(area, FloatArray(land.size) { discharge[it].toFloat() })
+    }
+
+    /** The lowlands' three shares a land cell carries, each 0 to 1, 0 at sea ([lowlandOf]). */
+    internal class Lowland(
+        val wet: FloatArray,
+        val straw: FloatArray,
+        val tundra: FloatArray,
+        /** The share of the ground that is open mire instead of the canopy the climate would grow. */
+        val mire: FloatArray,
+        val drainageIndex: FloatArray
+    )
+
+    /**
+     * The lowlands' shares, per land cell: how wet the ground is by its drainage, how long a dry
+     * season the open cover cures in, and how far above the tree line the ground lies.
+     *
+     * **Wet** is a calibrated drainage proxy, not a prediction of saturated ground: at twenty
+     * kilometers a cell knows neither its water table nor whether a bog has raised itself above
+     * it. It is TOPMODEL's index (Beven and Kirkby 1979), `ln(a / tan beta)`, with `a` the runoff
+     * the cell's catchment sends through each meter of its contour, the upstream sum of
+     * `Runoff.annualRunoffMm` over each cell's ground ([drainageOf]) over the cell's width across
+     * the flow, and `beta` its slope ([slopeDegrees]) floored at [GENTLEST_DRAINAGE_SLOPE_TANGENT].
+     * The width is the width of a disc of the cell's own ground, the same whichever of the
+     * routing's bearings the water left by, so no bearing of the grid makes ground wetter
+     * (conventions rule 13). A flat cell standing below its region's ground ([DRAINAGE_REGION_KM])
+     * is deepened by its depth there, in valley-floor rises, since no height above the drainage is
+     * kept: a basin floor is where the region's groundwater comes up. The index is spread on the
+     * ground ([DRAINAGE_SPREAD_ROWS]) and read on [SATURATION_START_LOG] to [SATURATION_FULL_LOG],
+     * where the climate is humid: under an arid one (`ClimateTint.droughtAt`) evaporation holds the
+     * water table down between floods, and only the floodplains are wet.
+     * The floodplains along the rivers are the channels' own wetness laid across their valley
+     * floors, as wide as the Nile's law makes them for their discharge and up to
+     * [WIDEST_FLOODPLAIN_HALF_KM], on the ground no higher than [VALLEY_FLOOR_RISE_METRES] above
+     * the channel, as [corridors] keeps them.
+     *
+     * Frozen ground saturates sooner: its index gains the log of [SOIL_PROFILE_METRES] over
+     * [ACTIVE_LAYER_METRES], blended on the mean annual temperature across the permafrost zones.
+     * **Mire** is the wet share outside the tropics ([TROPICAL_COLDEST_C]), where saturated ground
+     * opens the canopy.
+     *
+     * **Straw** is the drier half-year's share of the year's rain, [FULL_STRAW_DRY_HALF_SHARE] to
+     * [STRAWLESS_DRY_HALF_SHARE], where that half is warm enough to grow in ([GROWTH_START_C]), and
+     * **tundra** the warmest month below the tree line's 10 C, blended [TREE_LINE_BLEND_C] either
+     * side. Both edges follow the latitude for a real reason,
+     * and [groundColor] lays both, and the wet, on the open share of the ground alone.
+     */
+    internal fun lowlandOf(
+        world: WorldMap,
+        altitudeMetres: FloatField,
+        slopeDegrees: FloatArray,
+        regionalAltitudeMetres: FloatArray,
+        drainage: Drainage,
+        frame: GroundFrame
+    ): Lowland {
+        val land = world.sea.isLand
+        val cellsAcross = world.width
+        val index = FloatField(world.width, world.height)
+        for (cell in land.indices) {
+            if (!land[cell]) continue
+            val groundSquareKm = frame.eastWestStepKm[cell / cellsAcross] * frame.cellHeightKm
+            val widthMetres = 2.0 * sqrt(groundSquareKm / PI) * METRES_PER_KM
+            val leastCubicMetres = LEAST_COUNTED_RUNOFF_MM / MILLIMETRES_PER_METRE * groundSquareKm * SQUARE_METRES_PER_SQUARE_KM
+            val drainedCubicMetres = max(drainage.dischargeCubicKmPerYear[cell] * CUBIC_METRES_PER_CUBIC_KM, leastCubicMetres)
+            val specificSquareMetres = drainedCubicMetres / widthMetres
+            val tangent = max(tan(slopeDegrees[cell] / DEGREES_PER_RADIAN), GENTLEST_DRAINAGE_SLOPE_TANGENT)
+            val flat = 1f - smoothstep(FLAT_GROUND_DEGREES, SAND_SHEDDING_DEGREES, slopeDegrees[cell])
+            val depthMetres = max(0f, regionalAltitudeMetres[cell] - altitudeMetres.data[cell])
+            val frozen = 1f - smoothstep(
+                VegetationDensity.CONTINUOUS_PERMAFROST_C, VegetationDensity.DISCONTINUOUS_PERMAFROST_C,
+                world.climate.temperature.data[cell]
+            )
+            index.data[cell] = (ln(specificSquareMetres / tangent) +
+                flat * ln(1.0 + depthMetres / VALLEY_FLOOR_RISE_METRES) +
+                frozen * ln(SOIL_PROFILE_METRES / ACTIVE_LAYER_METRES)).toFloat()
+        }
+        val spread = GroundGaussian(frame, DRAINAGE_SPREAD_ROWS * frame.cellHeightKm).landAverage(index, land)
+
+        // The channels' own wetness, unspread, laid across their valley floors.
+        val floodplainHalfKm = FloatArray(land.size)
+        val channelWetness = FloatArray(land.size)
+        for (cell in land.indices) {
+            if (!land[cell]) continue
+            channelWetness[cell] = smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, index.data[cell])
+            val discharge = drainage.dischargeCubicKmPerYear[cell].toDouble()
+            if (discharge <= 0.0 || channelWetness[cell] <= 0f) continue
+            floodplainHalfKm[cell] = (HALF * NILE_VALLEY_FLOOR_KM * sqrt(discharge / NILE_DISCHARGE_CUBIC_KM_PER_YEAR)).toFloat()
+                .coerceAtMost(WIDEST_FLOODPLAIN_HALF_KM)
+        }
+        val floodplain = corridors(world, floodplainHalfKm, altitudeMetres, frame, channelWetness)
+
+        val wet = FloatArray(land.size)
+        val straw = FloatArray(land.size)
+        val tundra = FloatArray(land.size)
+        val mire = FloatArray(land.size)
+        val climate = world.climate
+        for (cell in land.indices) {
+            if (!land[cell]) continue
+            // Where the year is arid the evaporation holds the water table below the ground between
+            // floods, so only the rivers' floodplains, fed from wetter country upstream, are wet.
+            val humid = 1f - ClimateTint.droughtAt(world, cell)
+            wet[cell] = max(smoothstep(SATURATION_START_LOG, SATURATION_FULL_LOG, spread[cell]) * humid, floodplain[cell])
+            val julyHalf = climate.julyHalfPrecipitation.data[cell]
+            val januaryHalf = climate.januaryHalfPrecipitation.data[cell]
+            val year = julyHalf + januaryHalf
+            val dryHalfShare = if (year > 0f) min(julyHalf, januaryHalf) / year else 0f
+            val dryHalfC = if (julyHalf <= januaryHalf) climate.julyTemperature.data[cell] else climate.januaryTemperature.data[cell]
+            straw[cell] = (1f - smoothstep(FULL_STRAW_DRY_HALF_SHARE, STRAWLESS_DRY_HALF_SHARE, dryHalfShare)) *
+                smoothstep(GROWTH_START_C, GROWTH_FULL_C, dryHalfC)
+            val tropical = smoothstep(
+                TROPICAL_COLDEST_C - TREE_LINE_BLEND_C, TROPICAL_COLDEST_C + TREE_LINE_BLEND_C,
+                climate.winterTemperature.data[cell]
+            )
+            mire[cell] = wet[cell] * (1f - tropical)
+            tundra[cell] = 1f - smoothstep(
+                TREE_LINE_WARMEST_C - TREE_LINE_BLEND_C, TREE_LINE_WARMEST_C + TREE_LINE_BLEND_C,
+                climate.summerTemperature.data[cell]
+            )
+        }
+        return Lowland(wet, straw, tundra, mire, index.data)
     }
 
     /**
      * The share of each land cell a set of channel corridors covers, 0 to 1: a corridor
      * [halfWidthKm] either side of each channel cell (0 where there is none), across the ground
-     * no more than [VALLEY_FLOOR_RISE_METRES] above that channel.
+     * no more than [VALLEY_FLOOR_RISE_METRES] above that channel, each channel as strong as
+     * [channelStrength] says (1 everywhere when it is null).
      *
-     * The share is the corridor's overlap with the cell along the line between their centers, so
-     * one three cells wide covers its neighbors too and fades at its edges by how far into them
-     * it reaches. A corridor narrower than [NARROWEST_DRAWN_CORRIDOR_CELLS] is drawn that wide
-     * and fainter as it is narrower, by the square root of its width over the drawn width: a
-     * valley a ninth of the drawn width is a soft thread a third as strong, not a cell-wide
-     * stroke. The square root is an appearance choice, the map's emphasis on a feature smaller
-     * than its pixels: strictly by area, every river but the greatest would vanish on a grid of
-     * twenty-kilometer cells, where the Nile's own valley is little over half a cell wide.
+     * The share is the corridor's overlap with the cell along the great circle between their
+     * centers, so one three cells wide covers its neighbors too and fades at its edges by how far
+     * into them it reaches. A cell's own size is its ground's, its row's east-west step by a
+     * row's height, so a corridor near a pole covers as much ground as one at the equator. A
+     * corridor narrower than [NARROWEST_DRAWN_CORRIDOR_CELLS] is drawn that wide and fainter as
+     * it is narrower, by the square root of its width over the drawn width: a valley a ninth of
+     * the drawn width is a soft thread a third as strong, not a cell-wide stroke. The square root
+     * is an appearance choice, the map's emphasis on a feature smaller than its pixels: strictly
+     * by area, every river but the greatest would vanish on a grid of twenty-kilometer cells,
+     * where the Nile's own valley is little over half a cell wide.
      */
-    private fun corridors(world: WorldMap, halfWidthKm: FloatArray, altitudeMetres: FloatField): FloatArray {
+    private fun corridors(
+        world: WorldMap,
+        halfWidthKm: FloatArray,
+        altitudeMetres: FloatField,
+        frame: GroundFrame,
+        channelStrength: FloatArray? = null
+    ): FloatArray {
         val cellsAcross = world.width
         val cellsDown = world.height
         val land = world.sea.isLand
-        val cellWidthKm = world.config.cellWidthKm
-        val cellHeightKm = world.config.cellHeightKm
-        val cellKm = sqrt(cellWidthKm * cellHeightKm).toFloat()
-        val narrowestHalfKm = cellKm * NARROWEST_DRAWN_CORRIDOR_CELLS * HALF
-        var widest = narrowestHalfKm
-        for (cell in halfWidthKm.indices) {
-            halfWidthKm[cell] = halfWidthKm[cell].coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
-            widest = max(widest, halfWidthKm[cell])
+        val cellKmOfRow = FloatArray(cellsDown) { row -> sqrt(frame.eastWestStepKm[row] * frame.cellHeightKm).toFloat() }
+        var widest = 0f
+        for (cell in halfWidthKm.indices) widest = max(widest, halfWidthKm[cell])
+        widest = max(widest, cellKmOfRow.max() * NARROWEST_DRAWN_CORRIDOR_CELLS * HALF)
+        val largestCellKm = cellKmOfRow.max()
+        val reachRows = ceil((widest + largestCellKm) / frame.cellHeightKm).toInt()
+        val reachColumnsOfRow = IntArray(cellsDown) { row ->
+            ceil((widest + largestCellKm) / frame.eastWestStepKm[row]).toInt().coerceAtMost(frame.halfTurnColumns)
         }
-        val reachColumns = ceil((widest + cellKm) / cellWidthKm).toInt()
-        val reachRows = ceil((widest + cellKm) / cellHeightKm).toInt()
         val share = FloatArray(land.size)
-        parallelChunks(0, land.size) { from, to ->
-            for (cell in from until to) {
-                if (!land[cell]) continue
-                val column = cell % cellsAcross
-                val row = cell / cellsAcross
-                val altitude = altitudeMetres.data[cell]
-                var best = 0f
+        val widestReachColumns = reachColumnsOfRow.max()
+        parallelChunks(0, cellsDown) { startRow, endRow ->
+            // A row's distances to every channel in reach, by the rows between and the columns
+            // apart: the same for every cell of the row, so the arc is taken once per row.
+            val distanceKm = Array(2 * reachRows + 1) { FloatArray(widestReachColumns + 1) }
+            for (row in startRow until endRow) {
                 for (rowOffset in -reachRows..reachRows) {
                     val channelRow = row + rowOffset
                     if (channelRow < 0 || channelRow >= cellsDown) continue
-                    val downKm = rowOffset * cellHeightKm
-                    for (columnOffset in -reachColumns..reachColumns) {
-                        var channelColumn = (column + columnOffset) % cellsAcross
-                        if (channelColumn < 0) channelColumn += cellsAcross
-                        val channel = channelRow * cellsAcross + channelColumn
-                        val physicalHalf = halfWidthKm[channel]
-                        if (physicalHalf <= 0f) continue
-                        val half = max(physicalHalf, narrowestHalfKm)
-                        val strength = sqrt(physicalHalf / half)
-                        val acrossKm = columnOffset * cellWidthKm
-                        val distanceKm = sqrt(acrossKm * acrossKm + downKm * downKm).toFloat()
-                        val overlapKm = min(distanceKm + cellKm * HALF, half) -
-                            max(distanceKm - cellKm * HALF, -half)
-                        if (overlapKm <= 0f) continue
-                        val rise = altitude - altitudeMetres.data[channel]
-                        val onTheFloor = 1f - smoothstep(0f, VALLEY_FLOOR_RISE_METRES, rise)
-                        best = max(best, (overlapKm / cellKm).coerceAtMost(1f) * strength * onTheFloor)
+                    val distances = distanceKm[rowOffset + reachRows]
+                    for (columns in 0..reachColumnsOfRow[channelRow]) {
+                        distances[columns] = frame.arcKm(frame.haversineBetween(0, row, columns, channelRow)).toFloat()
                     }
                 }
-                share[cell] = best
+                val cellKm = cellKmOfRow[row]
+                val narrowestHalfKm = cellKm * NARROWEST_DRAWN_CORRIDOR_CELLS * HALF
+                for (column in 0 until cellsAcross) {
+                    val cell = row * cellsAcross + column
+                    if (!land[cell]) continue
+                    val altitude = altitudeMetres.data[cell]
+                    var best = 0f
+                    for (rowOffset in -reachRows..reachRows) {
+                        val channelRow = row + rowOffset
+                        if (channelRow < 0 || channelRow >= cellsDown) continue
+                        val distances = distanceKm[rowOffset + reachRows]
+                        val reachColumns = reachColumnsOfRow[channelRow]
+                        for (columnOffset in -reachColumns..reachColumns) {
+                            var channelColumn = (column + columnOffset) % cellsAcross
+                            if (channelColumn < 0) channelColumn += cellsAcross
+                            val channel = channelRow * cellsAcross + channelColumn
+                            val physicalHalf = halfWidthKm[channel]
+                            if (physicalHalf <= 0f) continue
+                            val half = max(physicalHalf, narrowestHalfKm)
+                            val strength = sqrt(physicalHalf / half) * (channelStrength?.get(channel) ?: 1f)
+                            if (strength <= best) continue
+                            val distance = distances[if (columnOffset < 0) -columnOffset else columnOffset]
+                            val overlapKm = min(distance + cellKm * HALF, half) - max(distance - cellKm * HALF, -half)
+                            if (overlapKm <= 0f) continue
+                            val rise = altitude - altitudeMetres.data[channel]
+                            val onTheFloor = 1f - smoothstep(0f, VALLEY_FLOOR_RISE_METRES, rise)
+                            best = max(best, (overlapKm / cellKm).coerceAtMost(1f) * strength * onTheFloor)
+                        }
+                    }
+                    share[cell] = best
+                }
             }
         }
         return share
@@ -1016,25 +1473,25 @@ internal object SatelliteGround {
     internal class Traces(val streak: FloatArray, val supplyMetres: FloatArray)
 
     /**
-     * Walks upwind from every land cell along the prevailing wind, a cell's width at a time, and
-     * averages two fields along the way with an exponential weight: the small relief over
-     * [STREAK_LENGTH_KM], which is the streak, and what the uplands shed ([sedimentOf]) over
+     * Walks upwind from every land cell along the prevailing wind, a row's height of ground at a
+     * time, and averages two fields along the way with an exponential weight: the small relief
+     * over [STREAK_LENGTH_KM], which is the streak, and what the uplands shed ([sedimentOf]) over
      * [SAND_SUPPLY_REACH_KM], which is the sand the wind delivers. A walk stops at the sea, which
      * brings no sand and has no relief to streak.
      *
      * The wind is `ClimateResult.windEastwardMps` and `windSouthwardMps`, the annual surface wind
      * on the ground before the moisture march clamped its slant. It is read between cells
-     * bilinearly as every field here is, and each step goes a cell's width along it and is carried
-     * back into cells by the cells' own lengths, so the walk follows the wind's bearing and turns
-     * where it turns. The march's clamped `windMeridional` would hold a quarter of the dry land at
-     * one row a column, which is the grid's diagonal, and lay every streak there along it.
+     * bilinearly as every field here is, and each step goes its length along it on the ground and
+     * is carried back into cells by the cells' own lengths there, a column's being its row's
+     * east-west step, so the walk follows the wind's bearing on the ground and turns where it
+     * turns. The march's clamped `windMeridional` would hold a quarter of the dry land at one row
+     * a column, which is the grid's diagonal, and lay every streak there along it.
      */
     internal fun upwindTraces(
         world: WorldMap,
         smallRelief: FloatField,
         shedMetres: FloatField,
-        cellWidthKm: Double,
-        cellHeightKm: Double
+        frame: GroundFrame
     ): Traces {
         val cellsAcross = world.width
         val cellsDown = world.height
@@ -1042,7 +1499,7 @@ internal object SatelliteGround {
         val cellCount = cellsAcross * cellsDown
         val streak = FloatArray(cellCount)
         val supply = FloatArray(cellCount)
-        val stepKm = cellWidthKm
+        val stepKm = frame.cellHeightKm
         val streakSteps = (TRACE_LENGTHS * STREAK_LENGTH_KM / stepKm).toInt().coerceAtLeast(1)
         val supplySteps = (TRACE_LENGTHS * SAND_SUPPLY_REACH_KM / stepKm).toInt().coerceAtLeast(1)
         val steps = max(streakSteps, supplySteps)
@@ -1073,14 +1530,15 @@ internal object SatelliteGround {
                     supplySum += supplyWeight * bilinear(shedMetres, x, y)
                     supplyWeights += supplyWeight
                     supplyWeight *= supplyDecay
-                    // A step along the wind on the ground, then back into cells: one column is a
-                    // cell's width east, one row a cell's height south.
+                    // A step along the wind on the ground, then back into cells: one column is
+                    // the row's east-west step there, one row a row's height south.
                     val east = bilinear(eastwardMps, x, y).toDouble()
                     val south = bilinear(southwardMps, x, y).toDouble()
                     val speed = sqrt(east * east + south * south)
                     if (speed <= 0.0) break
-                    x -= east / speed * stepKm / cellWidthKm
-                    y -= south / speed * stepKm / cellHeightKm
+                    val columnKm = frame.cellWidthKm * GroundFrame.cosLatitudeAtRowPosition(y + HALF, cellsDown)
+                    x -= east / speed * stepKm / columnKm
+                    y -= south / speed * stepKm / frame.cellHeightKm
                     if (y < 0.0 || y > cellsDown - 1.0) break
                 }
                 streak[cell] = if (streakWeights > 0f) streakSum / streakWeights else 0f
@@ -1146,12 +1604,21 @@ internal object SatelliteGround {
  * [composition] holds four bytes a cell, low first: iron red, rock, sand and salt, each a share of
  * the bare ground. [climate] holds the streak (128 is none), the riverbank green, the snow and the
  * drought. [terrain] holds the hamada's stone, the pale wash of wadis and fans, the pinkish buff of
- * partly reddened ground, and how far the rock breaks through the living cover. [cover] is the
- * living cover, 0 to 1. All four are row-major, a cell each.
+ * partly reddened ground, and how far the rock breaks through the living cover. [lowland] holds
+ * four, the share of the open ground that is wet by its drainage, the straw of a long dry season, the tundra above the tree
+ * line and the open mire the wet ground makes of a canopy outside the tropics. [cover]
+ * is the living cover, 0 to 1. All five are row-major, a cell each.
  */
 class SatelliteSurface internal constructor(
     val composition: IntArray,
     val climate: IntArray,
     val terrain: IntArray,
-    val cover: FloatArray
-)
+    val cover: FloatArray,
+    val lowland: IntArray
+) {
+    /** The same surface with [climate] in place of its own, for a reading that changes one byte of it. */
+    internal fun withClimate(climate: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland)
+
+    /** The same surface with [lowland] in place of its own: the counterfactual without the lowlands' shares. */
+    internal fun withLowland(lowland: IntArray): SatelliteSurface = SatelliteSurface(composition, climate, terrain, cover, lowland)
+}

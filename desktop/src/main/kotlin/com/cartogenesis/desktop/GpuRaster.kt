@@ -260,6 +260,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1f(uniform("uUnitPerByte"), recipe.satelliteUnitPerByte)
         GL43C.glUniform1f(uniform("uUnitPerStreakByte"), recipe.satelliteUnitPerStreakByte)
         GL43C.glUniform1i(uniform("uStreakZeroByte"), recipe.satelliteStreakZeroByte)
+        GL43C.glUniform1i(uniform("uLinearSlot"), recipe.satelliteLinearSlot)
+        GL43C.glUniform1i(uniform("uStepSlot"), recipe.satelliteStepSlot)
+        GL43C.glUniform1f(uniform("uClosurePerCover"), recipe.satelliteClosurePerCover)
+        GL43C.glUniform1f(uniform("uOpenForestCover"), recipe.satelliteOpenForestCover)
+        GL43C.glUniform1f(uniform("uTreesPerCover"), recipe.satelliteTreesPerCover)
 
         setEngravingUniforms(recipe)
 
@@ -492,6 +497,15 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             uniform float uUnitPerByte;
             uniform float uUnitPerStreakByte;
             uniform int uStreakZeroByte;
+            // Where in ColorsA the linear light of each sRGB byte starts, and the reciprocal of
+            // each step between them (SatelliteGround.COLOR_TABLE), as float bits.
+            uniform int uLinearSlot;
+            uniform int uStepSlot;
+            // The canopy's share of a closed forest's tone per unit of living cover.
+            uniform float uClosurePerCover;
+            // Where trees begin to take the cover over, and their share per unit of cover past it.
+            uniform float uOpenForestCover;
+            uniform float uTreesPerCover;
 
             // The engraving, from the recipe's EngravingPlan. Not one of these is derived here:
             // every length is in sheet pixels, worked out once on the processor, so the two paths
@@ -978,18 +992,60 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 return (uint(word) >> (slot * 8u)) & 0xFFu;
             }
 
+            /* A float of the satellite's color table, held there as its bits. */
+            float tableFloat(int slot) {
+                return uintBitsToFloat(colorsA[slot]);
+            }
+
+            /* A palette color's linear light, channel by channel, from the table. */
+            vec3 linearOfColor(uint c) {
+                return vec3(
+                    tableFloat(uLinearSlot + int((c >> 16u) & 0xFFu)),
+                    tableFloat(uLinearSlot + int((c >> 8u) & 0xFFu)),
+                    tableFloat(uLinearSlot + int(c & 0xFFu))
+                );
+            }
+
+            /* SatelliteGround.linearOfSrgb: the two nearest bytes' linear light, lerped. */
+            float linearOfSrgb(float srgb) {
+                int below = min(int(floor(srgb)), 254);
+                precise float past = srgb - float(below);
+                float low = tableFloat(uLinearSlot + below);
+                float high = tableFloat(uLinearSlot + below + 1);
+                precise float linear = low + (high - low) * past;
+                return linear;
+            }
+
+            /* SatelliteGround.srgbOfLinear: the last byte at or below, by halving, and the step past it. */
+            float srgbOfLinear(float linear) {
+                float clamped = clamp(linear, tableFloat(uLinearSlot), tableFloat(uLinearSlot + 255));
+                int low = 0;
+                int high = 254;
+                while (low < high) {
+                    int middle = (low + high + 1) / 2;
+                    if (tableFloat(uLinearSlot + middle) <= clamped) low = middle; else high = middle - 1;
+                }
+                precise float srgb =
+                    float(low) + (clamped - tableFloat(uLinearSlot + low)) * tableFloat(uStepSlot + low);
+                return srgb;
+            }
+
             /*
-             * SatelliteGround.groundColor, step for step: the bare ground mixed from its surfaces,
-             * the wind's streaks over the dry ground, the living cover over it where the rock does
-             * not break through, and the snow over all, in floats in the processor's order and
-             * truncated once. The palette is ColorsA, in SatelliteGround.PALETTE's order; the
-             * surface's bytes are IndexA, IndexB and ColorsB (its terrain, a word a cell on this
-             * view), and the living cover is ScalarC.
+             * SatelliteGround.groundColor, step for step: the bare ground mixed from its surfaces in
+             * sRGB, the tundra's ground with them, the wind's streaks over the dry ground; then in
+             * linear light the wet share of the open ground, and the living cover over it where the rock
+             * does not break through, cured to straw where it is open; back to
+             * sRGB, and the snow over all, in floats in the processor's order and truncated once.
+             * The palette is ColorsA, in SatelliteGround.PALETTE's order, its linear-light tables
+             * after it; the surface's bytes are IndexA, IndexB and ColorsB (its terrain, a word a
+             * cell on this view), its lowland word is ScalarA's low three bytes and ScalarB's top one, and
+             * the living cover is ScalarC.
              */
             vec3 satelliteGround(int i) {
                 int composition = indexA[i];
                 int climate = indexB[i];
                 int terrain = int(colorsB[i]);
+                int lowland = int(scalarA[i]) | (int(scalarB[i]) << 24);
                 precise float red = float(byteOf(composition, 0u)) * uUnitPerByte;
                 precise float rock = float(byteOf(composition, 1u)) * uUnitPerByte;
                 precise float sand = float(byteOf(composition, 2u)) * uUnitPerByte;
@@ -1005,8 +1061,16 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float exposure = float(byteOf(terrain, 3u)) * uUnitPerByte;
                 precise float streakedSand = clamp(sand * (1.0 + uSandStreak * streak), 0.0, 1.0);
                 precise float streakLight = 1.0 + uStreakContrast * streak * arid;
-                precise float shown = max(scalarC[i] * (1.0 - exposure), riverbank);
+                precise float trees = clamp((scalarC[i] - uOpenForestCover) * uTreesPerCover, 0.0, 1.0);
+                precise float wooded = trees * trees * (3.0 - 2.0 * trees);
+                precise float closure = min(scalarC[i] * (1.0 + (uClosurePerCover - 1.0) * wooded), 1.0);
+                precise float mire = float(byteOf(lowland, 3u)) * uUnitPerByte;
+                precise float shown = max(closure * (1.0 - exposure) * (1.0 - mire), riverbank);
                 precise float barren = arid * (1.0 - scalarC[i]);
+                precise float open = 1.0 - shown;
+                precise float tundra = float(byteOf(lowland, 2u)) * uUnitPerByte;
+                precise float straw = float(byteOf(lowland, 1u)) * uUnitPerByte * open;
+                precise float wet = float(byteOf(lowland, 0u)) * uUnitPerByte;
 
                 vec3 humidSoil = unpack(colorsA[0]);
                 vec3 aridSoil = unpack(colorsA[1]);
@@ -1014,16 +1078,16 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 vec3 sandColour = unpack(colorsA[3]);
                 vec3 rockColour = unpack(colorsA[4]);
                 vec3 saltColour = unpack(colorsA[5]);
-                vec3 sparseGreen = unpack(colorsA[6]);
-                vec3 denseGreen = unpack(colorsA[7]);
                 vec3 snowColour = unpack(colorsA[8]);
                 vec3 hamadaColour = unpack(colorsA[9]);
                 vec3 blushColour = unpack(colorsA[10]);
                 vec3 washColour = unpack(colorsA[11]);
                 vec3 regColour = unpack(colorsA[12]);
+                vec3 tundraColour = unpack(colorsA[14]);
 
                 precise vec3 soil = humidSoil + (aridSoil - humidSoil) * arid;
                 soil = soil + (regColour - soil) * barren;
+                soil = soil + (tundraColour - soil) * tundra;
                 precise vec3 bare = soil + (hamadaColour - soil) * stone;
                 bare = bare + (sandColour - bare) * streakedSand;
                 bare = bare + (blushColour - bare) * blush;
@@ -1032,8 +1096,17 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 bare = bare + (rockColour - bare) * rock;
                 bare = bare + (saltColour - bare) * salt;
                 bare = bare * streakLight;
-                precise vec3 green = sparseGreen + (denseGreen - sparseGreen) * shown;
-                precise vec3 surface = bare + (green - bare) * shown;
+                vec3 clampedBare = clamp(bare, vec3(0.0), vec3(255.0));
+                precise vec3 ground = vec3(
+                    linearOfSrgb(clampedBare.r), linearOfSrgb(clampedBare.g), linearOfSrgb(clampedBare.b)
+                );
+                ground = ground + (linearOfColor(colorsA[15]) - ground) * wet;
+                vec3 openLinear = linearOfColor(colorsA[6]);
+                vec3 closedLinear = linearOfColor(colorsA[7]);
+                precise vec3 living = openLinear + (closedLinear - openLinear) * shown;
+                living = living + (linearOfColor(colorsA[13]) - living) * straw;
+                ground = ground + (living - ground) * shown;
+                precise vec3 surface = vec3(srgbOfLinear(ground.r), srgbOfLinear(ground.g), srgbOfLinear(ground.b));
                 surface = surface + (snowColour - surface) * snow;
                 return clamp(floor(surface), vec3(0.0), vec3(255.0));
             }

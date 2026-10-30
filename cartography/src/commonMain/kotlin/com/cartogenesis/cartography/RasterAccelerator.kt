@@ -86,7 +86,7 @@ object RasterView {
  * | view      | scalarA            | scalarB | indexA  | indexB         | biome |
  * |-----------|--------------------|---------|---------|----------------|-------|
  * | fantasy   | ground dryness     | ground coldness | - | -            | yes   |
- * | satellite | -                  | -       | surface | surface climate | yes  |
+ * | satellite | lowland, low bytes | lowland, top byte | surface | surface climate | yes |
  * | political | -                  | -       | realm   | -              | -     |
  * | peoples   | -                  | -       | people  | -              | -     |
  * | elevation | -                  | -       | -       | -              | -     |
@@ -99,7 +99,10 @@ object RasterView {
  * | normals   | slope x            | slope y | -       | -              | -     |
  *
  * The satellite view also carries its surface's terrain in [colorsB], a packed word a cell
- * rather than a color table: the one int buffer that view leaves free.
+ * rather than a color table: the one int buffer that view leaves free. Its lowland word
+ * ([SatelliteSurface.lowland]) rides in [scalarA] and [scalarB], its low three bytes and its top
+ * byte, each a float holding an integer under 2^24 and so exact; and [colorsA] is [SatelliteGround.COLOR_TABLE], the
+ * palette followed by the floats of its linear-light tables.
  *
  * [elevation] and [land] are always present: the relief shading, the coastline pass and half the
  * views read them.
@@ -317,17 +320,24 @@ class RasterRecipe(
      * Whether the fantasy view's land is painted from its surface ([MapStyle.satellite]).
      *
      * When it is, [indexA] carries [SatelliteSurface.composition], [indexB]
-     * [SatelliteSurface.climate], [colorsB] [SatelliteSurface.terrain], [vegetation] the living
-     * cover and [colorsA] [SatelliteGround.PALETTE], and the figures below are the ones
-     * [SatelliteGround.groundColor] unpacks the bytes with: handed over rather than written into
-     * the shader a second time, for the reason [ordinaryGround] is.
+     * [SatelliteSurface.climate], [colorsB] [SatelliteSurface.terrain], [scalarA]
+     * [SatelliteSurface.lowland], [vegetation] the living cover and [colorsA]
+     * [SatelliteGround.COLOR_TABLE], and the figures below are the ones
+     * [SatelliteGround.groundColor] unpacks the bytes with and where in the table its linear-light
+     * tables start: handed over rather than written into the shader a second time, for the reason
+     * [ordinaryGround] is.
      */
     val satellite: Boolean = false,
     val satelliteStreakContrast: Float = SatelliteGround.STREAK_CONTRAST,
     val satelliteSandStreak: Float = SatelliteGround.SAND_STREAK,
     val satelliteUnitPerByte: Float = SatelliteGround.UNIT_PER_BYTE,
     val satelliteUnitPerStreakByte: Float = SatelliteGround.UNIT_PER_STREAK_BYTE,
-    val satelliteStreakZeroByte: Int = SatelliteGround.STREAK_ZERO_BYTE
+    val satelliteStreakZeroByte: Int = SatelliteGround.STREAK_ZERO_BYTE,
+    val satelliteLinearSlot: Int = SatelliteGround.LINEAR_TABLE_SLOT,
+    val satelliteStepSlot: Int = SatelliteGround.STEP_TABLE_SLOT,
+    val satelliteClosurePerCover: Float = SatelliteGround.CLOSURE_PER_COVER,
+    val satelliteOpenForestCover: Float = SatelliteGround.OPEN_FOREST_COVER,
+    val satelliteTreesPerCover: Float = SatelliteGround.TREES_PER_COVER
 ) {
 
     init {
@@ -345,6 +355,10 @@ class RasterRecipe(
 
 
     companion object {
+
+        /** How a packed word splits between two floats: its low three bytes, and its top byte. */
+        private const val LOW_THREE_BYTES = 0xFFFFFF
+        private const val TOP_BYTE_SHIFT = 24
 
         /** The values [land] carries a cell as. The shader reads the same three numbers. */
         const val OPEN_SEA: Byte = 0
@@ -423,7 +437,11 @@ class RasterRecipe(
                         indexB = surface.climate
                         colorsB = surface.terrain
                         vegetation = surface.cover
-                        colorsA = SatelliteGround.PALETTE
+                        // Its low three bytes and its top byte, each under 2^24, so a float carries
+                        // each exactly.
+                        scalarA = FloatArray(cellCount) { (surface.lowland[it] and LOW_THREE_BYTES).toFloat() }
+                        scalarB = FloatArray(cellCount) { (surface.lowland[it] ushr TOP_BYTE_SHIFT).toFloat() }
+                        colorsA = SatelliteGround.COLOR_TABLE
                     } else if (style.climateTint > 0f) {
                         scalarA = ClimateTint.drynessField(world)
                         scalarB = ClimateTint.coldnessField(world)

@@ -7,7 +7,16 @@
   Siberian taiga within a few percent of one another in luminance (0.014) and the Ozark and
   Appalachian broadleaf forests about 1.5 times brighter (0.020 and 0.023); a darker jungle than the
   temperate forest, from those samples, is for later. 2026-10-30, LT1.
-- **The lowlands' texture outside Earth's spread (LT1 and LT1b, measured; recorded in
+- **The open boreal's fens and lakes, then the boreal endmember switched back on (LT1c).** The open
+  boreal ground (`SatelliteGround.BOREAL_OPEN_GROUND`) is off by default
+  (`SatelliteGround.Terms.borealOpenGround = false`), the code kept: with it on, the boreal's finest
+  bands and dark share read 0.046, 0.057, 0.054 and 0.077, further outside Earth's spread than
+  LT1b's 0.065, 0.075, 0.066 and 0.100, because Earth's open boreal is unmixed with fens and lakes
+  darker than its forest and the worlds' wet ground does not draw them yet. First draw the fens and
+  lakes of the open boreal (a wet ground darker than the canopy there, with the drainage proxy's
+  saturation span recalibrated), then default `borealOpenGround` back to true and re-measure the
+  boreal records in `LowlandTextureTest`. 2026-10-30, LT1c.
+- **The lowlands' texture outside Earth's spread (LT1, LT1b and LT1c, measured; recorded in
   `LowlandTextureTest`).** Pooled over seeds 42, 7, 99, 1234, 1066 and the site's world at 1,024
   rows, five classes do not sit wholly inside Earth's 16th to 84th percentiles. The **rainforest**
   reads 0.031 and 0.024 of fractional contrast at 62.5-125 and 125-250 km against Earth's 0.039 to
@@ -24,20 +33,32 @@
   its soil counted twice (`SatelliteGround.GREEN_COVER`): the openings and mires no longer read far
   lighter than the canopy (diagnosed on seeds 42 and 1234: neither the dormant straw nor the canopy
   word moves them by more than 0.02), and the class's mean, 0.028, came nearer Earth's 0.017 to
-  0.022. Earth's boreal openings are moss, shrub and open larch, an endmember not sampled; the
-  drainage proxy's saturation span was calibrated against the boreal dark share with the old cover
-  and is due a second reading. The **tundra**'s dark share, 0.16 against 0.218, wants the ponds of
-  LT2; its two longer bands, 0.103 and 0.127 against 0.074 to 0.099 and 0.053 to 0.080, are the
+  0.022. LT1c sampled the boreal openings' own ground, moss, shrub and open larch
+  (`SatelliteGround.BOREAL_OPEN_GROUND` #272E14, 0.024, between the canopy and the grass), which
+  brought the class's mean to 0.023-0.031 and took every boreal figure further from Earth's: 62.5-125
+  km 0.046, 125-250 km 0.057 and 250-500 km 0.054 (the last two now outside, against 0.059-0.125 and
+  0.054-0.140) and the dark share 0.077. Earth's boreal texture is darker than its forest, not
+  lighter: on the Canadian Shield the cells unmix to fens at 0.009 and lakes at 0.004 against closed
+  forest at 0.013, and the worlds' wet ground (`WET_GROUND`, 0.023) reads a little lighter than
+  their canopy. A darker wet ground under the boreal, and the drainage proxy's saturation span
+  (calibrated against the boreal dark share with the old cover), are the open items; the owner may
+  also prefer the open boreal ground off (`SatelliteGround.Terms.borealOpenGround`) until then.
+  It is off by default since 2026-10-30; the entry below is the way back on.
+  The **tundra**'s dark share, 0.16 against 0.218, wants the ponds of LT2; its two longer bands, 0.103 and 0.127 against 0.074 to 0.099 and 0.053 to 0.080, are the
   class holding cold, arid ground far from the tree line, and its finest is just short. The
-  **savanna** and the **steppe** are more contrasty than the Sahel and the Great Plains (125-250
-  km: 0.147 and 0.153 against 0.068 and 0.083; dark share 0.28 and 0.29 against 0.12 and 0.17) and
+  **savanna** and the **steppe** are more contrasty than the Sahel and the Great Plains at LT1b
+  (125-250 km: 0.147 and 0.153 against 0.068 and 0.083; dark share 0.28 and 0.29 against 0.12 and 0.17) and
   about twice as bright (0.225 and 0.239 against 0.139 and 0.125): their cover is a few tenths of
   the ground and the bare ground between, the dry country's soils, is brighter than Earth's under
   its grass. Earth's own bare deserts read as bright as the palette (class 60 at 0.9 or more: the
   Tenere 0.39 and the Djourab 0.42 against `REG` 0.47 and `SAND` 0.57; the Tanezrouft and the
   Grand Erg Oriental, outside the land-cover tiles, 0.31 and 0.40 unmasked), so the open question
-  is the soil under a grassland's grass and the cover's share there, not the desert's colors.
-  2026-10-30, LT1 and LT1b.
+  is the soil under a grassland's grass and the cover's share there, not the desert's colors. At
+  LT1c the woodland's share of the floodplain took the dark ribbons out of the dry country: the
+  steppe's 62.5-125 km band came inside (0.097 against 0.055-0.107) and the others nearer (125-250
+  km 0.131, 250-500 km 0.106, dark share 0.264), the savanna's too (0.091, 0.127, dark 0.251), but
+  both grew brighter (0.248 and 0.238, 1.98 and 1.71 times Earth's).
+  2026-10-30, LT1, LT1b and LT1c.
 - **The dormant straw undercounts a tallgrass prairie's year (LT1b, measured).** The straw byte
   counts the snow-free months below 5 C as dormant (`SatelliteGround.strawShareOfSnowFreeYear`),
   from the warmest and coldest months' sinusoid. For the Flint Hills (26.7 and -1.6 C) it gives a
@@ -45,11 +66,40 @@
   of the way from the growing season's tone (May and June, luminance 0.053) to the dormant one
   (March and November, 0.074): the prairie's late summer senesces and its spring greens late, which
   a dry season's share of the rain does not see in a summer-rain climate. 2026-10-30, LT1b.
-- **Two Satellite clauses moved by LT1b, for the one re-record.** On seed 969495 at 512 rows,
+- **Two Satellite clauses moved by LT1b and LT1c, for the one re-record.** At LT1c "colder summers
+  bare more alpine rock" reads 3.5 then -5.7 (a fall of 9.2 against 10) and "more living cover is
+  greener ground" 9 cells less green; the LT1b figures follow. On seed 969495 at 512 rows,
   "colder summers bare more alpine rock" reads the opened ground's green less red 3.4 then -5.7, a
   fall of 9.1 against its bar of 10 (the base read 1.7 then -8.5, 10.2): the green cover and the
   rock now sit nearer in green less red than the old brown cover did. "More living cover is greener
   ground" reads 10 cells less green (28 on the base, armed at 0). 2026-10-30, LT1b.
+- **The scarp woodland draws a fifth of Earth's slope (LT1c, measured, reported).** Earth's natural
+  dry Great Plains gain tree share +0.070 per 100 m of ground above the regional mean, through the
+  band-pass the worlds read (`SatelliteGround.WOODLAND_PER_RELIEF_METRE`); the worlds' steppe cells
+  gain drawn cover +0.011 to +0.014 per 100 m, because the density band and the aridity gate weigh
+  the term below one over most of a steppe, the local mean is taken off it and the relief is clamped
+  by a hyperbolic tangent. The contrast it makes does fall with the relief as Earth's does (-0.053 to
+  -0.072 per 100 m on five worlds, -0.032 on the site's, against Earth's -0.045 by the box residual
+  and -0.078 by the band-pass). Not tuned; the slope is Earth's. 2026-10-30, LT1c.
+- **The woodland's share of the floodplain is a cell's, not a floodplain's (LT1c, measured).**
+  `WOODLAND_SHARE_OF_FLOODPLAIN`, 0.032, is the tree share of whole natural valley-floor cells of the
+  Great Plains at 20 km, of which the floodplain is only part, so the woodland drawn across the
+  worlds' grassland and savanna rivers of 10-100 km3 a year is 0.75 to 1.55 km wide (median) against
+  Earth's 1 to 7 km of gallery trees, the low end. A share of the floodplain itself wants the
+  floodplain's own extent in Earth's valley cells, which the 20 km land cover does not give.
+  2026-10-30, LT1c.
+- **The drawing restates Koppen's aridity line (LT1c).** The scarp woodland's and the open boreal
+  ground's moisture gate read `SatelliteGround.aridityRatioOf`, a copy of
+  `ClimateStage.koppenAridityThresholdMm`'s figures, which are private to the generator and which
+  a drawing chunk may not touch; `SatelliteStyleTest` holds the copy to the classifier's verdicts
+  cell by cell (0 cells unlike it on seeds 969495 and 42 at 512 rows; cells whose July and January
+  lie within a degree are not asked, the copy reading the months where the classifier reads the
+  half-years). A chunk that may touch the generator could expose the classifier's own line and
+  retire the copy. 2026-10-30, LT1c.
+- **The world's total cover cannot hold the scarp woodland to account (LT1c).** Over a whole
+  world's land the term's leak, even without its local mean and lifted by two hundredths of its band,
+  moves the total cover by under half a percent, so the conservation clause holds the steppe's
+  cover as well, where the same control moves it by more than a hundredth. 2026-10-30, LT1c.
 - **A river's green corridor reads the equator's cell for its discharge (LT1, recorded; the river
   stage's).** `SatelliteGround.riverCorridors` turns `RiverResult.flowAccumulation`, millimeters
   summed over cells, into cubic kilometers by the equator's cell area, because the stage keeps no

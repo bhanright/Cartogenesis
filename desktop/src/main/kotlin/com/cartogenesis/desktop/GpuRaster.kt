@@ -265,6 +265,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1f(uniform("uClosurePerCover"), recipe.satelliteClosurePerCover)
         GL43C.glUniform1f(uniform("uOpenForestCover"), recipe.satelliteOpenForestCover)
         GL43C.glUniform1f(uniform("uTreesPerCover"), recipe.satelliteTreesPerCover)
+        GL43C.glUniform1f(uniform("uWoodlandShareOfFloodplain"), recipe.satelliteWoodlandShareOfFloodplain)
+        GL43C.glUniform1i(uniform("uZoneZeroByte"), recipe.satelliteZoneZeroByte)
+        GL43C.glUniform1f(uniform("uUnitPerZoneByte"), recipe.satelliteUnitPerZoneByte)
 
         setEngravingUniforms(recipe)
 
@@ -506,6 +509,12 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             // Where trees begin to take the cover over, and their share per unit of cover past it.
             uniform float uOpenForestCover;
             uniform float uTreesPerCover;
+            // The share of a floodplain the river's woodland covers, the surface's own figure.
+            uniform float uWoodlandShareOfFloodplain;
+            // The zone byte's zero and its unit per step: the tropics' share above, the open
+            // boreal ground's below, carried in BiomeBits on this view (SatelliteSurface.zone).
+            uniform int uZoneZeroByte;
+            uniform float uUnitPerZoneByte;
 
             // The engraving, from the recipe's EngravingPlan. Not one of these is derived here:
             // every length is in sheet pixels, worked out once on the processor, so the two paths
@@ -1034,13 +1043,15 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
              * SatelliteGround.groundColor, step for step: the bare ground mixed from its surfaces in
              * sRGB, the tundra's ground with them, the wind's streaks over the dry ground; then in
              * linear light the wet share of the open ground and its river woodland, and the living
-             * cover over it where the rock does not break through, the floodplain's forest and the
-             * seasonal canopy in it, cured to straw where it is open; back to
+             * cover over it where the rock does not break through, its open tone the grass's or the
+             * boreal openings', the floodplain's forest and the seasonal canopy in it, cured to
+             * straw where it is open; back to
              * sRGB, and the snow over all, in floats in the processor's order and truncated once.
              * The palette is ColorsA, in SatelliteGround.PALETTE's order, its linear-light tables
              * after it; the surface's bytes are IndexA, IndexB and ColorsB (its terrain, a word a
              * cell on this view), its lowland word is ScalarA's low three bytes and ScalarB's lowest
-             * byte, its canopy word ScalarB's two bytes above that, and the living cover is ScalarC.
+             * byte, its canopy word ScalarB's two bytes above that, its zone byte BiomeBits (the
+             * biome's slot, which this view never reads as a biome), and the living cover is ScalarC.
              */
             vec3 satelliteGround(int i) {
                 int composition = indexA[i];
@@ -1074,9 +1085,12 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float tundra = float(byteOf(lowland, 2u)) * uUnitPerByte;
                 precise float straw = float(byteOf(lowland, 1u)) * uUnitPerByte * open;
                 precise float wet = float(byteOf(lowland, 0u)) * uUnitPerByte;
+                int zone = biomeAt(i);
+                precise float tropical = float(max(zone - uZoneZeroByte, 0)) * uUnitPerZoneByte;
+                precise float borealOpen = float(max(uZoneZeroByte - zone, 0)) * uUnitPerZoneByte;
                 precise float floodplain = float(byteOf(canopy, 0u)) * uUnitPerByte;
-                precise float floodplainForest = floodplain - min(floodplain, mire);
-                precise float riverWoodland = floodplain * open;
+                precise float floodplainForest = (floodplain - min(floodplain, mire)) * tropical;
+                precise float riverWoodland = floodplain * open * uWoodlandShareOfFloodplain;
                 precise float seasonal = float(byteOf(canopy, 1u)) * uUnitPerByte;
 
                 vec3 humidSoil = unpack(colorsA[0]);
@@ -1109,8 +1123,10 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 );
                 ground = ground + (linearOfColor(colorsA[15]) - ground) * wet;
                 ground = ground + (linearOfColor(colorsA[18]) - ground) * riverWoodland;
-                vec3 openLinear = linearOfColor(colorsA[6]);
+                vec3 grassLinear = linearOfColor(colorsA[6]);
                 vec3 closedLinear = linearOfColor(colorsA[7]);
+                vec3 borealOpenLinear = linearOfColor(colorsA[19]);
+                precise vec3 openLinear = grassLinear + (borealOpenLinear - grassLinear) * borealOpen;
                 precise vec3 living = openLinear + (closedLinear - openLinear) * shown;
                 living = living + (linearOfColor(colorsA[16]) - living) * floodplainForest;
                 living = living + (linearOfColor(colorsA[17]) - living) * seasonal;

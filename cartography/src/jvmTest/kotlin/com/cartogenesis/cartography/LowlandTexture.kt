@@ -108,7 +108,9 @@ internal object LowlandTexture {
         val smallDarkShare: Spread?,
         /** Every small window's band contrasts and dark share, so several worlds can be pooled. */
         val smallWindowBands: List<DoubleArray>,
-        val smallWindowDarkShares: List<Double>
+        val smallWindowDarkShares: List<Double>,
+        /** Every large window's band contrasts, for the longest band. */
+        val largeWindowBands: List<DoubleArray>
     ) {
         val meanHex: String get() = hexOf(meanLinearRgb)
     }
@@ -242,17 +244,20 @@ internal object LowlandTexture {
     val GRASSLAND_FLOOR_LUMINANCE: Double get() = luminanceOfColor(SatelliteGround.GRASSLAND_READABILITY_FLOOR)
 
     /** Every class of [world]'s Satellite ground, read; classes with no cells are left out. */
-    fun read(world: WorldMap, surface: SatelliteSurface = SatelliteGround.of(world)): List<Reading> =
-        read(world, snowFreeColors(world, surface))
+    fun read(
+        world: WorldMap,
+        surface: SatelliteSurface = SatelliteGround.of(world),
+        classes: Collection<LowlandClass> = LowlandClass.entries
+    ): List<Reading> = read(world, snowFreeColors(world, surface), classes)
 
-    /** Every class of [world] read off ground [colors] drawn some other way, packed ARGB a cell; sea and lakes are left out. */
-    fun read(world: WorldMap, colors: IntArray): List<Reading> {
+    /** The [classes] of [world] read off ground [colors] drawn some other way, packed ARGB a cell; sea and lakes are left out. */
+    fun read(world: WorldMap, colors: IntArray, classes: Collection<LowlandClass> = LowlandClass.entries): List<Reading> {
         val lakes = world.rivers.lakes
         val luminance = DoubleArray(colors.size) { cell ->
             if (!world.sea.isLand[cell] || lakes.isLake(cell)) Double.NaN else luminanceOfColor(colors[cell])
         }
         val slope = groundSlopeDegrees(world)
-        return LowlandClass.entries.mapNotNull { lowlandClass ->
+        return classes.mapNotNull { lowlandClass ->
             val mask = classMask(world, lowlandClass, slope, luminance)
             if (mask.none { it }) null else readClass(world, lowlandClass, mask, luminance, colors)
         }
@@ -307,8 +312,21 @@ internal object LowlandTexture {
             bands(small, SMALL_WINDOW_SAMPLES), bands(large, LARGE_WINDOW_SAMPLES),
             if (darkShares.isEmpty()) null else spreadOf(darkShares),
             small.map { window -> DoubleArray(BANDS_KM.size) { sqrt(window.bandVariance[it]) } },
-            darkShares
+            darkShares,
+            large.map { window -> DoubleArray(BANDS_KM.size) { sqrt(window.bandVariance[it]) } }
         )
+    }
+
+    /**
+     * Each [mask] cell's fractional contrast against its neighborhood, luminance over the median of
+     * the class's cells within [DARK_RADIUS_KM] less one, as Earth's plains were read; NaN off the
+     * mask and where the neighborhood is too thin.
+     */
+    fun contrastOf(world: WorldMap, mask: BooleanArray, luminance: DoubleArray): DoubleArray {
+        val medians = neighborhoodMedians(GroundFrame.of(world.config), mask, luminance)
+        return DoubleArray(mask.size) { cell ->
+            if (!mask[cell] || medians[cell].isNaN()) Double.NaN else luminance[cell] / medians[cell] - 1.0
+        }
     }
 
     private class WindowReading(val bandVariance: DoubleArray, val darkShare: Double?)

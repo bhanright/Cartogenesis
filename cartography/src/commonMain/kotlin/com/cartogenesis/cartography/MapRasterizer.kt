@@ -288,7 +288,14 @@ object MapRasterizer {
      * cell's own pixel of it ([EngravingPlan.sheetX]), so they keep their bearing and their pitch
      * once the cell is copied out; a mark running along a column is as wide as a cell.
      */
-    fun rasterize(world: WorldMap, options: RenderOptions = RenderOptions()): IntArray {
+    fun rasterize(world: WorldMap, options: RenderOptions = RenderOptions()): IntArray =
+        rasterize(world, options, SatelliteGround.Terms(seasonalCanopy = options.seasonalCanopy))
+
+    /**
+     * [rasterize] with the satellite surface drawn from [satelliteTerms]: the guards' and the
+     * owner's renders of a satellite term switched off, never a choice the application offers.
+     */
+    internal fun rasterize(world: WorldMap, options: RenderOptions, satelliteTerms: SatelliteGround.Terms): IntArray {
         val cellsAcross = world.width
         val cellsDown = world.height
         val cellCount = cellsAcross * cellsDown
@@ -332,7 +339,7 @@ object MapRasterizer {
         val flattestSlope =
             if (contoured) Isobaths.flattestSlope(world.config, cellsAcross, cellsDown) else 0f
         val isobathStencil = Isobaths.slopeStencil(world.config.cellWidthKm)
-        val surface = if (painted && style.satellite) SatelliteGround.of(world, options.seasonalCanopy) else null
+        val surface = if (painted && style.satellite) SatelliteGround.of(world, satelliteTerms) else null
 
         for (cell in 0 until cellCount) {
             val column = cell % cellsAcross

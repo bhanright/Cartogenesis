@@ -148,15 +148,41 @@ object FastMarchingDistance {
      * neighbors across and along, a pole crossed as the ground crosses it. Arrivals are doubles
      * throughout and the heap orders them as doubles, so a cell is settled after every cell that
      * arrived before it however little earlier, and none stands higher than a settled side
-     * neighbor's arrival plus the cost of the step between them. Not thread-safe: one per caller.
+     * neighbor's arrival plus the cost of the step between them. Two cells arriving at one double
+     * are settled in the order of their indices, so the order never rests on the heap's history;
+     * neither's arrival can lean on the other's, an update standing no lower than the neighbors it
+     * reads, so the arrivals are what they would be in either order. Not thread-safe: one per caller.
      */
     class OverCells(private val frame: GroundFrame) {
         private val arrival = DoubleArray(frame.cellCount) { Double.POSITIVE_INFINITY }
         private val listed = BooleanArray(frame.cellCount)
         private val settled = BooleanArray(frame.cellCount)
+        private val excluded = BooleanArray(frame.cellCount)
         private var heapArrivals = DoubleArray(INITIAL_HEAP_ENTRIES)
         private var heapCells = IntArray(INITIAL_HEAP_ENTRIES)
         private var heapSize = 0
+
+        /** The cells a [grow] has given an arrival, to be reset after it: the first [reachedCount]. */
+        private var reachedCells = IntArray(INITIAL_HEAP_ENTRIES)
+        private var reachedCount = 0
+
+        private fun noteReached(cell: Int) {
+            if (reachedCount == reachedCells.size) reachedCells = reachedCells.copyOf(reachedCount * 2)
+            reachedCells[reachedCount++] = cell
+        }
+
+        /** Whether a cell may be reached by a march that [grow]s a region: the region's candidates. */
+        fun interface Candidate {
+            fun mayJoin(cell: Int): Boolean
+        }
+
+        /**
+         * Whether a cell a march that [grow]s a region has just settled, at its final and least
+         * arrival, joins the region; told every cell the march settles, once.
+         */
+        fun interface Admission {
+            fun admits(cell: Int, arrival: Double): Boolean
+        }
 
         /**
          * The arrival at each of the first [count] of [cells], written to [arrivalOut] at the same
@@ -180,6 +206,71 @@ object FastMarchingDistance {
          */
         fun run(cells: IntArray, count: Int, headStart: DoubleArray, costPerKm: DoubleArray, arrivalOut: DoubleArray) =
             march(cells, count, headStart, 0.0, costPerKm, arrivalOut)
+
+        /**
+         * A march with each cell's own cost that grows a region as it settles, from the first
+         * [count] of [seeds] at their [headStart]s (at the same index, finite) over the cells
+         * [candidate] allows, the seeds among them: [admission] decides each cell at the moment it
+         * settles, when its arrival is final and the least that any path through the region gives
+         * it. An admitted cell joins the region and offers its neighbors their updates; a cell not
+         * admitted is a wall, settled and excluded for good, whose arrival no neighbor reads and
+         * past which the march does not go. So the region is decided against the very surface it
+         * gets, in one march. The caller keeps what [admission] is told; the march keeps nothing.
+         *
+         * The candidates are found as the march reaches them, so a march costs the cells it reaches
+         * and the walls round them, however many more [candidate] would allow. With every cell
+         * admitted, the seeds the [run] sources in their order and [candidate] its listed cells, it
+         * is that [run] to the last bit.
+         */
+        fun grow(seeds: IntArray, count: Int, headStart: DoubleArray, costPerKm: DoubleArray, candidate: Candidate, admission: Admission) {
+            reachedCount = 0
+            try {
+                for (index in 0 until count) {
+                    val cell = seeds[index]
+                    if (headStart[index] < arrival[cell]) {
+                        if (arrival[cell] == Double.POSITIVE_INFINITY) noteReached(cell)
+                        arrival[cell] = headStart[index]
+                        push(headStart[index], cell)
+                    }
+                }
+                while (heapSize > 0) {
+                    val cell = pop()
+                    if (settled[cell]) continue
+                    settled[cell] = true
+                    if (!admission.admits(cell, arrival[cell])) {
+                        excluded[cell] = true
+                        continue
+                    }
+                    val row = cell / frame.cellsAcross
+                    val column = cell - row * frame.cellsAcross
+                    reach(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm, candidate)
+                    reach(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm, candidate)
+                    reach(frame.northOf(cell), costPerKm, candidate)
+                    reach(frame.southOf(cell), costPerKm, candidate)
+                }
+            } finally {
+                for (index in 0 until reachedCount) {
+                    val cell = reachedCells[index]
+                    arrival[cell] = Double.POSITIVE_INFINITY
+                    settled[cell] = false
+                    excluded[cell] = false
+                }
+                heapSize = 0
+            }
+        }
+
+        /** [offer] for [grow]: the candidates are [candidate]'s, and every cell first given an arrival is noted, to be reset. */
+        private fun reach(cell: Int, costPerKm: DoubleArray, candidate: Candidate) {
+            if (settled[cell] || !candidate.mayJoin(cell)) return
+            val at = arrivalFromNeighbours(cell, frame, costPerKm[cell]) { near ->
+                if (settled[near] && !excluded[near]) arrival[near] else Double.POSITIVE_INFINITY
+            }
+            if (at < arrival[cell]) {
+                if (arrival[cell] == Double.POSITIVE_INFINITY) noteReached(cell)
+                arrival[cell] = at
+                push(at, cell)
+            }
+        }
 
         /** The march of both [run]s: each cell's cost is [costOf]'s entry where it is given, [uniformCostPerKm] where not. */
         private fun march(
@@ -234,6 +325,10 @@ object FastMarchingDistance {
             }
         }
 
+        /** Whether the entry ([at], [cell]) comes before ([otherAt], [otherCell]): the earlier arrival, and at one arrival the lower index. */
+        private fun before(at: Double, cell: Int, otherAt: Double, otherCell: Int): Boolean =
+            at < otherAt || (at == otherAt && cell < otherCell)
+
         private fun push(at: Double, cell: Int) {
             if (heapSize == heapArrivals.size) {
                 heapArrivals = heapArrivals.copyOf(heapSize * 2)
@@ -242,7 +337,7 @@ object FastMarchingDistance {
             var slot = heapSize++
             while (slot > 0) {
                 val parentSlot = (slot - 1) / 2
-                if (heapArrivals[parentSlot] <= at) break
+                if (!before(at, cell, heapArrivals[parentSlot], heapCells[parentSlot])) break
                 heapArrivals[slot] = heapArrivals[parentSlot]
                 heapCells[slot] = heapCells[parentSlot]
                 slot = parentSlot
@@ -261,8 +356,8 @@ object FastMarchingDistance {
                 val left = 2 * slot + 1
                 if (left >= heapSize) break
                 val right = left + 1
-                val child = if (right < heapSize && heapArrivals[right] < heapArrivals[left]) right else left
-                if (heapArrivals[child] >= lastArrival) break
+                val child = if (right < heapSize && before(heapArrivals[right], heapCells[right], heapArrivals[left], heapCells[left])) right else left
+                if (!before(heapArrivals[child], heapCells[child], lastArrival, lastCell)) break
                 heapArrivals[slot] = heapArrivals[child]
                 heapCells[slot] = heapCells[child]
                 slot = child

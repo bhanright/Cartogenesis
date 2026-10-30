@@ -97,6 +97,91 @@ class FastMarchingOverCellsTest {
         }
     }
 
+    /**
+     * A march that grows a region as it settles ([FastMarchingDistance.OverCells.grow]), which
+     * decides the filled plains' cover and surface together (docs/DESIGN_LEDGER.md, TH1-3e4c): with
+     * every candidate admitted it is the march with a cost per cell to the last bit, and the march at
+     * one cost and with a cost per cell are untouched by it; a region admitted below an arrival is
+     * the march's own arrivals there, ringed by its walls and reaching nothing past them; and a wall
+     * is never read, so the ground behind one is reached round it and stands higher than it would
+     * through it.
+     */
+    @Test
+    fun `a march that grows a region is the plain march when it admits everything, and goes round its walls`() {
+        val frame = GroundFrame.of(WorldGenConfig.forRows(0L, GRID_ROWS))
+        val random = Random(SEED + 2)
+        val permitted = BooleanArray(frame.cellCount) { random.nextDouble() < KEPT_SHARE }
+        val cells = (0 until frame.cellCount).filter { permitted[it] }.toIntArray()
+        val sourceSet = cells.filter { random.nextDouble() < SOURCE_SHARE }.toSet()
+        val costs = DoubleArray(frame.cellCount) { LEAST_COST * Math.pow(COST_SPAN, random.nextDouble()) }
+        val headStart = DoubleArray(cells.size) { if (cells[it] in sourceSet) 0.0 else Double.POSITIVE_INFINITY }
+        val march = FastMarchingDistance.OverCells(frame)
+        val plain = DoubleArray(cells.size)
+        march.run(cells, cells.size, headStart, costs, plain)
+        val sources = cells.filter { it in sourceSet }.toIntArray()
+        val grown = DoubleArray(frame.cellCount) { Double.POSITIVE_INFINITY }
+        march.grow(sources, sources.size, DoubleArray(sources.size), costs, { permitted[it] }) { cell, arrival ->
+            grown[cell] = arrival
+            true
+        }
+        for ((index, cell) in cells.withIndex()) {
+            assertEquals(plain[index].toRawBits(), grown[cell].toRawBits(), "cell $cell: the march that admits everything is not the plain march")
+        }
+
+        // Admitted below an arrival: the plain march's arrivals there, and walls only beside them.
+        val belowKm = plain.filter { it < Double.POSITIVE_INFINITY }.sorted().let { it[it.size / 2] }
+        val decided = DoubleArray(frame.cellCount) { Double.POSITIVE_INFINITY }
+        val admitted = BooleanArray(frame.cellCount)
+        march.grow(sources, sources.size, DoubleArray(sources.size), costs, { permitted[it] }) { cell, arrival ->
+            decided[cell] = arrival
+            admitted[cell] = arrival < belowKm
+            admitted[cell]
+        }
+        var walls = 0
+        for ((index, cell) in cells.withIndex()) {
+            if (admitted[cell]) {
+                assertEquals(plain[index].toRawBits(), decided[cell].toRawBits(), "cell $cell: an admitted cell's arrival is not the march's")
+                continue
+            }
+            assertTrue(plain[index] >= belowKm, "cell $cell arrives below the bar but was not admitted")
+            if (decided[cell] == Double.POSITIVE_INFINITY) continue
+            walls++
+            val row = frame.rowOf(cell)
+            val column = frame.columnOf(cell)
+            val sides = intArrayOf(
+                row * frame.cellsAcross + (column + 1) % frame.cellsAcross,
+                row * frame.cellsAcross + (column + frame.cellsAcross - 1) % frame.cellsAcross,
+                frame.northOf(cell), frame.southOf(cell)
+            )
+            assertTrue(sides.any { admitted[it] }, "cell $cell was reached as a wall with no admitted neighbor")
+        }
+        assertTrue(walls > 0, "the region admitted below $belowKm has no walls")
+
+        // A wall across a source's front: the ground straight behind it is reached round it.
+        val square = (0 until frame.cellCount).filter { frame.rowOf(it) in WALL_ROWS && frame.columnOf(it) in WALL_COLUMNS }.toIntArray()
+        val center = (WALL_ROWS.first + WALL_ROWS.last) / 2
+        val source = center * frame.cellsAcross + WALL_COLUMNS.first
+        val wallColumn = WALL_COLUMNS.first + WALL_OFFSET_COLUMNS
+        fun isWall(cell: Int) = frame.columnOf(cell) == wallColumn && abs(frame.rowOf(cell) - center) <= WALL_HALF_ROWS
+        val open = DoubleArray(square.size)
+        march.run(square, square.size, DoubleArray(square.size) { if (square[it] == source) 0.0 else Double.POSITIVE_INFINITY }, 1.0, open)
+        val inSquare = BooleanArray(frame.cellCount).also { mark -> square.forEach { mark[it] = true } }
+        val walled = DoubleArray(frame.cellCount) { Double.POSITIVE_INFINITY }
+        march.grow(intArrayOf(source), 1, doubleArrayOf(0.0), DoubleArray(frame.cellCount) { 1.0 }, { inSquare[it] }) { cell, arrival ->
+            walled[cell] = arrival
+            !isWall(cell)
+        }
+        val behind = center * frame.cellsAcross + wallColumn + 1
+        val openBehind = open[square.indexOf(behind)]
+        println("FMM GROW: %d cells admitted below %.1f with %d walls; behind a wall %.1f km against %.1f through it".format(
+            Locale.ROOT, admitted.count { it }, belowKm, walls, walled[behind], openBehind))
+        assertTrue(walled[behind] > openBehind + frame.cellHeightKm, "the cell behind the wall leaned on it: ${walled[behind]} against $openBehind")
+        for ((index, cell) in square.withIndex()) {
+            if (isWall(cell)) continue
+            assertTrue(walled[cell] >= open[index], "cell $cell stands lower behind a wall than without it")
+        }
+    }
+
     /** One march leaves nothing behind for the next: two marches on one instance give what two fresh ones do. */
     @Test
     fun `a march leaves its scratch clean for the next`() {
@@ -178,5 +263,11 @@ class FastMarchingOverCellsTest {
 
         /** A ring a cell wide holds about its circumference in cells; at least a half of that, or it is not a ring. */
         const val LEAST_RING_SHARE_OF_A_CIRCLE = 0.5
+
+        /** The walled square: its rows and columns near the equator, the wall's column past the source and its half-length in rows. */
+        val WALL_ROWS = 108..148
+        val WALL_COLUMNS = 200..260
+        const val WALL_OFFSET_COLUMNS = 10
+        const val WALL_HALF_ROWS = 8
     }
 }

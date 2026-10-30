@@ -1,10 +1,13 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.SedimentFill
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
@@ -18,61 +21,90 @@ import org.junit.Assert.assertTrue
  * straight down that surface's gradient to the outlet, and on seed 42 one crossed its southern
  * plain in a ruled line.
  *
- * A ruled run is [RuledLines.ruledRunListOf]'s: a drawn course that holds one bearing for
- * [RuledLines.RULED_RUN_CELLS] steps, which a river does only where confined. Counted on the
+ * A ruled run is [RuledLines.ruledRunsOnTheGroundOf]'s: a drawn course that holds one grid bearing
+ * over [RuledLines.RULED_RUN_KM] of ground, which a river does only where confined. Counted on the
  * standard four and the site's world at 1,024 rows, the grid the application draws: the runs lying
- * wholly on filled plains, per thousand cells of drawn course there, against the runs lying wholly
- * off them, per thousand cells of course there. The plains' rate is held to no more than the rest
- * of the land's, pooled, since the routing that draws both is the same and only the ground differs.
+ * wholly on filled plains, per thousand kilometers of drawn course there, against the runs lying
+ * wholly off them. The same runs counted in grid steps ([RuledLines.ruledRunListOf], seven steps,
+ * per thousand cells of course) are printed beside them, and the plains' rate within 30 degrees of
+ * the equator, where a step east is as long as a step north.
  */
 class FilledPlainCourseTest {
 
     @Test
     fun `the rivers on the filled plains run no straighter than the rivers elsewhere`() {
         var plainRuns = 0
-        var plainCourse = 0
+        var plainKm = 0.0
         var elsewhereRuns = 0
+        var elsewhereKm = 0.0
+        var longestOnPlainKm = 0.0
+        var lowLatitudeRuns = 0
+        var lowLatitudeKm = 0.0
+        var plainGridRuns = 0
+        var plainCourse = 0
+        var elsewhereGridRuns = 0
         var elsewhereCourse = 0
-        var longestOnPlain = 0
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
+            val frame = GroundFrame.of(config)
             val plain = FilledPlains.of(world)
-            val onPlain = RuledLines.ruledRunListOf(world, over = { plain[it] })
-            val offPlain = RuledLines.ruledRunListOf(world, over = { !plain[it] })
+            val onPlain = RuledLines.ruledRunsOnTheGroundOf(world) { plain[it] }
+            val offPlain = RuledLines.ruledRunsOnTheGroundOf(world) { !plain[it] }
+            val lowLatitude = RuledLines.ruledRunsOnTheGroundOf(world) { plain[it] && withinLowLatitudes(frame, it) }
+            val onGrid = RuledLines.ruledRunListOf(world, over = { plain[it] })
+            val offGrid = RuledLines.ruledRunListOf(world, over = { !plain[it] })
             val course = drawnCourse(world)
             var onCells = 0
             var offCells = 0
             for (cell in course.indices) if (course[cell]) { if (plain[cell]) onCells++ else offCells++ }
             println(
-                "PLAIN COURSES %s at %d rows: %d ruled runs over %d cells of course on the filled plains (%d plain cells), %d over %d cells elsewhere%s"
-                    .format(Locale.ROOT, name, ROWS, onPlain.size, onCells, plain.count { it }, offPlain.size, offCells,
-                        if (onPlain.isEmpty()) "" else "; on the plains: " + onPlain.joinToString(", "))
+                "PLAIN COURSES %s at %d rows: %d ruled runs over %.0f km of course on the filled plains, %d over %.0f km elsewhere; in grid steps %d over %d cells of course on the plains, %d over %d elsewhere%s"
+                    .format(Locale.ROOT, name, ROWS, onPlain.runs.size, onPlain.courseKm, offPlain.runs.size, offPlain.courseKm,
+                        onGrid.size, onCells, offGrid.size, offCells,
+                        if (onPlain.runs.isEmpty()) "" else "; the longest on the plains: " + onPlain.runs.sortedByDescending { it.lengthKm }.take(REPORTED_RUNS).joinToString(", "))
             )
-            plainRuns += onPlain.size
+            plainRuns += onPlain.runs.size
+            plainKm += onPlain.courseKm
+            longestOnPlainKm = maxOf(longestOnPlainKm, onPlain.runs.maxOfOrNull { it.lengthKm } ?: 0.0)
+            elsewhereRuns += offPlain.runs.size
+            elsewhereKm += offPlain.courseKm
+            lowLatitudeRuns += lowLatitude.runs.size
+            lowLatitudeKm += lowLatitude.courseKm
+            plainGridRuns += onGrid.size
             plainCourse += onCells
-            longestOnPlain = maxOf(longestOnPlain, onPlain.maxOfOrNull { it.length } ?: 0)
-            elsewhereRuns += offPlain.size
+            elsewhereGridRuns += offGrid.size
             elsewhereCourse += offCells
         }
-        val plainRate = PER_THOUSAND * plainRuns / plainCourse.coerceAtLeast(1)
-        val elsewhereRate = PER_THOUSAND * elsewhereRuns / elsewhereCourse.coerceAtLeast(1)
-        println("PLAIN COURSES pooled: %.2f ruled runs per thousand cells of course on the filled plains, %.2f elsewhere; the longest on the plains %d steps".format(Locale.ROOT, plainRate, elsewhereRate, longestOnPlain))
-        assertTrue("no course crosses a filled plain, so there is nothing to measure", plainCourse > 0)
-        // The plains graded by their rivers' catchments run no straighter than the plains before
-        // either grading on the ground, 10.09 a thousand cells with runs of at most 45 steps
-        // (docs/DESIGN_LEDGER.md, TH1-3e4b): graded at one gradient from the outlet, their rivers
-        // ran down a cone in ruled lines, 15.67 a thousand and 96 steps due north.
-        assertTrue("the rivers on the filled plains run in ruled lines %.2f times a thousand cells of course, past %.2f".format(Locale.ROOT, plainRate, MOST_RULED_RUNS_PER_THOUSAND), plainRate <= MOST_RULED_RUNS_PER_THOUSAND)
-        assertTrue("a river on a filled plain runs ruled for $longestOnPlain steps, past ${LONGEST_RULED_RUN - 1}", longestOnPlain < LONGEST_RULED_RUN)
-        // Recorded, not armed: the ruled course on seed 42's plain is gone with the graded plain,
-        // but the plains still carry half as many ruled runs again as the land elsewhere, 8.99
-        // against 5.90 a thousand cells (TH1-3: 10.17 against 7.10), the plain's surface graded
-        // along a tree the priority flood draws one grid step at a time (docs/TODO.md).
+        val plainRate = PER_THOUSAND * plainRuns / plainKm.coerceAtLeast(1.0)
+        val elsewhereRate = PER_THOUSAND * elsewhereRuns / elsewhereKm.coerceAtLeast(1.0)
+        val lowLatitudeRate = PER_THOUSAND * lowLatitudeRuns / lowLatitudeKm.coerceAtLeast(1.0)
+        val plainGridRate = PER_THOUSAND * plainGridRuns / plainCourse.coerceAtLeast(1)
+        val elsewhereGridRate = PER_THOUSAND * elsewhereGridRuns / elsewhereCourse.coerceAtLeast(1)
+        println(
+            "PLAIN COURSES pooled: %.4f ruled runs per thousand km of course on the filled plains, %.4f elsewhere, %.4f on the plains within %.0f degrees of the equator; the longest on the plains %.2f km; in grid steps %.2f against %.2f a thousand cells"
+                .format(Locale.ROOT, plainRate, elsewhereRate, lowLatitudeRate, LOW_LATITUDE_DEGREES, longestOnPlainKm, plainGridRate, elsewhereGridRate)
+        )
+        assertTrue("no course crosses a filled plain, so there is nothing to measure", plainKm > 0.0)
+        // The plains graded by their rivers run no straighter than the plains before any grading on
+        // the ground (docs/DESIGN_LEDGER.md, TH1-3e4c): graded at one gradient from the outlet their
+        // rivers ran down a cone in ruled lines, and graded by a Gaussian of their catchments along
+        // the march's straight rays.
+        assertTrue(
+            "the rivers on the filled plains run in ruled lines %.4f times a thousand km of course, past %.4f".format(Locale.ROOT, plainRate, MOST_RULED_RUNS_PER_THOUSAND_KM),
+            plainRate <= MOST_RULED_RUNS_PER_THOUSAND_KM
+        )
+        assertTrue(
+            "a river on a filled plain runs ruled for %.2f km, past %.2f".format(Locale.ROOT, longestOnPlainKm, LONGEST_RULED_RUN_KM),
+            longestOnPlainKm <= LONGEST_RULED_RUN_KM
+        )
+        // Recorded, not armed, in the grid steps it was recorded in: the plains carry more ruled runs
+        // than the land elsewhere, the plain's surface graded along a tree the priority flood draws
+        // one grid step at a time (docs/TODO.md).
         KnownFailures.expect("TH1-3b: the rivers on the filled plains run straighter than elsewhere", COURSE_SIGNATURE) {
-            if (plainRate > elsewhereRate) {
-                val found = "%.2f against %.2f".format(Locale.ROOT, plainRate, elsewhereRate)
+            if (plainGridRate > elsewhereGridRate) {
+                val found = "%.2f against %.2f".format(Locale.ROOT, plainGridRate, elsewhereGridRate)
                 throw RecordedViolation(
-                    "the rivers on the filled plains run in ruled lines %.2f times per thousand cells of course against %.2f elsewhere".format(Locale.ROOT, plainRate, elsewhereRate),
+                    "the rivers on the filled plains run in ruled lines %.2f times per thousand cells of course against %.2f elsewhere".format(Locale.ROOT, plainGridRate, elsewhereGridRate),
                     found
                 )
             }
@@ -88,6 +120,10 @@ class FilledPlainCourseTest {
         return drawn
     }
 
+    /** Whether [cell] lies within [LOW_LATITUDE_DEGREES] of the equator. */
+    private fun withinLowLatitudes(frame: GroundFrame, cell: Int): Boolean =
+        abs(frame.sinLatitude[frame.rowOf(cell)]) < sin(Math.toRadians(LOW_LATITUDE_DEGREES))
+
     private companion object {
         /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course. */
         const val COURSE_SIGNATURE = "9.71 against 5.72"
@@ -97,13 +133,20 @@ class FilledPlainCourseTest {
 
         const val PER_THOUSAND = 1_000.0
 
+        /** The latitudes the low-latitude rate is read within, degrees. */
+        const val LOW_LATITUDE_DEGREES = 30.0
+
+        /** The longest runs on the plains printed for each world. */
+        const val REPORTED_RUNS = 5
+
         /**
-         * The plains' ruled runs a thousand cells of course, and their longest run in steps, before
+         * The plains' ruled runs a thousand kilometers of course, and their longest run in km, before
          * the plains were graded on the ground (TH1-3e4): what grading them by their rivers must not
          * exceed, so the ground's grading does not straighten the rivers the claim's chains drew.
+         * Measured on 05e2daab, 0.48120 a thousand km and 450.06 km, each rounded up in its last place.
          */
-        const val MOST_RULED_RUNS_PER_THOUSAND = 10.09
-        const val LONGEST_RULED_RUN = 45
+        const val MOST_RULED_RUNS_PER_THOUSAND_KM = 0.4813
+        const val LONGEST_RULED_RUN_KM = 450.1
     }
 }
 

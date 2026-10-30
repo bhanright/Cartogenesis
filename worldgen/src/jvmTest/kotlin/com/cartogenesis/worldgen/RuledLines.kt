@@ -1,7 +1,10 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.model.WorldScale
 import com.cartogenesis.worldgen.pipeline.LakeResult
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -163,6 +166,111 @@ internal object RuledLines {
 
     /** See [ruledRunsOf]. */
     const val RULED_RUN_CELLS = 7
+
+    /**
+     * One run [ruledRunsOnTheGroundOf] counted: where it starts, which way it goes on the grid, how
+     * many steps it holds, and how much ground they cover, km.
+     */
+    class GroundRun(val startCell: Int, val cellsAcross: Int, val east: Int, val south: Int, val steps: Int, val lengthKm: Double) {
+        override fun toString(): String =
+            "run of %.0f km (%d steps) from (%d,%d) bearing (%d,%d)".format(Locale.ROOT, lengthKm, steps, startCell % cellsAcross, startCell / cellsAcross, east, south)
+    }
+
+    /** The drawn courses' runs and their length, as [ruledRunsOnTheGroundOf] reads them: the runs, and the ground of every step it walked, km. */
+    class GroundRuns(val runs: List<GroundRun>, val courseKm: Double)
+
+    /**
+     * [ruledRunListOf]'s runs measured on the ground: a run of one grid bearing counts once it covers
+     * [RULED_RUN_KM] of ground, whatever the cells' size, and the courses it is read over are
+     * measured by the ground of their steps, the steps [over] admits at both ends.
+     *
+     * A run of grid steps is a length only where a step is: within a few degrees of a pole a step
+     * along a row is a few kilometers, so seven steps along a parallel there are a short reach that
+     * curves on the ground, and counted in steps the polar plains ruled three times as often as the
+     * equator's on worlds whose courses were no straighter there (docs/DESIGN_LEDGER.md, TH1-3e4c).
+     * On the ground a step along a row is the row's own step east, along a meridian the row's height,
+     * and on a diagonal or across a pole the great circle between the two cells' centers
+     * ([GroundFrame.distanceKm]); so at low latitudes a diagonal run counts from five steps, where a
+     * run along a row or a meridian needs seven.
+     */
+    fun ruledRunsOnTheGroundOf(world: WorldMap, over: (Int) -> Boolean = { true }): GroundRuns {
+        val frame = GroundFrame.of(world.config)
+        val cellsAcross = world.width
+        val drawn = BooleanArray(cellsAcross * world.height)
+        world.rivers.rivers.forEach { river ->
+            river.cells.forEach { cell ->
+                if (world.sea.isLand[cell] && !world.rivers.lakes.isLake(cell)) drawn[cell] = true
+            }
+        }
+        val ruled = ArrayList<GroundRun>()
+        var courseKm = 0.0
+        world.rivers.rivers.forEach { river ->
+            var steps = 0
+            var lengthKm = 0.0
+            var runStart = -1
+            var lastEast = OFF_THE_COMPASS
+            var lastSouth = OFF_THE_COMPASS
+            fun close() {
+                if (runStart >= 0 && lengthKm >= RULED_RUN_KM) ruled.add(GroundRun(runStart, cellsAcross, lastEast, lastSouth, steps, lengthKm))
+            }
+            for (step in 0 until river.cells.size - 1) {
+                val from = river.cells[step]
+                val to = river.cells[step + 1]
+                if (!drawn[from] || !drawn[to] || !over(from) || !over(to)) {
+                    close()
+                    steps = 0
+                    lengthKm = 0.0
+                    runStart = -1
+                    lastEast = OFF_THE_COMPASS
+                    lastSouth = OFF_THE_COMPASS
+                    continue
+                }
+                val stepKm = groundOfStep(frame, from, to)
+                courseKm += stepKm
+                var east = to % cellsAcross - from % cellsAcross
+                if (east > cellsAcross / 2) east -= cellsAcross
+                if (east < -cellsAcross / 2) east += cellsAcross
+                val south = to / cellsAcross - from / cellsAcross
+                if (east == lastEast && south == lastSouth) {
+                    steps++
+                    lengthKm += stepKm
+                } else {
+                    close()
+                    steps = 1
+                    lengthKm = stepKm
+                    runStart = from
+                }
+                lastEast = east
+                lastSouth = south
+            }
+            close()
+        }
+        return GroundRuns(ruled, courseKm)
+    }
+
+    /** The ground between two neighboring cells, km: a row's step east, a row's height, or the great circle on a diagonal or across a pole. */
+    fun groundOfStep(frame: GroundFrame, from: Int, to: Int): Double {
+        val rowFrom = frame.rowOf(from)
+        val rowTo = frame.rowOf(to)
+        val columnsApart = frame.columnOf(from) != frame.columnOf(to)
+        return when {
+            rowFrom == rowTo && columnsApart -> frame.eastWestStepKm[rowFrom]
+            !columnsApart && abs(rowFrom - rowTo) == 1 -> frame.cellHeightKm
+            else -> frame.distanceKm(from, to)
+        }
+    }
+
+    /**
+     * The ground a run must cover to count as ruled, km: seven cells' height on the 1,024-row grid of
+     * an Earth-sized world, `7 × 40,075 / 2,048`, 136.98 km, where [RULED_RUN_CELLS]' seven steps were
+     * set and the plains' bars were derived. A fixed length, the same at every grid, as rule 14
+     * has it; not seven of the grid's own rows, which would ask a finer grid for a shorter reach.
+     */
+    val RULED_RUN_KM: Double =
+        RULED_RUN_CELLS * WorldScale.EARTH_EQUATOR_KM * WorldScale.WORLD_HEIGHT_AS_SHARE_OF_WIDTH / RULED_RUN_REFERENCE_ROWS
+
+    /** The rows of the grid [RULED_RUN_KM] was set on, the application's. */
+    private const val RULED_RUN_REFERENCE_ROWS = 1_024
 
     /** No bearing, so the first step of a course never continues a run. */
     private const val OFF_THE_COMPASS = 99

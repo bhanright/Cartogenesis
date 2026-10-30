@@ -457,7 +457,7 @@ class SatelliteStyleTest {
     /**
      * [SatelliteGround.groundColor] written out again, independently, as it stood before the
      * seasonal canopy's term: the bare ground, the wet ground and the river woodland, the living
-     * cover with the floodplain forest and the straw, and the snow, in the same order and on the
+     * cover with the tropical floodplain's forest and the straw, and the snow, in the same order and on the
      * same tables. With [floodplains] false it leaves the floodplains out too, its own control.
      */
     private fun referenceGroundColor(surface: SatelliteSurface, cell: Int, floodplains: Boolean = true): Int {
@@ -517,7 +517,7 @@ class SatelliteStyleTest {
             ground += (linear(SatelliteGround.RIVER_WOODLAND) - ground) * riverWoodland
             var living = linear(SatelliteGround.GREEN_COVER) +
                 (linear(SatelliteGround.CLOSED_CANOPY) - linear(SatelliteGround.GREEN_COVER)) * shown
-            living += (linear(SatelliteGround.FLOODPLAIN_FOREST) - living) * floodplain
+            living += (linear(SatelliteGround.FLOODPLAIN_FOREST) - living) * (floodplain - kotlin.math.min(floodplain, mire))
             living += (linear(SatelliteGround.STRAW) - living) * straw
             ground += (living - ground) * shown
             val clamped = ground.coerceIn(table[0], table[255])

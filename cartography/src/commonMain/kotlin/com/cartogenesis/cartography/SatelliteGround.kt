@@ -322,10 +322,14 @@ internal object SatelliteGround {
         shares[TUNDRA_SHARE] = byteAt(lowland, 2) * UNIT_PER_BYTE
         shares[STRAW_SHARE] = byteAt(lowland, 1) * UNIT_PER_BYTE * open
         shares[WET_SHARE] = byteAt(lowland, 0) * UNIT_PER_BYTE
-        // The floodplain is wooded in every climate: its open share is the valley floor's woodland
-        // and meadow where the upland's would be bare ground, and its cover the floodplain's forest.
+        // The floodplain is wooded in every climate: its open share is the river's woodland where
+        // the upland's would be bare ground. Under the cover it is the floodplain's own forest in
+        // the tropics alone: outside them the same saturated ground is mire, which the mire byte
+        // already opens and the wet ground draws, and the mire covers the floodplain wholly there
+        // (the floodplain is part of the wet ground, and the wet ground is all mire), so the
+        // floodplain less the mire is the tropical floodplain, exactly, from bytes both sides hold.
         val floodplain = byteAt(canopy, 0) * UNIT_PER_BYTE
-        shares[FLOODPLAIN_SHARE] = floodplain
+        shares[FLOODPLAIN_SHARE] = floodplain - min(floodplain, mire)
         shares[RIVER_WOODLAND_SHARE] = floodplain * open
         shares[SEASONAL_SHARE] = byteAt(canopy, 1) * UNIT_PER_BYTE
         return argb(channel(16, shares), channel(8, shares), channel(0, shares))
@@ -588,14 +592,17 @@ internal object SatelliteGround {
     const val STRAW: Int = 0xFF594B2F.toInt()
 
     /**
-     * Floodplain forest along the rainforest's great rivers, the varzea and igapo with their lakes
-     * and meadows among the trees: the Amazon's main stem from 61 to 55 W and 3.5 to 1.5 S under
-     * the rainforest mask Earth's texture was read with, over its twelve months, luminance 0.021,
-     * a sixth lighter than the basin's forest (#19280B). The box's cells are 7.5 percent open water
-     * and 7 percent wetland, so the tone carries the belt's water with it, and an open-water share
-     * along the rivers must not add it a second time.
+     * The floodplain itself along the rainforest's great rivers, the varzea and igapo forest with
+     * the lakes and meadows among its trees, the tone a cell takes where the floodplain covers all of
+     * it: the Amazon's main stem from 61 to 55 W and 3.5 to 1.5 S under the rainforest mask Earth's
+     * texture was read with, on the 146 cells a tenth or more open water and wetland, over the
+     * twelve months; luminance 0.026, half again the basin's forest (#19280B, 0.017). Those cells
+     * are a fifth open water and a fifth wetland, so the tone carries the belt's water with it, and
+     * an open-water share along the rivers must not add it a second time. The whole box, terra
+     * firme between the belts included, reads #1F2B0C: the floodplain's tone diluted by the ground
+     * the floodplain share already leaves out.
      */
-    const val FLOODPLAIN_FOREST: Int = 0xFF1F2B0C.toInt()
+    const val FLOODPLAIN_FOREST: Int = 0xFF273010.toInt()
 
     /**
      * The semi-deciduous forest at the rainforest's dry rim, where the drier half of the year brings
@@ -609,17 +616,19 @@ internal object SatelliteGround {
     const val SEASONAL_CANOPY: Int = 0xFF1D2B0D.toInt()
 
     /**
-     * A grassland river's valley floor as it reads at twenty kilometers, its gallery woodland
-     * among wet meadow: the Great Plains' flat valley floors (15 m or more below their 60 km
-     * surroundings) in open country (forest under a fifth over 150 km), where trees cover three
-     * tenths of the cell or more and cropland at most three twentieths, May to August, 32 cells,
-     * luminance 0.088. Trees there are four tenths of the cell and herbaceous cover nearly half: a
-     * gallery forest is a few kilometers wide at most (Platte, Arkansas and Red rivers, 3 to 7 km
-     * of trees across their valleys), so no cell of the plains is woodland alone. Darker than the
-     * plains' natural grass about it (luminance 0.123), and lighter than [GREEN_COVER], the sward
-     * at full density.
+     * The gallery woodland a grassland river's floodplain carries on its shallow groundwater, where
+     * the upland between the grasses is bare: broadleaf forest in leaf, the mean in linear light of
+     * the Ozark-Ouachita and southern Appalachian deciduous forests in June to August (#1A2C0C and
+     * #1D2F0C, the endmembers of `lowland-texture/earth-endmembers.csv`), luminance 0.022, darker
+     * than [GREEN_COVER]. Too few cells of the Great Plains' own valley floors are woodland to
+     * sample it there: gallery forests are 3 to 7 km of trees across the Platte's, the Arkansas's
+     * and the Red's valleys, and the three cells of the plains' flat valley floors with trees on
+     * half their ground or more read #5D5033; at a tenth of the cell or more the 32 such cells,
+     * four tenths trees and nearly half grass, read #5E5334, luminance 0.088, lighter than the
+     * sward at full density but darker than the plains' own grass about them (0.123). The share is
+     * the floodplain's, so the tone is the woodland's own and the cell mixes it by that share.
      */
-    const val RIVER_WOODLAND: Int = 0xFF5E5334.toInt()
+    const val RIVER_WOODLAND: Int = 0xFF1C2E0C.toInt()
 
     /**
      * Whether the seasonal canopy's tone ([SEASONAL_CANOPY]) is drawn: the owner's switch on the

@@ -1075,6 +1075,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float straw = float(byteOf(lowland, 1u)) * uUnitPerByte * open;
                 precise float wet = float(byteOf(lowland, 0u)) * uUnitPerByte;
                 precise float floodplain = float(byteOf(canopy, 0u)) * uUnitPerByte;
+                precise float floodplainForest = floodplain - min(floodplain, mire);
                 precise float riverWoodland = floodplain * open;
                 precise float seasonal = float(byteOf(canopy, 1u)) * uUnitPerByte;
 
@@ -1111,7 +1112,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 vec3 openLinear = linearOfColor(colorsA[6]);
                 vec3 closedLinear = linearOfColor(colorsA[7]);
                 precise vec3 living = openLinear + (closedLinear - openLinear) * shown;
-                living = living + (linearOfColor(colorsA[16]) - living) * floodplain;
+                living = living + (linearOfColor(colorsA[16]) - living) * floodplainForest;
                 living = living + (linearOfColor(colorsA[17]) - living) * seasonal;
                 living = living + (linearOfColor(colorsA[13]) - living) * straw;
                 ground = ground + (living - ground) * shown;

@@ -783,7 +783,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
         // H1's ground under the coupled climate, whose rain takes more off the belts: the setting is
         // the generator's to re-derive, not this merge's (docs/DESIGN_LEDGER.md, M1; docs/TODO.md).
         // Moved at TH1-3, the rounds grading to the sea the planet's water holds: 1.045 implied.
-        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.019 implied") {
+        // Moved at TH1-3e, the belts' lowering weighed by their ground: 1.003 implied (the base
+        // tree reads 1.023 the same way; docs/DESIGN_LEDGER.md, TH1-3e3).
+        KnownFailures.expect("M1: the collision rate trails this model's denudation under the coupled climate", "1.003 implied") {
             if (abs(implied - tectonics.collisionUpliftMmPerYear) > UPLIFT_RATE_TOLERANCE_MM_PER_YEAR) {
                 throw RecordedViolation(
                     "the collision uplift rate is not Earth's surface uplift plus what this model's own rivers take off a " +
@@ -800,12 +802,19 @@ class IsostasyTest : BorrowsSharedWorlds() {
         )
     }
 
-    /** Metres of rock the rounds took off the present belts, as a rate over the time they stand for. */
+    /**
+     * Metres of rock the rounds took off the present belts, as a rate over the time they stand for:
+     * the mean lowering over the belts' ground, each cell weighed by its area on the sphere. A belt
+     * is measured on the ground (`PlateStage.boundaryDistance`), so near a pole it spans 1 / cos
+     * latitude as many cells as the same belt at the equator, and counted cell by cell a belt across
+     * a pole outweighs the rest with slivers of ground (docs/DESIGN_LEDGER.md, TH1-3e3).
+     */
     private fun beltDenudationMmPerYear(world: WorldMap): Double {
         val scale = world.config.scale
+        val frame = GroundFrame.of(world.config)
         val falloff = world.config.cellsFor(world.config.tectonics.boundaryFalloffKm)
         var sum = 0.0
-        var cells = 0
+        var ground = 0.0
         for (cell in world.sea.isLand.indices) {
             if (!world.sea.isLand[cell]) continue
             if (world.plates.boundaryDistance.data[cell] > falloff) continue
@@ -813,15 +822,16 @@ class IsostasyTest : BorrowsSharedWorlds() {
             if (pairClass != BoundaryClass.COLLISION_PLATEAU.ordinal &&
                 pairClass != BoundaryClass.ANDEAN_MARGIN.ordinal
             ) continue
-            sum += (
+            val area = frame.cosLatitude[frame.rowOf(cell)]
+            sum += area * (
                 scale.altitudeAtField(world.plates.height.data[cell]) -
                     scale.altitudeAtField(world.erosion.height.data[cell])
                 ).toDouble()
-            cells++
+            ground += area
         }
-        if (cells == 0) return 0.0
+        if (ground == 0.0) return 0.0
         val years = scale.yearsPerHydraulicRound * world.config.erosion.hydraulicRounds
-        return (sum / cells) * METRES_TO_MILLIMETRES / years
+        return (sum / ground) * METRES_TO_MILLIMETRES / years
     }
 
     @Test
@@ -836,21 +846,29 @@ class IsostasyTest : BorrowsSharedWorlds() {
         val distance = world.plates.boundaryDistance.data
         val boundaryClass = world.plates.nearestBoundaryClass
 
+        // Each bin's mean over its ground, each cell weighed by its area on the sphere: the distance
+        // is the ground's, so a band round a collision near a pole crosses 1 / cos latitude as many
+        // cells as one at the equator, and counted cell by cell the slivers of a belt across a pole
+        // set the profile (docs/DESIGN_LEDGER.md, TH1-3e3).
+        val frame = GroundFrame.of(world.config)
         val binsPerCellWidth = world.config.cellWidthKm / FLEXURE_BIN_KM
         val bins = DoubleArray(FLEXURE_BINS)
+        val groundOfBin = DoubleArray(FLEXURE_BINS)
         val counts = IntArray(FLEXURE_BINS)
         for (cell in 0 until cellCount) {
             if (boundaryClass[cell] != BoundaryClass.COLLISION_PLATEAU.ordinal) continue
             val bin = (distance[cell] * binsPerCellWidth).toInt()
             if (bin >= FLEXURE_BINS) continue
-            bins[bin] += (
+            val area = frame.cosLatitude[frame.rowOf(cell)]
+            bins[bin] += area * (
                 scale.altitudeAtField(world.erosion.height.data[cell]) -
                     scale.altitudeAtField(without.erosion.height.data[cell])
                 ).toDouble()
+            groundOfBin[bin] += area
             counts[bin]++
         }
         val profile = DoubleArray(FLEXURE_BINS) {
-            if (counts[it] == 0) 0.0 else bins[it] / counts[it]
+            if (counts[it] == 0) 0.0 else bins[it] / groundOfBin[it]
         }
         println(
             "ISOSTASY foreland seed $seed, metres the flexure moved the ground, by distance from" +
@@ -920,8 +938,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
             overTheBelt - inTheForeland, beyondTheMoat - inTheForeland
         )
         // Moved at TH1-3, the sea where the water fills the basins and the basins filled: the moat
-        // 342 m under the belt.
-        KnownFailures.expect("TH1-2c: on the history's seed 42 the foreland's moat lies at the window's edge", "moat at 1125-1313 km, 352 m under the belt, rising 0 m beyond it") {
+        // 342 m under the belt. Moved at TH1-3e, each bin read over its ground: 422 m (the base
+        // tree reads 434 m the same way; docs/DESIGN_LEDGER.md, TH1-3e3).
+        KnownFailures.expect("TH1-2c: on the history's seed 42 the foreland's moat lies at the window's edge", "moat at 1125-1313 km, 422 m under the belt, rising 0 m beyond it") {
             if (beyondTheMoat - inTheForeland < MIN_FOREBULGE_METRES) {
                 throw RecordedViolation(
                     "the ground beyond the moat does not come back up, so what was measured is a slope" +

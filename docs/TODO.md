@@ -302,6 +302,24 @@
   tolerance apart is a wedge on the ground, not a hairpin, and stays with the crease reading: seed
   42's floodplain deposits carry a 176 degree crease of 6.10 at (671, 508), 89 S, under the bar of
   6.15 by 0.05, in that family. 2026-10-29, TH1-3e3.
+- **The flow clause reads a nunatak as seed 59758's dome (TH1-3e3, traced; the clause's own reading).**
+  `IceSheetTest`'s flow clause reads the ice about the highest surface on the sheet, which on seed
+  59758 at 512 rows is bare rock 3,051 m high at 88.1 S on the sheet regime's mask with no ice on
+  it, 939 km from the body's divide and 994 km from its thickest ice; within 500 km of it the bed
+  falls one to two kilometers while the ice thickens, so the clause reads the ice running round a
+  mountain and fails, 43.2% outward at 94.7 degrees off radial (on the sheet's steps 50.5% at 86.4).
+  Seed 878210's summit is a dome and passes at 81.8% and 53.2. Reading the dome as the highest
+  surface that carries ice, or as the body's divide, is the clause's question and the owner's; the
+  bars stand. 2026-10-29, TH1-3e3.
+- **The ice's flow readers left for the sweep (TH1-3e3, recorded; the sweep's).** The flow is the
+  ground's and so are the refill, the outlets' discharge and the scour's streamlines; these readers
+  beside them are not: `GlaciationStage.frozenFields` labels bodies through
+  `FlowRouting.forEachNeighbour`, which stops at the poles, so a body joined only across a pole is
+  two; the outlets' trough walks `carving.runOutCells` steps down the bed's network, a walk limit
+  in cells; `IceSheetTest.lineationAgainstFlow` reads its gradient in cells and skips rows 0 and
+  last (reported only); the scour's hummock and basin lattices advance by columns, so their
+  features near a pole are narrow east to west on the ground (with the scour's windows, the entry
+  above on the polar basins). 2026-10-29, TH1-3e3.
 - **Only the ice's floods take the card (TH1-3e1, recorded).** `DistanceAccelerator` floods the
   ground on the card and the ice sheet's device carries it, so the glaciation stage's two margin
   floods run there when the reader chose the card. The other floods (the climate's distance to

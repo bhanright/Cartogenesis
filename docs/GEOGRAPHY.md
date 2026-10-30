@@ -369,7 +369,11 @@ centimetre a year. What the ice presses down is the *bed*, and the elevation fie
 the climate reads its altitude for a temperature and the rivers run down it — so over the middle of
 a cap, where the ice fills the hollow it makes, the surface does not move at all; the bend shows at
 the margin, where the sheet has thinned to nothing and there is nothing to fill it. That is the
-moat: the Baltic, and the string of lakes along the Laurentide's rim. S2's second pass spent the
+moat: the Baltic, and the string of lakes along the Laurentide's rim. Past the moat the plate lifts
+the ground in a forebulge, as the Laurentide's peripheral bulge stood along the American coast
+before it began to sink; the bend is written whole, to three pi flexural parameters of the ice,
+and its tallest cells beside the thickest sheets stand 20 to 35 m, most of the ring a few meters
+(docs/DESIGN_LEDGER.md, TH1-3e3). S2's second pass spent the
 whole bend on the surface instead, and the map paid for it twice — the biome stage read the cap's
 own ground as warmer and the ice share of land fell from 8.0% to 6.2%, while the hollow under the
 cap ponded and the lake share rose from 2.6% to 3.6%. The elastic thickness is 30 km, the middle of the

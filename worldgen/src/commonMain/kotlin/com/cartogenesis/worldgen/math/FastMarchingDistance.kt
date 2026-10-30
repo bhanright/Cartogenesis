@@ -171,6 +171,18 @@ object FastMarchingDistance {
             reachedCells[reachedCount++] = cell
         }
 
+        /**
+         * What a step of a march that [grow]s a region costs, a kilometer of ground. At the cell the
+         * step reaches, the eikonal equation with the cost as its speed field (Sethian 1996). Or at
+         * the lesser of that cell's cost and the neighbor's it steps from, each axis apart: where the
+         * cost rises steeply off a low line, a line on a diagonal of the grid passes through cells
+         * one step off it, and stepping at their cost it rose by as much more than the same line
+         * along a row or a column; at the lesser of the two it rises at the line's own cost on any
+         * bearing (docs/DESIGN_LEDGER.md, TH1-3e4c). Either way a cell stands no higher than a
+         * settled neighbor's arrival plus the steeper of their two costs times the step between.
+         */
+        enum class StepCost { AT_THE_CELL, LESSER_OF_THE_TWO }
+
         /** Whether a cell may be reached by a march that [grow]s a region: the region's candidates. */
         fun interface Candidate {
             fun mayJoin(cell: Int): Boolean
@@ -218,11 +230,20 @@ object FastMarchingDistance {
          * gets, in one march. The caller keeps what [admission] is told; the march keeps nothing.
          *
          * The candidates are found as the march reaches them, so a march costs the cells it reaches
-         * and the walls round them, however many more [candidate] would allow. With every cell
-         * admitted, the seeds the [run] sources in their order and [candidate] its listed cells, it
-         * is that [run] to the last bit.
+         * and the walls round them, however many more [candidate] would allow. Each step costs as
+         * [stepCost] says. With every cell admitted, the seeds the [run] sources in their order,
+         * [candidate] its listed cells and the step at the cell's own cost, it is that [run] to the
+         * last bit.
          */
-        fun grow(seeds: IntArray, count: Int, headStart: DoubleArray, costPerKm: DoubleArray, candidate: Candidate, admission: Admission) {
+        fun grow(
+            seeds: IntArray,
+            count: Int,
+            headStart: DoubleArray,
+            costPerKm: DoubleArray,
+            candidate: Candidate,
+            stepCost: StepCost = StepCost.AT_THE_CELL,
+            admission: Admission
+        ) {
             reachedCount = 0
             try {
                 for (index in 0 until count) {
@@ -243,10 +264,10 @@ object FastMarchingDistance {
                     }
                     val row = cell / frame.cellsAcross
                     val column = cell - row * frame.cellsAcross
-                    reach(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm, candidate)
-                    reach(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm, candidate)
-                    reach(frame.northOf(cell), costPerKm, candidate)
-                    reach(frame.southOf(cell), costPerKm, candidate)
+                    reach(row * frame.cellsAcross + if (column + 1 == frame.cellsAcross) 0 else column + 1, costPerKm, candidate, stepCost)
+                    reach(row * frame.cellsAcross + if (column == 0) frame.cellsAcross - 1 else column - 1, costPerKm, candidate, stepCost)
+                    reach(frame.northOf(cell), costPerKm, candidate, stepCost)
+                    reach(frame.southOf(cell), costPerKm, candidate, stepCost)
                 }
             } finally {
                 for (index in 0 until reachedCount) {
@@ -260,16 +281,43 @@ object FastMarchingDistance {
         }
 
         /** [offer] for [grow]: the candidates are [candidate]'s, and every cell first given an arrival is noted, to be reset. */
-        private fun reach(cell: Int, costPerKm: DoubleArray, candidate: Candidate) {
+        private fun reach(cell: Int, costPerKm: DoubleArray, candidate: Candidate, stepCost: StepCost) {
             if (settled[cell] || !candidate.mayJoin(cell)) return
-            val at = arrivalFromNeighbours(cell, frame, costPerKm[cell]) { near ->
-                if (settled[near] && !excluded[near]) arrival[near] else Double.POSITIVE_INFINITY
+            val at = when (stepCost) {
+                StepCost.AT_THE_CELL -> arrivalFromNeighbours(cell, frame, costPerKm[cell]) { near ->
+                    if (settled[near] && !excluded[near]) arrival[near] else Double.POSITIVE_INFINITY
+                }
+                StepCost.LESSER_OF_THE_TWO -> lesserCostArrival(cell, costPerKm)
             }
             if (at < arrival[cell]) {
                 if (arrival[cell] == Double.POSITIVE_INFINITY) noteReached(cell)
                 arrival[cell] = at
                 push(at, cell)
             }
+        }
+
+        /**
+         * The update at [cell] from its nearer region neighbor across and its nearer along, each step
+         * at the lesser of [cell]'s cost and that neighbor's: [StepCost.LESSER_OF_THE_TWO].
+         */
+        private fun lesserCostArrival(cell: Int, costPerKm: DoubleArray): Double {
+            val cellsAcross = frame.cellsAcross
+            val row = cell / cellsAcross
+            val column = cell - row * cellsAcross
+            val own = costPerKm[cell]
+            val east = row * cellsAcross + if (column + 1 == cellsAcross) 0 else column + 1
+            val west = row * cellsAcross + if (column == 0) cellsAcross - 1 else column - 1
+            val north = frame.northOf(cell)
+            val south = frame.southOf(cell)
+            val eastAt = if (settled[east] && !excluded[east]) arrival[east] else Double.POSITIVE_INFINITY
+            val westAt = if (settled[west] && !excluded[west]) arrival[west] else Double.POSITIVE_INFINITY
+            val northAt = if (settled[north] && !excluded[north]) arrival[north] else Double.POSITIVE_INFINITY
+            val southAt = if (settled[south] && !excluded[south]) arrival[south] else Double.POSITIVE_INFINITY
+            val across = minOf(eastAt, westAt)
+            val acrossCost = minOf(own, costPerKm[if (eastAt <= westAt) east else west])
+            val along = minOf(northAt, southAt)
+            val alongCost = minOf(own, costPerKm[if (northAt <= southAt) north else south])
+            return upwindSolution(across, along, frame.eastWestStepKm[row] * acrossCost, frame.cellHeightKm * alongCost)
         }
 
         /** The march of both [run]s: each cell's cost is [costOf]'s entry where it is given, [uniformCostPerKm] where not. */

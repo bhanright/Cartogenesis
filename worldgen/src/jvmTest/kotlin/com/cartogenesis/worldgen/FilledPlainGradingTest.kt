@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 
 /**
  * The filled plains are graded on the ground, smooth from their outlets (docs/DESIGN_LEDGER.md,
- * TH1-3e4 and TH1-3e4b; docs/CONVENTIONS.md, rule 13).
+ * TH1-3e4, TH1-3e4b and TH1-3e4c; docs/CONVENTIONS.md, rule 13).
  *
  * Earth's aggrading plains are smooth to a few meters across their interfluves, each cell graded
  * at the slope its rivers' catchment sets (`FlintsLaw`). So no two cells side by side on a plain may
@@ -64,26 +64,28 @@ class FilledPlainGradingTest {
     }
 
     /**
-     * The plain's cover and its surface come to rest: each pass gives back the backfilled cells its
-     * surface no longer stands over, grades again, claims the valleys it newly reaches and grades
-     * again, at most [SedimentFill.MAX_PLAIN_GRADINGS] passes. A plain that reaches the cap keeps a
-     * graded surface over a cover not yet agreed with it, so the cap binding on any of the six
-     * worlds the measures read is a failure, said loudly, and not a figure to record.
+     * Each grading settles a plain's cover and its surface in one march: every candidate is decided
+     * as it settles, against the surface it gets, so the main body of every plain is one march a
+     * grading, with the pieces joined to it only at corners grown after it. A record of the design
+     * rather than a regression guard: it can fail only if a loop that grades and regrades a plain
+     * until its cover stops moving is brought back, as the pass cap it replaces had to bound
+     * (docs/DESIGN_LEDGER.md, TH1-3e4b and TH1-3e4c).
      */
     @Test
-    fun `the plains' grading comes to rest inside its cap`() {
+    fun `every plain's grading settles its cover and its surface in one march`() {
         val complaints = ArrayList<String>()
         val worlds = FilledPlains.worlds(ROWS) + ("seed $EXTRA_SEED" to WorldGenConfig.forRows(EXTRA_SEED, ROWS))
         for ((name, config) in worlds) {
             val world = SharedWorlds.world(config)
             val drawn = FilledPlains.drawn(world)
-            val most = drawn.plains.maxOfOrNull { it.gradings } ?: 0
-            val moved = drawn.plains.maxOfOrNull { it.mostCellsMovedInAPass } ?: 0
-            val restless = drawn.plains.filter { !it.cameToRest }
-            println("PLAIN GRADINGS %s at %d rows: %d plains, the most passes %d of the cap's %d, the most cells one pass moved %d, %d that did not come to rest; plains by passes %s".format(
-                Locale.ROOT, name, ROWS, drawn.plains.size, most, SedimentFill.MAX_PLAIN_GRADINGS, moved, restless.size,
-                drawn.plains.groupingBy { it.gradings }.eachCount().toSortedMap()))
-            restless.forEach { complaints.add("$name: basin ${it.basin}'s plain of ${it.cells.size} cells did not come to rest in ${it.gradings} passes, the cap") }
+            val mostBody = drawn.plains.maxOfOrNull { it.bodyMarches.maxOrNull() ?: 0 } ?: 0
+            val mostPieces = drawn.plains.maxOfOrNull { it.pieceMarches.maxOrNull() ?: 0 } ?: 0
+            println("PLAIN MARCHES %s at %d rows: %d plains, the most marches a grading's body took %d, the most for its corner pieces %d; plains by their gradings' piece marches %s".format(
+                Locale.ROOT, name, ROWS, drawn.plains.size, mostBody, mostPieces,
+                drawn.plains.groupingBy { it.pieceMarches.sum() }.eachCount().toSortedMap()))
+            drawn.plains.filter { plain -> plain.bodyMarches.any { it != 1 } }.forEach {
+                complaints.add("$name: basin ${it.basin}'s plain of ${it.cells.size} cells took ${it.bodyMarches.joinToString()} marches for its gradings' bodies")
+            }
         }
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }

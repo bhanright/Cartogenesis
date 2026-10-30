@@ -89,15 +89,12 @@ internal object SedimentFill {
         /** Whether each cell's surface was carried to it across a corner, where the grading's march, which steps across sides, cannot reach. */
         val reachedAtACornerOnly: BooleanArray,
         /**
-         * How many passes the plain was graded in before the cells it covers stood still, or the
-         * most it may take: the larger of its two gradings', the floor's catchments' and its own
-         * courses'.
+         * How many marches settled each grading's main body, one entry per grading: one each, since
+         * cover and surface are decided in the same march, and a figure only a loop could raise.
          */
-        val gradings: Int,
-        /** Whether the cells it covers stood still within those passes, in both gradings. */
-        val cameToRest: Boolean,
-        /** The most cells one pass added to the plain or took from it. */
-        val mostCellsMovedInAPass: Int,
+        val bodyMarches: IntArray,
+        /** How many marches each grading took for the pieces joined to its body only at corners, one entry per grading. */
+        val pieceMarches: IntArray,
         /** The grade each cell's surface was marched at in the grading that stands, meters a kilometer of ground. */
         val gradeMetresPerKm: FloatArray,
         /** Each cell's receiver on the floor ([FloorCatchments]), a cell of the grid or -1. */
@@ -106,6 +103,13 @@ internal object SedimentFill {
         val floorCatchmentKm2: FloatArray,
         /** Whether the floor's flood took each cell at an exact tie of both its keys, broken by the index. */
         val tiedOnTheFloor: BooleanArray,
+        /** The cell each cell's water ran to before the fill, the fill's own flood's, which the plain's candidates were found up: a cell of the grid or -1. */
+        val drainsTo: IntArray,
+        /**
+         * How many of the plain's cells were candidates only by way of a cell another basin's plain
+         * had taken, up the floor's paths: the cells a plain takes where it buries a basin above it.
+         */
+        val takenThroughAnotherPlain: Int,
         /**
          * The courses over each grading's surface, the floor's catchments' first and the plain's own
          * courses' second: what set the second grading's grades, and what the rivers on the plain
@@ -116,8 +120,8 @@ internal object SedimentFill {
 
     /**
      * The courses over one grading of a plain's surface, as the river stage routes them
-     * ([FlowRouting.facetReceiver]) across the plain alone, with the ground each drains: arrays one
-     * entry per cell of [cells].
+     * ([FlowRouting.facetReceiver]) across the plain alone, with the ground each drains, and the
+     * grading's own decisions: arrays one entry per cell of [cells] or of [walls].
      */
     internal class PlainPass(
         /** The plain's cells in that grading, ascending. */
@@ -129,7 +133,14 @@ internal object SedimentFill {
         /** The ground draining onto each cell from off the plain, km², along the floor's receivers. */
         val inflowKm2: FloatArray,
         /** The grade each cell was marched at in that grading, meters a kilometer of ground. */
-        val gradeMetresPerKm: FloatArray
+        val gradeMetresPerKm: FloatArray,
+        /** The catchment that grade was set by, km²: the belt's ([ChannelBelt]). */
+        val beltCatchmentKm2: FloatArray,
+        /** The candidates the grading's march reached and left out, each a wall its surface stopped against, ascending. */
+        val walls: IntArray,
+        /** The surface each wall would have taken, and the ground it stands at, in the height field's units. */
+        val wallSurface: FloatArray,
+        val wallStanding: FloatArray
     )
 
     /**
@@ -797,56 +808,59 @@ internal object SedimentFill {
      * its floor leads them, down the sag's flanks to its axis and along the axis to the outlet, as
      * Earth's filled plains carry their trunk rivers along the axis of the sag that subsides most
      * under them (the Ob across West Siberia, the Amazon along its lowland, the Ganges along its
-     * foredeep, the Mississippi down its embayment). So each plain's extent is claimed on its own
-     * floor by a priority flood from the outlet that takes the floor's cells lowest first, as the
-     * water from them ran while the basin was still a basin. An aggrading plain backfills the
-     * mouths of the valleys that drain into it as its surface rises past their floors, as an
-     * alluvial plain onlaps its tributaries, so the claim runs on up a valley outside the basin for
-     * as long as its floor stands below the surface and stops where the floor rises above it; a
-     * plain laid over its basin's own cells alone dams every tributary whose floor its rising edge
-     * overtops, and leaves a lake in each. The valleys a plain backfills include the basins above
-     * it, laid before it in the order the basins are filled: a closed basin in a tributary valley
-     * that spilled onto the sag holds water to the plain's surface once the plain stands above its
-     * old spill, and the plain fills it to that surface, as an aggrading plain buries the lakes in
-     * its tributaries' mouths. A closed basin's outlet is its spillway and a cratonic sea's the open
-     * sea beside it.
+     * foredeep, the Mississippi down its embayment). An aggrading plain backfills the mouths of the
+     * valleys that drain into it as its surface rises past their floors, as an alluvial plain onlaps
+     * its tributaries, so a plain runs on up a valley outside the basin for as long as its floor
+     * stands below the surface and stops where the floor rises above it; a plain laid over its
+     * basin's own cells alone dams every tributary whose floor its rising edge overtops, and leaves
+     * a lake in each. The valleys a plain may backfill are the ground whose water reached the basin
+     * down the fill's own flood before the basin filled ([parent]), land in no basin or in a basin
+     * already laid, found once a plain by flooding up those paths from the basin's own cells. They
+     * include the basins above it, laid before it in the order the basins are filled: a closed basin
+     * in a tributary valley that spilled onto the sag holds water to the plain's surface once the
+     * plain stands above its old spill, and the plain fills it to that surface, as an aggrading
+     * plain buries the lakes in its tributaries' mouths. The ground beyond a closed basin's spillway
+     * drains away from the basin, so it is never a candidate, and no plain pours over its spillway
+     * to bury the country downstream to the spill's height. A closed basin's outlet is its spillway
+     * and a cratonic sea's the open sea beside it.
      *
      * **Its surface.** A plain is built by its rivers, and each grades its bed at the slope its
-     * catchment sets, the trunk flattest ([FlintsLaw]): so the surface is the outlet's level and the
+     * catchment sets, the trunk flattest ([FlintsLaw]), the ground between them at the nearest
+     * trunk's grade rising away from it ([ChannelBelt]): so the surface is the outlet's level and the
      * least, over every path inside the plain, of each cell's grade times the ground walked across
      * it, the eikonal equation with the grade as its speed field, solved by fast marching over the
-     * plain's own cells ([FastMarchingDistance.OverCells]) on the sphere from the outlet's cells at
-     * their own levels. A tributary's steeper grade makes the trunk the plain's low line, the surface
-     * falls across the valley to it, and the water converges. Graded at one gradient everywhere, the
-     * plain was a cone whose every fall ran straight back to the outlet, and its rivers ran down it
-     * parallel or radial, ruled along the grid's bearings; graded along the claim's own
-     * eight-neighbor paths, two cells side by side on paths of different lengths stood a hundred
-     * meters apart (docs/DESIGN_LEDGER.md, TH1-3e4 and TH1-3e4b).
+     * plain on the sphere from the outlet's cells at their own levels
+     * ([FastMarchingDistance.OverCells]). The grade rises off a trunk by a third a cell, so the
+     * plain's low line is the trunk, the surface falls across the valley to it, and the water
+     * converges. Graded at one gradient everywhere the plain was a cone whose every fall ran
+     * straight back to the outlet, and graded by every cell's own catchment its interfluves stood
+     * as steep as a single cell's trickle grades, hill country (docs/DESIGN_LEDGER.md, TH1-3e4,
+     * TH1-3e4b and TH1-3e4c).
      *
      * The grade is set twice. First by the floor's catchments ([FloorCatchments]), the water's paths
-     * down the old floor to its deep axis before the basin filled, spread across a channel belt
-     * ([CHANNEL_BELT_SIGMA_KM]); then by the catchments of the courses that first surface draws, the
-     * routing the river stage uses over the plain alone with what drains onto it from off the plain,
-     * spread the same way, and the plain graded again. A catchment is ground and not discharge: the
-     * plain is laid before any climate exists.
+     * down the old floor to its deep axis before the basin filled, each cell's belt read over the
+     * whole floor so a trunk entering from off the plain grades the plain beside its entry; then by
+     * the catchments of the courses that first surface draws, the routing the river stage uses over
+     * the plain alone with what drains onto it from off the plain, the belt read over the plain, and
+     * the plain graded again. A catchment is ground and not discharge: the plain is laid before any
+     * climate exists.
      *
-     * **Cover and surface together.** The claim judged each valley cell against the surface its own
-     * path gave it, and the graded surface differs from that, so the two are brought to agree pass
-     * by pass in each grading: the backfilled cells whose floor stands at or above the graded
-     * surface are given back, with every cell claimed through them, and the surface graded again;
-     * the valley cells beside the plain draining onto it whose floor stands below the surface they
-     * would take are claimed, and the surface graded again; until a pass moves no cell or
-     * [MAX_PLAIN_GRADINGS] passes are spent. A cell given back is not claimed again, so a valley on
-     * the knife's edge of the surface cannot come and go from pass to pass. A cell joined to the rest
-     * only at a corner, which the march cannot cross, takes its surface from the lowest of its
-     * neighbors with one plus its own grade over the ground between them, and grades any cells beyond
-     * it, so every cell has a way down.
+     * **Cover and surface together.** Each grading decides the plain's cover and its surface in one
+     * march from the outlet over the candidates ([FastMarchingDistance.OverCells.grow]): as each
+     * candidate settles, at the least surface any path through the plain gives it, it joins if its
+     * floor stands below that surface and is a wall the plain stops against if not, and the basin's
+     * own cells always join. So every cell is judged against the very surface it gets. A valley cell
+     * joins on its ancestry, its water reaching the basin, and not on whether the cell its water runs
+     * to joined, since that cell may not have settled when it does; a valley cell can so join beside
+     * a wall, and the cells that do are counted (docs/DESIGN_LEDGER.md, TH1-3e4c). A candidate joined
+     * to the plain only at a corner, which the march cannot cross, takes its surface from the lowest
+     * of its neighbors on the plain with one plus its own grade over the ground between them, and its
+     * piece is grown on by the same rule, so every cell has a way down.
      *
-     * The march is the processor's: it settles one cell at a time in the order of its arrival,
-     * serial by construction, once or twice a pass over the plain's own cells and no others. So is
-     * the floor's flood, a priority flood once a laying over the whole grid. The belts' spreading is
-     * a Gaussian over the grid, once a laying, and over each plain's own cells for its second
-     * grading; it stays on the processor beside the two serial passes it feeds (docs/TODO.md).
+     * The marches are the processor's: each settles one cell at a time in the order of its arrival,
+     * serial by construction, the belts' over the floor once a laying and over each plain once, and
+     * the plain's own once a grading over the cells it reaches. So is the floor's flood, a priority
+     * flood once a laying over the whole grid (docs/TODO.md).
      */
     private class Plains(
         config: WorldGenConfig,
@@ -876,173 +890,294 @@ internal object SedimentFill {
 
         private val march = FastMarchingDistance.OverCells(frame)
 
-        /** The channel belt and floodplain a river's catchment is spread across ([CHANNEL_BELT_SIGMA_KM]). */
-        private val belt = GroundGaussian(frame, CHANNEL_BELT_SIGMA_KM)
+        /** The catchment each cell is graded by, the largest discounted catchment that reaches it ([ChannelBelt]). */
+        private val belt = ChannelBelt(march)
 
         /** The cells the floor's flood reaches and catchments are kept on: every cell but the open sea's. */
         private val onTheFloor = BooleanArray(ground.size) { !floor.openSea[it] }
 
         /**
-         * Each cell's grade in a plain's first grading, in the height field's units a kilometer of
-         * ground: the floor's catchment spread across its belt, through [FlintsLaw]. Worked out when
-         * the first plain asks, so a laying with no basin pays nothing for it.
+         * Each cell's belt catchment over the floor, km²: the floor's catchments' belt read over every
+         * cell the floor's flood reaches, one cell's own ground on the open sea, which no plain covers.
+         * Worked out when the first plain asks, so a laying with no basin pays nothing for it.
          */
-        private val floorGrade: DoubleArray by lazy {
-            val spread = belt.everywhere(floor.catchmentKm2, onTheFloor)
-            DoubleArray(ground.size) { cell -> gradeOf(if (onTheFloor[cell]) spread[cell] else oneCellKm2(cell)) }
+        private val floorBeltKm2: DoubleArray by lazy {
+            var count = 0
+            for (cell in ground.indices) if (onTheFloor[cell]) count++
+            val floorCells = IntArray(count)
+            count = 0
+            for (cell in ground.indices) if (onTheFloor[cell]) floorCells[count++] = cell
+            val ownKm2 = DoubleArray(count) { floor.catchmentKm2[floorCells[it]] }
+            val beltKm2 = DoubleArray(count)
+            belt.catchmentsKm2(floorCells, count, ownKm2, beltKm2)
+            val field = DoubleArray(ground.size) { oneCellKm2(it) }
+            for (index in 0 until count) field[floorCells[index]] = beltKm2[index]
+            field
         }
+
+        /** Each cell's grade in a plain's first grading, in the height field's units a kilometer of ground: its floor belt's, through [FlintsLaw]. */
+        private val floorGrade: DoubleArray by lazy { DoubleArray(ground.size) { cell -> gradeOf(floorBeltKm2[cell]) } }
 
         /**
          * Each cell's grade as the plain being drawn reads it, in the height field's units a kilometer
-         * of ground: [floorGrade], but over the plain's own cells in its second grading the grade its
-         * own courses' catchments set ([gradeByTheCourses]), put back when the plain is drawn.
+         * of ground, and the belt catchment it was set by, km²: the floor's, but over the plain's own
+         * cells in its second grading those its own courses set ([gradeByTheCourses]), put back when
+         * the plain is drawn.
          */
         private val cellGrade: DoubleArray by lazy { floorGrade.copyOf() }
-
-        /** Each cell's catchment as the second grading spreads it, km²: the floor's, but the plain's own courses' over the plain. */
-        private val catchmentSpread: DoubleArray by lazy { floor.catchmentKm2.copyOf() }
+        private val cellBeltKm2: DoubleArray by lazy { floorBeltKm2.copyOf() }
 
         /** The surface the plain's courses are routed over, one entry per cell: the plain's own, and [OFF_THE_PLAIN] everywhere else. */
         private val routingSurface = DoubleArray(ground.size) { OFF_THE_PLAIN }
 
-        /** Which plain last claimed each cell, so a plain claims a cell once. */
-        private val claimedBy = IntArray(ground.size) { -1 }
+        /** Which plain last took each cell, -1 where none has. */
+        private val takenBy = IntArray(ground.size) { -1 }
 
-        /**
-         * The neighbor each claimed cell was claimed from, -1 at a source and at a basin's own cell
-         * whose claimer was given back: the claim's own tree, which a prune follows.
-         */
-        private val claimer = IntArray(ground.size) { -1 }
-
-        /** Each claimed cell's surface, in the height field's units. */
+        /** Each cell's surface as the plain being drawn last settled it, in the height field's units. */
         private val surfaceAt = DoubleArray(ground.size)
 
-        /** Whether each claimed cell's surface came to it across a corner. */
+        /** Where the plain being drawn stands in its grading: what each cell's march decided. */
+        private val decision = ByteArray(ground.size)
+
+        /** Whether each cell of the plain being drawn took its surface across a corner. */
         private val acrossACorner = BooleanArray(ground.size)
 
-        /** Scratch for one plain: each cell's place in its list, and a mark per cell. */
+        /** Scratch for one plain: each cell's place in its list, a mark per cell, and its candidates. */
         private val indexOf = IntArray(ground.size) { -1 }
         private val marked = BooleanArray(ground.size)
-
-        /** Whether the plain being drawn has given each cell back, so as not to claim it again. */
-        private val wasGivenBack = BooleanArray(ground.size)
-
-        /** The surface each valley cell is offered while a plain extends, infinite where none is. */
-        private val offeredSurface = DoubleArray(ground.size) { Double.POSITIVE_INFINITY }
-
-        /** How a grading of a plain came to rest. */
-        private class Rest(val passes: Int, val cameToRest: Boolean, val mostMoved: Int)
+        private val isCandidate = BooleanArray(ground.size)
+        private val throughAnotherPlain = BooleanArray(ground.size)
 
         /**
-         * The plain over [basin], whose own cells are [cells]: its cover claimed and its surface
-         * graded from its outlet, twice. First at the grades the floor's catchments set, the water's
-         * paths before the basin filled; then at the grades set by the catchments of the courses that
-         * first surface draws, the plain's own rivers. Two gradings and no more: the second's courses
-         * are the rivers that built the surface, and the share of cells whose course the second
-         * moved is reported (docs/DESIGN_LEDGER.md, TH1-3e4b), not driven to nothing.
+         * The cells whose water ran to each cell before the fill, down [parent]: those of cell `c`
+         * are [upstreamCells] from `upstreamStart[c]` to `upstreamStart[c + 1]`. Built once a laying,
+         * so a plain's candidates are found by a flood up it and never by walking each cell's way down.
+         */
+        private val upstreamStart: IntArray by lazy {
+            val start = IntArray(ground.size + 1)
+            for (cell in ground.indices) if (parent[cell] >= 0) start[parent[cell] + 1]++
+            for (cell in ground.indices) start[cell + 1] += start[cell]
+            start
+        }
+        private val upstreamCells: IntArray by lazy {
+            val cells = IntArray(upstreamStart[ground.size])
+            val placed = IntArray(ground.size)
+            for (cell in ground.indices) {
+                val down = parent[cell]
+                if (down >= 0) cells[upstreamStart[down] + placed[down]++] = cell
+            }
+            cells
+        }
+
+        /** The marches of one grading of a plain: its main body's, and its pieces' joined at corners. */
+        private class Marches(val body: Int, val pieces: Int)
+
+        /**
+         * The plain over [basin], whose own cells are [cells]: its cover and its surface decided from
+         * its outlet, twice. First at the grades the floor's catchments set, the water's paths before
+         * the basin filled; then at the grades set by the catchments of the courses that first surface
+         * draws, the plain's own rivers. Two gradings and no more: the second's courses are the rivers
+         * that built the surface, and the share of cells whose course the second moved is reported
+         * (docs/DESIGN_LEDGER.md, TH1-3e4c), not driven to nothing.
          */
         fun of(basin: Int, cells: IntArray): Plain {
-            val members = ArrayList<Int>()
-            val sources = ArrayList<Int>()
-            val heap = LongMinHeap(cellsAcross)
-            fun claim(cell: Int, surface: Double, from: Int) {
-                claimedBy[cell] = basin
-                surfaceAt[cell] = surface
-                claimer[cell] = from
-                acrossACorner[cell] = false
-                members.add(cell)
-                heap.push(FlowRouting.encode(ground[cell], cell))
+            val sources = sourcesOf(basin, cells)
+            val candidates = candidatesOf(basin, cells)
+            try {
+                val firstMarches = settle(basin, candidates, sources)
+                val firstCells = plainCells(candidates)
+                val firstCourses = coursesOver(firstCells, wallsOf(candidates))
+                gradeByTheCourses(firstCells, firstCourses)
+                val secondMarches = settle(basin, candidates, sources)
+                val plainCells = plainCells(candidates)
+
+                val plain = Plain(
+                    plainCells,
+                    FloatArray(plainCells.size) { surfaceAt[plainCells[it]].toFloat() },
+                    BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
+                )
+                plainDrawn?.let { observe ->
+                    for (cell in sources) marked[cell] = true
+                    val isSource = BooleanArray(plainCells.size) { marked[plainCells[it]] }
+                    for (cell in sources) marked[cell] = false
+                    val secondCourses = coursesOver(plainCells, wallsOf(candidates))
+                    observe(
+                        DrawnPlain(
+                            basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own, isSource,
+                            BooleanArray(plainCells.size) { acrossACorner[plainCells[it]] },
+                            intArrayOf(firstMarches.body, secondMarches.body), intArrayOf(firstMarches.pieces, secondMarches.pieces),
+                            FloatArray(plainCells.size) { (cellGrade[plainCells[it]] * metresPerField).toFloat() },
+                            IntArray(plainCells.size) { floor.receiver[plainCells[it]] },
+                            FloatArray(plainCells.size) { floor.catchmentKm2[plainCells[it]].toFloat() },
+                            BooleanArray(plainCells.size) { floor.tiedAtIndex[plainCells[it]] },
+                            IntArray(plainCells.size) { parent[plainCells[it]] },
+                            plainCells.count { throughAnotherPlain[it] },
+                            listOf(firstCourses.observed(), secondCourses.observed())
+                        )
+                    )
+                }
+                for (cell in plainCells) takenBy[cell] = basin
+                for (cell in firstCells) {
+                    cellGrade[cell] = floorGrade[cell]
+                    cellBeltKm2[cell] = floorBeltKm2[cell]
+                }
+                return plain
+            } finally {
+                for (index in 0 until candidates.count) {
+                    val cell = candidates.cells[index]
+                    isCandidate[cell] = false
+                    throughAnotherPlain[cell] = false
+                    decision[cell] = UNDECIDED
+                    acrossACorner[cell] = false
+                }
             }
-            fun source(cell: Int) {
-                claim(cell, sourceSurface(basin, cell), -1)
-                sources.add(cell)
-            }
+        }
+
+        /** A closed basin's exit, a step above its spillway; or every cell of a sag beside the open sea. */
+        private fun sourcesOf(basin: Int, cells: IntArray): IntArray {
             if (basin < firstCratonicSea) {
                 // The last of the basin's cells on its water's way out, a step above its spillway.
                 var exit = cells[0]
                 while (parent[exit] >= 0 && basinOf[parent[exit]] == basin) exit = parent[exit]
-                source(exit)
-            } else {
-                // Every cell beside the open sea, a step above the sea's own surface.
-                for (cell in cells) if (besideTheOpenSea(cell)) source(cell)
+                return intArrayOf(exit)
             }
-            while (!heap.isEmpty()) {
-                val cell = FlowRouting.decodeIndex(heap.pop())
-                val here = surfaceAt[cell]
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
-                    if (claimedBy[next] == basin) return@forEachNeighbour
-                    val surface = here + riseOnto(cell, next)
-                    if (basinOf[next] == basin || backfills(cell, next, surface)) claim(next, surface, cell)
+            return cells.filter { besideTheOpenSea(it) }.toIntArray()
+        }
+
+        /** A plain's candidates, the first [count] of [cells]: see [candidatesOf]. */
+        private class Candidates(val cells: IntArray, val count: Int)
+
+        /**
+         * [basin]'s candidates, marked in [isCandidate]: its own cells, then every cell whose water
+         * reached them down [parent] that is land and in no basin or in one laid, found by flooding
+         * up [upstreamCells] and stopping at the sea and at a basin not yet laid, each cell after the
+         * one its water ran to. [throughAnotherPlain] marks those found by way of a cell another
+         * basin's plain had taken.
+         */
+        private fun candidatesOf(basin: Int, own: IntArray): Candidates {
+            var found = IntArray(maxOf(own.size * 2, cellsAcross))
+            var count = 0
+            fun add(cell: Int) {
+                if (count == found.size) found = found.copyOf(count * 2)
+                found[count++] = cell
+                isCandidate[cell] = true
+            }
+            for (cell in own) add(cell)
+            var next = 0
+            while (next < count) {
+                val cell = found[next++]
+                for (at in upstreamStart[cell] until upstreamStart[cell + 1]) {
+                    val up = upstreamCells[at]
+                    if (isCandidate[up] || isOcean[up]) continue
+                    val upBasin = basinOf[up]
+                    if (upBasin >= 0 && upBasin != basin && !laidBasin[upBasin]) continue
+                    add(up)
+                    throughAnotherPlain[up] = throughAnotherPlain[cell] || (takenBy[up] >= 0 && takenBy[up] != basin)
                 }
             }
-
-            val givenBack = ArrayList<Int>()
-            val first = bringToRest(basin, members, sources, givenBack)
-            val firstCells = members.toIntArray().also { it.sort() }
-            val firstCourses = coursesOver(basin, firstCells)
-            gradeByTheCourses(firstCells, firstCourses)
-            val second = bringToRest(basin, members, sources, givenBack)
-            for (cell in givenBack) wasGivenBack[cell] = false
-
-            val plainCells = members.toIntArray()
-            plainCells.sort()
-            val plain = Plain(
-                plainCells,
-                FloatArray(plainCells.size) { surfaceAt[plainCells[it]].toFloat() },
-                BooleanArray(plainCells.size) { basinOf[plainCells[it]] == basin }
-            )
-            plainDrawn?.let { observe ->
-                for (cell in sources) marked[cell] = true
-                val isSource = BooleanArray(plainCells.size) { marked[plainCells[it]] }
-                for (cell in sources) marked[cell] = false
-                val secondCourses = coursesOver(basin, plainCells)
-                observe(
-                    DrawnPlain(
-                        basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own, isSource,
-                        BooleanArray(plainCells.size) { acrossACorner[plainCells[it]] },
-                        maxOf(first.passes, second.passes), first.cameToRest && second.cameToRest, maxOf(first.mostMoved, second.mostMoved),
-                        FloatArray(plainCells.size) { (cellGrade[plainCells[it]] * metresPerField).toFloat() },
-                        IntArray(plainCells.size) { floor.receiver[plainCells[it]] },
-                        FloatArray(plainCells.size) { floor.catchmentKm2[plainCells[it]].toFloat() },
-                        BooleanArray(plainCells.size) { floor.tiedAtIndex[plainCells[it]] },
-                        listOf(firstCourses.observed(), secondCourses.observed())
-                    )
-                )
-            }
-            for (cell in firstCells) cellGrade[cell] = floorGrade[cell]
-            return plain
+            return Candidates(found, count)
         }
 
+
         /**
-         * Grades [basin]'s plain over [members] and brings its cover to agree with its surface pass by
-         * pass: each pass gives back what the surface left and grades again, so the cells it claims
-         * are judged against the surface that stands without what it gave back, and grades again once
-         * more if it claimed any. A pass that moves nothing is the rest.
+         * One grading of [basin]'s plain: its cover and surface decided from [sources] in one march
+         * over [candidates] at each cell's grade, and then across each corner the march could not
+         * cross, from the lowest neighbor on the plain, each piece grown on by the same rule, until
+         * no candidate beside the plain at a corner is left. Every cell a march settles has its
+         * [decision] and its [surfaceAt].
          */
-        private fun bringToRest(basin: Int, members: ArrayList<Int>, sources: List<Int>, givenBack: ArrayList<Int>): Rest {
-            gradeTheSurface(basin, members, sources)
-            var passes = 1
-            var mostMoved = 0
+        private fun settle(basin: Int, candidates: Candidates, sources: IntArray): Marches {
+            for (index in 0 until candidates.count) {
+                decision[candidates.cells[index]] = UNDECIDED
+                acrossACorner[candidates.cells[index]] = false
+            }
+            val sourceSurfaces = DoubleArray(sources.size) { sourceSurface(basin, sources[it]) }
+            // Arrivals count up from the lowest source, so the march's doubles keep their digits.
+            val base = sourceSurfaces.minOrNull() ?: 0.0
+            var admitted = IntArray(cellsAcross)
+            var admittedCount = 0
+            val admission = FastMarchingDistance.OverCells.Admission { cell, arrival ->
+                val joins = basinOf[cell] == basin || standingAt(cell) < base + arrival
+                decision[cell] = if (joins) ADMITTED else WALL
+                surfaceAt[cell] = base + arrival
+                if (joins) {
+                    if (admittedCount == admitted.size) admitted = admitted.copyOf(admittedCount * 2)
+                    admitted[admittedCount++] = cell
+                }
+                joins
+            }
+            val undecided = FastMarchingDistance.OverCells.Candidate { cell -> isCandidate[cell] && decision[cell] == UNDECIDED }
+            march.grow(sources, sources.size, DoubleArray(sources.size) { sourceSurfaces[it] - base }, cellGrade, undecided, STEP_COST, admission)
+            // The candidates the march left, beside the plain only at corners: each takes its
+            // surface across the corner from the plain, and the rest of its piece is grown from it.
+            var pieces = 0
+            var frontierStart = 0
             while (true) {
-                val pruned = giveBackWhatTheSurfaceLeft(basin, members, givenBack)
-                if (pruned > 0) gradeTheSurface(basin, members, sources)
-                val added = claimWhatTheSurfaceReaches(basin, members)
-                if (pruned + added == 0) return Rest(passes, true, mostMoved)
-                if (added > 0) gradeTheSurface(basin, members, sources)
-                mostMoved = maxOf(mostMoved, pruned + added)
-                passes++
-                if (passes == MAX_PLAIN_GRADINGS) return Rest(passes, false, mostMoved)
+                val frontierEnd = admittedCount
+                val seeds = ArrayList<Int>()
+                for (at in frontierStart until frontierEnd) {
+                    val cell = admitted[at]
+                    val column = cell % cellsAcross
+                    val row = cell / cellsAcross
+                    for (rowStep in -1..1 step 2) for (columnStep in -1..1 step 2) {
+                        val corner = frame.cellAt(column, row, columnStep, rowStep)
+                        if (corner < 0 || !isCandidate[corner] || decision[corner] != UNDECIDED || marked[corner]) continue
+                        marked[corner] = true
+                        seeds.add(corner)
+                    }
+                }
+                for (cell in seeds) marked[cell] = false
+                if (seeds.isEmpty()) break
+                val seedCells = seeds.toIntArray()
+                val headStart = DoubleArray(seedCells.size) { lowestAcrossACorner(seedCells[it]) - base }
+                for (cell in seedCells) acrossACorner[cell] = true
+                frontierStart = frontierEnd
+                march.grow(seedCells, seedCells.size, headStart, cellGrade, undecided, STEP_COST, admission)
+                pieces++
+                for (cell in seedCells) if (decision[cell] != ADMITTED) acrossACorner[cell] = false
             }
+            return Marches(1, pieces)
+        }
+
+        /** The least surface [cell] takes from a neighbor on the plain across their corner or side: its surface and [cell]'s grade over the ground between. */
+        private fun lowestAcrossACorner(cell: Int): Double {
+            val column = cell % cellsAcross
+            val row = cell / cellsAcross
+            var lowest = Double.POSITIVE_INFINITY
+            for (rowStep in -1..1) for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val neighbour = frame.cellAt(column, row, columnStep, rowStep)
+                if (neighbour >= 0 && decision[neighbour] == ADMITTED) lowest = minOf(lowest, surfaceAt[neighbour] + riseOnto(neighbour, cell))
+            }
+            return lowest
+        }
+
+        /** The plain's cells as the grading last settled them, ascending. */
+        private fun plainCells(candidates: Candidates): IntArray {
+            var count = 0
+            for (index in 0 until candidates.count) if (decision[candidates.cells[index]] == ADMITTED) count++
+            val cells = IntArray(count)
+            count = 0
+            for (index in 0 until candidates.count) if (decision[candidates.cells[index]] == ADMITTED) cells[count++] = candidates.cells[index]
+            cells.sort()
+            return cells
+        }
+
+        /** The walls the grading last settled, ascending. */
+        private fun wallsOf(candidates: Candidates): IntArray {
+            val walls = ArrayList<Int>()
+            for (index in 0 until candidates.count) if (decision[candidates.cells[index]] == WALL) walls.add(candidates.cells[index])
+            return walls.toIntArray().also { it.sort() }
         }
 
         /**
-         * The courses over [basin]'s plain as it stands on [plainCells], ascending: each cell's
-         * receiver by the river stage's routing over the plain's surface alone, and the catchment
-         * along them, each cell's own ground with what drains onto it from off the plain along the
-         * floor's receivers. The surface has a lower neighbor at every cell but a source, so the
-         * routing finds no flat and lays no potential over one.
+         * The courses over the plain as it stands on [plainCells], ascending: each cell's receiver by
+         * the river stage's routing over the plain's surface alone, and the catchment along them,
+         * each cell's own ground with what drains onto it from off the plain along the floor's
+         * receivers. The surface has a lower neighbor at every cell but a source, so the routing
+         * finds no flat and lays no potential over one. With the grading's [walls], for the record.
          */
-        private fun coursesOver(basin: Int, plainCells: IntArray): Courses {
+        private fun coursesOver(plainCells: IntArray, walls: IntArray): Courses {
             val count = plainCells.size
             for ((index, cell) in plainCells.withIndex()) {
                 routingSurface[cell] = surfaceAt[cell]
@@ -1056,7 +1191,7 @@ internal object SedimentFill {
             val catchmentKm2 = DoubleArray(count)
             for ((index, cell) in plainCells.withIndex()) {
                 FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { next ->
-                    if (claimedBy[next] != basin && floor.receiver[next] == cell) inflowKm2[index] += floor.catchmentKm2[next]
+                    if (decision[next] != ADMITTED && floor.receiver[next] == cell) inflowKm2[index] += floor.catchmentKm2[next]
                 }
                 catchmentKm2[index] = oneCellKm2(cell) + inflowKm2[index]
             }
@@ -1070,7 +1205,12 @@ internal object SedimentFill {
                 routingSurface[cell] = OFF_THE_PLAIN
                 indexOf[cell] = -1
             }
-            return Courses(plainCells, receiver, catchmentKm2, inflowKm2, FloatArray(count) { (cellGrade[plainCells[it]] * metresPerField).toFloat() })
+            return Courses(
+                plainCells, receiver, catchmentKm2, inflowKm2,
+                FloatArray(count) { (cellGrade[plainCells[it]] * metresPerField).toFloat() },
+                FloatArray(count) { cellBeltKm2[plainCells[it]].toFloat() },
+                walls, FloatArray(walls.size) { surfaceAt[walls[it]].toFloat() }, FloatArray(walls.size) { standingAt(walls[it]).toFloat() }
+            )
         }
 
         /** [coursesOver]'s answer, in [PlainPass]'s terms with its catchments kept in double for the grading that reads them. */
@@ -1079,27 +1219,31 @@ internal object SedimentFill {
             val receiver: IntArray,
             val catchmentKm2: DoubleArray,
             val inflowKm2: DoubleArray,
-            val gradeMetresPerKm: FloatArray
+            val gradeMetresPerKm: FloatArray,
+            val beltCatchmentKm2: FloatArray,
+            val walls: IntArray,
+            val wallSurface: FloatArray,
+            val wallStanding: FloatArray
         ) {
             fun observed() = PlainPass(
                 cells, receiver,
                 FloatArray(cells.size) { catchmentKm2[it].toFloat() },
                 FloatArray(cells.size) { inflowKm2[it].toFloat() },
-                gradeMetresPerKm
+                gradeMetresPerKm, beltCatchmentKm2, walls, wallSurface, wallStanding
             )
         }
 
         /**
          * Sets the grade over [plainCells] from the catchments of [courses], the plain's own rivers
-         * over its first surface, spread across their belts as the floor's were, the cells off the
-         * plain keeping the floor's catchment.
+         * over its first surface, read through the belt over the plain's cells; the cells off the
+         * plain keep the floor's.
          */
         private fun gradeByTheCourses(plainCells: IntArray, courses: Courses) {
-            for ((index, cell) in plainCells.withIndex()) catchmentSpread[cell] = courses.catchmentKm2[index]
-            val spread = belt.atEach(plainCells, catchmentSpread, onTheFloor)
+            val beltKm2 = DoubleArray(plainCells.size)
+            belt.catchmentsKm2(plainCells, plainCells.size, courses.catchmentKm2, beltKm2)
             for ((index, cell) in plainCells.withIndex()) {
-                cellGrade[cell] = gradeOf(spread[index])
-                catchmentSpread[cell] = floor.catchmentKm2[cell]
+                cellBeltKm2[cell] = beltKm2[index]
+                cellGrade[cell] = gradeOf(beltKm2[index])
             }
         }
 
@@ -1166,197 +1310,6 @@ internal object SedimentFill {
             return false
         }
 
-        /**
-         * Whether [next], a neighbor of the claimed [cell], is a valley the plain backfills at
-         * [surface]: its water runs onto [cell], it is land and laid or in no basin, and its floor
-         * stands below the surface. The ground beyond a closed basin's spillway falls away from the
-         * plain and drains to the sea, and a plain that took it would bury the whole country
-         * downstream to the spill's height.
-         */
-        private fun backfills(cell: Int, next: Int, surface: Double): Boolean {
-            val laidOrNoBasin = basinOf[next] < 0 || laidBasin[basinOf[next]]
-            return laidOrNoBasin && parent[next] == cell && !isOcean[next] && standingAt(next) < surface
-        }
-
-        /**
-         * Grades the surface of [basin]'s plain over [members], each cell at its own grade: the march
-         * from [sources] at their own surfaces, and then across each corner it could not cross, from
-         * the lowest neighbor already graded, and on through the cells beyond it, until every member
-         * has a surface.
-         */
-        private fun gradeTheSurface(basin: Int, members: ArrayList<Int>, sources: List<Int>) {
-            val count = members.size
-            val cells = members.toIntArray()
-            for ((index, cell) in cells.withIndex()) {
-                indexOf[cell] = index
-                acrossACorner[cell] = false
-            }
-            val sourceSurfaces = DoubleArray(sources.size) { sourceSurface(basin, sources[it]) }
-            // Arrivals count up from the lowest source, so the march's doubles keep their digits.
-            val base = sourceSurfaces.minOrNull() ?: 0.0
-            var headStart = DoubleArray(count) { Double.POSITIVE_INFINITY }
-            for ((at, cell) in sources.withIndex()) headStart[indexOf[cell]] = sourceSurfaces[at] - base
-            val arrival = DoubleArray(count)
-            march.run(cells, count, headStart, cellGrade, arrival)
-            for (index in 0 until count) surfaceAt[cells[index]] = base + arrival[index]
-            // The cells the march left, joined to the graded plain only at corners: each beside a
-            // graded cell takes its surface across the corner and grades the rest of its piece.
-            while (true) {
-                val left = ArrayList<Int>()
-                for (index in 0 until count) if (arrival[index] == Double.POSITIVE_INFINITY) left.add(index)
-                if (left.isEmpty()) break
-                val pieceCells = IntArray(left.size) { cells[left[it]] }
-                headStart = DoubleArray(left.size) { Double.POSITIVE_INFINITY }
-                var entered = false
-                for ((at, cell) in pieceCells.withIndex()) {
-                    val column = cell % cellsAcross
-                    val row = cell / cellsAcross
-                    var lowest = Double.POSITIVE_INFINITY
-                    for (rowStep in -1..1) for (columnStep in -1..1) {
-                        if (rowStep == 0 && columnStep == 0) continue
-                        val neighbour = frame.cellAt(column, row, columnStep, rowStep)
-                        if (neighbour < 0 || claimedBy[neighbour] != basin || arrival[indexOf[neighbour]] == Double.POSITIVE_INFINITY) continue
-                        lowest = minOf(lowest, surfaceAt[neighbour] + riseOnto(neighbour, cell))
-                    }
-                    if (lowest < Double.POSITIVE_INFINITY) {
-                        headStart[at] = lowest - base
-                        acrossACorner[cell] = true
-                        entered = true
-                    }
-                }
-                // A plain is claimed through its cells' eight neighbors, so every piece touches a
-                // graded one; none entered would be a cover with a cell claimed from nowhere.
-                check(entered) { "a plain's cells are joined to its outlet by no neighbor" }
-                val pieceArrival = DoubleArray(left.size)
-                march.run(pieceCells, left.size, headStart, cellGrade, pieceArrival)
-                for ((at, index) in left.withIndex()) {
-                    if (pieceArrival[at] == Double.POSITIVE_INFINITY) continue
-                    arrival[index] = pieceArrival[at]
-                    surfaceAt[cells[index]] = base + pieceArrival[at]
-                }
-            }
-            for (cell in cells) indexOf[cell] = -1
-        }
-
-        /**
-         * Gives back the backfilled cells of [basin]'s plain whose floor stands at or above its
-         * graded surface, with every cell claimed through them, and adds them to [givenBack], not to
-         * be claimed again while this plain is drawn; returns how many. Giving cells back only
-         * lengthens the ground walked to the rest, so the surface over every cell left rises, and
-         * none of them is given back on its account.
-         */
-        private fun giveBackWhatTheSurfaceLeft(basin: Int, members: ArrayList<Int>, givenBack: ArrayList<Int>): Int {
-            val count = members.size
-            for ((index, cell) in members.withIndex()) indexOf[cell] = index
-            // The claim's tree, each claimed cell under the neighbor it was claimed from. A basin's
-            // own cell claimed through a valley cell since given back has no claimer left.
-            fun claimerIndex(cell: Int): Int = claimer[cell].let { if (it < 0) -1 else indexOf[it] }
-            val childStart = IntArray(count + 1)
-            for (cell in members) claimerIndex(cell).let { if (it >= 0) childStart[it + 1]++ }
-            for (index in 0 until count) childStart[index + 1] += childStart[index]
-            val children = IntArray(childStart[count])
-            val placed = IntArray(count)
-            for (cell in members) {
-                val at = claimerIndex(cell)
-                if (at >= 0) children[childStart[at] + placed[at]++] = cell
-            }
-            // Pruned: a backfilled cell the surface no longer stands over, and the valley claimed
-            // through it, whose water reached the plain only by way of it. The basin's own cells
-            // stay whatever they were claimed through.
-            val prunedCells = ArrayList<Int>()
-            val stack = ArrayList<Int>()
-            for (cell in members) {
-                if (basinOf[cell] == basin || marked[cell] || standingAt(cell) < surfaceAt[cell]) continue
-                stack.add(cell)
-                marked[cell] = true
-                while (stack.isNotEmpty()) {
-                    val gone = stack.removeAt(stack.size - 1)
-                    prunedCells.add(gone)
-                    val at = indexOf[gone]
-                    for (child in childStart[at] until childStart[at + 1]) {
-                        val next = children[child]
-                        if (basinOf[next] == basin) claimer[next] = -1
-                        else if (!marked[next]) {
-                            marked[next] = true
-                            stack.add(next)
-                        }
-                    }
-                }
-            }
-            for (cell in members) indexOf[cell] = -1
-            if (prunedCells.isNotEmpty()) {
-                for (cell in prunedCells) {
-                    claimedBy[cell] = -1
-                    claimer[cell] = -1
-                    if (!wasGivenBack[cell]) givenBack.add(cell)
-                    wasGivenBack[cell] = true
-                }
-                members.removeAll { marked[it] }
-            }
-            for (cell in prunedCells) marked[cell] = false
-            return prunedCells.size
-        }
-
-        /**
-         * Claims for [basin]'s plain the valley cells beside it whose water runs onto it and whose
-         * floor stands below the surface they would take there, and on up each valley as far as its
-         * floor stays under the surface; returns how many. A march of its own from the plain's edge,
-         * the plain as it stands for its sources: each valley cell is reached at the march's update
-         * from its graded neighbors across and along, or across a corner where it has none
-         * ([surfaceToCome]), earliest first, and joining offers its neighbors the surface on to them,
-         * so each cell joins at the surface the next grading gives it unless the valley joins two
-         * parts of the plain. A cell given back is not claimed again.
-         */
-        private fun claimWhatTheSurfaceReaches(basin: Int, members: ArrayList<Int>): Int {
-            val heap = LongMinHeap(cellsAcross)
-            val offered = ArrayList<Int>()
-            fun offer(next: Int) {
-                if (claimedBy[next] == basin || wasGivenBack[next] || basinOf[next] == basin) return
-                val drainsTo = parent[next]
-                if (drainsTo < 0 || claimedBy[drainsTo] != basin) return
-                val surface = surfaceToCome(basin, next)
-                if (!backfills(drainsTo, next, surface) || surface >= offeredSurface[next]) return
-                if (offeredSurface[next] == Double.POSITIVE_INFINITY) offered.add(next)
-                offeredSurface[next] = surface
-                heap.push((surface.toFloat().toRawBits().toLong() shl 32) or next.toLong())
-            }
-            fun offerNeighbours(cell: Int) {
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { offer(it) }
-            }
-            for (index in 0 until members.size) offerNeighbours(members[index])
-            var added = 0
-            while (!heap.isEmpty()) {
-                val next = (heap.pop() and CELL_INDEX_MASK).toInt()
-                if (claimedBy[next] == basin) continue
-                claimedBy[next] = basin
-                claimer[next] = parent[next]
-                surfaceAt[next] = offeredSurface[next]
-                acrossACorner[next] = false
-                members.add(next)
-                added++
-                offerNeighbours(next)
-            }
-            for (cell in offered) offeredSurface[cell] = Double.POSITIVE_INFINITY
-            return added
-        }
-
-        /** The surface [cell] would take beside [basin]'s plain as it stands: see [claimWhatTheSurfaceReaches]. */
-        private fun surfaceToCome(basin: Int, cell: Int): Double {
-            val across = FastMarchingDistance.arrivalFromNeighbours(cell, frame, cellGrade) { near ->
-                if (claimedBy[near] == basin) surfaceAt[near] else Double.POSITIVE_INFINITY
-            }
-            if (across < Double.POSITIVE_INFINITY) return across
-            val column = cell % cellsAcross
-            val row = cell / cellsAcross
-            var lowest = Double.POSITIVE_INFINITY
-            for (rowStep in -1..1) for (columnStep in -1..1) {
-                if (rowStep == 0 && columnStep == 0) continue
-                val neighbour = frame.cellAt(column, row, columnStep, rowStep)
-                if (neighbour >= 0 && claimedBy[neighbour] == basin) lowest = minOf(lowest, surfaceAt[neighbour] + riseOnto(neighbour, cell))
-            }
-            return lowest
-        }
-
         /** The cell's ground with what the basins laid before have put on it, in the height field's units. */
         private fun standingAt(cell: Int): Double =
             if (depositGrain[cell] <= 0.0) ground[cell].toDouble() else ground[cell] + table.riseForGrain(depositGrain[cell]) / metresPerField
@@ -1379,6 +1332,23 @@ internal object SedimentFill {
                 columnGap == 1 && abs(rowFrom - rowTo) == 1 -> diagonalSouthKm[minOf(rowFrom, rowTo)]
                 else -> frame.distanceKm(from, to)
             }
+        }
+
+        private companion object {
+            /** What a plain's grading has decided about a cell: not yet reached, joined, or a wall the plain stops against. */
+            const val UNDECIDED: Byte = 0
+            const val ADMITTED: Byte = 1
+            const val WALL: Byte = 2
+
+            /**
+             * How a step of the plain's march costs: at the lesser of the grades of the two cells it
+             * joins. At the grade of the cell it reaches, a trunk on a diagonal of the grid passes
+             * through cells one step off its axis, a third steeper, and on the standard four, the
+             * site's world and seed 1066 the trunks within 15 degrees of a diagonal graded a fifth
+             * steeper on the median than those along a row or a meridian, at the lesser 8% steeper
+             * (docs/DESIGN_LEDGER.md, TH1-3e4c).
+             */
+            val STEP_COST = FastMarchingDistance.OverCells.StepCost.LESSER_OF_THE_TWO
         }
     }
 
@@ -2248,26 +2218,6 @@ internal object SedimentFill {
      * few kilometers, and thirty take it below a millimeter.
      */
     private const val BASIN_LEVEL_BISECTIONS = 30
-
-    /**
-     * The most passes a plain is graded in while its cover and its surface are brought to agree
-     * ([Plains]): a ceiling, not a count. Each pass after the first follows the cells the one
-     * before moved, the backfilled valleys the surface left given back and the ones it reached
-     * claimed, each followed by a grading; a plain that has not come to rest by the last keeps the
-     * surface its last grading gave its cover. See docs/DESIGN_LEDGER.md, TH1-3e4, for how many the
-     * worlds take.
-     */
-    internal const val MAX_PLAIN_GRADINGS = 8
-
-    /**
-     * The width a river's catchment is spread across before it sets the grade, km on the ground,
-     * one standard deviation of a Gaussian: 30, the middle of a great river's channel belt and
-     * floodplain, 20 to 60 km across (the Ganges at Patna, the Ob at Novosibirsk). A river grades
-     * the whole belt it migrates over, not the one line its channel holds today; graded by each
-     * cell's catchment alone, a chain of cells along a column became a trough one cell wide down
-     * that column, a ruled line.
-     */
-    private const val CHANNEL_BELT_SIGMA_KM = 30.0
 
     /**
      * What the routing surface reads everywhere off the plain being routed, in the height field's

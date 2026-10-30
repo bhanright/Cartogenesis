@@ -1,9 +1,8 @@
 package com.cartogenesis.worldgen.pipeline
 
-import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.math.FastMarchingDistance
 import com.cartogenesis.worldgen.math.GroundFrame
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -246,147 +245,57 @@ internal class LevelAndFloorHeap(initialEntries: Int) {
 }
 
 /**
- * A Gaussian of one width on the ground, [sigmaKm], over the cells a mask allows: each cell's value
- * replaced by the mean of the allowed cells near it, weighted by the kernel and normalized by the
- * kernel's own weight over those cells, so a value is never spread onto ground the mask forbids and
- * a constant stays constant up to a mask's edge.
+ * The catchment each cell of a plain is graded by: the largest of the catchments around it, each
+ * discounted by a factor of e for every [CATCHMENT_FALLOFF_KM] of ground between, its own among
+ * them. In logarithms, `ln A_belt(x) = max over y of [ln A(y) - d(x, y) / λ]`, so through
+ * [FlintsLaw] a cell `d` from the trunk it takes grades at `S_trunk exp(θ d / λ)`: the ground between
+ * a plain's trunks stands at the nearest trunk's grade and rises smoothly away from it, a doab, as
+ * Earth's plains are built by their trunks' overbank flooding and avulsions and not by every cell's
+ * own trickle. A cell that no trunk's discounted catchment reaches past its own keeps its own.
  *
- * Distance on the ground, not in cells: along a row the taps are spaced at that row's own step
- * east and normalized within the row, so every row's strip of the kernel weighs what its band of
- * latitude does on the sphere whatever its cells' width; across rows they are spaced at the row's
- * height and carried past a pole as the ground is ([GroundFrame.cellAt]). The kernel is cut where
- * it falls below `exp(-CUT_SIGMAS² / 2)` along either axis, a square whose corners weigh `exp(-9)`
- * of the center's, a ten-thousandth; inside that the Gaussian has no preferred bearing
- * (docs/CONVENTIONS.md, rule 13). A row is never read further than half a turn either side, which
- * binds only within a quarter of a degree of a pole.
+ * The maximum over the ground is a fast march ([FastMarchingDistance.OverCells]) at a uniform cost
+ * of `1 / λ` a kilometer, every cell a source at a head start of `-ln A`: a cell's arrival is the
+ * least head start plus the ground walked, through the listed cells alone. The march solves the
+ * discrete upwind equation and not the exact maximum of ground cones: where two cells' fronts
+ * combine it reads the distance a little short, so a cell can take a little more than the exact
+ * maximum, and the winner at a cell is the strongest discounted catchment, not always the nearest
+ * trunk. A trunk one cell wide keeps its own catchment whole at its axis on any grid, wherever no
+ * larger catchment's discounted share outweighs it there, since its own head start is then the
+ * least; a Gaussian mean of the catchment handed it a cell's width over the belt's of it, a quarter
+ * at 1,024 rows, and graded it steeper the finer the grid (docs/DESIGN_LEDGER.md, TH1-3e4c).
  *
- * Separable, so the whole grid is two passes ([everywhere]); a few cells are the same sum taken
- * directly ([atEach]), for cells whose values a caller has changed since.
+ * It stays on the processor: the march settles one cell at a time in the order of its arrival,
+ * serial by construction (docs/TODO.md).
  */
-internal class GroundGaussian(private val frame: GroundFrame, sigmaKm: Double) {
-    private val rowReach = floor(CUT_SIGMAS * sigmaKm / frame.cellHeightKm).toInt()
-    private val rowWeights = DoubleArray(rowReach + 1) { rows -> gaussian(rows * frame.cellHeightKm, sigmaKm) }
-    private val columnReach = IntArray(frame.cellsDown) { row ->
-        minOf(floor(CUT_SIGMAS * sigmaKm / frame.eastWestStepKm[row]).toInt(), frame.halfTurnColumns - 1)
-    }
-    private val columnWeights = Array(frame.cellsDown) { row ->
-        val taps = DoubleArray(columnReach[row] + 1) { columns -> gaussian(columns * frame.eastWestStepKm[row], sigmaKm) }
-        var total = taps[0]
-        for (columns in 1 until taps.size) total += 2 * taps[columns]
-        for (columns in taps.indices) taps[columns] /= total
-        taps
-    }
-
-    /** [values] smoothed at every cell [allowed] allows, and left as it is at every other. One entry per cell. */
-    fun everywhere(values: DoubleArray, allowed: BooleanArray): DoubleArray {
-        val cellsAcross = frame.cellsAcross
-        val weighed = DoubleArray(frame.cellCount)
-        val weight = DoubleArray(frame.cellCount)
-        parallelChunks(0, frame.cellsDown) { firstRow, endRow ->
-            for (row in firstRow until endRow) {
-                val start = row * cellsAcross
-                val taps = columnWeights[row]
-                for (column in 0 until cellsAcross) {
-                    var sum = 0.0
-                    var total = 0.0
-                    for (columns in -columnReach[row]..columnReach[row]) {
-                        var at = column + columns
-                        if (at < 0) at += cellsAcross else if (at >= cellsAcross) at -= cellsAcross
-                        if (!allowed[start + at]) continue
-                        val tap = taps[if (columns < 0) -columns else columns]
-                        sum += tap * values[start + at]
-                        total += tap
-                    }
-                    weighed[start + column] = sum
-                    weight[start + column] = total
-                }
-            }
-        }
-        val smoothed = values.copyOf()
-        parallelChunks(0, frame.cellsDown) { firstRow, endRow ->
-            for (row in firstRow until endRow) {
-                for (column in 0 until cellsAcross) {
-                    val cell = row * cellsAcross + column
-                    if (!allowed[cell]) continue
-                    var sum = 0.0
-                    var total = 0.0
-                    for (rows in -rowReach..rowReach) {
-                        val at = frame.cellAt(column, row, 0, rows)
-                        if (at < 0) continue
-                        val tap = rowWeights[if (rows < 0) -rows else rows]
-                        sum += tap * weighed[at]
-                        total += tap * weight[at]
-                    }
-                    if (total > 0.0) smoothed[cell] = sum / total
-                }
-            }
-        }
-        return smoothed
-    }
-
-    /** Each row's sum about a column and the weight it read, kept while [atEach] runs: one entry per cell, the strip's center. */
-    private val stripSum: DoubleArray by lazy { DoubleArray(frame.cellCount) }
-    private val stripWeight: DoubleArray by lazy { DoubleArray(frame.cellCount) }
-    private val stripTaken: BooleanArray by lazy { BooleanArray(frame.cellCount) }
+internal class ChannelBelt(private val march: FastMarchingDistance.OverCells) {
+    private var headStart = DoubleArray(0)
+    private var arrival = DoubleArray(0)
 
     /**
-     * [everywhere]'s value at each of [cells], which [allowed] allows, for a few cells whose values a
-     * caller has changed since: the same sum taken directly, each row's strip about a column taken
-     * once for every cell that reads it, in the order [everywhere] adds it.
+     * Each of the first [count] of [cells]' belt catchment, km², into [beltKm2] at the same index,
+     * from [ownKm2], each cell's own catchment at the same index, positive. A cell whose own
+     * catchment is the largest that reaches it keeps it to the bit.
      */
-    fun atEach(cells: IntArray, values: DoubleArray, allowed: BooleanArray): DoubleArray {
-        val taken = ArrayList<Int>()
-        try {
-            return DoubleArray(cells.size) { index ->
-                val cell = cells[index]
-                val column = frame.columnOf(cell)
-                val row = frame.rowOf(cell)
-                var sum = 0.0
-                var total = 0.0
-                for (rows in -rowReach..rowReach) {
-                    val center = frame.cellAt(column, row, 0, rows)
-                    if (center < 0) continue
-                    if (!stripTaken[center]) {
-                        takeStrip(center, values, allowed)
-                        stripTaken[center] = true
-                        taken.add(center)
-                    }
-                    val rowTap = rowWeights[if (rows < 0) -rows else rows]
-                    sum += rowTap * stripSum[center]
-                    total += rowTap * stripWeight[center]
-                }
-                if (total > 0.0) sum / total else values[cell]
-            }
-        } finally {
-            for (center in taken) stripTaken[center] = false
+    fun catchmentsKm2(cells: IntArray, count: Int, ownKm2: DoubleArray, beltKm2: DoubleArray) {
+        if (headStart.size < count) {
+            headStart = DoubleArray(count)
+            arrival = DoubleArray(count)
         }
+        for (index in 0 until count) headStart[index] = -ln(ownKm2[index])
+        march.run(cells, count, headStart, 1.0 / CATCHMENT_FALLOFF_KM, arrival)
+        for (index in 0 until count) beltKm2[index] = if (arrival[index] == headStart[index]) ownKm2[index] else exp(-arrival[index])
     }
 
-    /** The row's taps about [center] over the cells [allowed] allows, into [stripSum] and [stripWeight] at [center]. */
-    private fun takeStrip(center: Int, values: DoubleArray, allowed: BooleanArray) {
-        val cellsAcross = frame.cellsAcross
-        val alongRow = frame.rowOf(center)
-        val start = alongRow * cellsAcross
-        val centerColumn = frame.columnOf(center)
-        val taps = columnWeights[alongRow]
-        var rowSum = 0.0
-        var rowTotal = 0.0
-        for (columns in -columnReach[alongRow]..columnReach[alongRow]) {
-            var at = centerColumn + columns
-            if (at < 0) at += cellsAcross else if (at >= cellsAcross) at -= cellsAcross
-            if (!allowed[start + at]) continue
-            val tap = taps[if (columns < 0) -columns else columns]
-            rowSum += tap * values[start + at]
-            rowTotal += tap
-        }
-        stripSum[center] = rowSum
-        stripWeight[center] = rowTotal
-    }
-
-    private companion object {
-        /** Where the kernel is cut along each axis, in standard deviations. */
-        const val CUT_SIGMAS = 3.0
-
-        fun gaussian(km: Double, sigmaKm: Double): Double = exp(-km * km / (2 * sigmaKm * sigmaKm))
+    companion object {
+        /**
+         * The ground over which a trunk's catchment, as it grades the plain beside it, falls by a
+         * factor of e, km: 30. Through [FlintsLaw] a cell `d` from its trunk grades at
+         * `exp(θ d / λ)` of the trunk's grade, twice it at `λ ln 2 / θ`, 46 km, which is about where
+         * the Ganga's doabs tilt at twice their rivers' grade (an approximate Earth figure, from the
+         * design reads and not confirmed in a source; not a fit). Fixed, not scaled with the trunk: a trunk's reach over the plain already grows as
+         * `λ ln(A_trunk / A_cell)`, about 235 km for 10⁶ km², 165 for 10⁵ and 97 for 10⁴, against one
+         * 400 km² cell's own.
+         */
+        const val CATCHMENT_FALLOFF_KM = 30.0
     }
 }

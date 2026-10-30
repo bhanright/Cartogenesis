@@ -389,7 +389,8 @@ class LowlandTextureTest {
         // The breaks' tone on humid soil, the open cover going toward the canopy: a cell of cover
         // 0.35 against one of 0.50, nothing else on it.
         fun toneAt(cover: Float) = LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(
-            0, SatelliteGround.STREAK_ZERO_BYTE, 0, cover, 0, 0, SatelliteGround.ZONE_ZERO_BYTE, SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+            0, SatelliteGround.STREAK_ZERO_BYTE, 0, cover, 0, 0, SatelliteGround.ZONE_ZERO_BYTE,
+            SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN, SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN
         ))
         println("LOWLAND scarp tone: humid soil at cover 0.35 Y %.4f, at 0.50 Y %.4f, %+.1f%%".format(toneAt(0.35f), toneAt(0.5f), 100 * (toneAt(0.5f) / toneAt(0.35f) - 1)))
         for ((name, config) in worlds) {

@@ -212,6 +212,9 @@ class GpuRasterTest {
      * which would hide a ground that drifted by a level in every cell. The ground has one truncation
      * and no square root or power: its linear light goes through tables both sides read the same
      * bits of, so nothing short of exact agreement is the arithmetic both sides were written to.
+     * The riparian law's arid end is held by its control: the card handed the humid share at both
+     * ends while the processor draws the law must differ on some land pixel, or the clause's
+     * agreement says nothing about the law's uniform.
      */
     @Test
     fun `the satellite ground matches the processor exactly`() {
@@ -244,6 +247,17 @@ class GpuRasterTest {
             val switch = if (seasonalCanopy) "on" else "off"
             println("RASTER satellite ground alone, seasonal canopy $switch: $differing of $landPixels land pixels differ, worst $worst")
             assertTrue(differing == 0, "seasonal canopy $switch: $differing of $landPixels land pixels of the satellite ground differ, worst by $worst")
+            if (seasonalCanopy) {
+                gpu.aridWoodlandShareOfFloodplainOverride = recipe.satelliteWoodlandShareOfFloodplain
+                val withoutTheLaw = try {
+                    assertNotNull(runBlocking { gpu.rasterize(recipe) })
+                } finally {
+                    gpu.aridWoodlandShareOfFloodplainOverride = null
+                }
+                val controlDiffering = land.indices.count { land[it] && withoutTheLaw[it] != onCpu[it] }
+                println("RASTER satellite ground alone, control with the card's arid share left at the humid one: $controlDiffering land pixels differ")
+                assertTrue(controlDiffering > 0, "the clause passed a card that draws no riparian law")
+            }
         }
     }
 

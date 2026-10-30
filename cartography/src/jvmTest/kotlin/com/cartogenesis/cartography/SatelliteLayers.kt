@@ -46,6 +46,46 @@ internal object SatelliteLayers {
         }
     }
 
+    /** The riparian law's unsigned color layer's level: a tenth of the light, the census's color layers' step. */
+    const val RIPARIAN_COLOR_CHANGE = 0.1f
+
+    /**
+     * The riparian law's color layers: [surface]'s light against the same world's drawn [without]
+     * the law ([colorChange]), its size at [RIPARIAN_COLOR_CHANGE] and its sign at each of
+     * [SCARP_COLOR_LEVELS].
+     */
+    fun riparianLawLayers(
+        world: WorldMap,
+        surface: SatelliteSurface,
+        name: String,
+        without: SatelliteGround.Terms = SatelliteGround.Terms.WITHOUT_RIPARIAN_LAW
+    ): List<Layer> {
+        val frame = GridFrame.of(world.config)
+        val land = world.sea.isLand
+        val size = colorChange(world, surface, without, signed = false)
+        val signed = colorChange(world, surface, without, signed = true)
+        return listOf(Layer("$name at %.2f".format(RIPARIAN_COLOR_CHANGE), Contours.ofField(size, RIPARIAN_COLOR_CHANGE, frame, land), smoothField = true)) +
+            SCARP_COLOR_LEVELS.map { level ->
+                Layer("$name at %+.2f".format(level), Contours.ofField(signed, level, frame, land), smoothField = true)
+            }
+    }
+
+    /**
+     * The riparian law's census control: its color layers ([riparianLawLayers]) with every land
+     * cell's drought replaced by a field stepped from 0 to 1 in bands of rows [pitchCells] apart,
+     * on both sides of the difference, so the soil, the barren ground and the streaks the drought
+     * also moves cancel and only the law's own term carries the steps.
+     */
+    fun riparianLawOnASteppedDrought(world: WorldMap, pitchCells: Double, name: String): List<Layer> {
+        val across = world.width
+        val stepped = { cell: Int, _: Float -> if (kotlin.math.sin(2.0 * Math.PI * (cell / across) / pitchCells) >= 0.0) 1f else 0f }
+        val surface = SatelliteGround.of(world, SatelliteGround.Terms(droughtOf = stepped))
+        val without = SatelliteGround.Terms(
+            aridWoodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN, droughtOf = stepped
+        )
+        return riparianLawLayers(world, surface, name, without)
+    }
+
     /**
      * The scarp woodland's census control: the same law with its relief stepped by [stepMetres]
      * either way in bands of rows [pitchCells] apart, a row-aligned edge laid into the term.

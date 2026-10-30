@@ -46,6 +46,13 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
     private var program: Int = 0
     private val uniforms = HashMap<String, Int>()
 
+    /**
+     * The arid end of the riparian law the card is handed in place of the recipe's, when set: the
+     * parity guard's control, a card that draws the law the processor does not, never the
+     * product's.
+     */
+    internal var aridWoodlandShareOfFloodplainOverride: Float? = null
+
     override suspend fun rasterize(recipe: RasterRecipe): IntArray? = GlContext.run("The export raster") {
         val widthPixels = recipe.width
         val heightPixels = recipe.height
@@ -266,6 +273,10 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         GL43C.glUniform1f(uniform("uOpenForestCover"), recipe.satelliteOpenForestCover)
         GL43C.glUniform1f(uniform("uTreesPerCover"), recipe.satelliteTreesPerCover)
         GL43C.glUniform1f(uniform("uWoodlandShareOfFloodplain"), recipe.satelliteWoodlandShareOfFloodplain)
+        GL43C.glUniform1f(
+            uniform("uAridWoodlandShareOfFloodplain"),
+            aridWoodlandShareOfFloodplainOverride ?: recipe.satelliteAridWoodlandShareOfFloodplain
+        )
         GL43C.glUniform1i(uniform("uZoneZeroByte"), recipe.satelliteZoneZeroByte)
         GL43C.glUniform1f(uniform("uUnitPerZoneByte"), recipe.satelliteUnitPerZoneByte)
 
@@ -509,8 +520,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             // Where trees begin to take the cover over, and their share per unit of cover past it.
             uniform float uOpenForestCover;
             uniform float uTreesPerCover;
-            // The share of a floodplain the river's woodland covers, the surface's own figure.
+            // The share of a floodplain the river's woodland covers where the year is humid and
+            // where it is arid, the surface's own figures; the drawn share runs between them by
+            // the drought byte.
             uniform float uWoodlandShareOfFloodplain;
+            uniform float uAridWoodlandShareOfFloodplain;
             // The zone byte's zero and its unit per step: the tropics' share above, the open
             // boreal ground's below, carried in BiomeBits on this view (SatelliteSurface.zone).
             uniform int uZoneZeroByte;
@@ -1090,7 +1104,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 precise float borealOpen = float(max(uZoneZeroByte - zone, 0)) * uUnitPerZoneByte;
                 precise float floodplain = float(byteOf(canopy, 0u)) * uUnitPerByte;
                 precise float floodplainForest = (floodplain - min(floodplain, mire)) * tropical;
-                precise float riverWoodland = floodplain * open * uWoodlandShareOfFloodplain;
+                precise float woodlandShare = uWoodlandShareOfFloodplain +
+                    (uAridWoodlandShareOfFloodplain - uWoodlandShareOfFloodplain) * arid;
+                precise float riverWoodland = floodplain * open * woodlandShare;
                 precise float seasonal = float(byteOf(canopy, 1u)) * uUnitPerByte;
 
                 vec3 humidSoil = unpack(colorsA[0]);

@@ -281,6 +281,34 @@ internal object SutureGeometry {
         return Nearest(nearestArc, nearestKm, toAnEnd)
     }
 
+    /**
+     * The cap signature: of the supercontinent points within [REACH_KM] of the suture they read
+     * ([marked]), those whose every nearest arc measures them to one of its ends ([toAnEnd]: bends
+     * and caps alike), and of those, the ones read to a free end or an isolated place as
+     * [endCensus] finds them ([toAFreeEnd]: the caps).
+     */
+    class Caps(val marked: Int, val toAnEnd: Int, val toAFreeEnd: Int)
+
+    fun caps(view: AssemblyView, lines: Lines, nearest: Nearest): Caps {
+        val sphere = view.sphere
+        val census = endCensus(view, lines)
+        val capCenters = census.freeEnds + census.isolatedPlaces
+        var marked = 0; var toAnEnd = 0; var toAFreeEnd = 0
+        for (cell in 0 until sphere.cellCount) {
+            if (!view.supercontinent[cell] || view.sutureDistanceKm[cell] >= REACH_KM) continue
+            marked++
+            if (!nearest.toAnEnd[cell]) continue
+            toAnEnd++
+            val arc = nearest.nearestArc[cell]
+            val start = view.sutures.arcs.endOf(arc, 0)
+            val end = view.sutures.arcs.endOf(arc, 1)
+            val px = sphere.x[cell]; val py = sphere.y[cell]; val pz = sphere.z[cell]
+            val measured = if (GreatCircleArcs.angleBetween(px, py, pz, start[0], start[1], start[2]) <= GreatCircleArcs.angleBetween(px, py, pz, end[0], end[1], end[2])) start else end
+            if (capCenters.any { GreatCircleArcs.angleBetween(it[0], it[1], it[2], measured[0], measured[1], measured[2]) < TOLERANCE }) toAFreeEnd++
+        }
+        return Caps(marked, toAnEnd, toAFreeEnd)
+    }
+
     /** Whether the pair [key] parts two labels that differ in craton and in block both. */
     fun partsBoth(view: AssemblyView, key: Int): Boolean {
         val low = key / view.labelCount

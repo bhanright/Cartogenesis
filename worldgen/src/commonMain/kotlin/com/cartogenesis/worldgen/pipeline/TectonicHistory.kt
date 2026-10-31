@@ -219,7 +219,7 @@ internal class AssemblyView(
     /** Every point's full label, its craton plus its block times [cratonCount], -1 where it has none. */
     val label: IntArray,
     val sutures: SutureField,
-    /** Each point's nearest arc and its distance, km, as the flood found them, before any point is withheld; -1 and [Double.MAX_VALUE] where none. */
+    /** Each point's nearest arc and its distance, km, as the build read them, before any point is withheld; -1 and [Double.MAX_VALUE] where none. */
     val nearestArc: IntArray,
     val nearestArcKm: DoubleArray,
     /** What the build reads: each supercontinent point's distance from its suture, km, and the suture's pair key; [Double.MAX_VALUE] and -1 where it reads none. */
@@ -238,12 +238,14 @@ internal class AssemblyView(
  * them. Neither moves the history: its excess, its marks' kinds and so its plates are the line's,
  * so a world drawn with the seam is the same world with its record as it once was. [excessCutKm],
  * where given, cuts the belt's excess at that distance from its suture, as the build once did, and
- * so moves the history from its first step.
+ * so moves the history from its first step. [openEnds] builds the sutures as they once stopped at
+ * the coast, with no shores' flood ([SutureField.openEnds]), which is that world as it once was.
  */
 internal class AssemblySeam(
     val stampedReachKm: Double? = null,
     val latticeCellSources: Boolean = false,
-    val excessCutKm: Double? = null
+    val excessCutKm: Double? = null,
+    val openEnds: Boolean = false
 )
 
 /**
@@ -412,14 +414,17 @@ internal object TectonicHistory {
             }
             val labelCount = (cratonOf.maxOrNull() ?: 0) + 1
             val sutureAgeMyr = sutureAges()
-            val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin)
+            // The domains carried off the coast, so that every suture closes or meets another and
+            // none ends where the land does.
+            val shore = if (assemblySeam?.openEnds == true) null else SutureField.shoreOf(sphere, superCells, cratons, cratonCount, blockOf)
+            val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin, shore)
             val measured = sutures.measure(sphere, superCells)
             val sutureDistanceKm = measured.distanceKm
             val suturePair = measured.pair
             buildObserver?.invoke(
                 AssemblyView(
-                    sphere, superCells.copyOf(), blockOf.copyOf(), supercontinent.blockMargin, cratons, null, cratonCount, labelCount,
-                    cratonOf.copyOf(), sutures, measured.nearestArc.copyOf(), measured.nearestArcKm.copyOf(),
+                    sphere, superCells.copyOf(), blockOf.copyOf(), supercontinent.blockMargin, cratons, shore, cratonCount, labelCount,
+                    IntArray(cellCount) { if (superCells[it] || shore == null) cratonOf[it] else shore.label[it] }, sutures, measured.nearestArc.copyOf(), measured.nearestArcKm.copyOf(),
                     sutureDistanceKm.copyOf(), suturePair.copyOf()
                 )
             )

@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.AssemblySeam
 import com.cartogenesis.worldgen.pipeline.AssemblyView
 import com.cartogenesis.worldgen.pipeline.CratonFlood
 import com.cartogenesis.worldgen.pipeline.FibonacciSphere
@@ -49,6 +50,10 @@ class SutureFieldTest {
      * The control is the sutures as the lattice's cells drew them ([SutureField.ofLatticeCells]): a
      * cell stands up to half a spacing off the line it borders, and 3 degrees off an axis the cells
      * lie on one row for 1,500 km.
+     *
+     * The domains are carried off the cap as the build carries them off the supercontinent
+     * ([SutureField.shoreOf]); the line's continuation beyond the cap lies far outside the window
+     * the contour is read in.
      */
     @Test
     fun `the suture's distance contour stands where the true line's does`() {
@@ -134,7 +139,7 @@ class SutureFieldTest {
         val blockOf = IntArray(sphere.cellCount) { if (side[it]) 1 else 0 }
         val one = CratonFlood(sphere, allowed, DoubleArray(sphere.cellCount) { 1.0 }, listOf(sphere.nearest(origin)))
         val sutures = if (cells) SutureField.ofLatticeCells(sphere, allowed, blockOf, LABELS)
-        else SutureField.of(sphere, allowed, one, 1, LABELS, blockOf) { cell, _ -> values[cell] }
+        else SutureField.of(sphere, allowed, one, 1, LABELS, blockOf, { cell, _ -> values[cell] }, SutureField.shoreOf(sphere, allowed, one, 1, blockOf))
         val east = normalized(cross(doubleArrayOf(0.0, 0.0, 1.0), origin))
         val north = cross(origin, east)
         val count = (2 * WINDOW_KM / RASTER_KM).toInt() + 1
@@ -247,19 +252,30 @@ class SutureFieldTest {
             )
             if (census.free + census.isolated > 0) failing.add("seed $seed: ${census.free} free ends, ${census.isolated} isolated places")
         }
+        // The control: the same world with its sutures stopped at the coast, as they once were.
+        val control = SutureGeometry.endCensus(assemblyOf(CONTROL_SEED, AssemblySeam(openEnds = true)))
+        println(
+            "SUTURE ENDS control, seed %d with its sutures stopped at the coast: free ends %d (coastal %d, interior %d), isolated places %d (coastal %d, interior %d)"
+                .format(Locale.ROOT, CONTROL_SEED, control.free, control.freeCoastal, control.freeInterior, control.isolated, control.isolatedCoastal, control.isolatedInterior)
+        )
         assertTrue("sutures end where no other continues them: $failing", failing.isEmpty())
+        assertTrue("the control, the sutures stopped at the coast, passes", control.free + control.isolated > 0)
     }
 
     /**
-     * G7: the flood finds every supercontinent point's nearest arc exactly. The flood carries only
-     * the arc winning at each point to its neighbors, so it is not given that a point ever hears of
-     * its nearest; here every point's arc and distance are held against the exhaustive reading, the
-     * least `angleTo * radiusKm` over every arc with ties to the lower arc, the flood's own rule put
-     * to all arcs ([SutureGeometry.exhaustiveNearest]). The two are the same expression of the same
-     * inputs, so nothing is tolerated: the arc is the same, and the distance to the bit.
+     * G7: every supercontinent point reads its nearest arc exactly. The flood carries only the arc
+     * winning at each point to its neighbors, so it is not given that a point ever hears of its
+     * nearest, and it does not: the build reads each point's arc exactly after it
+     * ([SutureField.measure]). Here every point's arc and distance are held against the exhaustive
+     * reading, the least `angleTo * radiusKm` over every arc with ties to the lower arc, the flood's
+     * own rule put to all arcs ([SutureGeometry.exhaustiveNearest]). The two are the same expression
+     * of the same inputs, so nothing is tolerated: the arc is the same, and the distance to the bit.
+     *
+     * The control is the flood alone on the same arcs, which must miss; it is printed beside the
+     * flood held to the supercontinent and the head's operator whole (docs/DESIGN_LEDGER.md, CA1b).
      */
     @Test
-    fun `the flood finds every supercontinent point's nearest arc`() {
+    fun `every supercontinent point reads its nearest arc exactly`() {
         val failing = ArrayList<String>()
         for (seed in SEEDS) {
             val view = assemblyOf(seed)
@@ -272,7 +288,35 @@ class SutureFieldTest {
             )
             if (missed.points > 0) failing.add("seed $seed: ${missed.points}")
         }
+        // The control: the same arcs read by the flood alone, over the whole sphere and over the
+        // supercontinent alone as the flood was once held, where an arc whose triangle lies wholly
+        // off it is never heard and land across a bay from a line down its middle reads another.
+        var controlMissed = 0
+        for (seed in SEEDS) {
+            val view = assemblyOf(seed)
+            for (held in listOf(false, true)) {
+                val (km, arc) = view.sphere.distanceFlood(view.sutures.arcs, if (held) view.supercontinent else null)
+                val missed = missedNearest(view, arc, km)
+                println(
+                    ("SUTURE NEAREST control, seed %d, the flood alone %s: %d of %d points read another arc than their nearest: %d ties, %d farther " +
+                        "(%d by over a kilometer, %d never reached), %d nearer; the largest excess %.3f km; %d across the mark, %d of another pair")
+                        .format(Locale.ROOT, seed, if (held) "held to the supercontinent" else "over the sphere", missed.points, missed.of, missed.ties,
+                            missed.farther, missed.fartherByAKilometer, missed.unreached, missed.nearer, missed.largestExcessKm, missed.acrossMark, missed.otherPair)
+                )
+                if (!held) controlMissed += missed.points
+            }
+        }
+        // The base's witness, read again: the sutures stopped at the coast and the flood held to the
+        // supercontinent, the head's operator whole.
+        val head = assemblyOf(CONTROL_SEED, AssemblySeam(openEnds = true))
+        val headMissed = missedNearest(head, head.nearestArc, head.nearestArcKm)
+        println(
+            "SUTURE NEAREST the head's operator, seed %d: %d of %d points read another arc than their nearest: %d ties, %d farther (%d by over a kilometer, %d never reached), %d nearer; the largest excess %.3f km"
+                .format(Locale.ROOT, CONTROL_SEED, headMissed.points, headMissed.of, headMissed.ties, headMissed.farther, headMissed.fartherByAKilometer,
+                    headMissed.unreached, headMissed.nearer, headMissed.largestExcessKm)
+        )
         assertTrue("the flood misses supercontinent points' nearest arcs: $failing", failing.isEmpty())
+        assertTrue("the control, the flood alone, finds every nearest arc", controlMissed > 0)
     }
 
     /**
@@ -315,13 +359,13 @@ class SutureFieldTest {
             )
             val nearest = SutureGeometry.exhaustiveNearest(view)
             val sphere = view.sphere
-            val marked = (0 until sphere.cellCount).count { view.supercontinent[it] && view.sutureDistanceKm[it] < SutureGeometry.REACH_KM }
-            val toAnEnd = (0 until sphere.cellCount).count {
-                view.supercontinent[it] && view.sutureDistanceKm[it] < SutureGeometry.REACH_KM && nearest.toAnEnd[it]
-            }
+            val caps = SutureGeometry.caps(view, lines, nearest)
+            val marked = caps.marked
+            val toAnEnd = caps.toAnEnd
+            val toAFreeEnd = caps.toAFreeEnd
             println(
-                "SUTURE CAPS seed %d: %d of the %d marked supercontinent points (%.4f) read their distance to an end of every nearest arc"
-                    .format(Locale.ROOT, seed, toAnEnd, marked, toAnEnd.toDouble() / marked.coerceAtLeast(1))
+                "SUTURE CAPS seed %d: %d of the %d marked supercontinent points (%.4f) read their distance to an end of every nearest arc; %d of them (%.4f) to a free end or an isolated place, the caps"
+                    .format(Locale.ROOT, seed, toAnEnd, marked, toAnEnd.toDouble() / marked.coerceAtLeast(1), toAFreeEnd, toAFreeEnd.toDouble() / marked.coerceAtLeast(1))
             )
             val incidence = SutureGeometry.edgeIncidence(view)
             println(
@@ -377,7 +421,7 @@ class SutureFieldTest {
                 .format(Locale.ROOT, seed, shadow, SutureGeometry.REACH_KM, shadow.toDouble() / marked.coerceAtLeast(1), marked, withheldKm, bothMarked)
         )
         // Against the open-ended sutures of the same build: the head's operator on the same inputs.
-        val open = SutureField.of(sphere, view.supercontinent, view.cratons, view.cratonCount, view.labelCount, view.blockOf, view.blockMargin)
+        val open = SutureField.of(sphere, view.supercontinent, view.cratons, view.cratonCount, view.labelCount, view.blockOf, view.blockMargin, null)
             .distances(sphere, view.supercontinent)
         var newlyMarked = 0; var noLongerMarked = 0
         var thickeningChangeKm = 0.0
@@ -491,7 +535,7 @@ class SutureFieldTest {
         }
         val flood = CratonFlood(sphere, allowed, roughness, seeds)
         return if (cells) SutureField.ofLatticeCells(sphere, allowed, flood.label, LABELS)
-        else SutureField.of(sphere, allowed, flood, LABELS, LABELS, null, null)
+        else SutureField.of(sphere, allowed, flood, LABELS, LABELS, null, null, SutureField.shoreOf(sphere, allowed, flood, LABELS, null))
     }
 
     /**
@@ -644,17 +688,26 @@ class SutureFieldTest {
         private val assemblies = HashMap<Long, AssemblyView>()
         val buildFieldsMs = HashMap<Long, String>()
 
-        /** The assembly of [seed]'s history, its build observed; each world's history run once for the class and kept. */
+        private val controls = HashMap<Long, AssemblyView>()
+
+        /**
+         * The assembly of [seed]'s history, its build observed; each world's history run once for the
+         * class and kept. With [seam], the guards' control of that world ([AssemblySeam]).
+         */
         @Synchronized
-        fun assemblyOf(seed: Long): AssemblyView = assemblies.getOrPut(seed) {
+        fun assemblyOf(seed: Long, seam: AssemblySeam? = null): AssemblyView = (if (seam == null) assemblies else controls).getOrPut(seed) {
             var view: AssemblyView? = null
             TectonicHistory.run(
                 WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS),
-                trace = { line -> if (line.startsWith(BUILD_FIELDS_TRACE)) buildFieldsMs[seed] = line.removePrefix(BUILD_FIELDS_TRACE).trim() },
-                buildObserver = { view = it }
+                trace = { line -> if (seam == null && line.startsWith(BUILD_FIELDS_TRACE)) buildFieldsMs[seed] = line.removePrefix(BUILD_FIELDS_TRACE).trim() },
+                buildObserver = { view = it },
+                assemblySeam = seam
             )
             view!!
         }
+
+        /** The world the controls are run on: one of the night trace's three. */
+        const val CONTROL_SEED = 1234L
 
         /** The bends whose sector is counted apart, degrees: up to the census's own arc bar of 120 degrees of a fitted circle. */
         val TURN_TAILS_DEGREES = listOf(30.0, 60.0, 90.0, 120.0)

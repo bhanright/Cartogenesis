@@ -142,6 +142,41 @@ internal class PlateSpeedRecord {
 }
 
 /**
+ * The history as it stands at the end of one of its steps, for an observer that follows a world
+ * through its cycle rather than reading only its present (the guards on the breakup's pace and the
+ * probes behind them). Every per-point array is one entry per [FibonacciSphere] point, read from the
+ * crust sample that owns the point then; every per-plate array is indexed by plate id, dead plates
+ * included. A copy: the observer may keep it, and nothing it does reaches the history.
+ */
+internal class HistoryStep(
+    val sphere: FibonacciSphere,
+    /** When the step ends, Myr before the present. */
+    val agoEndMyr: Double,
+    /** Whether the supercontinent's breakup has begun by this step. */
+    val brokenUp: Boolean,
+    /** The plate owning each point, -1 where none does. */
+    val plateOf: IntArray,
+    val continental: BooleanArray,
+    val thicknessKm: FloatArray,
+    /** When the crust at each point was made, Myr before the present. */
+    val formedMyrAgo: FloatArray,
+    /** When the crust at each point was stretched, stood in a back-arc, or was last deformed, Myr before the present; NaN where never. */
+    val riftMyrAgo: FloatArray,
+    val backArcMyrAgo: FloatArray,
+    val orogenyMyrAgo: FloatArray,
+    /** [BoundaryClass] ordinal of a boundary point, -1 elsewhere, and the plate across it, -1 elsewhere. */
+    val boundaryClass: IntArray,
+    val boundaryOtherPlate: IntArray,
+    /** Per plate id: alive, still part of the assembled supercontinent, and its rotation, radians per Myr. */
+    val plateAlive: BooleanArray,
+    val plateAssembled: BooleanArray,
+    val plateRotations: Array<DoubleArray>,
+    /** How many plates have split and how many collisions have welded a piece on, from the start. */
+    val splits: Int,
+    val sutures: Int
+)
+
+/**
  * The crust made by a history rather than by whole plates: Part A of the tectonic-history design
  * (docs/DESIGN_LEDGER.md, TH1-1).
  *
@@ -179,11 +214,18 @@ internal object TectonicHistory {
     /**
      * The history of [config]'s world. [latticeOrientation] turns the lattice it runs on (see
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
-     * [latticeTurnOf] its seed.
+     * [latticeTurnOf] its seed. [stepObserver], where given, is handed a copy of the history at
+     * the end of every step ([HistoryStep]); it reads and never steers, so a history run with one
+     * is the history run without.
      */
-    fun run(config: WorldGenConfig, trace: ((String) -> Unit)? = null, latticeOrientation: DoubleArray? = null): CrustHistory {
+    fun run(
+        config: WorldGenConfig,
+        trace: ((String) -> Unit)? = null,
+        latticeOrientation: DoubleArray? = null,
+        stepObserver: ((HistoryStep) -> Unit)? = null
+    ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
-        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed))
+        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver)
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         simulation.build()
@@ -198,7 +240,8 @@ internal object TectonicHistory {
     private class Simulation(
         private val config: WorldGenConfig,
         private val trace: ((String) -> Unit)?,
-        latticeOrientation: DoubleArray?
+        latticeOrientation: DoubleArray?,
+        private val stepObserver: ((HistoryStep) -> Unit)?
     ) {
         private val tectonics = config.tectonics
         private val isostasy = config.isostasy
@@ -733,6 +776,7 @@ internal object TectonicHistory {
                 weldLockedCollisions(collisions)
                 compact()
                 lap(6)
+                stepObserver?.invoke(stepView(agoEnd))
                 trace?.invoke(
                     "step $step ago=$agoEnd live=${plates.count { it.alive }} samples=${samples.count} " +
                         "continentKm2=${continentalAreaKm2().roundToInt()} collisions=${collisions.size} splits=$splitCount sutures=$sutureCount" +
@@ -2532,6 +2576,30 @@ internal object TectonicHistory {
                 for (cell in 0 until cellCount) if (owner[cell] == plate.id) owner[cell] = into
                 plate.alive = false
             }
+        }
+
+        /** A copy of the history as the step ending [agoEnd] leaves it, for [stepObserver]. */
+        private fun stepView(agoEnd: Double): HistoryStep {
+            fun field(read: (Int) -> Float) = FloatArray(cellCount) { cell -> ownerSample[cell].let { if (it < 0) Float.NaN else read(it) } }
+            return HistoryStep(
+                sphere = sphere,
+                agoEndMyr = agoEnd,
+                brokenUp = brokenUp,
+                plateOf = owner.copyOf(),
+                continental = BooleanArray(cellCount) { cell -> ownerSample[cell].let { it >= 0 && samples.continental[it] } },
+                thicknessKm = field { samples.thicknessKm(it) },
+                formedMyrAgo = field { samples.formedMyrAgo[it] },
+                riftMyrAgo = field { samples.riftMyrAgo[it] },
+                backArcMyrAgo = field { samples.backArcMyrAgo[it] },
+                orogenyMyrAgo = field { samples.orogenyMyrAgo[it] },
+                boundaryClass = boundaryClass.copyOf(),
+                boundaryOtherPlate = boundaryOther.copyOf(),
+                plateAlive = BooleanArray(plates.size) { plates[it].alive },
+                plateAssembled = BooleanArray(plates.size) { plates[it].assembled },
+                plateRotations = Array(plates.size) { doubleArrayOf(plates[it].omegaX, plates[it].omegaY, plates[it].omegaZ) },
+                splits = splitCount,
+                sutures = sutureCount
+            )
         }
 
         /** The plate sharing the longest boundary with [plate], or null if it touches none. */

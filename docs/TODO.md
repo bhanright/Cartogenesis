@@ -181,6 +181,19 @@
   take each row's steps; the polar plains' long meridional runs (TH1-3e4c: 822 km due north at 84 S
   on seed 42, 841 km due south at 69 S on the site's world) are the same rule's likeliest. Routing on each row's steps moves every river on the
   map and every guard read off them; a routing chunk's. 2026-10-30, TH1-3e4c.
+  **TH1-3e4d: the plains' interior fails its pooled bar on the polar bands.** With the plains graded
+  by their channels, the drawn rivers through the plains' interiors hold a grid bearing over 136.98 km
+  0.645 times a thousand km of their course within 30 degrees of the equator and 0.558 at 30 to 60
+  (05e2daab 0.701 and 0.599, TH1-3e4c 1.303 and 1.311), but 1.854 at 60 to 75 and 1.682 at 75 to 90
+  (05e2daab 1.546 and 1.237), so pooled 0.975 against 05e2daab's 0.842 (`FilledPlainCourseTest`
+  fails; the longest interior run within 60 degrees, 387 km, passes its 394.1). The longest polar
+  runs are meridians: 430 km due north at 81.8 S on seed 42, and four side by side at 75.3 S on the
+  site's world. The router reads a plane's fall east-west over the equator's step, five times the
+  ground's at 78 degrees, so the facet takes the meridian: likeliest this rule's, not traced here.
+  Listed by the test, not held; the routing chunk's. The census finds one sheet arc on seed 59758's
+  river courses, 12.6 cells' radius and 124 degrees about (301, 964), 79.6 S, which goes when the
+  plains' courses take each row's steps (a trace, not committed): the same class. Not recorded.
+  2026-10-30, TH1-3e4d.
 - **A narrow channel on seed 99 stays deep: its sag's shore is long and deep, and the sag is built
   out from all of it (TH1-3d A, traced at TH1-3e3; the law changed at TH1-3e4, the channel not).** The
   channel stands one or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to
@@ -628,6 +641,29 @@
   (the cone's 0.769, the Gaussian belt's 0.750; elsewhere 0.348), 0.598 within 30 degrees of the
   equator against 0.421, the longest 841 km due south along a meridian at 69 S on the site's world
   (`FilledPlainCourseTest` fails). 2026-10-30, TH1-3e4c.
+  **TH1-3e4d: gone.** Each channel grades its bed along its own course from its receiver as the
+  receiver settled, offered along the floor's tree inside the one march (`ChannelTree`), and the
+  ground beside it at the overbank's 0.25 m/km (`PlainApron`). On the standard four and the site's
+  world the courses' trunks rule 1.14 times as often a km as the floor's tree (TH1-3e4c 3.26), and
+  0.866 of their steps land on the floor's trunks (0.34 to 0.56), the shortfall 3,439 steps from apron
+  cells, 1,127 confluences and 5,334 captures of 74,027 (`FilledPlainRiversTest`). The polar bands'
+  interior runs are the router's (the entry above). 2026-10-30, TH1-3e4d.
+- **The overbank's grade decides whether the plains keep their channels (TH1-3e4d, measured).** Run
+  at 0.1, 0.25 and 0.5 m/km on seed 42 and the site's world, Earth's range: at 0.1 the courses' trunks
+  rule 2.12 times a km as often as the floor's tree and 0.62 of their steps land on its trunks, both
+  failing, and the interior's longest run within 60 degrees is 807 km; at 0.25, 1.18 and 0.81; at 0.5,
+  1.13 and 0.85, with the relief across the plain at 29 to 30 m, the top of its band. At 0.1 a
+  channel draining less than about 170,000 km2 grades steeper than its apron and is beaten by it, so
+  the apron, a plane falling to the trunk, carries most of the plain. The constant stays at 0.25,
+  inside Earth's 0.1 to 0.5 and set before any world was graded; but the pass holds over the upper
+  half of Earth's range and not the lower, which the owner should weigh. 2026-10-30, TH1-3e4d.
+- **A trunk's apron captures its neighbors sooner than Earth's yazoos are taken (TH1-3e4d).** The
+  channel is the plain's low line, where on Earth an aggrading trunk stands on its own ridge a meter
+  or two over its backswamp; so a tributary running beside a trunk is taken by the trunk's apron
+  after `S_ob d / (S_t - S_trunk)` of ground, 35 km for 10^4 km2 within two cells of a 10^6 km2 trunk.
+  Measured on the head: 5,334 of the trunks' 74,027 steps land off the floor's trunks as captures of
+  another branch. The physical refinement is the alluvial ridge, superelevation at a scale finer than
+  a cell, a later chunk. 2026-10-30, TH1-3e4d.
 - **The filled plains hold more lakes since TH1-3e4c (measured; `FilledPlainLakeTest` fails).**
   Pooled over the standard four and the site's world at 1,024 rows, lakes cover 1.335% of the filled
   plains against Earth's land's 1.07% (TH1-3e4b 0.744%): the site's world 2.30% (1.47 to 2.52 million
@@ -638,6 +674,20 @@
   TH1-3e4b's 13 m), so a depression on them floods further; what closes the depressions is not traced.
   With the candidates not stopping at other plains' cells the pooled share is 1.178%. 2026-10-30,
   TH1-3e4c.
+  **TH1-3e4d: traced and gone.** Most of those lakes, 0.943% of the plains on TH1-3e4c's worlds and
+  0.594% on 05e2daab's, were pits the rivers' routing surface dug: it lowered every land cell by the
+  relief finer than a cell (`ChannelFrame.routingSea`), whole under hundreds of meters of fill, and on
+  a plain graded a few centimeters a kilometer that relief's variation from cell to cell closed 24 m
+  pits. The glaciation's bend explained 0.046%, its carving and dams 0.136%. The routing now buries
+  the relief under the fill (`UnresolvedRelief.buriedRelief`), and the plains are graded and laid in
+  their channels' frame, so a thin edge meets the hills' channels: pooled 0.203% (`FilledPlainLakeTest`
+  passes; seed 7 0.043%, the site's world 0.478%). Without the frame, with the burial alone, 159 of 374
+  plains with a trunk had their rim band lower than the trunk on the median, against 62 with it.
+  2026-10-30, TH1-3e4d.
+- **The buried relief's hypsometry is an assumed shape (TH1-3e4d).** A cell's area below each height
+  is taken as the one-parameter power law that holds the measured integral of 0.43
+  (`UnresolvedRelief.HYPSOMETRY_POWER`); the GMRT boxes the integral was measured on would give the
+  shape itself, and have not been read for it. 2026-10-30, TH1-3e4d.
 - **The flat-crust control drowns at its rim too (TH1-3b, measured; recorded in
   `GroundTextureTest`).** The quiet land's sediment fills the cratons' sags on the control as on
   the worlds, so its drowned crust lies within 800 km of the crust's edge as the worlds' does

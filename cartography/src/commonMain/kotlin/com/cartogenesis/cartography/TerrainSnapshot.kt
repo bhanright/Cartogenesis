@@ -1,12 +1,24 @@
 package com.cartogenesis.cartography
 
+import com.cartogenesis.worldgen.model.Acceleration
+import com.cartogenesis.worldgen.model.ClimateConfig
+import com.cartogenesis.worldgen.model.ErosionConfig
 import com.cartogenesis.worldgen.model.FloatField
+import com.cartogenesis.worldgen.model.IsostasyConfig
+import com.cartogenesis.worldgen.model.OceanConfig
+import com.cartogenesis.worldgen.model.TectonicsConfig
+import com.cartogenesis.worldgen.model.TerrainConfig
+import com.cartogenesis.worldgen.model.VegetationConfig
+import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldScale
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.ErosionResult
 import com.cartogenesis.worldgen.pipeline.ThermalLimits
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * The erosion stage's result, taken after the stage: the eroded heights and everything the stage
@@ -50,7 +62,14 @@ data class TerrainSnapshot(
      * [ErosionResult.provisionalOceanShare], 0..1, by its raw float bits, as the fields are: no
      * decimal rendering stands between the share that was taken and the share that is restored.
      */
-    val provisionalOceanShareBits: Int
+    val provisionalOceanShareBits: Int,
+    /** The seed of the world the stage was taken from. */
+    val seed: Long,
+    /**
+     * [erosionInputsDigest] of the settings the stage was taken under: a record answers only the
+     * world it was taken from, and a seed is not enough to say which one that is.
+     */
+    val erosionInputsDigest: String
 ) {
 
     /**
@@ -97,8 +116,18 @@ data class TerrainSnapshot(
         /** A float is four bytes, little-endian, and each field is that many bytes a cell. */
         private const val BYTES_PER_FLOAT = 4
 
-        /** A snapshot of [erosion], whose fields are one per cell of its height field's grid. */
-        fun of(erosion: ErosionResult): TerrainSnapshot {
+        /** Every default written, so a setting at its default and one moved off it read apart. */
+        private val settingsText = Json { encodeDefaults = true }
+
+        /** FNV-1a's 64-bit offset basis and prime, the published constants of the hash. */
+        private const val FNV_OFFSET_BASIS = -0x340d631b7bdddcdbL
+        private const val FNV_PRIME = 0x100000001b3L
+
+        /**
+         * A snapshot of [erosion], taken from the world [config] describes, whose fields are one per
+         * cell of its height field's grid.
+         */
+        fun of(erosion: ErosionResult, config: WorldGenConfig): TerrainSnapshot {
             val heights = erosion.height
             return TerrainSnapshot(
                 width = heights.width,
@@ -106,8 +135,51 @@ data class TerrainSnapshot(
                 data = encodeCells(heights.data),
                 seaDeliveryMetres = erosion.seaDeliveryMetres?.let { encodeCells(it.data) },
                 lakeDeliveryMetres = erosion.lakeDeliveryMetres?.let { encodeCells(it.data) },
-                provisionalOceanShareBits = erosion.provisionalOceanShare.toRawBits()
+                provisionalOceanShareBits = erosion.provisionalOceanShare.toRawBits(),
+                seed = config.seed,
+                erosionInputsDigest = erosionInputsDigest(config)
             )
+        }
+
+        /**
+         * A 64-bit FNV-1a digest, in hex, of every setting the erosion stage's result depends on:
+         * the seed and the grid, the sections the terrain and the plates are built from (`terrain`,
+         * `tectonics`, `isostasy`, `scale`), the stage's own (`erosion`, `facetRouting`,
+         * `flatPotential`, `oceanWaterInEarthOceans`, `sea.lowstandMetres`) and, while the rounds
+         * cut with the rain, `climate`, `ocean` and `vegetation`. The same list as the erosion
+         * stage's reuse guard in `WorldGenerationEngine.generate` and the stages above it; a section
+         * the stage comes to read is added to both (docs/CONVENTIONS.md, rule 12).
+         *
+         * The graphics switch is left out: it says where the sweeps ran, not what the stage is, and
+         * a record is asked only under it.
+         */
+        fun erosionInputsDigest(config: WorldGenConfig): String {
+            val parts = ArrayList<String>()
+            fun <T> part(name: String, serializer: KSerializer<T>, value: T) {
+                parts.add(name + "=" + settingsText.encodeToString(serializer, value))
+            }
+            parts.add("seed=${config.seed}")
+            parts.add("grid=${config.width}x${config.height}")
+            part("terrain", TerrainConfig.serializer(), config.terrain)
+            part("tectonics", TectonicsConfig.serializer(), config.tectonics)
+            part("isostasy", IsostasyConfig.serializer(), config.isostasy)
+            part("scale", WorldScale.serializer(), config.scale)
+            val erosion = config.erosion.copy(acceleration = Acceleration.CPU)
+            part("erosion", ErosionConfig.serializer(), erosion)
+            parts.add("facetRouting=${config.facetRouting}")
+            parts.add("flatPotential=${config.flatPotential}")
+            parts.add("oceanWaterInEarthOceans=${config.oceanWaterInEarthOceans.toRawBits()}")
+            parts.add("lowstandMetres=${config.sea.lowstandMetres.toRawBits()}")
+            if (config.erosion.climateFeed) {
+                part("climate", ClimateConfig.serializer(), config.climate)
+                part("ocean", OceanConfig.serializer(), config.ocean)
+                part("vegetation", VegetationConfig.serializer(), config.vegetation)
+            }
+            var digest = FNV_OFFSET_BASIS
+            for (byte in parts.joinToString(";").encodeToByteArray()) {
+                digest = (digest xor (byte.toLong() and 0xFF)) * FNV_PRIME
+            }
+            return digest.toULong().toString(16).padStart(16, '0')
         }
 
         private fun encodeCells(values: FloatArray): String {
@@ -140,16 +212,21 @@ data class TerrainSnapshot(
  * why nothing currently has one to replay.
  *
  * It answers [recordedStage], the whole stage, and sweeps nothing: handed back as a thermal batch
- * the record had the rounds run again over it. Returns null for any grid the snapshot was not
- * taken at, so exporting at a larger size falls through to generating properly rather than trying
- * to stretch what was stored.
+ * the record had the rounds run again over it. Returns null, so the rounds run, for any world the
+ * snapshot was not taken from: another grid, so exporting at a larger size falls through to
+ * generating properly rather than trying to stretch what was stored; another seed; or any setting
+ * the stage reads moved ([TerrainSnapshot.erosionInputsDigest]), so a record cannot stand in for a
+ * world it never was.
  */
 class StoredTerrain(private val snapshot: TerrainSnapshot) : ErosionAccelerator {
 
     override val name: String get() = "a stored erosion stage"
 
-    override suspend fun recordedStage(width: Int, height: Int): ErosionResult? =
-        if (width == snapshot.width && height == snapshot.height) snapshot.restore() else null
+    override suspend fun recordedStage(config: WorldGenConfig): ErosionResult? =
+        if (config.width == snapshot.width && config.height == snapshot.height &&
+            config.seed == snapshot.seed &&
+            TerrainSnapshot.erosionInputsDigest(config) == snapshot.erosionInputsDigest
+        ) snapshot.restore() else null
 
     override suspend fun erode(
         width: Int,

@@ -226,7 +226,7 @@ object ErosionStage {
         // A stage recorded on an earlier run of this world is that run's answer whole, asked under
         // the same switch the sweeps are: the rounds would deliver from ground already cut.
         if (config.erosion.acceleration == Acceleration.GPU && accelerator != null) {
-            accelerator.recordedStage(config.width, config.height)?.let { return it }
+            accelerator.recordedStage(config)?.let { return it }
         }
 
         // Rock first, then water. The flanks have to exist before anything can cut into them, and

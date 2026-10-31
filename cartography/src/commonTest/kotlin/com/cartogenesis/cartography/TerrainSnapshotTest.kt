@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -45,7 +46,7 @@ class TerrainSnapshotTest {
             provisionalOceanShare = 0.72645307f
         )
         // Through the text it would travel as, and back.
-        val json = Json.encodeToString(TerrainSnapshot.serializer(), TerrainSnapshot.of(erosion))
+        val json = Json.encodeToString(TerrainSnapshot.serializer(), TerrainSnapshot.of(erosion, WorldGenConfig(width = 4, height = 4)))
         val restored = Json.decodeFromString(TerrainSnapshot.serializer(), json).restore()
 
         // Raw bits, not equality: this must be exact, and it should also carry the sign of a
@@ -60,7 +61,7 @@ class TerrainSnapshotTest {
     fun `a stage that laid no sediment comes back laying none`() {
         // Deposition off leaves both deliveries null, which the sea stage reads as nothing to lay;
         // a field of zeros in their place is a different world's books, so the null survives.
-        val restored = TerrainSnapshot.of(ErosionResult(FloatField(2, 2, FloatArray(4) { it.toFloat() }))).restore()
+        val restored = TerrainSnapshot.of(ErosionResult(FloatField(2, 2, FloatArray(4) { it.toFloat() })), WorldGenConfig(width = 2, height = 2)).restore()
         assertNull(restored.seaDeliveryMetres)
         assertNull(restored.lakeDeliveryMetres)
         assertBitsEqual("heights", floatArrayOf(0f, 1f, 2f, 3f), restored.height.data)
@@ -84,7 +85,7 @@ class TerrainSnapshotTest {
         // No accelerator, so this falls back to the CPU — which is exactly the situation of a GPU
         // world being opened on a machine that has none.
         val original = WorldGenerationEngine.generate(config)
-        val snapshot = TerrainSnapshot.of(original.erosion)
+        val snapshot = TerrainSnapshot.of(original.erosion, config)
 
         // Now rebuild from the snapshot rather than by eroding again, counting what the engine
         // still asks of the seam: a replay hands back the stage, it does not sweep.
@@ -153,6 +154,19 @@ class TerrainSnapshotTest {
         assertNull(firstDifference, "the restored world differs from the fresh one")
         assertEquals(emptyList(), drawn, "the restored world draws differently")
         assertEquals(0, stored.calls, "the replay still asked the seam for ${stored.calls} thermal batches")
+
+        // And the same record handed to another seed's generation is not that world's stage: it
+        // declines, and the rounds run on the other seed's own ground.
+        val otherSeed = config.copy(seed = config.seed + 1)
+        val elsewhere = CountingAccelerator(StoredTerrain(snapshot))
+        val other = WorldGenerationEngine.generate(otherSeed, accelerator = elsewhere)
+        assertTrue(elsewhere.calls > 0, "another seed's generation ran no thermal batch, so it took the record")
+        assertTrue(
+            original.erosion.height.data.indices.any {
+                original.erosion.height.data[it].toRawBits() != other.erosion.height.data[it].toRawBits()
+            },
+            "another seed's generation came back with the recorded seed's ground"
+        )
     }
 
     /** Each saved per-cell section on which [actual] differs from [expected], with how many cells. */
@@ -210,16 +224,37 @@ class TerrainSnapshotTest {
     fun `a stored terrain declines a grid it was not taken at`() = runTest(timeout = 10.minutes) {
         // Export re-runs at a larger size, where a snapshot of the working resolution has no
         // business being used. It must decline rather than stretch what it holds.
-        val snapshot = TerrainSnapshot.of(ErosionResult(FloatField(4, 4)))
+        val taken = WorldGenConfig(seed = 7L, width = 4, height = 4)
+        val snapshot = TerrainSnapshot.of(ErosionResult(FloatField(4, 4)), taken)
         val stored = StoredTerrain(snapshot)
 
-        assertNotNull(stored.recordedStage(4, 4))
-        assertNull(stored.recordedStage(8, 8))
+        assertNotNull(stored.recordedStage(taken))
+        assertNull(stored.recordedStage(taken.copy(width = 8, height = 8)))
         // And it sweeps nothing on any grid: a record handed back as a thermal batch is the
         // replay that ran the rounds again over finished ground.
         val limits = ThermalLimits(eastWest = 9f, northSouth = 4.5f, diagonal = 10f, cellsDown = 4)
         assertNull(stored.erode(4, 4, FloatArray(16), limits, 1, 0.25f))
         assertNull(stored.erode(8, 8, FloatArray(64), limits, 1, 0.25f))
+    }
+
+    @Test
+    fun `a stored terrain declines a world it was not taken from`() = runTest(timeout = 10.minutes) {
+        // The grid alone does not say which world a record is: another seed, or any setting the
+        // stage reads moved, at the same grid is another world, and the rounds must run for it.
+        val taken = WorldGenConfig(seed = 7L, width = 4, height = 4)
+        val stored = StoredTerrain(TerrainSnapshot.of(ErosionResult(FloatField(4, 4)), taken))
+
+        assertNotNull(stored.recordedStage(taken))
+        assertNull(stored.recordedStage(taken.copy(seed = 8L)), "another seed")
+        assertNull(stored.recordedStage(taken.copy(erosion = taken.erosion.copy(hydraulicRounds = taken.erosion.hydraulicRounds + 1))), "the rounds")
+        assertNull(stored.recordedStage(taken.copy(terrain = taken.terrain.copy(octaves = taken.terrain.octaves - 1))), "the terrain")
+        assertNull(stored.recordedStage(taken.copy(tectonics = taken.tectonics.copy(historyLengthMyr = taken.tectonics.historyLengthMyr / 2))), "the history")
+        assertNull(stored.recordedStage(taken.copy(sea = taken.sea.copy(lowstandMetres = taken.sea.lowstandMetres + 10f))), "the lowstand")
+        assertNull(stored.recordedStage(taken.copy(climate = taken.climate.copy(globalMeanShiftC = taken.climate.globalMeanShiftC + 1f))), "the climate the rounds rain with")
+        // The graphics switch says where the sweeps ran, not which world; and a section the stage
+        // never reads, the realms', leaves the record standing.
+        assertNotNull(stored.recordedStage(taken.copy(erosion = taken.erosion.copy(acceleration = Acceleration.GPU))))
+        assertNotNull(stored.recordedStage(taken.copy(nations = taken.nations.copy(nationCount = taken.nations.nationCount + 1))))
     }
 
     @OptIn(ExperimentalEncodingApi::class)
@@ -235,12 +270,12 @@ class TerrainSnapshotTest {
         // A delivery held to the grid as the heights are.
         val sixteenBytes = Base64.encode(ByteArray(16))
         assertFailsWith<IllegalArgumentException> {
-            TerrainSnapshot(2, 2, sixteenBytes, Base64.encode(ByteArray(12)), sixteenBytes, 0).restore()
+            TerrainSnapshot(2, 2, sixteenBytes, Base64.encode(ByteArray(12)), sixteenBytes, 0, 1L, "").restore()
         }
         assertFailsWith<IllegalArgumentException> {
-            TerrainSnapshot(2, 2, sixteenBytes, sixteenBytes, Base64.encode(ByteArray(20)), 0).restore()
+            TerrainSnapshot(2, 2, sixteenBytes, sixteenBytes, Base64.encode(ByteArray(20)), 0, 1L, "").restore()
         }
     }
 
-    private fun heightsOnly(width: Int, height: Int, data: String) = TerrainSnapshot(width, height, data, null, null, 0)
+    private fun heightsOnly(width: Int, height: Int, data: String) = TerrainSnapshot(width, height, data, null, null, 0, 1L, "")
 }

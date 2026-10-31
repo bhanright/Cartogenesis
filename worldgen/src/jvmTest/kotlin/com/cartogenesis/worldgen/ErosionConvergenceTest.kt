@@ -106,9 +106,9 @@ class ErosionConvergenceTest {
                     val nx = (x + intArrayOf(1, -1, 0, 0, 1, 1, -1, -1)[n] + w) % w
                     val drop = here - data[ny * w + nx]
                     val cap = when {
-                        n >= 4 -> limits.diagonal
+                        n >= 4 -> limits.diagonalBetween(y, ny)
                         n >= 2 -> limits.northSouth
-                        else -> limits.eastWest
+                        else -> limits.eastWestAt(y)
                     }
                     if (drop > cap) {
                         over++

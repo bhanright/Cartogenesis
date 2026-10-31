@@ -426,7 +426,7 @@ internal object BeltErosion {
                                 if (drop > limit) excess += drop - limit
                             }
                         }
-                        giveRate[local] = if (excess <= limits.eastWest * SETTLED_SHARE_OF_CRITICAL_SLOPE) 0f
+                        giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
                         else minOf(erosion.rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
                     }
                 }
@@ -485,7 +485,11 @@ internal object BeltErosion {
         }
     }
 
-    /** The same, with the critical drop toward each, as the thermal sweeps read it ([ErosionStage.thermalLimits]). */
+    /**
+     * The same, with the critical drop toward each, as the thermal sweeps read it
+     * ([ErosionStage.thermalLimits]): the row's own along it, and a diagonal's the pair of rows', so
+     * the cell that gives and the cell that receives subtract one figure.
+     */
     private inline fun forEachNeighborWithLimit(
         cellsAcross: Int,
         cellsDown: Int,
@@ -501,9 +505,9 @@ internal object BeltErosion {
             for (columnStep in -1..1) {
                 if (rowStep == 0 && columnStep == 0) continue
                 val limit = when {
-                    rowStep != 0 && columnStep != 0 -> limits.diagonal
+                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
                     rowStep != 0 -> limits.northSouth
-                    else -> limits.eastWest
+                    else -> limits.eastWestAt(row)
                 }
                 visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit)
             }
@@ -520,8 +524,7 @@ internal object BeltErosion {
     /** [HydraulicErosion]'s cover shielding, the same half. */
     private const val COVER_SHIELDING = 0.5f
 
-    /** The thermal sweeps' settled share and largest give, as [ErosionStage] holds them. */
-    private const val SETTLED_SHARE_OF_CRITICAL_SLOPE = 1e-3f
+    /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
     private const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
 
     /** Rounding only, so a window a whole number of rounds long counts all of them. */

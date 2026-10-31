@@ -1,14 +1,18 @@
 package com.cartogenesis.desktop
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.pipeline.ErosionStage
+import com.cartogenesis.worldgen.pipeline.ThermalLimits
 import com.cartogenesis.worldgen.pipeline.erodeBlocking
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
 import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.system.measureTimeMillis
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -117,6 +121,35 @@ class GpuErosionTest {
             "the kernel's sweeps differ from the processor's by %.3e at worst and %.3e on average, past %.1e and %.1e: a different kernel rather than a different rounding"
                 .format(sweepWorst, sweepMean, SWEEP_WORST_DIFFERENCE, SWEEP_MEAN_DIFFERENCE)
         )
+        // The control, a reading and not a clause: the kernel handed the sheet's limits, the
+        // equator's drop east on every row, which is the kernel as it was before each row had its
+        // own, against the processor's sweeps on each row's. The two agree at the equator and part
+        // by meters toward the poles, which the bars above would see.
+        val sheetLimits = run {
+            val criticalPerKm = config.erosion.criticalFallMetresPerKm.toDouble() / config.scale.reliefSpanMetres
+            ThermalLimits(
+                eastWest = (criticalPerKm * config.cellWidthKm).toFloat(),
+                northSouth = ErosionStage.thermalLimits(config).northSouth,
+                diagonal = (criticalPerKm * sqrt(config.cellWidthKm * config.cellWidthKm + config.cellHeightKm * config.cellHeightKm)).toFloat(),
+                cellsDown = config.height
+            )
+        }
+        val sweeps = config.wholeCellsFor(config.erosion.debrisTravelKm, atLeast = 0)
+        val onTheSheet = runBlocking { gpu.erode(config.width, config.height, uplift.data, sheetLimits, sweeps, config.erosion.rate) }
+        if (onTheSheet != null) {
+            val metres = config.scale.reliefSpanMetres
+            var poleward = 0f
+            var equatorward = 0f
+            for (i in sweptOnCpu.indices) {
+                val delta = abs(sweptOnCpu[i] - onTheSheet[i]) * metres
+                val sine = GroundFrame.sinLatitudeOfRow(i / config.width, config.height)
+                if (abs(sine) >= POLEWARD_SINE) poleward = maxOf(poleward, delta) else equatorward = maxOf(equatorward, delta)
+            }
+            println(
+                "GPU control: the kernel on the sheet's limits against the processor on each row's, worst %.2f m poleward of 60 degrees and %.2f m equatorward of it"
+                    .format(poleward, equatorward)
+            )
+        }
         val sweepSpeedUp = sweepCpuMs.toDouble() / sweepGpuMs
         println(
             "GPU sweeps alone ${sweepGpuMs}ms vs CPU ${sweepCpuMs}ms: " +
@@ -304,5 +337,8 @@ class GpuErosionTest {
          */
         const val SWEEP_WORST_DIFFERENCE = 1e-4f
         const val SWEEP_MEAN_DIFFERENCE = 1e-6
+
+        /** The sine of 60 degrees, which the control's reading splits the rows at. */
+        val POLEWARD_SINE = sin(Math.toRadians(60.0))
     }
 }

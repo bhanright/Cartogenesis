@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -115,15 +116,32 @@ object ErosionStage {
     /** How many of those come first in the tables below: the neighbours along a row or a column. */
     private const val ORTHOGONAL_NEIGHBOURS = 4
 
+    /** How many of the orthogonal neighbours come first: the two along the cell's own row. */
+    private const val EAST_WEST_NEIGHBOURS = 2
+
     /**
-     * The excess a cell may still hold and be called settled, as a share of the critical slope.
+     * The least excess a cell may hold and be called settled, in the height field's own units:
+     * eight float steps of a height of one, `8 * 2^-23`, 15 mm of the 16,000 m ruler.
      *
-     * Each sweep moves a fraction of the excess, so the excess decays geometrically and never
-     * reaches zero — without a floor, ground that is done moving in any meaningful sense still
-     * reports itself as active for ever and nothing can be skipped. A thousandth of the critical
-     * slope is about a centimetre of fall per kilometre of ground.
+     * The settled excess is a thousandth of the row's east-west drop
+     * ([ThermalLimits.SETTLED_SHARE_OF_LIMIT]), and on the rows nearest a pole, where a step east
+     * is tens of meters, that thousandth is under two of a height's float steps: a cell there
+     * would hand on material for ever to chase its own rounding, which is what the share exists to
+     * stop. A cell's excess sums its eight neighbors' `drop - limit`, and each drop carries the
+     * rounding of one subtraction of two heights under one, at most a float step of one, so the
+     * sum carries at most eight; no excess the arithmetic can mistake for one is called a slope.
+     * It binds only where a row's east-west drop is under 15.3 m, the four rows nearest each pole
+     * at 1,024 rows.
      */
-    private const val SETTLED_SHARE_OF_CRITICAL_SLOPE = 1e-3f
+    internal const val SETTLED_FLOOR = 8f / (1 shl 23)
+
+    /**
+     * Handed, every sweep of [thermalSweep] while a probe is listening, how many tiles held excess
+     * on each row of tiles: what the settled skip leaves to scan. Diagnostics only, and it changes
+     * nothing.
+     */
+    @kotlin.concurrent.Volatile
+    internal var tileWatch: ((activeByTileRow: IntArray) -> Unit)? = null
 
     /**
      * The most of the steepest drop away from a cell that the cell may hand over in one sweep.
@@ -293,12 +311,19 @@ object ErosionStage {
      *
      * @param skipSettled leave the settled parts of the map alone instead of re-scanning them.
      *   Only ever false in the test that proves doing so changes nothing.
+     * @param limits the drops each row's cells may hold; [thermalLimits] but in the probes and the
+     *   guards that ask what other limits do.
+     * @param diagonalKeyedByEdge whether a diagonal's limit is read off the pair of rows it joins,
+     *   so both its cells read one figure. Only ever false in the mass guard's control, which keys
+     *   it by each cell's own row and shows the transfers no longer conserving.
      */
     internal suspend fun thermalSweep(
         config: WorldGenConfig,
         height: FloatField,
         skipSettled: Boolean,
-        sweeps: Int = sweepsFor(config)
+        sweeps: Int = sweepsFor(config),
+        limits: ThermalLimits = thermalLimits(config),
+        diagonalKeyedByEdge: Boolean = true
     ): ErosionResult {
         val erosion = config.erosion
         if (!erosion.enabled || sweeps <= 0) return ErosionResult(height)
@@ -315,18 +340,12 @@ object ErosionStage {
         // only ever needs the product.
         val giveRate = FloatArray(cellsAcross * cellsDown)
 
-        // The critical slope arrives as a fall in metres per kilometre and is turned into a drop to
-        // each kind of neighbour here, once, so the same terrain wears to the same shape whatever
-        // grid it is computed on and whichever way it faces.
-        val limits = thermalLimits(config)
-        val limitByNeighbour = FloatArray(NEIGHBOUR_COUNT) { neighbour ->
-            when {
-                neighbour >= ORTHOGONAL_NEIGHBOURS -> limits.diagonal
-                NEIGHBOUR_ROW_STEP[neighbour] != 0 -> limits.northSouth
-                else -> limits.eastWest
-            }
-        }
-        val settled = limits.eastWest * SETTLED_SHARE_OF_CRITICAL_SLOPE
+        // The critical slope arrives as a fall in meters per kilometer, turned into a drop to each
+        // kind of neighbor on each row once ([thermalLimits]), so the same terrain wears to the same
+        // shape whatever grid it is computed on, whichever way it faces and at whatever latitude.
+        require(limits.cellsDown == cellsDown) { "limits for ${limits.cellsDown} rows on a grid of $cellsDown" }
+        val northSouthLimit = limits.northSouth
+        val watch = tileWatch
 
         // Most of a map reaches the critical slope early and then never moves again — ocean floor,
         // plains, anything the uplift left gentle. Re-scanning all of it every sweep is what made
@@ -361,6 +380,10 @@ object ErosionStage {
                         val rowEnd = minOf((tileRow + 1) * TILE_CELLS, cellsDown)
                         val columnEnd = minOf((tileColumn + 1) * TILE_CELLS, cellsAcross)
                         for (row in tileRow * TILE_CELLS until rowEnd) {
+                            val eastWestLimit = limits.eastWestAt(row)
+                            val diagonalNorthLimit = diagonalLimitToward(limits, row, -1, cellsDown, diagonalKeyedByEdge)
+                            val diagonalSouthLimit = diagonalLimitToward(limits, row, 1, cellsDown, diagonalKeyedByEdge)
+                            val settled = limits.settledAt(row)
                             for (column in tileColumn * TILE_CELLS until columnEnd) {
                                 val cell = row * cellsAcross + column
                                 val here = current[cell]
@@ -368,7 +391,8 @@ object ErosionStage {
                                 var steepestDrop = 0f
 
                                 for (neighbour in 0 until NEIGHBOUR_COUNT) {
-                                    val neighbourRow = row + NEIGHBOUR_ROW_STEP[neighbour]
+                                    val rowStep = NEIGHBOUR_ROW_STEP[neighbour]
+                                    val neighbourRow = row + rowStep
                                     if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
                                     val neighbourColumn =
                                         (column + NEIGHBOUR_COLUMN_STEP[neighbour] + cellsAcross) %
@@ -377,7 +401,12 @@ object ErosionStage {
                                         here - current[neighbourRow * cellsAcross + neighbourColumn]
                                     if (drop <= 0f) continue
                                     if (drop > steepestDrop) steepestDrop = drop
-                                    val limit = limitByNeighbour[neighbour]
+                                    val limit = when {
+                                        neighbour < EAST_WEST_NEIGHBOURS -> eastWestLimit
+                                        neighbour < ORTHOGONAL_NEIGHBOURS -> northSouthLimit
+                                        rowStep > 0 -> diagonalSouthLimit
+                                        else -> diagonalNorthLimit
+                                    }
                                     if (drop > limit) excess += drop - limit
                                 }
 
@@ -395,6 +424,11 @@ object ErosionStage {
                         hasExcess[tile] = tileExcess
                     }
                 }
+            }
+            watch?.let { report ->
+                val activeByTileRow = IntArray(tilesDown)
+                for (tile in hasExcess.indices) if (hasExcess[tile]) activeByTileRow[tile / tilesAcross]++
+                report(activeByTileRow)
             }
 
             // Cells change only in tiles holding excess or bordering one; and the sweep after this
@@ -426,6 +460,9 @@ object ErosionStage {
                         }
 
                         for (row in tileRow * TILE_CELLS until rowEnd) {
+                            val eastWestLimit = limits.eastWestAt(row)
+                            val diagonalNorthLimit = diagonalLimitToward(limits, row, -1, cellsDown, diagonalKeyedByEdge)
+                            val diagonalSouthLimit = diagonalLimitToward(limits, row, 1, cellsDown, diagonalKeyedByEdge)
                             for (column in tileColumn * TILE_CELLS until columnEnd) {
                                 val cell = row * cellsAcross + column
                                 val here = current[cell]
@@ -433,12 +470,20 @@ object ErosionStage {
                                 var given = 0f
 
                                 for (neighbour in 0 until NEIGHBOUR_COUNT) {
-                                    val neighbourRow = row + NEIGHBOUR_ROW_STEP[neighbour]
+                                    val rowStep = NEIGHBOUR_ROW_STEP[neighbour]
+                                    val neighbourRow = row + rowStep
                                     if (neighbourRow < 0 || neighbourRow >= cellsDown) continue
                                     val neighbourColumn =
                                         (column + NEIGHBOUR_COLUMN_STEP[neighbour] + cellsAcross) %
                                             cellsAcross
-                                    val limit = limitByNeighbour[neighbour]
+                                    // The giver and the receiver read one edge's limit: the row's
+                                    // own along it, and the pair of rows' across a diagonal.
+                                    val limit = when {
+                                        neighbour < EAST_WEST_NEIGHBOURS -> eastWestLimit
+                                        neighbour < ORTHOGONAL_NEIGHBOURS -> northSouthLimit
+                                        rowStep > 0 -> diagonalSouthLimit
+                                        else -> diagonalNorthLimit
+                                    }
                                     val neighbourCell = neighbourRow * cellsAcross + neighbourColumn
 
                                     val incoming = current[neighbourCell] - here
@@ -475,14 +520,18 @@ object ErosionStage {
         config.wholeCellsFor(config.erosion.debrisTravelKm, atLeast = 0)
 
     /**
-     * The steepest drop one cell may hold toward each kind of neighbour, in the height field's own
-     * units.
+     * The steepest drop one cell may hold toward each kind of neighbor on each row, in the height
+     * field's own units, and the excess it may hold and be called settled.
      *
      * [ErosionConfig.criticalFallMetresPerKm] is a gradient, so each is that gradient over the
-     * step's length on the ground — a cell's width along a row, a row's height down a column, the
-     * hypotenuse of the two on a diagonal — divided by what one unit of the height field is worth
-     * in metres. The grid cancels out of the pair - a finer grid has narrower cells and so a
-     * smaller drop - which is the whole point of writing the knob as a gradient.
+     * step's length on the ground — the row's own step along it, `cos(latitude)` of the equator's
+     * cell width ([GroundFrame.cosLatitudeOfRow]), a row's height down a column, and across a
+     * diagonal the pair of rows' great circle in the frame's product form — divided by what one
+     * unit of the height field is worth in meters. The grid cancels out of the pair - a finer grid
+     * has narrower cells and so a smaller drop - which is the whole point of writing the knob as a
+     * gradient. The settled excess is [ThermalLimits.SETTLED_SHARE_OF_LIMIT] of the row's east-west
+     * drop and never under [SETTLED_FLOOR]. Each figure is worked in double and rounded to float
+     * once, so the card and the processor read the same bits ([ThermalLimits]).
      *
      * Public because an accelerator is handed the converted figures rather than the knob: a kernel
      * has no business knowing how wide the world is. See [ErosionAccelerator.erode].
@@ -491,11 +540,32 @@ object ErosionStage {
         val criticalPerKm = config.erosion.criticalFallMetresPerKm.toDouble() / config.scale.reliefSpanMetres
         val cellWidthKm = config.cellWidthKm
         val cellHeightKm = config.cellHeightKm
-        return ThermalLimits(
-            eastWest = (criticalPerKm * cellWidthKm).toFloat(),
-            northSouth = (criticalPerKm * cellHeightKm).toFloat(),
-            diagonal = (criticalPerKm * sqrt(cellWidthKm * cellWidthKm + cellHeightKm * cellHeightKm)).toFloat()
-        )
+        val cellsDown = config.height
+        val cosine = DoubleArray(cellsDown) { GroundFrame.cosLatitudeOfRow(it, cellsDown) }
+        val table = FloatArray(ThermalLimits.COLUMNS * cellsDown)
+        for (row in 0 until cellsDown) {
+            val eastWest = criticalPerKm * cellWidthKm * cosine[row]
+            // The last row has no row south; its entry is its own row's, and nothing reads it.
+            val southCosine = if (row + 1 < cellsDown) cosine[row + 1] else cosine[row]
+            val diagonalKm = sqrt(cellHeightKm * cellHeightKm + cellWidthKm * cellWidthKm * cosine[row] * southCosine)
+            table[row] = eastWest.toFloat()
+            table[cellsDown + row] = (criticalPerKm * diagonalKm).toFloat()
+            table[2 * cellsDown + row] =
+                maxOf(eastWest * ThermalLimits.SETTLED_SHARE_OF_LIMIT, SETTLED_FLOOR.toDouble()).toFloat()
+        }
+        return ThermalLimits((criticalPerKm * cellHeightKm).toFloat(), table)
+    }
+
+    /**
+     * The limit a cell on [row] holds toward its diagonal neighbors [rowStep] (-1 or 1) rows away:
+     * the pair of rows' entry, read alike from both ends; or, as the mass guard's control only,
+     * the cell's own row's entry, which its neighbor across the edge does not read. Nought where
+     * there is no such row, which nothing reads.
+     */
+    private fun diagonalLimitToward(limits: ThermalLimits, row: Int, rowStep: Int, cellsDown: Int, keyedByEdge: Boolean): Float {
+        val otherRow = row + rowStep
+        if (otherRow < 0 || otherRow >= cellsDown) return 0f
+        return if (keyedByEdge) limits.diagonalBetween(row, otherRow) else limits.diagonalBetween(row, row + 1)
     }
 
     /** Grows a tile mask by one tile in every direction, wrapping in x as the world does. */

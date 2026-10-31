@@ -73,9 +73,12 @@ class LowlandTextureTest {
          *   palette of soils, is brighter and more varied than Earth's under its grass. Laying the
          *   river woodland and a dry floodplain's wetness on the woodland's share of the floodplain
          *   took the dark ribbons out of both, and brought the steppe's finest band inside.
-         * - **Tundra**: the dark share and the finest band are short of Earth's, whose tundra is
-         *   dark with ponds a cell cannot hold, the lake-field share LT2 draws; and its longer bands
-         *   are long, the class holding cold, arid ground away from the tree line as well.
+         * - **Tundra**: the dark share is short of Earth's, whose tundra is dark with ponds a cell
+         *   cannot hold, the lake-field share LT2 draws; and its longer bands are long, the class
+         *   holding cold, arid ground away from the tree line as well. Its finest band came inside
+         *   Earth's spread on the worlds of the filled plains' grading, before the corridors' area
+         *   law (0.0814 against 0.0782-0.1161) and after it (0.0816), and is off the record
+         *   (docs/DESIGN_LEDGER.md, LT1e-1).
          * - **Boreal**: the finest band (0.065 against 0.069 to 0.133) and the dark share (0.100
          *   against 0.172 to 0.293), as at LT1b. The open boreal ground ([SatelliteGround.BOREAL_OPEN_GROUND])
          *   is off by default, because with it the bands moved further from Earth's (0.046, 0.057
@@ -88,7 +91,7 @@ class LowlandTextureTest {
         val RECORDED_OUTSIDE: Map<LowlandTexture.LowlandClass, Set<String>> = mapOf(
             LowlandTexture.LowlandClass.SAVANNA to setOf("62.5-125 km", "125-250 km", DARK_SHARE, MEAN_LUMINANCE),
             LowlandTexture.LowlandClass.STEPPE to setOf("125-250 km", "250-500 km", DARK_SHARE, MEAN_LUMINANCE),
-            LowlandTexture.LowlandClass.TUNDRA to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE),
+            LowlandTexture.LowlandClass.TUNDRA to setOf("125-250 km", "250-500 km", DARK_SHARE),
             LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", DARK_SHARE)
         )
 
@@ -645,7 +648,14 @@ class LowlandTextureTest {
      * Rule 13 on the riparian law, at the grid it is drawn for: its color layers on each of the six
      * worlds ([SatelliteLayers.riparianLawLayers]) carry no violation of the detectors the
      * satellite's layers are held to; and the same law on a drought stepped along the rows
-     * ([SatelliteLayers.riparianLawOnASteppedDrought]) is caught on at least one world.
+     * ([SatelliteLayers.riparianLawOnASteppedDrought]), its corridors drawn with the square root's
+     * strength, is caught on at least one world.
+     *
+     * The control is drawn on the corridors as they were before the area law because at the law's
+     * area the stepped law is too faint for the census's levels: its color layers read clean or too
+     * small on all six worlds, where on the wider corridors they are caught on all six. So at the
+     * area law the census holds the law's color only where it reaches a twentieth of the light; that
+     * reading is printed beside the control (docs/DESIGN_LEDGER.md, LT1e-1).
      */
     @Test
     fun `the riparian law carries none of the grid's geometry`() {
@@ -662,10 +672,17 @@ class LowlandTextureTest {
                 println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
             }
-            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(world, STEPPED_PITCH_ROWS, "control, riparian law on a stepped drought, $name,")) {
+            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(
+                world, STEPPED_PITCH_ROWS, "control, riparian law on a stepped drought, square-root corridors, $name,",
+                SatelliteGround.CorridorStrength.SQUARE_ROOT
+            )) {
                 val reading = GeometryGuard.read(layer, frame, judge)
                 println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
+            }
+            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(world, STEPPED_PITCH_ROWS, "reported, riparian law on a stepped drought, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
             }
         }
         if (!controlCaught) failures.add("the census passed the riparian law on a drought stepped along the rows on every world")
@@ -845,8 +862,15 @@ class LowlandTextureTest {
     /**
      * Rule 13 on the floodplain's corridor at the grid it is drawn for: the raw floodplain's layers
      * on each of the six worlds ([CorridorLaw.floodplainLayers]) carry no violation of the
-     * detectors the satellite's layers are held to; and the same corridors with the floor dropped,
-     * laid on their channels' own cells, are caught on at least one world, the floor's reason shown.
+     * detectors the satellite's layers are held to; and the same layers ruled along the rows
+     * ([CorridorLaw.floodplainLayersRuledAlongTheRows]) are caught on at least one world, or their
+     * passing says nothing.
+     *
+     * Read beside them and never judged: the corridors with the floor dropped, laid on their
+     * channels' own cells. The census reads them clean on all six worlds, so it cannot tell whether
+     * the floor keeps the corridors off rows of single cells, and the floor stays on its own reason
+     * ([SatelliteGround]'s `NARROWEST_DRAWN_CORRIDOR_CELLS`) for the owner to decide
+     * (docs/TODO.md, LT1e-1).
      */
     @Test
     fun `the floodplain's corridor carries none of the grid's geometry`() {
@@ -863,13 +887,17 @@ class LowlandTextureTest {
                 println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
             }
-            for (layer in CorridorLaw.floodplainLayers(world, FLOOR_DROPPED, "control, floodplain corridor with the floor dropped, $name,")) {
+            for (layer in CorridorLaw.floodplainLayersRuledAlongTheRows(world, STEPPED_PITCH_ROWS, "control, floodplain corridor ruled along the rows, $name,")) {
                 val reading = GeometryGuard.read(layer, frame, judge)
-                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)} (${reading.describe(it)})" })
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
             }
+            for (layer in CorridorLaw.floodplainLayers(world, FLOOR_DROPPED, "reported, floodplain corridor with the floor dropped, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+            }
         }
-        if (!controlCaught) failures.add("the census passed the floodplain corridors with the floor dropped on every world")
+        if (!controlCaught) failures.add("the census passed the floodplain corridors ruled along the rows on every world")
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
 

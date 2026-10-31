@@ -113,7 +113,26 @@
   law: the S1 corridor's cured straw, anchored on the irrigated Nile, already darkens it). The share
   is Earth's; the floodplain's drawn width is the open question, with the corridor's two-cell floor
   (`NARROWEST_DRAWN_CORRIDOR_CELLS`) and the shares of neighboring channels counted across.
-  2026-10-30, LT1d.
+  2026-10-30, LT1d. **Closed at LT1e-1**: the cause was the corridors' square-root strength, which
+  drew a sub-floor corridor at the geometric mean of its width and the floor's. At the law's area
+  the floodplain reads 10-13 km across those rivers (22-28 km before), the woodland 1.47-2.06 km
+  (Earth's natural 0.8-1.7) and the channel cell 0.93-0.95 of its flanks (Earth's natural
+  0.92-1.03; the site's world 0.85). 2026-10-31, LT1e-1.
+- **The census cannot show the corridors' floor (LT1e-1, reported; the owner decides).** The
+  floor (`NARROWEST_DRAWN_CORRIDOR_CELLS`, two cells) spreads a sub-cell corridor across its channel
+  cell and neighbors at its own area, so it widens nothing; its stated reason is to keep corridors
+  off rows of single cells. With the floor dropped the raw floodplain's layers at 0.05 and 0.2 read
+  clean on all six of the deep tier's worlds at 1,024 rows, so the census does not show that
+  reason; the floor stays on it, by the brief's rule (no removal on a non-result). 2026-10-31, LT1e-1.
+- **The riparian law's census reads its control only on wider corridors (LT1e-1).** At the
+  corridors' area the law's color on a drought stepped along the rows falls under the census's
+  levels (a tenth and a twentieth of the light) on all six worlds; on the square-root corridors it
+  is caught on all six, so the control is drawn there. A finer level would let the census hold the
+  law's color at its area, if the owner wants it. 2026-10-31, LT1e-1.
+- **The reach factor reads the step to the receiver only (LT1e-1).** A channel's length in its
+  cell is half the step in and half the step out; the factor reads the step out, so a reach that
+  turns from a diagonal to an axis draws its turning cell at the out-step's area. Exact on straight
+  reaches (within 0.0005 at 0-70 degrees). 2026-10-31, LT1e-1.
 - **The cold deserts' floodplains take the humid share (LT1d, reported).** The drought the riparian
   law reads is attenuated from a mean annual 0 C to -10 C and zero below (`ClimateTint.coldness`),
   so a cold desert's river draws nearer the humid share: per world 0 to 1,367 floodplain cells under
@@ -1630,7 +1649,13 @@
   1.7 million. `SatelliteGround.corridors` draws a narrower corridor two cells wide, fainter by the
   square root of its width (an appearance choice), so most dry-country rivers show as faint
   threads and most wadis not at all. A finer drawn raster than the grid would let them be drawn at
-  their own width. 2026-10-13, S1 Satellite look.
+  their own width. 2026-10-13, S1 Satellite look. **At LT1e-1** the square root went: a narrower
+  corridor is spread over the two cells at its own area, so the rivers are fainter still and the
+  wadi floors' raw share at 5,000-20,000 km2 is 0.047-0.055 (0.20-0.22 before), against Earth's
+  massif valley floors at 1.02-1.07 of their flanks at 20 km (Hoggar, Tibesti, Air). What is left
+  of a desert river's darkness on rivers over 30 km3 a year is the riverbank's anchor,
+  `RIVERBANK_COVER` 0.8, the irrigated Nile's. If the owner finds the wadis gone, the knob is
+  `WADI_REFERENCE_FLOOR_KM`, an appearance choice read off the composites. 2026-10-31, LT1e-1.
 - **On an all-craton world the iron red covers about a third of the desert (S1 Satellite look,
   round 2).** `SatelliteStyleTest` measures strong red (over half its most) on 0.365 of seed
   969495's desert at 512 rows when every crust age is 1, against 0.373 that is at least a third

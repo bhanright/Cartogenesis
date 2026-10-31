@@ -183,6 +183,24 @@ internal object CorridorLaw {
         }
     }
 
+    /**
+     * The census's control on [floodplainLayers]: the raw floodplain as drawn, taken off every
+     * other band of rows [pitchRows] apart, so the layer's level lines run along the rows wherever
+     * a band's edge crosses a floodplain, at each of [FLOODPLAIN_LEVELS].
+     */
+    fun floodplainLayersRuledAlongTheRows(world: WorldMap, pitchRows: Double, name: String): List<Layer> {
+        val frame = GridFrame.of(world.config)
+        val land = world.sea.isLand
+        val across = world.width
+        val floodplain = SatelliteGround.lowlandOf(world).floodplain
+        val ruled = FloatArray(land.size) { cell ->
+            if (kotlin.math.sin(2.0 * Math.PI * (cell / across) / pitchRows) >= 0.0) floodplain[cell] else 0f
+        }
+        return FLOODPLAIN_LEVELS.map { level ->
+            Layer("$name at $level", Contours.ofField(ruled, level, frame, land), smoothField = true)
+        }
+    }
+
     /** One straight reach's drawn area over the law's. */
     class Reach(val latitudeDegrees: Int, val bearing: String, val drawnOverLaw: Double)
 

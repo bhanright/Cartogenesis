@@ -1394,7 +1394,9 @@ internal object SatelliteGround {
      * channel, so a corridor narrower than a cell sits between cells the way the ground does
      * rather than in a row of single cells. The routing puts each channel at a cell's center and
      * the river runs somewhere in the cell; the floor spreads the corridor by that uncertainty and
-     * keeps its area ([corridors]), so it is the grid's correction, not a widening.
+     * keeps its area ([corridors]), so it is the grid's correction, not a widening. The census does
+     * not show it: the floodplain drawn with the floor dropped reads clean on all six of the deep
+     * tier's worlds, so the floor stands on this reason alone (docs/DESIGN_LEDGER.md, LT1e-1).
      */
     private const val NARROWEST_DRAWN_CORRIDOR_CELLS = 2f
 

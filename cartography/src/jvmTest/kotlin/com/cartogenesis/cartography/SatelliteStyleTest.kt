@@ -775,8 +775,9 @@ class SatelliteStyleTest {
     /**
      * Rule 13 on the floodplain's corridor at 512 rows: the raw floodplain's layers on both worlds
      * ([CorridorLaw.floodplainLayers]) carry no violation of the detectors the satellite's layers
-     * are held to. The floor dropped, the control, is read beside them and printed; it is held to be
-     * caught at 1,024 rows in the deep tier (`LowlandTextureTest`), where the layer is resolved.
+     * are held to. Their control, the same layers ruled along the rows, is read beside them and
+     * printed, as is the floor dropped: both are held at 1,024 rows in the deep tier
+     * (`LowlandTextureTest`), where the layer is resolved.
      */
     @Test
     fun `the floodplain's corridor carries none of the grid's geometry`() {
@@ -789,9 +790,11 @@ class SatelliteStyleTest {
                 println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 HELD.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
             }
-            for (layer in CorridorLaw.floodplainLayers(checked, floorDropped, "control, floodplain corridor with the floor dropped, seed $seed,")) {
+            val controls = CorridorLaw.floodplainLayersRuledAlongTheRows(checked, RULED_PITCH_CELLS, "control, floodplain corridor ruled along the rows, seed $seed,") +
+                CorridorLaw.floodplainLayers(checked, floorDropped, "reported, floodplain corridor with the floor dropped, seed $seed,")
+            for (layer in controls) {
                 val reading = GeometryGuard.read(layer, frame, JUDGE)
-                println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)} (${reading.describe(it)})" })
+                println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
             }
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))

@@ -109,8 +109,11 @@ class BeltReplayTest {
 
     /**
      * The replay at its own step, at half and at a quarter, over the same window: the rounds' years
-     * halved and their count doubled, so the stream-power law's implicit step, the slopes' sweeps a
-     * year and the crust's answer are the same laws at a finer step. The eroded meters change less
+     * halved and their count doubled, so the stream-power law's implicit step and the crust's answer
+     * are the same laws at a finer step, and so are the slopes' sweeps a year but at the quarter
+     * step, where at [ROWS] rows their whole number a round, at least one, sweeps twice the half's
+     * (docs/TODO.md, the replay's sweeps' entry; scheduled by the year instead, the band poleward of
+     * 75 degrees moves by a thousandth of its mean, not toward the bar). The eroded meters change less
      * from the half to the quarter than from the whole to the half: the scheme converges. Braun and
      * Willett's update is implicit Euler, first order, so the change should halve as the step does;
      * the bar asks for it to fall at least by a quarter ([CONVERGENCE_RATIO]), and the finest change to
@@ -140,9 +143,11 @@ class BeltReplayTest {
         val failures = onTheGround.failures(recorded = polar)
         assertTrue(failures.joinToString("; "), failures.isEmpty())
         // The band poleward of 75 degrees halves its change by 0.70 a step but still moves a tenth
-        // of its cut at a quarter step: its rows' cuts take a cell to its receiver in a round and
-        // their rings drain off the pole (docs/TODO.md, the pole rows' entry).
-        KnownFailures.expect(POLAR_SHARE_FINDING, "0.1101 of its mean") {
+        // of its cut at a quarter step: a step east or west there is a seventh of the equator's on
+        // the ground and less, so the stream-power update's courant number is several times the
+        // equator's and the replay's step resolves the band's cut more coarsely (docs/TODO.md, the
+        // pole rows' entry).
+        KnownFailures.expect(POLAR_SHARE_FINDING, "0.1106 of its mean") {
             val share = onTheGround.share(polar)
             if (share > CONVERGED_SHARE) {
                 throw RecordedViolation(

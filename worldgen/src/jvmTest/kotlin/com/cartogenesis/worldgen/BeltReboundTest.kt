@@ -119,10 +119,12 @@ class BeltReboundTest {
      * load is, the planet-wide mean it leaves to the datum added back. A kernel in cells keeps the cells' sum, and at the pole
      * it clamps, so the slivers' loss comes back on rows with several times their ground.
      *
-     * The same on row 0 alone falls short, and is recorded: the cap reads a node's load as the mean
-     * of the cells round it at their centers, and row 0's centers stand half a row from the pole,
-     * where its ground runs from the pole to a whole row out, so a load on that row alone loses a
-     * twentieth of its volume at 256 rows and a tenth at 1,024 (docs/TODO.md, the cap's entry).
+     * The same on row 0 alone falls short, and is recorded: the cap's gather reads a node's load as
+     * the mean of the cells round it at their centers, and row 0's centers stand half a row from the
+     * pole, where its ground's middle is two thirds of a row out, so the gather keeps 0.892 of a load
+     * on that row alone at every grid; the cubic return gives back a little more than the nodes'
+     * bend where the cells are as wide as the plate bends over, so the whole comes back 0.945 at 256
+     * rows, 0.910 at 512 and 0.897 at 1,024 (docs/TODO.md, the cap's entry).
      */
     @Test
     fun `a loss by the pole comes back as Airy's share of its volume, on the ground`() {

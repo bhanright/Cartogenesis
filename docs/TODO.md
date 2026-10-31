@@ -1,14 +1,27 @@
 # To do
 
-- **The flexure's caps lose a twentieth to a tenth of a load on the pole row alone (the flexure's,
-  later).** `PlateOnTheSphere.gatherCap` reads a node's load as the ground-weighed mean of the cells
-  round it, each read at its center, and row 0's centers stand half a row from the pole where its
-  ground runs from the pole to a whole row out: a load on row 0 alone comes back 0.945 of its Airy
-  volume on the ground at 256 rows, 0.910 at 512 and 0.897 at 1,024, where a load on rows 0 to 2
-  comes back within 0.6% at every grid and `FlexureOnTheSphereTest`'s discs, three rows and more
-  across, within their hundredth (`BeltReboundTest`, recorded). A gather that integrates each cell's
-  ground under the tent rather than sampling its center would keep it, and the card's gather
-  (`GpuIsostasy`) with it. 2026-10-31, BR1.
+- **The flexure's caps lose a tenth of a load on the pole row alone (the flexure's, later).**
+  Isolated stage by stage on the processor (BR1's fix round): the caps' gather
+  (`PlateOnTheSphere.gatherCap`) keeps 0.892 of a load on row 0 alone at every grid; the bend on the
+  cap's nodes keeps all of what it is handed; the cubic return (`sampleCap`) reads back 1.059 of the
+  nodes' bend on the cells' ground at 256 rows, 1.019 at 512 and 1.005 at 1,024, where the cells are
+  as wide as the plate bends over or wider; and the assembly with the centering 1.000. So the whole
+  comes back 0.945, 0.910 and 0.897 of Airy's, the gather's loss less the return's gain. A load on
+  rows 0 and 1 comes back 0.997, 0.986 and 0.977; on rows 0 to 2 within 0.6% (`BeltReboundTest`,
+  recorded on row 0 alone). The gather is a mean of the cells round a node, each read at its center
+  under the tent: it keeps a uniform load uniform but not a load's volume wherever the centers miss
+  the tent's own area, by 39% at the pole's node, where row 0's cells are wedges whose ground's
+  middle is two thirds of a row out, and by 3 to 4% at nodes all over the cap, where the rows' rings
+  cross its square grid. No small change makes the pair conservative (by a model of the cap path
+  that gives these figures within two parts in ten thousand): the return made the gather's
+  area-weighted transpose keeps the gather's 0.892, since it gives back the nodes' bend and not the
+  load; the gather divided by the node's area instead of the weights it read keeps the volume but
+  turns a uniform load into a ripple of 3 to 4% over the whole cap and 39% at the pole's node, the
+  cap's grid printed on its bend; and a gather and return that integrate each cell's ground under
+  the basis only on the rows by the pole move the share with the rows chosen (0.985 to 1.000 at 256
+  rows for two to four rows), a knob. The pair that keeps both is each cell's ground integrated
+  under the basis, in the gather and in the return, over the whole cap, on the processor and in the
+  card's two shaders (`GpuIsostasy`), which a flexure chunk owns. 2026-10-31, BR1.
 - **The belts' replay spreads its spoil over the planet instead of laying it at its outlets (the
   deposits chunk's).** The replay cuts rock and lays none, so its loss is one-signed and the
   flexure's centering takes the loss's planet-wide mean out of the bend: on seed 42 at 256 rows every
@@ -58,14 +71,24 @@
   halving or near it (0.50 to 0.62); the band's share is recorded against the clause's 0.10. At an
   eighth of a step it falls again, to 144 m (0.56, 0.058); at 512 rows it reads 0.79 and 0.167 (BR1's
   probe). The kernel was not the polar cause, as the design's toy model had it: the change is
-  spread over the rows from 79 to 87 degrees, not the pole rows alone.
+  spread over the rows from 79 to 87 degrees, not the pole rows alone. BR1's fix round: neither are
+  the slopes' exchanges between rows, now a volume on the ground (0.703 and 0.1106 after), nor the
+  quarter step's doubled sweeps (the replay's sweeps' entry; scheduled by the year, 0.712 and
+  0.1119). With only the stream-power update's courant number read over the equator's step on every
+  row, the routing and everything else as they stand, the band reads 0.673 and 0.0919, under both
+  bars, its mean cut 1,570 m against 2,345: the band's excess is that courant number, a step east or
+  west there being a seventh of the equator's on the ground and less, so the law cuts the band
+  deeper and the replay's step resolves it more coarsely than anywhere else. That is the law on the
+  ground and not a defect of it; a step divided where the courant number is large, or a finer
+  step on the young belts (the replay's step entry), would bring the band under the bar.
 - **The erosion moves height per cell, not volume on the ground (the deposits chunk's).**
   `HydraulicErosion`'s `totalMass` and `raise` and `DeltaFan`'s lobe conserve height per cell, so a
   load lifted at 70 degrees and laid at 30 is 2.5 times its volume where it lands. R2 put the rates
   and the discharge on the ground and left the volumes; the mass budget `DepositionTest` holds is the
   field's unit. 2026-10-31, R2 ground magnitudes. The belts' replay books its volumes on the ground
-  since BR1 (each row's own cell area); its slopes' sweeps, the rounds' own, still move height per
-  cell between rows.
+  since BR1 (each row's own cell area), and since BR1's fix round its slopes' sweeps move a volume
+  between rows (`BeltSlopes`: the law's height times the harmonic mean of the two cells' ground); the
+  rounds' sweeps (`ErosionStage.thermalSweep` and the card's) still move height per cell between rows.
 - **The ice's catchments count cells (the glaciation's, later).** `GlaciationStage` gathers the
   frozen ground draining through each cell in cells of the grid and holds it to
   `GlaciationConfig.minCatchmentKm2` and `fullCatchmentKm2` over the equator's cell area, so a polar
@@ -1450,7 +1473,20 @@
   replay's crust bends the plate every round, and the flexure's gather and assembly go to the card
   through `IsostasyAccelerator` when the world asks for it, as the rounds' do; the transforms stay on
   the processor, and the loss and the rebound's update are two passes over the map on the processor
-  a round; the crust adds 10 to 11 s a world at 1,024 rows.
+  a round; the crust adds 10 to 11 s a world at 1,024 rows. Since BR1's fix round the replay's sweeps
+  move a volume between rows (`BeltSlopes`), so the card's sweep would take each row's two exchange
+  shares with the belts' mask, held to the processor's answer as the rounds' sweep is.
+- **The replay's sweeps come a whole number a round (BR1's fix round, measured).** `BeltErosion`
+  sweeps the slopes `ErosionStage.sweepsFor` over `ErosionConfig.hydraulicRounds` times a round,
+  floored and at least one, as `ErosionStage` sweeps between the rounds, so where that is not a whole
+  number the slopes are swept less or more a year than the debris travel asks. At the grids built
+  today it is whole at the shipped step (2, 4 and 8 a round at 256, 512 and 1,024 rows), but
+  `BeltReplayTest`'s convergence clause at 256 rows asks half a sweep a round at its quarter step
+  and gets one, 427 sweeps against the half's 213: the clause's finest halving doubles the slopes'
+  law. Scheduled by the year instead (the sweeps due by the end of each round, its whole share of
+  the count over the rounds), the step and the half are the same to the bit and the quarter changes
+  the polar band's share by 0.0013 and the whole map's by 0.0008. A planet size that makes the count
+  fractional would want the schedule by the year, in both. 2026-10-31, BR1.
 - **The replay at its own step cuts less than at a finer one (TH1-2, measured; BR1).** On seed
   42 at 256 rows its rivers cut 370, 431 and 465 million km3 at its step, its half and its quarter
   (`BeltReplayTest`): first-order convergence, the change halving from 76 m to 42 m a cell, so the

@@ -152,8 +152,8 @@ class SatelliteStyleTest {
          * The CRC-32 of the riverbank byte over the land of [WORLD] and of [LOWLAND_WORLD], in
          * cell order, as drawn on the commit before the riparian law (docs/DESIGN_LEDGER.md, LT1d).
          */
-        const val RIVERBANK_CRC_DESERT_WORLD = 0L
-        const val RIVERBANK_CRC_LOWLAND_WORLD = 0L
+        const val RIVERBANK_CRC_DESERT_WORLD = 194_321_692L
+        const val RIVERBANK_CRC_LOWLAND_WORLD = 3_480_055_080L
     }
 
     /**

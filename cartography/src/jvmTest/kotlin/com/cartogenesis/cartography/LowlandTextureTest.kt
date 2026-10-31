@@ -171,6 +171,36 @@ class LowlandTextureTest {
         const val STEPPED_RELIEF_METRES = 120f
         const val STEPPED_PITCH_ROWS = 7.3
 
+        /** Floodplain cells whose drought byte is this or more are the riparian law's arid end: nine tenths of the drought. */
+        const val ARID_DROUGHT_BYTE = 230
+
+        /**
+         * The band the arid end's drawn share is held in. The floor 0.10 is the power (the head
+         * and the swapped law draw 0.032); 0.10-0.35 is a tolerance, not a measurement; a
+         * halving of 0.20 is not caught. Earth's natural arid reaches span 0.09 to 0.42, cell
+         * weighted 0.185 to 0.213 (`SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN`).
+         */
+        const val EARTH_ARID_SHARE_LOW = 0.10
+        const val EARTH_ARID_SHARE_HIGH = 0.35
+
+        /** The fewest pooled arid floodplain cells the band is held on: a sample, not a bar. */
+        const val FEWEST_ARID_FLOODPLAIN_CELLS = 100
+
+        /** The desert rivers the report reads: a channel's discharge from this to ten times it, in cubic km a year, as Earth's natural reaches (4.6 to 37). */
+        const val DESERT_RIVER_LEAST_CUBIC_KM = 10.0
+
+        /** A channel cell's flanks, as Earth's were read: its own row's cells this many out either side, off the floodplain. */
+        const val NEAREST_FLANK_CELLS = 2
+        const val FARTHEST_FLANK_CELLS = 4
+
+        /** How far across a channel the report sums the floodplain and the drawn woodland, in cells either side. */
+        const val ACROSS_THE_CHANNEL_CELLS = 12
+
+        /** De Martonne's arid line and the cold desert's bins, in degrees C, for the report on the drought's attenuation. */
+        const val DE_MARTONNE_ARID = 10f
+        const val COLD_BIN_C = 5f
+        const val COLDEST_BIN_C = -20f
+
         fun configOf(seed: Long, site: Boolean): WorldGenConfig {
             val base = WorldGenConfig(seed = seed, width = 512, height = 512).atResolution(2 * ROWS, ROWS)
             return if (!site) base else base.copy(
@@ -506,6 +536,242 @@ class LowlandTextureTest {
         }
         if (!controlCaught) failures.add("the census passed the scarp woodland on a relief stepped along the rows on every world")
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * The riparian law's arid end against Earth's, at the grid the worlds are drawn on: pooled
+     * over the six worlds, on floodplain cells whose drought byte is [ARID_DROUGHT_BYTE] or more,
+     * the woodland's share read from the color's own contributions ([SatelliteGround.sharesOf]),
+     * the river woodland's share over the floodplain's times the open ground's where that is above
+     * zero, averages, area-weighted, inside [EARTH_ARID_SHARE_LOW] to [EARTH_ARID_SHARE_HIGH] on at
+     * least [FEWEST_ARID_FLOODPLAIN_CELLS] cells. The floor 0.10 is the power (the head and the
+     * swapped law draw 0.032); 0.10-0.35 is a tolerance, not a measurement; a halving of 0.20 is
+     * not caught. Shown failing on the floodplain drawn without the law and on the law with its
+     * two ends swapped.
+     *
+     * Reported beside it, per world: what the law moves through the wet ground's downstream
+     * readers, each isolated by a counterfactual surface; the floodplain cells of the cold deserts
+     * whose drought the cold attenuates; and the desert rivers' channel cells over their flanks,
+     * their floodplain and drawn woodland across, before the law and after.
+     */
+    @Test
+    fun `the arid floodplains draw Earth's riparian share`() {
+        val failures = ArrayList<String>()
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        val swapped = SatelliteGround.Terms(
+            woodlandShareOfFloodplain = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN,
+            aridWoodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+        )
+        val drawings = listOf("as drawn" to SatelliteGround.Terms(), "without the law" to SatelliteGround.Terms.WITHOUT_RIPARIAN_LAW, "the law swapped" to swapped)
+        val pooled = drawings.associate { it.first to DoubleArray(3) }
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val frame = GroundFrame.of(world.config)
+            val land = world.sea.isLand
+            val area = DoubleArray(land.size) { frame.eastWestStepKm[it / world.width] * frame.cellHeightKm }
+            val surfaces = drawings.associate { (label, terms) -> label to SatelliteGround.of(world, terms) }
+            for ((label, surface) in surfaces) {
+                val sums = pooled.getValue(label)
+                var cells = 0
+                var weighted = 0.0
+                var total = 0.0
+                for (cell in land.indices) {
+                    if (!land[cell] || ((surface.climate[cell] ushr 24) and 0xFF) < ARID_DROUGHT_BYTE) continue
+                    val shares = SatelliteGround.sharesOf(surface, cell)
+                    val underTheWoodland = (surface.canopy[cell] and 0xFF) * SatelliteGround.UNIT_PER_BYTE * (1f - shares[SatelliteGround.SHOWN])
+                    if (underTheWoodland <= 0f) continue
+                    cells++
+                    weighted += area[cell] * shares[SatelliteGround.RIVER_WOODLAND_SHARE] / underTheWoodland
+                    total += area[cell]
+                }
+                sums[0] += weighted; sums[1] += total; sums[2] += cells.toDouble()
+                println("LOWLAND riparian $name $label: $cells arid floodplain cells, drawn share %.4f".format(if (total > 0.0) weighted / total else Double.NaN))
+            }
+            val law = surfaces.getValue("as drawn")
+            val head = surfaces.getValue("without the law")
+            reportDownstream(world, name, law, head, area)
+            reportColdDeserts(world, name)
+            reportDesertRivers(world, name, law, head, frame)
+        }
+        fun shareOf(label: String): Pair<Double, Int> = pooled.getValue(label).let { it[0] / it[1].coerceAtLeast(1e-9) to it[2].toInt() }
+        for ((label, _) in drawings) {
+            val (share, cells) = shareOf(label)
+            println("LOWLAND riparian pooled $label: %.4f over $cells cells against Earth's band %.2f-%.2f (the floor is the power; the band a tolerance)"
+                .format(share, EARTH_ARID_SHARE_LOW, EARTH_ARID_SHARE_HIGH))
+        }
+        val (asDrawn, cells) = shareOf("as drawn")
+        fun inside(share: Double) = share in EARTH_ARID_SHARE_LOW..EARTH_ARID_SHARE_HIGH
+        if (cells < FEWEST_ARID_FLOODPLAIN_CELLS) failures.add("only $cells arid floodplain cells pooled")
+        if (!inside(asDrawn)) failures.add("the arid floodplains draw a share of %.4f, outside %.2f-%.2f".format(asDrawn, EARTH_ARID_SHARE_LOW, EARTH_ARID_SHARE_HIGH))
+        if (inside(shareOf("without the law").first)) failures.add("the band passed the floodplain drawn without the law")
+        if (inside(shareOf("the law swapped").first)) failures.add("the band passed the law with its ends swapped")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * Rule 13 on the riparian law, at the grid it is drawn for: its color layers on each of the six
+     * worlds ([SatelliteLayers.riparianLawLayers]) carry no violation of the detectors the
+     * satellite's layers are held to; and the same law on a drought stepped along the rows
+     * ([SatelliteLayers.riparianLawOnASteppedDrought]) is caught on at least one world.
+     */
+    @Test
+    fun `the riparian law carries none of the grid's geometry`() {
+        val judge = Judge.forCensus(SEEDS.size + 1)
+        val held = listOf(Detector.ISOTROPY, Detector.ALIGNED_SIDE, Detector.RECTANGLE, Detector.COMBS, Detector.RIGHT_ANGLES, Detector.ORIENTATION)
+        val failures = ArrayList<String>()
+        var controlCaught = false
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val frame = GridFrame.of(world.config)
+            for (layer in SatelliteLayers.riparianLawLayers(world, SatelliteGround.of(world), "riparian law's color, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
+            }
+            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(world, STEPPED_PITCH_ROWS, "control, riparian law on a stepped drought, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
+            }
+        }
+        if (!controlCaught) failures.add("the census passed the riparian law on a drought stepped along the rows on every world")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * What the law moves through the wet ground's readers on [world]'s floodplains, for the
+     * report: the cells moved and their area-weighted mean |dY| (linear luminance), the law's
+     * surface against the head's, and each path alone as a surface that takes one of the law's
+     * bytes or figures and keeps the head's others: the woodland's color by the law's two shares,
+     * the wet byte of the open ground, and the mire, which opens the shown canopy, widens the
+     * straw's open share and weighs the floodplain forest; the mire's straw and forest parts by the
+     * same with the straw byte, or the tropics' share, taken off both sides.
+     */
+    private fun reportDownstream(world: WorldMap, name: String, law: SatelliteSurface, head: SatelliteSurface, area: DoubleArray) {
+        val land = world.sea.isLand
+        val raw = SatelliteGround.lowlandOf(world).floodplain
+        fun withByte(of: SatelliteSurface, from: SatelliteSurface, index: Int): SatelliteSurface {
+            val mask = 0xFF shl (index * 8)
+            return of.withLowland(IntArray(land.size) { (of.lowland[it] and mask.inv()) or (from.lowland[it] and mask) })
+        }
+        fun withoutStraw(of: SatelliteSurface) = of.withLowland(IntArray(land.size) { of.lowland[it] and (0xFF shl 8).inv() })
+        fun withoutForest(of: SatelliteSurface) = of.withZone(IntArray(land.size) { kotlin.math.min(of.zone[it], SatelliteGround.ZONE_ZERO_BYTE) })
+        fun moved(first: SatelliteSurface, second: SatelliteSurface): String {
+            var cells = 0
+            var weighted = 0.0
+            var total = 0.0
+            for (cell in land.indices) {
+                if (!land[cell] || raw[cell] <= 0f) continue
+                val change = kotlin.math.abs(
+                    LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(first, cell)) -
+                        LowlandTexture.luminanceOfColor(SatelliteGround.groundColor(second, cell))
+                )
+                if (change > 0.0) cells++
+                weighted += area[cell] * change
+                total += area[cell]
+            }
+            return "$cells cells, mean |dY| %.5f".format(if (total > 0.0) weighted / total else 0.0)
+        }
+        val mire = withByte(head, law, 3)
+        println("LOWLAND riparian downstream $name, over the floodplains: all ${moved(law, head)}; " +
+            "the woodland's color ${moved(head.withWoodlandShares(law.woodlandShareOfFloodplain, law.aridWoodlandShareOfFloodplain), head)}; " +
+            "the open ground's wet byte ${moved(withByte(head, law, 0), head)}; " +
+            "the mire (shown canopy, straw's open share, forest weight) ${moved(mire, head)}; " +
+            "the mire with the straw off ${moved(withoutStraw(mire), withoutStraw(head))}; " +
+            "the mire with the forest off ${moved(withoutForest(mire), withoutForest(head))}")
+    }
+
+    /**
+     * The floodplain cells of [world]'s cold deserts, for the report: De Martonne's index under
+     * [DE_MARTONNE_ARID] and a mean annual temperature under 0 C, in bins of [COLD_BIN_C], with
+     * their mean drought, which the cold attenuates from 0 C to -10 C and zeroes below.
+     */
+    private fun reportColdDeserts(world: WorldMap, name: String) {
+        val land = world.sea.isLand
+        val raw = SatelliteGround.lowlandOf(world).floodplain
+        val counts = IntArray(((-COLDEST_BIN_C) / COLD_BIN_C).toInt() + 1)
+        val droughts = DoubleArray(counts.size)
+        for (cell in land.indices) {
+            if (!land[cell] || raw[cell] <= 0f) continue
+            val meanC = world.climate.temperature.data[cell]
+            if (meanC >= 0f) continue
+            if (ClimateTint.aridityIndex(meanC, world.climate.precipitationMm.data[cell]) >= DE_MARTONNE_ARID) continue
+            val bin = kotlin.math.min((-meanC / COLD_BIN_C).toInt(), counts.size - 1)
+            counts[bin]++
+            droughts[bin] += ClimateTint.droughtAt(world, cell).toDouble()
+        }
+        println("LOWLAND riparian cold deserts $name, floodplain cells under De Martonne $DE_MARTONNE_ARID: " + counts.indices.joinToString("; ") { bin ->
+            val label = if (bin == counts.size - 1) "under %.0f C".format(-bin * COLD_BIN_C) else "%.0f to %.0f C".format(-bin * COLD_BIN_C, -(bin + 1) * COLD_BIN_C)
+            "$label ${counts[bin]} (mean drought %.3f)".format(if (counts[bin] > 0) droughts[bin] / counts[bin] else 0.0)
+        })
+    }
+
+    /**
+     * [world]'s desert rivers, for the report: arid channel cells (drought byte [ARID_DROUGHT_BYTE]
+     * or more, on a floodplain) carrying [DESERT_RIVER_LEAST_CUBIC_KM] to ten times it, their
+     * light over their flanks' (their own row's cells [NEAREST_FLANK_CELLS] to
+     * [FARTHEST_FLANK_CELLS] out, off the floodplains), and the floodplain and the drawn woodland
+     * summed across the channel, before the law and after, as medians.
+     */
+    private fun reportDesertRivers(world: WorldMap, name: String, law: SatelliteSurface, head: SatelliteSurface, frame: GroundFrame) {
+        val land = world.sea.isLand
+        val across = world.width
+        val raw = SatelliteGround.lowlandOf(world).floodplain
+        val discharge = SatelliteGround.drainageOf(world, frame).dischargeCubicKmPerYear
+        val target = world.rivers.flowTarget
+        val lawLight = LowlandTexture.luminanceOf(world, law)
+        val headLight = LowlandTexture.luminanceOf(world, head)
+        val ratioLaw = ArrayList<Double>()
+        val ratioHead = ArrayList<Double>()
+        val floodplainAcross = ArrayList<Double>()
+        val woodlandLaw = ArrayList<Double>()
+        val woodlandHead = ArrayList<Double>()
+        for (cell in land.indices) {
+            if (!land[cell] || raw[cell] <= 0f || ((law.climate[cell] ushr 24) and 0xFF) < ARID_DROUGHT_BYTE) continue
+            val q = discharge[cell].toDouble()
+            if (q < DESERT_RIVER_LEAST_CUBIC_KM || q >= 10 * DESERT_RIVER_LEAST_CUBIC_KM) continue
+            val row = cell / across
+            val column = cell % across
+            var flankLaw = 0.0
+            var flankHead = 0.0
+            var flanks = 0
+            for (offset in NEAREST_FLANK_CELLS..FARTHEST_FLANK_CELLS) for (side in listOf(-1, 1)) {
+                val other = row * across + ((column + side * offset) % across + across) % across
+                if (!land[other] || raw[other] > 0f || lawLight[other].isNaN() || headLight[other].isNaN()) continue
+                flankLaw += lawLight[other]; flankHead += headLight[other]; flanks++
+            }
+            if (flanks >= 2 && !lawLight[cell].isNaN() && !headLight[cell].isNaN()) {
+                ratioLaw += lawLight[cell] / (flankLaw / flanks)
+                ratioHead += headLight[cell] / (flankHead / flanks)
+            }
+            val next = target[cell]
+            if (next < 0) continue
+            var columnStep = (next % across) - column
+            if (columnStep > across / 2) columnStep -= across
+            if (columnStep < -across / 2) columnStep += across
+            val alongTheRows = kotlin.math.abs(columnStep) >= kotlin.math.abs(next / across - row)
+            var plain = 0.0
+            var woodLaw = 0.0
+            var woodHead = 0.0
+            for (offset in -ACROSS_THE_CHANNEL_CELLS..ACROSS_THE_CHANNEL_CELLS) {
+                val otherRow = if (alongTheRows) row + offset else row
+                val otherColumn = if (alongTheRows) column else ((column + offset) % across + across) % across
+                if (otherRow < 0 || otherRow >= world.height) continue
+                val other = otherRow * across + otherColumn
+                if (!land[other]) continue
+                val stepKm = if (alongTheRows) frame.cellHeightKm else frame.eastWestStepKm[row]
+                plain += raw[other] * stepKm
+                woodLaw += SatelliteGround.sharesOf(law, other)[SatelliteGround.RIVER_WOODLAND_SHARE] * stepKm
+                woodHead += SatelliteGround.sharesOf(head, other)[SatelliteGround.RIVER_WOODLAND_SHARE] * stepKm
+            }
+            floodplainAcross += plain; woodlandLaw += woodLaw; woodlandHead += woodHead
+        }
+        fun median(values: List<Double>) = if (values.isEmpty()) Double.NaN else values.sorted()[values.size / 2]
+        println(("LOWLAND riparian desert rivers $name, %.0f-%.0f km3/yr: %d channel cells; light over the flanks %.3f before the law, %.3f after " +
+            "(Earth's natural 0.92-1.03); floodplain across %.1f km; drawn woodland across %.2f km before, %.2f km after (Earth's natural belt 0.8-1.7 km)")
+            .format(DESERT_RIVER_LEAST_CUBIC_KM, 10 * DESERT_RIVER_LEAST_CUBIC_KM, ratioLaw.size, median(ratioHead), median(ratioLaw),
+                median(floodplainAcross), median(woodlandHead), median(woodlandLaw)))
     }
 
     /** The least-squares slope of [values] on [regressor] over [mask]'s cells where both are finite. */

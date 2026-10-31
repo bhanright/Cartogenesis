@@ -60,7 +60,13 @@ internal object FlatRouting {
          */
         val flatsCapped: Int,
         /** The worst of the flats' residuals at the solve's exit, relative to the rain put in: 0 with no flat. */
-        val worstRelativeResidual: Double
+        val worstRelativeResidual: Double,
+        /**
+         * The worst of those among the flats whose potential was laid: what reaches the routing. A
+         * solve that stops far short tends to leave a member at or below nothing, and its flat then
+         * keeps the staircase, so the worst of all is usually a kept flat's.
+         */
+        val worstLaidRelativeResidual: Double
     )
 
     /**
@@ -123,6 +129,7 @@ internal object FlatRouting {
         var raisedCells = 0
         var flatsCapped = 0
         var worstRelativeResidual = 0.0
+        var worstLaidRelativeResidual = 0.0
 
         for (start in 0 until cellCount) {
             if (!raised[start] || localIndex[start] >= 0) continue
@@ -171,6 +178,7 @@ internal object FlatRouting {
             val laid = potential != null &&
                 layInBand(width, height, members, memberCount, surface, potential, entryHeight, entryLevel)
             if (!laid) flatsKept++
+            else if (solved.relativeResidual > worstLaidRelativeResidual) worstLaidRelativeResidual = solved.relativeResidual
             flatWatch?.invoke(SolvedFlat(medianRow, memberCount, solved.iterations, solved.capped, solved.relativeResidual, laid))
             // The local index is per flat; clear it so the next flat's neighbours are not mistaken
             // for this one's. Raised cells of this flat stay marked as visited through `raised`.
@@ -179,7 +187,7 @@ internal object FlatRouting {
                 localIndex[members[member]] = LAID
             }
         }
-        val laidSurface = Surface(surface, flats, flatsKept, raisedCells, flatsCapped, worstRelativeResidual)
+        val laidSurface = Surface(surface, flats, flatsKept, raisedCells, flatsCapped, worstRelativeResidual, worstLaidRelativeResidual)
         surfaceWatch?.invoke(laidSurface)
         return laidSurface
     }
@@ -470,13 +478,14 @@ internal object FlatRouting {
      * The preconditioner of [solvePotential]: the flat's matrix with only the couplings along one
      * axis kept, each run of members along it solved exactly.
      *
-     * Along the columns where a row's step east is longer than its step north, as on this map's
-     * cells off the poles: there the north-south weight is the larger, the stiff direction, and a run
-     * is a column's members one under the next, unbroken, from its northernmost down. Along the rows
-     * where the step east is the shorter, poleward of the latitude whose cosine is a row's height
-     * (60 degrees on square cells, where a row's step east is half its step north), because there
-     * the east-west weight is the larger: at 80 degrees it is thirty times the north-south one, and
-     * column runs would leave it whole for the steps to pay for. A run is then a row's members side by
+     * Along the columns where a row's step east is longer than its step north, as on
+     * the 512 grid's half-height cells within 60 degrees of the equator: there the north-south weight
+     * is the larger, the stiff direction, and a run is a column's members one under the next,
+     * unbroken, from its northernmost down. Along the rows where the step east is the shorter:
+     * poleward of 60 degrees on those cells, and off the equator everywhere on the application's
+     * square ones, because there the east-west weight is the larger. At 80 degrees on square cells
+     * it is 158 times the north-south one, which column runs would leave whole for the steps to pay
+     * for. A run is then a row's members side by
      * side, eastward from one with no member west of it, round the seam; a row whose members close
      * round the whole parallel is opened at its first member, which drops one coupling from the
      * preconditioner and none from the matrix. Which axis is chosen moves the steps the solve takes

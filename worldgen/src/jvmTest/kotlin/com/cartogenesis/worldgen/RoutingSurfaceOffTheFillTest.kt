@@ -60,8 +60,11 @@ class RoutingSurfaceOffTheFillTest {
      * of their tolerance, or leaves a worse residual on any flat than R1's base did, the river stage
      * and every other router on the equator's step east (docs/DESIGN_LEDGER.md, R1 row steps). On each row's
      * own steps the flat's Laplacian near a pole is stiffer along the rows than down the columns,
-     * thirty times at 80 degrees, and is preconditioned along them there; a solve the preconditioner
-     * did not reach would stop at its cap and be laid unconverged, or kept. Every routing pass of a
+     * 158 times at 80 degrees on square cells, and is preconditioned along them there; a solve the
+     * preconditioner did not reach would stop at its cap and be laid unconverged, or kept. The
+     * residual held is the worst among the flats laid, which is what reaches the routing: a solve
+     * that stops far short tends to leave a member at or below nothing, and its flat keeps the
+     * staircase, so the worst of all, printed beside it, is usually a kept flat's. Every routing pass of a
      * generation is watched as it is laid ([FlatRouting.surfaceWatch]), on the standard four and the
      * site's world at 1,024 rows, generated here because a world read from the cache lays nothing.
      * A hold, which the base passes by construction: its figures were read on that commit by the same
@@ -74,6 +77,7 @@ class RoutingSurfaceOffTheFillTest {
             var kept = 0
             var capped = 0
             var worst = 0.0
+            var worstLaid = 0.0
             var passes = 0
             FlatRouting.surfaceWatch = { surface ->
                 synchronized(this) {
@@ -81,6 +85,7 @@ class RoutingSurfaceOffTheFillTest {
                     kept += surface.flatsKept
                     capped += surface.flatsCapped
                     if (surface.worstRelativeResidual > worst) worst = surface.worstRelativeResidual
+                    if (surface.worstLaidRelativeResidual > worstLaid) worstLaid = surface.worstLaidRelativeResidual
                 }
             }
             try {
@@ -89,17 +94,23 @@ class RoutingSurfaceOffTheFillTest {
                 FlatRouting.surfaceWatch = null
             }
             val base = BASE_FLATS.getValue(name)
-            println("ROUTING FLATS %s at %d rows: %d passes, %d flats kept (base %d), %d stopped short (base %d), worst relative residual %.3e (base %.3e)".format(
-                Locale.ROOT, name, ROWS, passes, kept, base.kept, capped, base.capped, worst, base.worstRelativeResidual))
+            println(("ROUTING FLATS %s at %d rows: %d passes, %d flats kept (base %d), %d stopped short (base %d), worst relative residual " +
+                "among the flats laid %.3e (base %.3e), among all %.3e (base %.3e)").format(
+                Locale.ROOT, name, ROWS, passes, kept, base.kept, capped, base.capped, worstLaid, base.worstLaidRelativeResidual, worst, base.worstRelativeResidual))
             if (kept > base.kept) complaints.add("$name keeps $kept flats on the staircase against the base's ${base.kept}")
             if (capped > base.capped) complaints.add("$name stops $capped flats' solves short against the base's ${base.capped}")
-            if (worst > base.worstRelativeResidual) complaints.add("$name leaves a flat at %.3e of its rain against the base's %.3e".format(Locale.ROOT, worst, base.worstRelativeResidual))
+            if (worstLaid > base.worstLaidRelativeResidual) {
+                complaints.add("$name lays a flat at %.3e of its rain against the base's %.3e".format(Locale.ROOT, worstLaid, base.worstLaidRelativeResidual))
+            }
         }
         assertTrue(complaints.isEmpty(), complaints.joinToString("; "))
     }
 
-    /** One world's flats on R1's base: kept on the staircase, stopped short, and the worst relative residual at exit. */
-    private class BaseFlats(val kept: Int, val capped: Int, val worstRelativeResidual: Double)
+    /**
+     * One world's flats on R1's base: kept on the staircase, stopped short, and the worst relative
+     * residual at exit among the flats laid and among all.
+     */
+    private class BaseFlats(val kept: Int, val capped: Int, val worstLaidRelativeResidual: Double, val worstRelativeResidual: Double)
 
     /** [world]'s bare land cells and how many [routed] holds otherwise than TH1-1c's rule with [relief]. */
     private fun compare(world: WorldMap, routed: SeaLevelResult, relief: FloatArray): Pair<Int, Int> {
@@ -127,14 +138,15 @@ class RoutingSurfaceOffTheFillTest {
         /**
          * Each world's flats over a whole generation on R1's base, 9442cefe, the arithmetic of
          * 89562028 to the bit: kept on the staircase, stopped short of the tolerance, and the worst
-         * relative residual at exit, read with the watch this case reads.
+         * relative residual at exit among the flats laid and among all, read with the watch this case
+         * reads. The worst of all are kept flats' on four of the five.
          */
         val BASE_FLATS: Map<String, BaseFlats> = mapOf(
-            "seed 7" to BaseFlats(0, 10, 1.557e-01),
-            "seed 42" to BaseFlats(1, 11, 3.216e+00),
-            "seed 1234" to BaseFlats(3, 14, 9.820e+00),
-            "seed 99" to BaseFlats(1, 10, 1.837e+00),
-            "site world" to BaseFlats(8, 29, 2.265e+01)
+            "seed 7" to BaseFlats(0, 10, 1.557e-01, 1.557e-01),
+            "seed 42" to BaseFlats(1, 11, 2.076e-03, 3.216e+00),
+            "seed 1234" to BaseFlats(3, 14, 3.121e-01, 9.820e+00),
+            "seed 99" to BaseFlats(1, 10, 6.152e-01, 1.837e+00),
+            "site world" to BaseFlats(8, 29, 1.824e-01, 2.265e+01)
         )
     }
 }

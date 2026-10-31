@@ -637,6 +637,67 @@ data class TectonicsConfig(
      */
     val cratonReachKm: Double = 400.0,
     /**
+     * The elastic thickness of a craton's lithosphere, in kilometers: the plate whose flexure parts
+     * a continental interior's relief into what the plate holds up and what the mantle does.
+     *
+     * One hundred kilometers. Audet and Bürgmann (*Dominant role of tectonic inheritance in
+     * supercontinent cycles*, Nature Geoscience 4, 2011) map the continents' elastic thickness from
+     * their gravity and topography and find it above 100 km over the Archean and Proterozoic
+     * provinces, largest in the North American, West African and East European shields; a young
+     * orogen's plate and an average continent's, [IsostasyConfig.elasticThicknessKm], are thinner.
+     * Not that figure, because a foreland's 30 km would cut a craton's relief at 427 km and take
+     * the shields' own hills and basins with it.
+     *
+     * The plate stage reads it as a length, the flexural wavelength `2 pi alpha` by the flexure's
+     * own formula (`Isostasy.Flexure.flexuralParameterMetres`, this file's rock against the mantle):
+     * 1,046 km at 100 km, with alpha 166.5 km. That is a chosen scale and not a sharp cut: relief
+     * much narrower than it stands on the plate's strength and relief much broader is carried by
+     * the mantle, as density in the crust and lithosphere or as flow (Watts, *Isostasy and Flexure
+     * of the Lithosphere*, 2001, chapter 5), and between the two the plate's share falls smoothly.
+     * See [cratonHeldBandMetres] for what the plate stage does with it.
+     */
+    val cratonElasticThicknessKm: Double = 100.0,
+    /**
+     * How much relief the base noise carries on cratonic crust between the texture's corner
+     * ([textureCornerKm]) and the craton's flexural wavelength ([cratonElasticThicknessKm]), as a
+     * standard deviation in meters: the band a stiff plate holds up on its own strength, the
+     * shields' hills, arches and basins.
+     *
+     * 103 m, Earth's. **An amplitude read off Earth, not a prediction**: flexure says at what scale
+     * a plate stops holding relief up, not how much relief erosion leaves standing below that
+     * scale, and no law gives a shield's relief amplitude. So the figure is Earth's shields'
+     * measured spread in this band, read before any generated world was, and never moved by one.
+     * The reading: ETOPO5 averaged onto 512 rows, TH1-1c's nine shield and platform boxes, the
+     * ground beyond 400 km from the 2,000 m isobath (submerged ground included, as Hudson Bay is),
+     * each box about its own mean and the boxes pooled by continent; the bands parted by box means
+     * 200 km and 1,046 km across on the ground, masked to the crust (`ShieldBands` in the tests, the
+     * instrument `ShieldReliefTest` reads the worlds with). The six continents read 80 (Asia) to
+     * 162 m (Africa), the median 103 (docs/DESIGN_LEDGER.md, CP2).
+     *
+     * Crossfaded with the margin's [marginReliefStandardDeviationMetres] by the same profile the
+     * craton's figure always was ([cratonReachKm]), so nothing draws a ring.
+     */
+    val cratonHeldBandMetres: Float = 103f,
+    /**
+     * How much relief the base noise carries on cratonic crust broader than the craton's flexural
+     * wavelength, as a standard deviation in meters: what a continent's interior keeps beyond the
+     * plate's own strength, the mantle's dynamic topography and the structure under the shield,
+     * after its sags have filled.
+     *
+     * 97 m, Earth's, by the reading and the instrument [cratonHeldBandMetres] states: Earth's six
+     * continents' shields read 39 (Europe) to 176 m (Africa) beyond 1,046 km within one shield, the
+     * median 97. The same kind of figure as that one: Earth's measured amplitude, frozen before any
+     * world was read. Hoggard, White and Al-Attar (Nature Geoscience 9, 2016) measure the oceans'
+     * residual depth near a kilometer at about 1,000 km, but that is the amplitude before a
+     * continent's basins fill, and the ground the stage draws is the one after it; a field of
+     * dynamic topography with its own fill would have to come back to this figure.
+     *
+     * The base relief's broadest wavelengths are a regional tilt ([TerrainConfig.regionalReliefShare])
+     * that grows with the wavelength without bound; standardized on its own and held to this, the
+     * band keeps its shape and loses the size the floor gave it inside a continent.
+     */
+    val cratonLongBandMetres: Float = 97f,
+    /**
      * Where the ground stops being a shape and starts being a texture, in kilometres, and the
      * window the local relief that texture answers to is read over.
      *

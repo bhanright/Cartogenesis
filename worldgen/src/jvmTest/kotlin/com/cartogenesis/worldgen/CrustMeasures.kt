@@ -61,6 +61,57 @@ internal object CrustMeasures {
     }
 
     /**
+     * Where a world's drowned crust lies, read the way [interiorDrownedShare] reads it: the ring, the
+     * crust within [interiorKm] on the ground of its edge, and the interior beyond it.
+     */
+    class RingAndInterior(
+        /** The ring's share of the crust's area. */
+        val ringShareOfCrust: Double,
+        /** The share of the ring under the sea. */
+        val ringDrownedShare: Double,
+        /** The share of the interior under the sea. */
+        val interiorDrownedShare: Double
+    )
+
+    /**
+     * [RingAndInterior] of [crust] with [land] on it, each cell weighed by its area on the sphere.
+     * Earth's on ETOPO5 averaged onto 512 rows, the crust above -2,000 m and the land at its 29% of
+     * the area: [EARTH_RING_SHARE_OF_CRUST], [EARTH_RING_DROWNED_SHARE] and
+     * [EARTH_INTERIOR_CRUST_DROWNED_SHARE]. A world whose ring is a smaller share of its crust than
+     * Earth's must drown more of its interior to hold the same sea, which is what an assembled world's
+     * short coast does to [interiorDrownedShare].
+     */
+    fun ringAndInterior(config: WorldGenConfig, crust: BooleanArray, land: BooleanArray, interiorKm: Double = INTERIOR_DROWNING_KM): RingAndInterior {
+        val edgeKm = InlandWater.distanceKm(config, BooleanArray(crust.size) { !crust[it] })
+        val weights = areaWeights(config)
+        var ring = 0.0
+        var ringDrowned = 0.0
+        var interior = 0.0
+        var interiorDrowned = 0.0
+        for (cell in crust.indices) {
+            if (!crust[cell]) continue
+            val weight = weights[cell / config.width]
+            if (edgeKm[cell] > interiorKm) {
+                interior += weight
+                if (!land[cell]) interiorDrowned += weight
+            } else {
+                ring += weight
+                if (!land[cell]) ringDrowned += weight
+            }
+        }
+        fun over(part: Double, whole: Double) = if (whole > 0.0) part / whole else Double.NaN
+        return RingAndInterior(over(ring, ring + interior), over(ringDrowned, ring), over(interiorDrowned, interior))
+    }
+
+    /**
+     * Earth's [RingAndInterior] by the same reading, ETOPO5 averaged onto 512 rows (docs/DESIGN_LEDGER.md,
+     * CP2): the ring 0.292 of the crust, 0.681 of it drowned, and 0.116 of the interior drowned.
+     */
+    const val EARTH_RING_SHARE_OF_CRUST = 0.292
+    const val EARTH_RING_DROWNED_SHARE = 0.681
+    const val EARTH_INTERIOR_CRUST_DROWNED_SHARE = 0.116
+
+    /**
      * The crust read by elevation, as Earth's is: every cell standing above the level
      * [EARTH_CRUST_EDGE_DEPTH_METERS] below the shoreline that cuts [land] from the sea, the
      * shoreline being the lowest land cell's height in [height]'s raw field.

@@ -1340,6 +1340,16 @@ object PlateStage {
     }
 
     /**
+     * The craton's flexural wavelength, km: `2 pi` times the flexural parameter of a plate
+     * `TectonicsConfig.cratonElasticThicknessKm` thick, by the flexure's own formula
+     * ([Isostasy.Flexure.flexuralParameterMetres]); 1,046 km at the defaults. The scale a continental
+     * interior's relief is parted at, the plate's own below and the mantle's above.
+     */
+    internal fun cratonFlexuralWavelengthKm(config: WorldGenConfig): Double =
+        2.0 * PI * Isostasy.Flexure.flexuralParameterMetres(config.isostasy, config.tectonics.cratonElasticThicknessKm) /
+            METRES_PER_KILOMETRE.toDouble()
+
+    /**
      * The present boundaries' belts, stamped into [uplift], with each cell's nearest boundary's type
      * and class and its rate of rock uplift.
      *

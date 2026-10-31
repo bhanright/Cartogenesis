@@ -1,12 +1,17 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
+import com.cartogenesis.worldgen.pipeline.CrustHistory
+import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.PlateStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import com.cartogenesis.worldgen.pipeline.TerrainStage
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sqrt
@@ -127,6 +132,89 @@ class ContinentalConfigurationEnsembleTest {
         assertTrue("worlds whose plates stand still: $still", still.isEmpty())
     }
 
+    /**
+     * The sixty worlds' interiors drown no more often than Earth's: the count of worlds whose share
+     * of the drowned crust lying more than [CrustMeasures.INTERIOR_DROWNING_KM] inside the crust's
+     * edge exceeds Earth's 0.291 is no larger than a fair coin would give once in a thousand
+     * ensembles, by composition and by elevation. A sign test: if a world's interiors drowned as
+     * Earth's do, half the sixty would read above Earth and half below, whatever the spread, and no
+     * distribution is assumed. At sixty the bar is 42; CP1 read 50 and 51 (docs/DESIGN_LEDGER.md,
+     * CP2).
+     *
+     * Printed beside it, each world's ring, the crust within the same distance of its edge: its
+     * share of the crust and of the ring drowned, and the share of the interior crust drowned
+     * ([CrustMeasures.ringAndInterior]; Earth 0.292, 0.681 and 0.116), so a world whose short coast
+     * cannot hold the sea is seen for what it is.
+     */
+    @Test
+    fun `the sixty worlds' interiors drown no more often than Earth's`() {
+        val readings = (CALIBRATION_SEEDS + VALIDATION_SEEDS).map { readingOf(it) }
+        val n = readings.size
+        val bar = (0..n).last { upperTail(it, n, FAIR_COIN) >= GROSS_EXCESS_PROBABILITY }
+        fun medianOf(values: List<Double>) = values.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }
+        println(
+            "DROWNING rings over the sixty, median: %.3f of the crust (Earth %.3f), %.3f of the ring drowned (Earth %.3f), %.3f of the interior crust drowned (Earth %.3f)"
+                .format(Locale.ROOT, medianOf(readings.map { it.ring.ringShareOfCrust }), CrustMeasures.EARTH_RING_SHARE_OF_CRUST,
+                    medianOf(readings.map { it.ring.ringDrownedShare }), CrustMeasures.EARTH_RING_DROWNED_SHARE,
+                    medianOf(readings.map { it.ring.interiorDrownedShare }), CrustMeasures.EARTH_INTERIOR_CRUST_DROWNED_SHARE)
+        )
+        val complaints = ArrayList<String>()
+        for ((label, shares) in listOf(
+            "composition" to readings.map { it.interiorDrownedByComposition },
+            "elevation" to readings.map { it.interiorDrownedByElevation }
+        )) {
+            val above = shares.count { it > CrustMeasures.EARTH_INTERIOR_DROWNED_SHARE }
+            println(
+                "DROWNING the crust by %s: median %.3f; %d of %d worlds above Earth's %.3f (at most %d, a count a fair coin passes once in a thousand)"
+                    .format(Locale.ROOT, label, medianOf(shares), above, n, CrustMeasures.EARTH_INTERIOR_DROWNED_SHARE, bar)
+            )
+            if (above > bar) complaints.add("by $label $above of $n worlds drown more of their interior than Earth's ${CrustMeasures.EARTH_INTERIOR_DROWNED_SHARE}")
+        }
+        assertTrue("the interiors drown more often than Earth's: " + complaints.joinToString("; "), complaints.isEmpty())
+    }
+
+    /**
+     * The plate stage reads the crust's layout: on every world whose crust, read on its own, lies
+     * farther from a phase's edge than [PHASE_EDGE_TOLERANCE], the stage's largest landmass is in the
+     * same phase as the crust's. The crust's reading is the history's present read onto the map and
+     * floated by Airy alone ([HistoryReading.crustLayoutLargest]), cut at Earth's ocean share; the
+     * stage adds the base relief, the belts, the blurred heat and the fill to it. CP1 found 14 of the
+     * sixty read toward dispersal by the stage alone, the shape noise drowning platforms that stood at
+     * the cut (docs/DESIGN_LEDGER.md, CP1 and CP2).
+     */
+    @Test
+    fun `the stage reads the crust's layout`() {
+        val seeds = CALIBRATION_SEEDS + VALIDATION_SEEDS
+        val disagreeing = ArrayList<String>()
+        val differences = ArrayList<Double>()
+        var read = 0
+        for (seed in seeds) {
+            val stage = readingOf(seed).largest
+            val crust = historyReadingOf(seed).crustLayoutLargest
+            differences.add(abs(stage - crust))
+            val nearAnEdge = abs(crust - CrustMeasures.DISPERSED_LARGEST_SHARE) <= PHASE_EDGE_TOLERANCE ||
+                abs(crust - CrustMeasures.ASSEMBLED_LARGEST_SHARE) <= PHASE_EDGE_TOLERANCE
+            val agree = CrustMeasures.phaseOf(stage) == CrustMeasures.phaseOf(crust)
+            if (!agree) {
+                println(
+                    "LAYOUT seed %d: the crust reads %.3f (%s), the stage %.3f (%s)%s".format(
+                        Locale.ROOT, seed, crust, CrustMeasures.phaseOf(crust), stage, CrustMeasures.phaseOf(stage),
+                        if (nearAnEdge) ", the crust within the tolerance of an edge" else ""
+                    )
+                )
+            }
+            if (nearAnEdge) continue
+            read++
+            if (!agree) disagreeing.add("%d (crust %.3f, stage %.3f)".format(Locale.ROOT, seed, crust, stage))
+        }
+        val sorted = differences.sorted()
+        println(
+            "LAYOUT the stage against the crust over %d worlds: median absolute difference %.3f (the tolerance %.3f, CP1's); %d of the %d read away from an edge disagree"
+                .format(Locale.ROOT, seeds.size, sorted[sorted.size / 2], PHASE_EDGE_TOLERANCE, disagreeing.size, read)
+        )
+        assertTrue("the stage reads another phase than the crust's on ${disagreeing.size} worlds: $disagreeing", disagreeing.isEmpty())
+    }
+
     private class Reading(
         val largest: Double,
         val korcak: Double,
@@ -140,7 +228,9 @@ class ContinentalConfigurationEnsembleTest {
          * the crust's edge, the crust read by composition and by elevation.
          */
         val interiorDrownedByComposition: Double,
-        val interiorDrownedByElevation: Double
+        val interiorDrownedByElevation: Double,
+        /** The ring and the interior of the crust by composition, and how much of each is drowned. */
+        val ring: CrustMeasures.RingAndInterior
     )
 
     /**
@@ -155,7 +245,13 @@ class ContinentalConfigurationEnsembleTest {
         val unforcedSteps: Int,
         val slowestMedianSpeedMmPerYear: Double,
         val assembledMyrAfterBreakup: Double,
-        val lastingRises: Int
+        val lastingRises: Int,
+        /**
+         * The crust's own layout: the largest landmass's share of the land where the history's
+         * present, read onto the map, is floated by Airy alone ([Isostasy.Columns], the rifts' and
+         * back-arcs' heat as the history left it) and cut at Earth's ocean share.
+         */
+        val crustLayoutLargest: Double
     )
 
     private fun read(seed: Long): Reading {
@@ -174,7 +270,8 @@ class ContinentalConfigurationEnsembleTest {
             hemisphere = CrustMeasures.landHemisphereShare(config, land),
             breakupMyrAgo = historyReadingOf(seed).breakupMyrAgo,
             interiorDrownedByComposition = CrustMeasures.interiorDrownedShare(config, byComposition, land),
-            interiorDrownedByElevation = CrustMeasures.interiorDrownedShare(config, CrustMeasures.crustByElevation(config, plates.height, land), land)
+            interiorDrownedByElevation = CrustMeasures.interiorDrownedShare(config, CrustMeasures.crustByElevation(config, plates.height, land), land),
+            ring = CrustMeasures.ringAndInterior(config, byComposition, land)
         )
     }
 
@@ -198,8 +295,24 @@ class ContinentalConfigurationEnsembleTest {
         val assembledMyr = afterBreakup.count { it.second >= CrustMeasures.ASSEMBLED_LARGEST_SHARE } * stepMyr
         return HistoryReading(
             breakup, speeds.unforcedStepsMyrAgo.size, slowestMedian, if (breakup.isNaN()) Double.NaN else assembledMyr,
-            lastingRises(afterBreakup.filter { breakup - it.first > RISES_AFTER_MYR }.map { it.second })
+            lastingRises(afterBreakup.filter { breakup - it.first > RISES_AFTER_MYR }.map { it.second }),
+            crustLayoutLargest(config, history, columns)
         )
+    }
+
+    /** [HistoryReading.crustLayoutLargest] of [history]'s present on [config]'s map. */
+    private fun crustLayoutLargest(config: WorldGenConfig, history: CrustHistory, columns: Isostasy.Columns): Double {
+        val crust = CrustMap.read(config, history)
+        val standardKm = config.isostasy.continentalCrustThicknessKm
+        val field = FloatField(config.width, config.height)
+        for (cell in field.data.indices) {
+            val thickness = crust.thicknessKm[cell]
+            val heat = maxOf(columns.stretchedThermalBuoyancyMetres(thickness, crust.riftAgeMyr[cell]), columns.hotBackArcBuoyancyMetres(crust.backArcAgeMyr[cell]))
+            field.data[cell] = config.scale.fieldAtAltitude(
+                columns.altitudeMetres(crust.continentalShare[cell], crust.seafloorAgeMyr[cell].coerceAtLeast(0f), thickness - standardKm, heat)
+            )
+        }
+        return CrustMeasures.landmasses(config, SeaLevelStage.percentileCut(field, EARTH_OCEAN_SHARE, config.scale).isLand).largestShare
     }
 
     /**
@@ -229,10 +342,13 @@ class ContinentalConfigurationEnsembleTest {
                 println(
                     ("ENSEMBLE %s seed %d: largest %.3f (%s), K %.3f, passive %.3f, collision %.3f, land hemisphere %.3f, breakup %.0f Myr ago;" +
                         " drowned crust over %.0f km inside the edge %.3f by composition, %.3f by elevation;" +
-                        " history lattice: %.0f Myr assembled after the breakup, %d lasting rises")
+                        " history lattice: %.0f Myr assembled after the breakup, %d lasting rises;" +
+                        " the crust's layout %.3f (%s); ring %.3f of the crust, %.3f of it drowned, interior crust %.3f drowned")
                         .format(Locale.ROOT, name, seed, it.largest, CrustMeasures.phaseOf(it.largest), it.korcak, it.passive, it.collision,
                             it.hemisphere, it.breakupMyrAgo, CrustMeasures.INTERIOR_DROWNING_KM, it.interiorDrownedByComposition,
-                            it.interiorDrownedByElevation, historyReadingOf(seed).assembledMyrAfterBreakup, historyReadingOf(seed).lastingRises)
+                            it.interiorDrownedByElevation, historyReadingOf(seed).assembledMyrAfterBreakup, historyReadingOf(seed).lastingRises,
+                            historyReadingOf(seed).crustLayoutLargest, CrustMeasures.phaseOf(historyReadingOf(seed).crustLayoutLargest),
+                            it.ring.ringShareOfCrust, it.ring.ringDrownedShare, it.ring.interiorDrownedShare)
                 )
             }
         }
@@ -382,6 +498,18 @@ class ContinentalConfigurationEnsembleTest {
 
         /** Below this chance of a count so high, a category is grossly over-represented: once in a thousand ensembles. */
         const val GROSS_EXCESS_PROBABILITY = 0.001
+
+        /** A world's interior is as likely to drown more than Earth's as less, if it drowns as Earth's does. */
+        const val FAIR_COIN = 0.5
+
+        /**
+         * How near a phase's edge the crust's own reading may lie and its world still be held to the
+         * crust's phase: the two readings' median absolute difference over the sixty as CP1 measured
+         * it on its own base, 0.03, a figure derived on that base and frozen there, not re-read each
+         * run (docs/DESIGN_LEDGER.md, CP1). A world within it of an edge could read either way by a
+         * difference no larger than the readings' usual one.
+         */
+        const val PHASE_EDGE_TOLERANCE = 0.03
 
         /** A crust edge farther than this from any plate boundary is passive: the design's measure. */
         const val PASSIVE_KM = 150.0

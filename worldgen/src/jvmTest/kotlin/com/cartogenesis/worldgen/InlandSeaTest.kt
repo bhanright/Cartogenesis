@@ -43,6 +43,28 @@ class InlandSeaTest {
         assertTrue("shallow interior water covers more of the crust than Earth's at its highstand: $interior", interior.isEmpty())
     }
 
+    /**
+     * The plate stage's present, the surface erosion starts from, holds no more shallow interior
+     * water than Earth does today ([InlandWater.EARTH_INTERIOR_SHARE]): read as the finished world is,
+     * on the land Earth's ocean share leaves on the stage's height ([InlandWater.readBeforeErosion]).
+     * The finished world's sediment fills a craton's sags; a sag the base relief digs before it
+     * reaches the sea's edge is an embayment the stage's own fill cannot reach (docs/DESIGN_LEDGER.md,
+     * CP2). Today's figure and not the highstand's, because the stage is no world's past.
+     */
+    @Test
+    fun `the plate stage's present holds no more shallow interior water than Earth's`() {
+        val interior = ArrayList<String>()
+        for ((name, config) in worlds()) {
+            val reading = InlandWater.readBeforeErosion(config, SharedWorlds.world(config).plates)
+            println(
+                "INLAND STAGE %s: enclosed water on the crust %.4f of it, shallow interior water %.4f (Earth %.4f)"
+                    .format(Locale.ROOT, name, reading.enclosedShare, reading.interiorShare, InlandWater.EARTH_INTERIOR_SHARE)
+            )
+            if (reading.interiorShare > InlandWater.EARTH_INTERIOR_SHARE) interior.add("$name %.4f".format(Locale.ROOT, reading.interiorShare))
+        }
+        assertTrue("the plate stage's shallow interior water covers more of the crust than Earth's today: $interior", interior.isEmpty())
+    }
+
     private fun worlds(): List<Pair<String, WorldGenConfig>> {
         val rows = SharedWorlds.DETAIL_ROWS
         val site = WorldGenConfig(seed = SITE_SEED, width = 512, height = 512).atResolution(2 * rows, rows).let { base ->

@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.PlateResult
 import java.util.PriorityQueue
 import kotlin.math.PI
 import kotlin.math.cos
@@ -27,13 +28,28 @@ internal object InlandWater {
     )
 
     fun read(world: WorldMap): Reading {
-        val config = world.config
+        val scale = world.config.scale
+        val relative = world.sea.relativeElevation.data
+        return read(world.config, world.plates.continentalShare.data, world.sea.isLand) { cell -> -scale.metresBelowShoreline(relative[cell]) }
+    }
+
+    /**
+     * The same reading on the plate stage's present, before erosion and before the sediment fills
+     * a sag: the land Earth's ocean share leaves on [plates]' height (`CrustMeasures.landBeforeErosion`),
+     * a cell's depth its height under the lowest land cell's. The surface erosion starts from, which
+     * the finished world's sediment has since filled.
+     */
+    fun readBeforeErosion(config: WorldGenConfig, plates: PlateResult): Reading {
+        val land = CrustMeasures.landBeforeErosion(config, plates)
+        val altitude = FloatArray(land.size) { config.scale.altitudeAtField(plates.height.data[it]) }
+        var shorelineMetres = Float.MAX_VALUE
+        for (cell in land.indices) if (land[cell]) shorelineMetres = minOf(shorelineMetres, altitude[cell])
+        return read(config, plates.continentalShare.data, land) { cell -> shorelineMetres - altitude[cell] }
+    }
+
+    private inline fun read(config: WorldGenConfig, share: FloatArray, land: BooleanArray, depthMetres: (Int) -> Float): Reading {
         val width = config.width
         val height = config.height
-        val share = world.plates.continentalShare.data
-        val land = world.sea.isLand
-        val scale = config.scale
-        val relative = world.sea.relativeElevation.data
         val rowArea = DoubleArray(height) { config.cellWidthKm * config.cellHeightKm * cos(PI / 2 - (it + 0.5) / height * PI) }
         val crust = BooleanArray(share.size) { share[it] >= CONTINENT_SHARE }
         val water = BooleanArray(share.size) { !land[it] }
@@ -58,7 +74,7 @@ internal object InlandWater {
             }
             val enclosed = body[cell] != ocean
             if (enclosed) enclosedKm2 += area
-            val depthMeters = -scale.metresBelowShoreline(relative[cell])
+            val depthMeters = depthMetres(cell)
             if (depthMeters < SHALLOW_METERS && (enclosed || edgeKm[cell] > INTERIOR_KM)) interiorKm2 += area
         }
         return Reading(enclosedKm2 / crustKm2, interiorKm2 / crustKm2, landKm2 / crustKm2, crustKm2 / sphereKm2)

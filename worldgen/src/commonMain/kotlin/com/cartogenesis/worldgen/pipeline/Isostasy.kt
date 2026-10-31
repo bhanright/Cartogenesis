@@ -304,17 +304,38 @@ internal object Isostasy {
         /**
          * `D = E * Te^3 / (12 * (1 - v^2))`, in newton-meters: how hard the plate is to bend.
          */
-        val rigidity: Double = run {
-            val elasticThicknessMetres = isostasy.elasticThicknessKm.toDouble() * METRES_PER_KM
-            val youngsModulus = isostasy.youngsModulusGPa.toDouble() * PASCALS_PER_GPA
-            val poisson = isostasy.poissonRatio.toDouble()
-            youngsModulus * elasticThicknessMetres * elasticThicknessMetres * elasticThicknessMetres /
-                (12.0 * (1.0 - poisson * poisson))
-        }
+        val rigidity: Double = rigidityOf(isostasy, isostasy.elasticThicknessKm.toDouble())
 
         /** `(4D / (dRho * g))^(1/4)`, in meters: how far a load is felt. */
         val flexuralParameterMetres: Double
             get() = kotlin.math.sqrt(kotlin.math.sqrt(4.0 * rigidity / restoringPerMetre))
+
+        companion object {
+            /**
+             * `D = E * Te^3 / (12 * (1 - v^2))`, in newton-meters, of a plate [elasticThicknessKm]
+             * thick made of [isostasy]'s rock (its Young's modulus and Poisson's ratio): the one
+             * formula every plate this file bends is read by, whatever its thickness.
+             */
+            fun rigidityOf(isostasy: IsostasyConfig, elasticThicknessKm: Double): Double {
+                val elasticThicknessMetres = elasticThicknessKm * METRES_PER_KM
+                val youngsModulus = isostasy.youngsModulusGPa.toDouble() * PASCALS_PER_GPA
+                val poisson = isostasy.poissonRatio.toDouble()
+                return youngsModulus * elasticThicknessMetres * elasticThicknessMetres * elasticThicknessMetres /
+                    (12.0 * (1.0 - poisson * poisson))
+            }
+
+            /**
+             * `(4D / (dRho * g))^(1/4)`, in meters, of a plate [elasticThicknessKm] thick bending
+             * against [isostasy]'s mantle with its fill over it ([IsostasyConfig.deflectionFillDensity]):
+             * the flexural parameter [Flexure] bends the map's plate by, for a plate of another
+             * thickness. A load narrower than about `2 pi` of these stands on the plate's strength;
+             * a broader one sinks until the mantle holds it (Watts 2001, chapter 3).
+             */
+            fun flexuralParameterMetres(isostasy: IsostasyConfig, elasticThicknessKm: Double): Double {
+                val restoring = (isostasy.mantleDensity - isostasy.deflectionFillDensity).toDouble() * isostasy.gravity
+                return kotlin.math.sqrt(kotlin.math.sqrt(4.0 * rigidityOf(isostasy, elasticThicknessKm) / restoring))
+            }
+        }
 
         private val cellWidthMeters = config.cellWidthKm * METRES_PER_KM
         private val cellHeightMeters = config.cellHeightKm * METRES_PER_KM

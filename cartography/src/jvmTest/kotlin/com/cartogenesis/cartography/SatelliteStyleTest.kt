@@ -225,6 +225,21 @@ class SatelliteStyleTest {
     private fun greenness(colour: Int): Int = ((colour shr 8) and 0xFF) - ((colour shr 16) and 0xFF)
     private fun byteOf(packed: Int, index: Int): Float = ((packed ushr (index * 8)) and 0xFF) / 255f
 
+    /**
+     * [world] with its crust everywhere [ageMyr] old: a craton's, nothing of its record reworked, or
+     * where [reworked] a belt's, all of it reworked at that age (`PlateResult.reworkedShare`).
+     */
+    private fun withCrust(ageMyr: Float, reworked: Boolean): WorldMap {
+        fun filled(value: Float) = FloatField(world.width, world.height).also { it.data.fill(value) }
+        return world.copy(
+            plates = world.plates.copy(
+                crustAgeMyr = filled(ageMyr),
+                reworkedShare = filled(if (reworked) 1f else 0f),
+                reworkedMomentMyr = filled(if (reworked) ageMyr else 0f)
+            )
+        )
+    }
+
     private fun desertCells(surface: SatelliteSurface): List<Int> = world.sea.isLand.indices.filter { cell ->
         world.sea.isLand[cell] && byteOf(surface.climate[cell], 3) > DESERT_DROUGHT &&
             surface.cover[cell] < DESERT_COVER
@@ -232,14 +247,9 @@ class SatelliteStyleTest {
 
     @Test
     fun `a desert on old crust is redder than the same desert on young crust`() {
-        fun withCrustAge(ageMyr: Float): WorldMap {
-            val field = FloatField(world.width, world.height)
-            field.data.fill(ageMyr)
-            return world.copy(plates = world.plates.copy(crustAgeMyr = field))
-        }
-        // A craton's age and a young belt's, as the tectonic history writes them.
-        val old = SatelliteGround.of(withCrustAge(CRATON_AGE_MYR))
-        val young = SatelliteGround.of(withCrustAge(YOUNG_CRUST_AGE_MYR))
+        // A craton, nothing of its record reworked, and a young belt, all of it.
+        val old = SatelliteGround.of(withCrust(CRATON_AGE_MYR, reworked = false))
+        val young = SatelliteGround.of(withCrust(YOUNG_CRUST_AGE_MYR, reworked = true))
         val deserts = desertCells(old)
         assertTrue(deserts.size >= FEWEST_DESERT_CELLS, "only ${deserts.size} desert cells to measure")
         val oldRed = deserts.map { redness(SatelliteGround.groundColor(old, it)) }.average()
@@ -260,9 +270,7 @@ class SatelliteStyleTest {
      */
     @Test
     fun `on a craton the red is the sand's and not every desert's`() {
-        val field = FloatField(world.width, world.height)
-        field.data.fill(CRATON_AGE_MYR)
-        val craton = SatelliteGround.of(world.copy(plates = world.plates.copy(crustAgeMyr = field)))
+        val craton = SatelliteGround.of(withCrust(CRATON_AGE_MYR, reworked = false))
         val deserts = desertCells(craton)
         assertTrue(deserts.size >= FEWEST_DESERT_CELLS, "only ${deserts.size} desert cells to measure")
         val strongRed = deserts.filter { byteOf(craton.composition[it], 0) > STRONG_RED }

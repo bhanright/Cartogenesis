@@ -1,11 +1,14 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.AssemblySeam
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
 import com.cartogenesis.worldgen.pipeline.CrustHistory
+import com.cartogenesis.worldgen.pipeline.CrustReworking
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.test.Test
 import org.junit.Assert.assertEquals
@@ -74,6 +77,9 @@ class TectonicHistoryTest {
         assertTrue(first.excessKm.contentEquals(second.excessKm))
         assertTrue(first.formedMyrAgo.contentEquals(second.formedMyrAgo))
         assertTrue(first.boundaryClass.contentEquals(second.boundaryClass))
+        assertTrue(first.reworkedShare.contentEquals(second.reworkedShare))
+        assertTrue(first.reworkedMomentMyr.contentEquals(second.reworkedMomentMyr))
+        assertTrue(first.reworkedThickeningKm.contentEquals(second.reworkedThickeningKm))
         assertEquals(first.budget.endingVolumeKm3, second.budget.endingVolumeKm3, 0.0)
         for (plate in first.plateRotations.indices) assertTrue(first.plateRotations[plate].contentEquals(second.plateRotations[plate]))
     }
@@ -365,6 +371,175 @@ class TectonicHistoryTest {
     }
 
     /**
+     * No step in the reworked record without a step in the thickening (docs/DESIGN_LEDGER.md, CA1).
+     * The share a point's record was reworked is `1 - exp(-L / E_c)` of its lifetime's tectonic
+     * change of thickness `L`, either way, so two neighbors on one plate's continent whose `L`
+     * differ by under [ELIGIBLE_THICKENING_KM] differ in share by at most `1 - exp(-0.1 / E_c)`, the
+     * law's own bound, past which only a single precision's rounding over the history's steps may
+     * stand ([SHARE_ROUNDING]). Every such pair is read on the standard seeds and 718106.
+     *
+     * The control stamps the assembly's belt as it once was ([AssemblySeam.stampedReachKm]): one age
+     * to 300 km and none beyond, the thickening it records unchanged, so neighbors along the stamp's
+     * edge, a few kilometers apart in distance from the suture, step from all reworked to none.
+     */
+    @Test
+    fun `the reworked share steps only where the thickening does`() {
+        val bar = 1.0 - exp(-ELIGIBLE_THICKENING_KM / CrustReworking.REWORKING_BURIAL_KM) + SHARE_ROUNDING
+        for (seed in SEEDS) {
+            val steps = shareSteps(historyOf(seed))
+            println("REWORKED share steps seed $seed: $steps (bar %.5f)".format(Locale.ROOT, bar))
+            assertTrue("seed $seed: the reworked share steps without the thickening: $steps, bar $bar", steps.worst <= bar)
+        }
+        val stamped = TectonicHistory.run(configOf(SEEDS.first()), assemblySeam = AssemblySeam(TectonicHistory.ASSEMBLY_MARK_REACH_KM))
+        val control = shareSteps(stamped)
+        println("REWORKED share steps, the control stamped to 300 km: $control")
+        assertTrue("the control's stamped belt passes: $control", control.worst > bar)
+    }
+
+    /** Neighbors' steps in the reworked share where their thickening is all but the same. */
+    private class ShareSteps(val pairs: Int, val worst: Double, val over: Int) {
+        override fun toString(): String = "%d pairs within %.1f km of thickening, the largest step %.5f, %d over".format(Locale.ROOT, pairs, ELIGIBLE_THICKENING_KM, worst, over)
+    }
+
+    private fun shareSteps(history: CrustHistory): ShareSteps {
+        val sphere = history.sphere
+        val bar = 1.0 - exp(-ELIGIBLE_THICKENING_KM / CrustReworking.REWORKING_BURIAL_KM) + SHARE_ROUNDING
+        var pairs = 0
+        var worst = 0.0
+        var over = 0
+        for (point in 0 until sphere.cellCount) {
+            if (!history.continental[point]) continue
+            for (index in sphere.neighborStart[point] until sphere.neighborStart[point + 1]) {
+                val next = sphere.neighbors[index]
+                if (next <= point || !history.continental[next] || history.plateOf[next] != history.plateOf[point]) continue
+                if (abs(history.reworkedThickeningKm[point] - history.reworkedThickeningKm[next]) >= ELIGIBLE_THICKENING_KM) continue
+                pairs++
+                val step = abs(history.reworkedShare[point] - history.reworkedShare[next]).toDouble()
+                worst = maxOf(worst, step)
+                if (step > bar) over++
+            }
+        }
+        return ShareSteps(pairs, worst, over)
+    }
+
+    /**
+     * Printed, not held: the width over which the assembly's reworking passes from a quarter of the
+     * record to three quarters, on the lattice's points, against Earth's 15 to 300 km (Haggart and
+     * others' 1993 Grenville Front transect, 15 km; the Himalaya's belt from front to suture, 200 to
+     * 300). At a point whose share lies between, the share's gradient over its neighbors gives the
+     * width a half of the share takes, `0.5 / |grad r|`; the law alone puts it at
+     * `lambda ln(ln 4 / ln(4/3))`, 157 km. The assembly's points are those whose reworked part is
+     * older than the history. Also printed: what the law leaves deep in a craton, the apparent age's
+     * shortfall from the protolith's at points whose whole lifetime's change is under the
+     * assembly's thickening 600 km from a suture; and what the belt's thickening, no longer cut at
+     * 300 km, adds beyond it, against the same history with the belt stamped and cut there.
+     */
+    @Test
+    fun `the assembly's reworking band, the craton interiors and the belt's tail, printed`() {
+        val lawBandKm = TectonicHistory.BELT_EFOLD_KM * ln(ln(4.0) / ln(4.0 / 3.0))
+        val farThickeningKm = TectonicHistory.TIBET_EXCESS_KM * exp(-INTERIOR_KM / TectonicHistory.BELT_EFOLD_KM)
+        for (seed in SEEDS) {
+            val history = historyOf(seed)
+            val widths = bandWidthsKm(history).sorted()
+            fun quantile(share: Double) = if (widths.isEmpty()) Double.NaN else widths[((widths.size - 1) * share).toInt()]
+            var interior = 0
+            var shortfallSum = 0.0
+            var shortfallMost = 0.0
+            for (point in history.plateOf.indices) {
+                if (!history.continental[point] || history.reworkedThickeningKm[point] >= farThickeningKm) continue
+                interior++
+                val apparent = (1f - history.reworkedShare[point]) * history.formedMyrAgo[point] + history.reworkedMomentMyr[point]
+                val shortfall = (history.formedMyrAgo[point] - apparent).toDouble()
+                shortfallSum += shortfall
+                shortfallMost = maxOf(shortfallMost, shortfall)
+            }
+            println(
+                ("REWORKED band seed %d: %d points between a quarter and three quarters, width %.0f, %.0f, %.0f km (quartiles; the law's %.0f, Earth's 15 to 300); " +
+                    "craton interiors, %d points under %.3f km of change: the apparent age short of the protolith's by %.1f Myr on average, %.1f at most")
+                    .format(Locale.ROOT, seed, widths.size, quantile(0.25), quantile(0.5), quantile(0.75), lawBandKm, interior, farThickeningKm,
+                        shortfallSum / maxOf(1, interior), shortfallMost)
+            )
+        }
+        val stamped = TectonicHistory.run(configOf(SEEDS.first()), assemblySeam = AssemblySeam(TectonicHistory.ASSEMBLY_MARK_REACH_KM))
+        println("REWORKED band, the control stamped to 300 km, seed ${SEEDS.first()}: ${bandWidthsKm(stamped).size} points between a quarter and three quarters")
+        // The belt's tail at the history's first step, against the same build with the excess cut
+        // at 300 km: the two differ there in nothing but the excess beyond the cut. Later the two
+        // histories part, as any two do that differ at all.
+        for (seed in SEEDS.take(TAIL_SEEDS)) {
+            var graded: com.cartogenesis.worldgen.pipeline.HistoryStep? = null
+            var cut: com.cartogenesis.worldgen.pipeline.HistoryStep? = null
+            TectonicHistory.run(
+                configOf(seed), stepObserver = { if (cut == null) cut = it }, assemblySeam = AssemblySeam(excessCutKm = TectonicHistory.ASSEMBLY_MARK_REACH_KM)
+            )
+            TectonicHistory.run(configOf(seed), stepObserver = { if (graded == null) graded = it })
+            val isostasy = configOf(seed).isostasy
+            val airyMetersPerKm = 1_000.0 * (isostasy.mantleDensity - isostasy.continentalCrustDensity) / isostasy.mantleDensity
+            var changed = 0
+            var addedSum = 0.0
+            var addedMost = 0.0
+            val first = graded!!
+            val other = cut!!
+            for (point in first.plateOf.indices) {
+                if (!first.continental[point] || !other.continental[point]) continue
+                val added = (first.thicknessKm[point] - other.thicknessKm[point]).toDouble()
+                if (abs(added) < TAIL_RESOLVED_KM) continue
+                changed++
+                addedSum += added
+                addedMost = maxOf(addedMost, abs(added))
+            }
+            println(
+                ("REWORKED the belt's tail past the old cut, seed %d, after the first step: %d continental points' crust differs by %.3f km or more, " +
+                    "%.4f km on average (%.1f m of altitude) and %.3f km at most (%.0f m)")
+                    .format(Locale.ROOT, seed, changed, TAIL_RESOLVED_KM, addedSum / maxOf(1, changed), airyMetersPerKm * addedSum / maxOf(1, changed),
+                        addedMost, airyMetersPerKm * addedMost)
+            )
+        }
+    }
+
+    /** At each continental point the assembly reworked between a quarter and three quarters: the width a half of the share takes there, km. */
+    private fun bandWidthsKm(history: CrustHistory): List<Double> {
+        val sphere = history.sphere
+        val widths = ArrayList<Double>()
+        for (point in 0 until sphere.cellCount) {
+            val share = history.reworkedShare[point]
+            if (!history.continental[point] || share < QUARTER || share > THREE_QUARTERS) continue
+            if (history.reworkedMomentMyr[point] / share < history.historyMyr) continue
+            // The share's gradient in the tangent plane by least squares over the neighbors, km^-1.
+            val px = sphere.x[point]; val py = sphere.y[point]; val pz = sphere.z[point]
+            var axx = 0.0; var axy = 0.0; var axz = 0.0; var ayy = 0.0; var ayz = 0.0; var azz = 0.0
+            var bx = 0.0; var by = 0.0; var bz = 0.0
+            for (index in sphere.neighborStart[point] until sphere.neighborStart[point + 1]) {
+                val next = sphere.neighbors[index]
+                if (!history.continental[next]) continue
+                var tx = sphere.x[next] - px; var ty = sphere.y[next] - py; var tz = sphere.z[next] - pz
+                val radial = tx * px + ty * py + tz * pz
+                tx = (tx - radial * px) * sphere.radiusKm; ty = (ty - radial * py) * sphere.radiusKm; tz = (tz - radial * pz) * sphere.radiusKm
+                val rise = (history.reworkedShare[next] - share).toDouble()
+                axx += tx * tx; axy += tx * ty; axz += tx * tz; ayy += ty * ty; ayz += ty * tz; azz += tz * tz
+                bx += rise * tx; by += rise * ty; bz += rise * tz
+            }
+            val scale = axx + ayy + azz
+            if (scale <= 0.0) continue
+            axx += scale * px * px; axy += scale * px * py; axz += scale * px * pz
+            ayy += scale * py * py; ayz += scale * py * pz; azz += scale * pz * pz
+            val c00 = ayy * azz - ayz * ayz
+            val c01 = axz * ayz - axy * azz
+            val c02 = axy * ayz - axz * ayy
+            val determinant = axx * c00 + axy * c01 + axz * c02
+            if (determinant == 0.0) continue
+            val c11 = axx * azz - axz * axz
+            val c12 = axy * axz - axx * ayz
+            val c22 = axx * ayy - axy * axy
+            val gx = (c00 * bx + c01 * by + c02 * bz) / determinant
+            val gy = (c01 * bx + c11 * by + c12 * bz) / determinant
+            val gz = (c02 * bx + c12 * by + c22 * bz) / determinant
+            val gradient = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+            if (gradient > 0.0) widths.add(HALF_SHARE / gradient)
+        }
+        return widths
+    }
+
+    /**
      * Boundary points per lattice spacing of a boundary's length on [history]'s lattice: the points
      * on one side of each of [CALIBRATION_CIRCLES] great circles drawn from a fixed stream that have
      * a neighbor across, times the spacing, over the circle's length.
@@ -395,6 +570,30 @@ class TectonicHistoryTest {
     private companion object {
         /** The standard seeds the rest of the suite reads, plus the author's own world. */
         val SEEDS = SharedWorlds.STANDARD_SEEDS + 718106L
+
+        /** Neighbors whose lifetime thickening differs by under this, km, are held to the law's bound on their share: a tenth of a kilometer. */
+        const val ELIGIBLE_THICKENING_KM = 0.1
+
+        /**
+         * A share's rounding over a history: each step's update is a few single-precision operations,
+         * 2^-24 of the share each, over the history's forty steps and the build, a few dozen times over:
+         * a hundred thousandth.
+         */
+        const val SHARE_ROUNDING = 1e-5
+
+        /** The band's ends, a quarter and three quarters of the record, and the half between them. */
+        const val QUARTER = 0.25f
+        const val THREE_QUARTERS = 0.75f
+        const val HALF_SHARE = 0.5
+
+        /** How far from a suture a craton's interior is read, km: past the law's tail of a few hundredths. */
+        const val INTERIOR_KM = 600.0
+
+        /** A difference in crust the tail's reading counts, km: a meter, past a float's rounding of a 41 km column. */
+        const val TAIL_RESOLVED_KM = 1e-3
+
+        /** The worlds the tail is read on: two, each run twice more. */
+        const val TAIL_SEEDS = 2
 
         /** Earth's trench under continental upper plates, km: see the trench clause for the count. */
         const val EARTH_CONTINENTAL_TRENCH_LOW_KM = 20_000.0

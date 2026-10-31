@@ -325,6 +325,8 @@ class IncrementalReuseTest {
                     world.plates.seafloorHalfSpreadingRateKmPerMyr,
                 upliftRateMmPerYear = field(world.plates.upliftRateMmPerYear),
                 crustAgeMyr = field(world.plates.crustAgeMyr),
+                reworkedShare = field(world.plates.reworkedShare),
+                reworkedMomentMyr = field(world.plates.reworkedMomentMyr),
                 crustThicknessKm = field(world.plates.crustThicknessKm),
                 orogenicExcessKm = field(world.plates.orogenicExcessKm),
                 orogenyKind = world.plates.orogenyKind.copyOf(),

@@ -65,7 +65,7 @@ internal class CrustParticles(initialCapacity: Int) {
     /** When the crust was made, Myr before the present: a ridge's age for ocean floor, a craton's for its own. */
     var formedMyrAgo = FloatArray(initialCapacity); private set
 
-    /** When it was last deformed, Myr before the present; NaN where never. */
+    /** When its categorical mark ([orogenyKind]) was made, Myr before the present; NaN where never. */
     var orogenyMyrAgo = FloatArray(initialCapacity); private set
     var orogenyKind = ByteArray(initialCapacity); private set
 
@@ -88,6 +88,16 @@ internal class CrustParticles(initialCapacity: Int) {
      * continental crust.
      */
     var slabBuoyancy = FloatArray(initialCapacity); private set
+
+    /**
+     * How much of its age record the history has reworked, 0 to 1; that share's moment, the share
+     * times the reworked part's mean age, Myr before the present; and the lifetime's tectonic change
+     * of thickness that reworked it, either way, km ([CrustReworking]). Nothing on crust no
+     * tectonics has touched.
+     */
+    var reworkedShare = FloatArray(initialCapacity); private set
+    var reworkedMomentMyr = FloatArray(initialCapacity); private set
+    var reworkedThickeningKm = FloatArray(initialCapacity); private set
 
     /** The thickness at the start of the step being run, km, so the step's change can be told apart from its wear. */
     var stepStartKm = FloatArray(initialCapacity); private set
@@ -131,6 +141,9 @@ internal class CrustParticles(initialCapacity: Int) {
         riftMyrAgo[sample] = rift
         backArcMyrAgo[sample] = Float.NaN
         slabBuoyancy[sample] = 0f
+        reworkedShare[sample] = 0f
+        reworkedMomentMyr[sample] = 0f
+        reworkedThickeningKm[sample] = 0f
         // Born during a step, so the step's change is counted from what it was born with.
         stepStartKm[sample] = base + excess
         stepWearKm[sample] = 0f
@@ -165,6 +178,8 @@ internal class CrustParticles(initialCapacity: Int) {
                 orogenyKind[kept] = orogenyKind[sample]; terrane[kept] = terrane[sample]
                 riftMyrAgo[kept] = riftMyrAgo[sample]; backArcMyrAgo[kept] = backArcMyrAgo[sample]
                 slabBuoyancy[kept] = slabBuoyancy[sample]
+                reworkedShare[kept] = reworkedShare[sample]; reworkedMomentMyr[kept] = reworkedMomentMyr[sample]
+                reworkedThickeningKm[kept] = reworkedThickeningKm[sample]
                 stepStartKm[kept] = stepStartKm[sample]; stepWearKm[kept] = stepWearKm[sample]
                 windowTectonicKm[kept] = windowTectonicKm[sample]; windowWearKm[kept] = windowWearKm[sample]
                 windowOnsetMyrAgo[kept] = windowOnsetMyrAgo[sample]; lastStepTectonicKm[kept] = lastStepTectonicKm[sample]
@@ -183,6 +198,8 @@ internal class CrustParticles(initialCapacity: Int) {
         orogenyKind = orogenyKind.copyOf(capacity); terrane = terrane.copyOf(capacity)
         riftMyrAgo = riftMyrAgo.copyOf(capacity); backArcMyrAgo = backArcMyrAgo.copyOf(capacity)
         slabBuoyancy = slabBuoyancy.copyOf(capacity)
+        reworkedShare = reworkedShare.copyOf(capacity); reworkedMomentMyr = reworkedMomentMyr.copyOf(capacity)
+        reworkedThickeningKm = reworkedThickeningKm.copyOf(capacity)
         stepStartKm = stepStartKm.copyOf(capacity); stepWearKm = stepWearKm.copyOf(capacity)
         windowTectonicKm = windowTectonicKm.copyOf(capacity); windowWearKm = windowWearKm.copyOf(capacity)
         windowOnsetMyrAgo = windowOnsetMyrAgo.copyOf(capacity); lastStepTectonicKm = lastStepTectonicKm.copyOf(capacity)

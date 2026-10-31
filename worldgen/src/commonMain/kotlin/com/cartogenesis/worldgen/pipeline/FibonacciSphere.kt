@@ -314,6 +314,79 @@ internal class FibonacciSphere(
         return distanceKm to source
     }
 
+    /**
+     * [distanceFlood] from sources that are not lattice points: the great-circle arcs of [sources],
+     * so the distance a point is given is its angle to the arc itself, wherever along it or off it
+     * the arc lies, and nothing of the lattice enters the answer but where it is sampled. Each arc
+     * is heard first at the points [GreatCircleArcs.seedPoints] names for it; from there the flood
+     * carries it as [distanceFlood] carries a point. Returns each point's distance, km, and the arc
+     * it is measured to, [Double.MAX_VALUE] and -1 where the flood never reaches; ties go to the
+     * lower arc.
+     */
+    fun distanceFlood(
+        sources: GreatCircleArcs,
+        allowed: BooleanArray? = null,
+        reachKm: Double = Double.MAX_VALUE
+    ): Pair<DoubleArray, IntArray> {
+        val distanceKm = DoubleArray(cellCount) { Double.MAX_VALUE }
+        val source = IntArray(cellCount) { -1 }
+        fun offer(point: Int, arc: Int): Boolean {
+            if (allowed != null && !allowed[point]) return false
+            val throughKm = sources.angleTo(arc, x[point], y[point], z[point]) * radiusKm
+            if (throughKm > reachKm) return false
+            if (throughKm < distanceKm[point] || (throughKm == distanceKm[point] && arc < source[point])) {
+                distanceKm[point] = throughKm
+                source[point] = arc
+                return true
+            }
+            return false
+        }
+        val heap = LongMinHeap(max(16, sources.count * 4))
+        for (arc in 0 until sources.count) {
+            for (index in sources.seedStart[arc] until sources.seedStart[arc + 1]) {
+                val point = sources.seedPoints[index]
+                if (offer(point, arc)) heap.push(floodKey(distanceKm[point], point))
+            }
+        }
+        while (!heap.isEmpty()) {
+            val key = heap.pop()
+            val point = (key and 0xFFFFFFFFL).toInt()
+            if (Float.fromBits((key ushr 32).toInt()) > distanceKm[point].toFloat()) continue
+            val from = source[point]
+            for (index in neighborStart[point] until neighborStart[point + 1]) {
+                val neighbor = neighbors[index]
+                if (offer(neighbor, from)) heap.push(floodKey(distanceKm[neighbor], neighbor))
+            }
+        }
+        return distanceKm to source
+    }
+
+    /**
+     * Calls [visit] once with every triangle of the neighbor graph, three points each of which
+     * counts the other two among its neighbors, in ascending order of points and so in an order
+     * fixed by the lattice. Where the spiral puts four points nearly on a circle, all four of its
+     * triangles are neighbors' and all four are visited.
+     */
+    inline fun forEachTriangle(visit: (first: Int, second: Int, third: Int) -> Unit) {
+        for (first in 0 until cellCount) {
+            for (a in neighborStart[first] until neighborStart[first + 1]) {
+                val second = neighbors[a]
+                if (second <= first) continue
+                for (b in neighborStart[first] until neighborStart[first + 1]) {
+                    val third = neighbors[b]
+                    if (third <= second) continue
+                    if (areNeighbors(second, third)) visit(first, second, third)
+                }
+            }
+        }
+    }
+
+    /** Whether [first] counts [second] among its neighbors, and so, the table being symmetric, the reverse. */
+    fun areNeighbors(first: Int, second: Int): Boolean {
+        for (index in neighborStart[first] until neighborStart[first + 1]) if (neighbors[index] == second) return true
+        return false
+    }
+
     private fun floodKey(distanceKm: Double, point: Int): Long =
         (distanceKm.toFloat().toRawBits().toLong() shl 32) or point.toLong()
 

@@ -94,7 +94,10 @@ val auditOnlyClasses = listOf(
     "com.cartogenesis.cartography.R1RenderDump",
     "com.cartogenesis.cartography.S3RenderDump",
     "com.cartogenesis.cartography.S1RenderDump",
-    "com.cartogenesis.cartography.geometry.GeometryGuardAuditTest"
+    "com.cartogenesis.cartography.geometry.GeometryGuardAuditTest",
+    // CA1: the night trace's count of the stain's straight runs on its eight worlds at 1,024 rows,
+    // printed beside the census at 2048, whose worlds it reads.
+    "com.cartogenesis.cartography.geometry.IronStainRunsTest"
 )
 
 /*

@@ -32,10 +32,24 @@ internal class CrustHistory(
     val baseKm: FloatArray,
     val excessKm: FloatArray,
     val formedMyrAgo: FloatArray,
+    /**
+     * When the categorical mark of [orogenyKind] was made, Myr before the present; NaN where never.
+     * The age the map reads is the mixture ([reworkedShare]), not this.
+     */
     val orogenyMyrAgo: FloatArray,
     val orogenyKind: IntArray,
     val terrane: IntArray,
     val riftMyrAgo: FloatArray,
+    /**
+     * The share of each point's age record the history has reworked, 0 to 1, and its moment, the
+     * share times the reworked part's mean age, Myr before the present ([CrustReworking]): the
+     * protolith's moment is `(1 - share)` times [formedMyrAgo], and the apparent age their sum.
+     * [reworkedThickeningKm] is the lifetime's tectonic change of thickness that made the share,
+     * either way, km, the assembly's collision included: the share is `1 - exp(-it / E_c)`.
+     */
+    val reworkedShare: FloatArray,
+    val reworkedMomentMyr: FloatArray,
+    val reworkedThickeningKm: FloatArray,
     /**
      * When each point's crust last stood in the back-arc of a live trench, Myr before the present, 0
      * where its trench is live now; NaN where never in the history.
@@ -183,6 +197,31 @@ internal class HistoryStep(
 )
 
 /**
+ * The assembly's belt as it was once drawn, for the guards and their renders alone: each clause
+ * that holds the crust's record to owe nothing to the lattice is shown failing on the operators it
+ * replaced (docs/DESIGN_LEDGER.md, CA1). No world is made with any of them.
+ *
+ * [stampedReachKm], where given, stamps the belt's age record, and the time of its mark, with one
+ * age within that distance of its suture and none beyond; [latticeCellSources] measures that
+ * distance from the lattice's points that touch another craton rather than from the line between
+ * them. Neither moves the history: its excess, its marks' kinds and so its plates are the line's,
+ * so a world drawn with the seam is the same world with its record as it once was. [excessCutKm],
+ * where given, cuts the belt's excess at that distance from its suture, as the build once did, and
+ * so moves the history from its first step.
+ */
+internal class AssemblySeam(
+    val stampedReachKm: Double? = null,
+    val latticeCellSources: Boolean = false,
+    val excessCutKm: Double? = null
+)
+
+/**
+ * The supercontinent the build assembles: which points it covers, and how far a block's reach at a
+ * point stands past the cover's threshold, radians ([SutureField]'s second family).
+ */
+private class Supercontinent(val cells: BooleanArray, val blockMargin: (cell: Int, block: Int) -> Double)
+
+/**
  * The crust made by a history rather than by whole plates: Part A of the tectonic-history design
  * (docs/DESIGN_LEDGER.md, TH1-1).
  *
@@ -222,16 +261,18 @@ internal object TectonicHistory {
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
      * [latticeTurnOf] its seed. [stepObserver], where given, is handed a copy of the history at
      * the end of every step ([HistoryStep]); it reads and never steers, so a history run with one
-     * is the history run without.
+     * is the history run without. [assemblySeam] is the guards' alone: the assembly's sutures as
+     * they were once drawn, the controls their clauses must catch ([AssemblySeam]).
      */
     fun run(
         config: WorldGenConfig,
         trace: ((String) -> Unit)? = null,
         latticeOrientation: DoubleArray? = null,
-        stepObserver: ((HistoryStep) -> Unit)? = null
+        stepObserver: ((HistoryStep) -> Unit)? = null,
+        assemblySeam: AssemblySeam? = null
     ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
-        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver)
+        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver, assemblySeam)
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         simulation.build()
@@ -247,7 +288,8 @@ internal object TectonicHistory {
         private val config: WorldGenConfig,
         private val trace: ((String) -> Unit)?,
         latticeOrientation: DoubleArray?,
-        private val stepObserver: ((HistoryStep) -> Unit)?
+        private val stepObserver: ((HistoryStep) -> Unit)?,
+        private val assemblySeam: AssemblySeam?
     ) {
         private val tectonics = config.tectonics
         private val isostasy = config.isostasy
@@ -325,10 +367,23 @@ internal object TectonicHistory {
             val continentalShare = targetContinentalShare()
             val microShare = MICROCONTINENT_SHARE_OF_CRUST * continentalShare
             val blockOf = IntArray(cellCount) { -1 }
-            val superCells = supercontinentCells((continentalShare - microShare).coerceAtLeast(0.01), blockOf)
-            val cratonOf = cratonDomains(superCells, blockOf)
+            val supercontinent = supercontinentCells((continentalShare - microShare).coerceAtLeast(0.01), blockOf)
+            val superCells = supercontinent.cells
+            val cratons = cratonDomains(superCells)
+            val cratonCount = cratonCount()
+            val cratonOf = IntArray(cellCount) { cell ->
+                val craton = cratons.label[cell]
+                if (craton >= 0 && blockOf[cell] >= 0) craton + blockOf[cell] * cratonCount else craton
+            }
+            val labelCount = (cratonOf.maxOrNull() ?: 0) + 1
             val sutureAgeMyr = sutureAges()
-            val sutureDistanceKm = sutureDistances(superCells, cratonOf)
+            val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin)
+            val (sutureDistanceKm, suturePair) = sutures.distances(sphere, superCells)
+            // The guards' controls draw the record from the lattice's cells; the crust's dynamics
+            // read the line between them whatever the record says.
+            val (recordDistanceKm, recordPair) = if (assemblySeam?.latticeCellSources == true)
+                SutureField.ofLatticeCells(sphere, superCells, cratonOf, labelCount).distances(sphere, superCells)
+            else sutureDistanceKm to suturePair
             val micro = microcontinentCells(superCells, microShare)
             trace?.invoke("build fields ms ${buildMark.elapsedNow().inWholeMilliseconds}")
 
@@ -338,20 +393,52 @@ internal object TectonicHistory {
             for (cell in 0 until cellCount) {
                 if (superCells[cell]) {
                     val craton = cratonOf[cell]
-                    val (distanceKm, pair) = sutureDistanceKm[cell]
+                    val distanceKm = sutureDistanceKm[cell]
+                    val pair = suturePair[cell]
                     var excess = 0f
                     var orogeny = Float.NaN
                     var kind = OrogenyKind.NONE
-                    if (pair >= 0 && distanceKm < SUTURE_REACH_BELT_WIDTHS * BELT_EFOLD_KM) {
+                    var thickeningKm = 0.0
+                    var share = 0.0
+                    var momentMyr = 0.0
+                    if (pair >= 0) {
+                        // The collision's own thickening, falling off across the belt, and what is
+                        // left of it at the history's start; the record it reworked falls off with it,
+                        // so the belt has no edge but the one the law gives it.
                         val age = sutureAgeMyr[pair % sutureAgeMyr.size]
-                        excess = (TIBET_EXCESS_KM * exp(-(age - historyMyr) / orogenDecayMyr) *
-                            exp(-distanceKm / BELT_EFOLD_KM)).toFloat()
-                        orogeny = age.toFloat()
-                        kind = OrogenyKind.ASSEMBLY_SUTURE
+                        thickeningKm = TIBET_EXCESS_KM * exp(-distanceKm / BELT_EFOLD_KM)
+                        excess = (thickeningKm * exp(-(age - historyMyr) / orogenDecayMyr)).toFloat()
+                        val cutKm = assemblySeam?.excessCutKm
+                        if (cutKm != null && distanceKm >= cutKm) excess = 0f
+                        share = 1.0 - CrustReworking.shareKept(thickeningKm)
+                        momentMyr = share * age
+                        // The categorical mark keeps the belt's old reach: the history splits its plates
+                        // along it and lets a back-arc heat it, so it is the weak zone's width and
+                        // not the age record's; drawn from the line between the points, it has no
+                        // treads, and nothing draws it.
+                        if (distanceKm < ASSEMBLY_MARK_REACH_KM) {
+                            orogeny = age.toFloat()
+                            kind = OrogenyKind.ASSEMBLY_SUTURE
+                        }
+                    }
+                    val stampReachKm = assemblySeam?.stampedReachKm
+                    if (stampReachKm != null) {
+                        // The guards' control: the record stamped with one age within the reach and
+                        // none beyond, and the mark's time with it, as the belt was once drawn; the
+                        // thickening it records and everything the history moves by stay as built.
+                        val stampPair = recordPair[cell]
+                        val inside = stampPair >= 0 && recordDistanceKm[cell] < stampReachKm
+                        val stampAge = if (stampPair >= 0) sutureAgeMyr[stampPair % sutureAgeMyr.size] else 0.0
+                        share = if (inside) 1.0 else 0.0
+                        momentMyr = if (inside) stampAge else 0.0
+                        orogeny = if (inside) stampAge.toFloat() else Float.NaN
                     }
                     val formed = (CRATON_OLDEST_MYR - CRATON_AGE_SPREAD_MYR * hash01(config.seed xor CRATON_AGE_SALT, craton.toLong())).toFloat()
-                    samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], 0, true, continentalKm, excess,
+                    val sample = samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], 0, true, continentalKm, excess,
                         formed, orogeny, kind, craton, Float.NaN)
+                    samples.reworkedShare[sample] = share.toFloat()
+                    samples.reworkedMomentMyr[sample] = momentMyr.toFloat()
+                    samples.reworkedThickeningKm[sample] = thickeningKm.toFloat()
                 } else if (micro[cell] >= 0) {
                     val formed = (CRATON_OLDEST_MYR - CRATON_AGE_SPREAD_MYR * hash01(config.seed xor MICRO_AGE_SALT, micro[cell].toLong())).toFloat()
                     samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], 1, true, continentalKm, 0f,
@@ -460,7 +547,7 @@ internal object TectonicHistory {
          * margin, the arc of the block it docked against as it wanders, and not a line midway
          * between the two blocks' centers, which is a bisector (docs/CONVENTIONS.md, rule 13).
          */
-        private fun supercontinentCells(share: Double, blockOf: IntArray): BooleanArray {
+        private fun supercontinentCells(share: Double, blockOf: IntArray): Supercontinent {
             val blockRadians = CONTINENT_BLOCK_RADIUS_KM / radiusKm
             val blockShare = (1.0 - kotlin.math.cos(blockRadians)) / 2.0
             val blockCount = max(1, (share / blockShare).roundToInt())
@@ -495,6 +582,13 @@ internal object TectonicHistory {
             val chosen = topShare(reach, share)
             var threshold = Double.MAX_VALUE
             for (cell in 0 until cellCount) if (chosen[cell]) threshold = min(threshold, reach[cell])
+            // How far a block's reach at a point stands past the cover's threshold, radians: the
+            // earliest block at or past it owns the point, and its zero is the docking suture.
+            val margin = { cell: Int, block: Int ->
+                val center = centers[block]
+                val cosine = sphere.x[cell] * center[0] + sphere.y[cell] * center[1] + sphere.z[cell] * center[2]
+                blockRadians - acos(cosine.coerceIn(-1.0, 1.0)) + amplitudeRadians * warp[cell] - threshold
+            }
             parallelChunks(0, cellCount) { from, to ->
                 for (cell in from until to) {
                     if (!chosen[cell]) continue
@@ -508,7 +602,7 @@ internal object TectonicHistory {
                     }
                 }
             }
-            return chosen
+            return Supercontinent(chosen, margin)
         }
 
         /**
@@ -588,11 +682,10 @@ internal object TectonicHistory {
          * Each supercontinent point's craton: the seed it is nearest along a path whose every step
          * costs its length times a noise on the sphere, so the domains meet along wandering sutures
          * rather than along the straight bisectors a nearest-seed partition draws (docs/CONVENTIONS.md,
-         * rule 13); and a craton the docking of two blocks cut is two, one on each side of the
-         * docking suture. Numbered block by block, so a label less than the planet's craton count
-         * times its block count tells both apart.
+         * rule 13). The build numbers them block by block, so a craton the docking of two blocks cut
+         * is two, one on each side of the docking suture.
          */
-        private fun cratonDomains(superCells: BooleanArray, blockOf: IntArray): IntArray {
+        private fun cratonDomains(superCells: BooleanArray): CratonFlood {
             val cratonCount = cratonCount()
             val candidates = (0 until cellCount).filter { superCells[it] }
             val seeds = ArrayList<Int>()
@@ -604,70 +697,17 @@ internal object TectonicHistory {
                 if (seeds.any { sphere.distanceKm(it, cell) < separation }) continue
                 seeds.add(cell)
             }
-            val noise = SphereNoise(config.seed * SHAPE_SALT + 2)
+            val noise = cratonNoiseOf(config.seed)
+            val octaves = octavesToSpacing(CRATON_NOISE_WAVELENGTH_KM)
             val roughness = DoubleArray(cellCount) { cell ->
-                1.0 + CRATON_METRIC_NOISE * noise.fbmOnSphere(
-                    sphere.x[cell], sphere.y[cell], sphere.z[cell], radiusKm, CRATON_NOISE_WAVELENGTH_KM,
-                    octavesToSpacing(CRATON_NOISE_WAVELENGTH_KM), SphereNoise.EARTH_OUTLINE_PERSISTENCE
-                )
+                cratonRoughnessAt(noise, sphere.x[cell], sphere.y[cell], sphere.z[cell], radiusKm, octaves)
             }
-            val cost = DoubleArray(cellCount) { Double.MAX_VALUE }
-            val craton = IntArray(cellCount) { -1 }
-            val heap = LongMinHeap(cellCount)
-            seeds.forEachIndexed { index, cell ->
-                cost[cell] = 0.0
-                craton[cell] = index
-                heap.push(floodKey(0.0, cell))
-            }
-            while (!heap.isEmpty()) {
-                val key = heap.pop()
-                val cell = (key and 0xFFFFFFFFL).toInt()
-                val here = Float.fromBits((key ushr 32).toInt()).toDouble()
-                if (here > cost[cell] + 1e-6) continue
-                for (index in sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]) {
-                    val next = sphere.neighbors[index]
-                    if (!superCells[next]) continue
-                    val step = sphere.distanceKm(cell, next) * 0.5 * (roughness[cell] + roughness[next]).coerceAtLeast(0.1)
-                    if (here + step < cost[next]) {
-                        cost[next] = here + step
-                        craton[next] = craton[cell]
-                        heap.push(floodKey(cost[next], next))
-                    }
-                }
-            }
-            for (cell in 0 until cellCount) {
-                if (craton[cell] >= 0 && blockOf[cell] >= 0) craton[cell] += blockOf[cell] * cratonCount
-            }
-            return craton
+            return CratonFlood(sphere, superCells, roughness, seeds)
         }
 
         /** When each pair of cratons welded, Myr before the present, by the pair's place in a hashed list. */
         private fun sutureAges(): DoubleArray = DoubleArray(SUTURE_AGE_TABLE) {
             historyMyr + SUTURE_AGE_SPAN_MYR * hash01(config.seed xor SUTURE_AGE_SALT, it.toLong())
-        }
-
-        /** How far each supercontinent point is from the nearest suture, km, and that suture's pair key. */
-        private fun sutureDistances(superCells: BooleanArray, cratonOf: IntArray): Array<Pair<Double, Int>> {
-            val sutureCells = ArrayList<Int>()
-            val pairOf = IntArray(cellCount) { -1 }
-            val labels = (cratonOf.maxOrNull() ?: 0) + 1
-            for (cell in 0 until cellCount) {
-                if (!superCells[cell]) continue
-                for (index in sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]) {
-                    val next = sphere.neighbors[index]
-                    if (!superCells[next] || cratonOf[next] == cratonOf[cell] || cratonOf[next] < 0) continue
-                    val low = min(cratonOf[cell], cratonOf[next])
-                    val high = max(cratonOf[cell], cratonOf[next])
-                    pairOf[cell] = low * labels + high
-                    sutureCells.add(cell)
-                    break
-                }
-            }
-            if (sutureCells.isEmpty()) return Array(cellCount) { Double.MAX_VALUE to -1 }
-            val (distanceKm, source) = sphere.distanceFlood(sutureCells.toIntArray(), superCells)
-            return Array(cellCount) { cell ->
-                if (source[cell] < 0) Double.MAX_VALUE to -1 else distanceKm[cell] to pairOf[source[cell]]
-            }
         }
 
         /** A few slivers of continent out in the ocean, the terranes of the future, each its own number. */
@@ -840,6 +880,7 @@ internal object TectonicHistory {
                 if (removed[sample]) continue
                 val change = samples.thicknessKm(sample) - samples.stepStartKm[sample] + samples.stepWearKm[sample]
                 samples.lastStepTectonicKm[sample] = change
+                rework(sample, change, agoEnd)
                 if (!inWindow) continue
                 samples.windowTectonicKm[sample] += change
                 samples.windowWearKm[sample] += samples.stepWearKm[sample]
@@ -847,6 +888,19 @@ internal object TectonicHistory {
                     samples.windowOnsetMyrAgo[sample] = minOf(agoStart, exposureWindowMyr).toFloat()
                 }
             }
+        }
+
+        /**
+         * The share of [sample]'s age record a tectonic change of [changeKm], thickening or thinning,
+         * replaces with the record of [agoEnd], by [CrustReworking]'s law; every change is booked,
+         * with no threshold, and the categorical marks ([markOrogeny]) are kept apart from it.
+         */
+        private fun rework(sample: Int, changeKm: Float, agoEnd: Double) {
+            if (changeKm == 0f) return
+            val kept = CrustReworking.shareKept(changeKm.toDouble())
+            samples.reworkedShare[sample] = (1.0 - (1.0 - samples.reworkedShare[sample]) * kept).toFloat()
+            samples.reworkedMomentMyr[sample] = (samples.reworkedMomentMyr[sample] * kept + (1.0 - kept) * agoEnd).toFloat()
+            samples.reworkedThickeningKm[sample] += abs(changeKm)
         }
 
         /** The supercontinent may begin to come apart: from now on its forces decide where it rifts. */
@@ -1386,6 +1440,11 @@ internal object TectonicHistory {
                     val sample = samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], plate, true, stretchedBase, 0f,
                         samples.formedMyrAgo[beside], agoEnd.toFloat(), OrogenyKind.RIFT, samples.terrane[beside], samples.riftMyrAgo[beside])
                     samples.backArcMyrAgo[sample] = samples.backArcMyrAgo[beside]
+                    // The stretched crust is the margin's own, thinned as the margin was: its record,
+                    // reworked by that thinning, is the margin's.
+                    samples.reworkedShare[sample] = samples.reworkedShare[beside]
+                    samples.reworkedMomentMyr[sample] = samples.reworkedMomentMyr[beside]
+                    samples.reworkedThickeningKm[sample] = samples.reworkedThickeningKm[beside]
                     adopt(sample, cell)
                 } else {
                     val sample = samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], plate, false, oceanicKm, 0f,
@@ -3312,6 +3371,9 @@ internal object TectonicHistory {
                 orogenyKind = IntArray(cellCount) { samples.orogenyKind[ownerSample[it]].toInt() },
                 terrane = IntArray(cellCount) { samples.terrane[ownerSample[it]] },
                 riftMyrAgo = field { samples.riftMyrAgo[it] },
+                reworkedShare = field { samples.reworkedShare[it] },
+                reworkedMomentMyr = field { samples.reworkedMomentMyr[it] },
+                reworkedThickeningKm = field { samples.reworkedThickeningKm[it] },
                 backArcMyrAgo = field { samples.backArcMyrAgo[it] },
                 boundaryClass = boundaryClass.copyOf(),
                 boundaryOtherPlate = IntArray(cellCount) { if (boundaryOther[it] >= 0) renumber[boundaryOther[it]] else -1 },
@@ -3439,6 +3501,19 @@ internal object TectonicHistory {
         private fun floodKey(cost: Double, cell: Int): Long =
             (cost.toFloat().toRawBits().toLong() shl 32) or cell.toLong()
     }
+
+    /** The noise the cratons' rough metric is read from, a world's own ([cratonRoughnessAt]). */
+    internal fun cratonNoiseOf(seed: Long): SphereNoise = SphereNoise(seed * SHAPE_SALT + CRATON_NOISE_STREAM)
+
+    /**
+     * The cratons' rough metric at the unit vector given: one plus [CRATON_METRIC_NOISE] times
+     * [noise] at [CRATON_NOISE_WAVELENGTH_KM] down [octaves], on a planet of [radiusKm]. The cost of a
+     * step between neighbors is its length times the mean of this at its ends ([CratonFlood]).
+     */
+    internal fun cratonRoughnessAt(noise: SphereNoise, x: Double, y: Double, z: Double, radiusKm: Double, octaves: Int): Double =
+        1.0 + CRATON_METRIC_NOISE * noise.fbmOnSphere(
+            x, y, z, radiusKm, CRATON_NOISE_WAVELENGTH_KM, octaves, SphereNoise.EARTH_OUTLINE_PERSISTENCE
+        )
 
     /**
      * The turn a world's lattice lies at: a rotation drawn uniformly from all rotations by [seed]
@@ -3616,7 +3691,7 @@ internal object TectonicHistory {
      * rather than a bisector, at the scale of a craton.
      */
     private const val CRATON_METRIC_NOISE = 0.8
-    private const val CRATON_NOISE_WAVELENGTH_KM = 1_500.0
+    internal const val CRATON_NOISE_WAVELENGTH_KM = 1_500.0
 
     /**
      * The longest stretch over which Earth's continental edge was read for its wander, km
@@ -3677,8 +3752,16 @@ internal object TectonicHistory {
      * (notes, measures). The belt is taken to three of these.
      */
     const val BELT_EFOLD_KM = 100.0
-    private const val SUTURE_REACH_BELT_WIDTHS = 3.0
     private const val BELT_REACH_KM = 3.0 * BELT_EFOLD_KM
+
+    /**
+     * How far from its suture the assembly's categorical mark ([OrogenyKind.ASSEMBLY_SUTURE]) and
+     * weak zone reach, km: three e-folds of the belt's thickening, where nine tenths and more of it
+     * has fallen off. The belt's age record has no reach; this is the width the history splits
+     * plates along and heats behind arcs, and the reach the guards' control stamps the record to
+     * ([AssemblySeam.stampedReachKm]).
+     */
+    const val ASSEMBLY_MARK_REACH_KM = 3.0 * BELT_EFOLD_KM
 
     /** The strike tensor's six components, and the length it is smoothed over: a belt's width, three of its e-folds. */
     private const val STRIKE_COMPONENTS = 6
@@ -3907,6 +3990,9 @@ internal object TectonicHistory {
     private const val HISTORY_STREAM_MULTIPLIER = 2_654_435_761L
     private const val HISTORY_STREAM_OFFSET = 17L
     private const val SHAPE_SALT = 31L
+
+    /** The cratons' noise's stream beside the shape's others ([cratonNoiseOf]). */
+    private const val CRATON_NOISE_STREAM = 2L
     private const val SPLIT_NOISE_SALT = 977L
     private const val CRATON_AGE_SALT = 0x5A7EL
     private const val MICRO_AGE_SALT = 0x3C3CL

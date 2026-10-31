@@ -1,6 +1,8 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.AssemblySeam
+import com.cartogenesis.worldgen.pipeline.CrustHistory
 import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import java.util.Locale
@@ -8,9 +10,12 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
@@ -56,6 +61,182 @@ class CrustMapGeometryTest {
             // turn its seed draws, and every figure is held (docs/DESIGN_LEDGER.md, TH1-2c).
             assertTrue("the crust's $name moves by $difference when the lattice turns, more than $bar", difference <= bar)
         }
+    }
+
+    /**
+     * The edges the reworked crust draws, which the Satellite style's stain takes its shape from
+     * (it blends its weathering by the share; docs/DESIGN_LEDGER.md, CA1), keep no bearing of the
+     * history's lattice. Over the standard seeds at 1,024 rows, the map's reworked share is cut at
+     * a half on the continent and its edge walked by Douglas and Peucker at a cell; every straight
+     * run over [LONG_RUN_KM] is set against the local axes of the lattice under its middle, the
+     * bearings from the nearest point to its six nearest neighbors, and its length binned by how far
+     * it lies from the nearest axis. As `BearingIsotropy` reads a layer against the grid's bearings:
+     * the length within [AXIS_BIN_HALF_DEGREES] of an axis against the mean of the two bins as wide
+     * either side, one shortest run's length added to each as a prior, the lower bound by a
+     * bootstrap over the runs at [STANDARD_ERRORS]. A ratio of [AXIS_EFFECT_RATIO] past that bound is
+     * the lattice's.
+     *
+     * The control is the assembly's sutures as they were drawn before ([AssemblySeam]): the
+     * lattice's cells for sources and the belt stamped to 300 km, whose treads lie along the axes.
+     */
+    @Test
+    fun `the reworked crust's long straight edges do not follow the lattice's axes`() {
+        val asBuilt = ArrayList<AxisRun>()
+        val stamped = ArrayList<AxisRun>()
+        for (seed in SharedWorlds.STANDARD_SEEDS) {
+            val config = WorldGenConfig.forRows(seed, 2 * SharedWorlds.DETAIL_ROWS)
+            asBuilt += axisRuns(config, TectonicHistory.run(config))
+            val seam = AssemblySeam(TectonicHistory.ASSEMBLY_MARK_REACH_KM, latticeCellSources = true)
+            stamped += axisRuns(config, TectonicHistory.run(config, assemblySeam = seam))
+        }
+        val built = axisReading(asBuilt, "as built")
+        axisReading(asBuilt.filter { it.assembly }, "as built, the assembly's belts")
+        axisReading(asBuilt.filter { !it.assembly }, "as built, the history's own orogenies")
+        val control = axisReading(stamped, "the control, stamped on the lattice's cells")
+        assertTrue("the reworked crust's long edges follow the lattice's axes: $built", !built.violation)
+        assertTrue("the control's stamped belts pass: $control", control.violation)
+    }
+
+    /** A straight run of an edge: its length on the ground, km, and how far it lies from the nearest local lattice axis, degrees. */
+    private class AxisRun(val lengthKm: Double, val offAxisDegrees: Double, val assembly: Boolean)
+
+    private class AxisReading(val runs: Int, val ratio: Double, val lower: Double) {
+        val violation: Boolean get() = ratio >= AXIS_EFFECT_RATIO && lower > 1.0
+        override fun toString(): String = "%d runs, ratio %.2f (lower %.2f)".format(Locale.ROOT, runs, ratio, lower)
+    }
+
+    /** [config]'s reworked share read off [history], cut at a half on the continent: its long straight runs against the lattice's axes. */
+    private fun axisRuns(config: WorldGenConfig, history: CrustHistory): List<AxisRun> {
+        val crust = CrustMap.read(config, history)
+        val continent = BooleanArray(crust.continentalShare.size) { crust.continentalShare[it] >= 0.5f }
+        val reworked = BooleanArray(continent.size) { continent[it] && crust.reworkedShare[it] >= REWORKED_HALF * crust.continentalShare[it] }
+        val lines = CrustMeasures.traceLines(config, reworked, continent)
+        val runs = ArrayList<AxisRun>()
+        val heightKm = config.height * config.cellHeightKm
+        fun latitudeAt(yKm: Double) = PI / 2 - yKm / heightKm * PI
+        for ((mapXs, ys) in lines.polylines) {
+            if (mapXs.size < 2) continue
+            // The map's kilometers east are the equator's: on the ground a step east is shrunk by its latitude's cosine.
+            val xs = DoubleArray(mapXs.size)
+            for (index in 1 until mapXs.size) {
+                xs[index] = xs[index - 1] + (mapXs[index] - mapXs[index - 1]) * cos(latitudeAt(0.5 * (ys[index - 1] + ys[index])))
+            }
+            val kept = douglasPeucker(xs, ys, config.cellHeightKm)
+            for (index in 1 until kept.size) {
+                val from = kept[index - 1]
+                val to = kept[index]
+                val dx = xs[to] - xs[from]
+                val dy = ys[to] - ys[from]
+                val lengthKm = hypot(dx, dy)
+                if (lengthKm < LONG_RUN_KM) continue
+                val latitude = latitudeAt(0.5 * (ys[from] + ys[to]))
+                if (abs(Math.toDegrees(latitude)) >= CrustMeasures.MAX_LINE_LATITUDE) continue
+                val longitude = (0.5 * (mapXs[from] + mapXs[to]) / (config.width * config.cellWidthKm)).mod(1.0) * 2 * PI
+                val bearing = undirected(Math.toDegrees(atan2(dy, dx)))
+                val off = latticeAxesDegrees(history, latitude, longitude).minOf { gapDegrees(bearing, it) }
+                // Whose edge the run is: the assembly's where the reworked part beside its middle is
+                // older than the history, else an orogeny of the history's own.
+                val row = ((0.5 * (ys[from] + ys[to])) / config.cellHeightKm).toInt().coerceIn(0, config.height - 1)
+                val column = (((0.5 * (mapXs[from] + mapXs[to])) / config.cellWidthKm).toInt()).mod(config.width)
+                val cell = row * config.width + column
+                val share = crust.reworkedShare[cell]
+                val assembly = share > 0f && crust.reworkedMomentMyr[cell] / share >= history.historyMyr
+                runs.add(AxisRun(lengthKm, off, assembly))
+            }
+        }
+        return runs
+    }
+
+    /**
+     * The ground bearings from the lattice point nearest the place to its six nearest neighbors,
+     * degrees in 0 until 180, measured as the map's are: from east, with the map's rows counted
+     * down, so south is 90.
+     */
+    private fun latticeAxesDegrees(history: CrustHistory, latitude: Double, longitude: Double): List<Double> {
+        val sphere = history.sphere
+        val point = sphere.nearest(cos(latitude) * cos(longitude), cos(latitude) * sin(longitude), sin(latitude))
+        val px = sphere.x[point]; val py = sphere.y[point]; val pz = sphere.z[point]
+        val pointLatitude = sphere.latitudeRadians(point)
+        val pointLongitude = sphere.longitudeRadians(point)
+        val east = doubleArrayOf(-sin(pointLongitude), cos(pointLongitude), 0.0)
+        val north = doubleArrayOf(-sin(pointLatitude) * cos(pointLongitude), -sin(pointLatitude) * sin(pointLongitude), cos(pointLatitude))
+        val axes = ArrayList<Double>()
+        val first = sphere.neighborStart[point]
+        for (index in first until minOf(first + LATTICE_NEAREST_NEIGHBORS, sphere.neighborStart[point + 1])) {
+            val next = sphere.neighbors[index]
+            val along = sphere.x[next] * px + sphere.y[next] * py + sphere.z[next] * pz
+            val tx = sphere.x[next] - along * px
+            val ty = sphere.y[next] - along * py
+            val tz = sphere.z[next] - along * pz
+            val eastward = tx * east[0] + ty * east[1] + tz * east[2]
+            val northward = tx * north[0] + ty * north[1] + tz * north[2]
+            axes.add(undirected(Math.toDegrees(atan2(-northward, eastward))))
+        }
+        return axes
+    }
+
+    /** The runs' length within an axis's bin against its flanks', with its bootstrap's lower bound, printed. */
+    private fun axisReading(runs: List<AxisRun>, label: String): AxisReading {
+        val prior = LONG_RUN_KM
+        fun ratioOf(sample: List<AxisRun>): Double {
+            val central = sample.filter { it.offAxisDegrees <= AXIS_BIN_HALF_DEGREES }.sumOf { it.lengthKm }
+            val flanks = sample.filter { it.offAxisDegrees > AXIS_BIN_HALF_DEGREES && it.offAxisDegrees <= 3 * AXIS_BIN_HALF_DEGREES }.sumOf { it.lengthKm }
+            return (central + prior) / ((flanks + 2 * prior) / 2.0)
+        }
+        val ratio = ratioOf(runs)
+        val random = Random(BOOTSTRAP_SEED)
+        val logs = DoubleArray(BOOTSTRAP_RESAMPLES) { ln(ratioOf(List(runs.size) { runs[random.nextInt(runs.size)] })) }
+        val mean = logs.average()
+        val spread = sqrt(logs.sumOf { (it - mean) * (it - mean) } / (logs.size - 1))
+        val reading = AxisReading(runs.size, ratio, exp(ln(ratio) - STANDARD_ERRORS * spread))
+        val lengths = (0 until AXIS_GAP_BINS).map { bin ->
+            runs.filter { it.offAxisDegrees >= bin * AXIS_GAP_BIN_DEGREES && it.offAxisDegrees < (bin + 1) * AXIS_GAP_BIN_DEGREES }.sumOf { it.lengthKm }
+        }
+        println(
+            "LATTICE AXES %s: %s; run length by degrees off the nearest axis, per %d degrees: %s km"
+                .format(Locale.ROOT, label, reading, AXIS_GAP_BIN_DEGREES.toInt(), lengths.joinToString(" ") { "%.0f".format(Locale.ROOT, it) })
+        )
+        return reading
+    }
+
+    /** The indices of the vertices Douglas and Peucker keep of a line at [toleranceKm]. */
+    private fun douglasPeucker(xs: DoubleArray, ys: DoubleArray, toleranceKm: Double): List<Int> {
+        val keep = BooleanArray(xs.size)
+        keep[0] = true
+        keep[xs.size - 1] = true
+        val stack = ArrayDeque<Pair<Int, Int>>()
+        stack.addLast(0 to xs.size - 1)
+        while (stack.isNotEmpty()) {
+            val (from, to) = stack.removeLast()
+            if (to - from < 2) continue
+            val dx = xs[to] - xs[from]
+            val dy = ys[to] - ys[from]
+            val length = hypot(dx, dy)
+            var worst = -1.0
+            var worstAt = -1
+            for (index in from + 1 until to) {
+                val offset = if (length == 0.0) hypot(xs[index] - xs[from], ys[index] - ys[from])
+                else abs(dx * (ys[from] - ys[index]) - dy * (xs[from] - xs[index])) / length
+                if (offset > worst) { worst = offset; worstAt = index }
+            }
+            if (worst > toleranceKm) {
+                keep[worstAt] = true
+                stack.addLast(from to worstAt)
+                stack.addLast(worstAt to to)
+            }
+        }
+        return keep.indices.filter { keep[it] }
+    }
+
+    private fun undirected(degrees: Double): Double {
+        var value = degrees % 180.0
+        if (value < 0.0) value += 180.0
+        return value
+    }
+
+    private fun gapDegrees(first: Double, second: Double): Double {
+        val difference = abs(first - second) % 180.0
+        return if (difference > 90.0) 180.0 - difference else difference
     }
 
     /**
@@ -257,5 +438,25 @@ class CrustMapGeometryTest {
 
         /** The angle between a lattice point's neighbors, as seen from it: a near-hexagonal lattice's sixty. */
         const val LATTICE_TURN_DEGREES = 60.0
+
+        /** A straight run the night trace counted: ten cells at 1,024 rows, about 200 km. */
+        const val LONG_RUN_KM = 200.0
+
+        /** The share of the record past which a place reads as reworked, where the stain's blend turns: a half. */
+        const val REWORKED_HALF = 0.5f
+
+        /** `BearingIsotropy`'s bin half-width and effect ratio, read against the lattice's axes in place of the grid's. */
+        const val AXIS_BIN_HALF_DEGREES = 4.0
+        const val AXIS_EFFECT_RATIO = 1.5
+
+        /** A near-hexagonal lattice's point has six nearest neighbors, three axes. */
+        const val LATTICE_NEAREST_NEIGHBORS = 6
+
+        const val BOOTSTRAP_RESAMPLES = 1_000
+        const val BOOTSTRAP_SEED = 1L
+
+        /** The printout's bins of the angle to the nearest axis, which three axes sixty degrees apart hold to thirty. */
+        const val AXIS_GAP_BIN_DEGREES = 4.0
+        const val AXIS_GAP_BINS = 8
     }
 }

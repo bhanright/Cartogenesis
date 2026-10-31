@@ -15,7 +15,11 @@ import kotlin.math.sqrt
  * [continentalShare] is the crust's mixture, 0 ocean floor to 1 continent; [thicknessKm] and
  * [excessKm] are the continent's crust where there is any (the standard column where there is
  * none), the second the part orogeny piled on; [seafloorAgeMyr] the ocean floor's age where there
- * is any. [crustAgeMyr] is how long ago the crust was last made or deformed, [riftAgeMyr] when it
+ * is any. [crustAgeMyr] is the crust's apparent age, the mean of its record, Myr: on a continent the
+ * mixture of its protolith's age and its reworking's, on the ocean floor the floor's own age; beside
+ * it [reworkedShare] and [reworkedMomentMyr], the share of the record the history reworked and that
+ * share's moment, Myr, each the kernel's mean over the cell with nothing on the floor's points, so
+ * the protolith's moment is `crustAgeMyr - reworkedMomentMyr` ([CrustReworking]). [riftAgeMyr] is when it
  * was stretched (-1 where never), [backArcAgeMyr] how long since it last stood behind a live
  * trench (0 where its trench is live, -1 where never), [orogenyKind] an [OrogenyKind] ordinal, [terrane] the craton,
  * microcontinent or arc a continent began as (-1 for ocean floor), [plateId] the present plate.
@@ -30,6 +34,8 @@ internal class CrustOnMap(
     val excessKm: FloatArray,
     val seafloorAgeMyr: FloatArray,
     val crustAgeMyr: FloatArray,
+    val reworkedShare: FloatArray,
+    val reworkedMomentMyr: FloatArray,
     val riftAgeMyr: FloatArray,
     val backArcAgeMyr: FloatArray,
     val orogenyKind: IntArray,
@@ -105,7 +111,11 @@ class CrustMapInputs internal constructor(
     val pointThicknessKm: FloatArray,
     val pointExcessKm: FloatArray,
     val pointFormedMyrAgo: FloatArray,
+    /** The apparent age, Myr: a continent's mixture ([CrustReworking]), the floor's own age on the floor. */
     val pointCrustAgeMyr: FloatArray,
+    /** The reworked share and its moment, Myr, a continent's; nothing on the floor. */
+    val pointReworkedShare: FloatArray,
+    val pointReworkedMomentMyr: FloatArray,
     /** Rift age where stretched, -1 where never: a device has no NaN it can be trusted with. */
     val pointRiftMyrAgo: FloatArray,
     /** When the point last stood in a live back-arc, Myr ago, -1 where never. */
@@ -150,6 +160,8 @@ class CrustMapOutputs(
     val excessKm: FloatArray,
     val seafloorAgeMyr: FloatArray,
     val crustAgeMyr: FloatArray,
+    val reworkedShare: FloatArray,
+    val reworkedMomentMyr: FloatArray,
     val riftAgeMyr: FloatArray,
     val backArcAgeMyr: FloatArray,
     val orogenyKind: IntArray,
@@ -196,6 +208,8 @@ internal object CrustMap {
             excessKm = outputs.excessKm,
             seafloorAgeMyr = outputs.seafloorAgeMyr,
             crustAgeMyr = outputs.crustAgeMyr,
+            reworkedShare = outputs.reworkedShare,
+            reworkedMomentMyr = outputs.reworkedMomentMyr,
             riftAgeMyr = outputs.riftAgeMyr,
             backArcAgeMyr = outputs.backArcAgeMyr,
             orogenyKind = outputs.orogenyKind,
@@ -235,9 +249,11 @@ internal object CrustMap {
             pointExcessKm = history.excessKm.copyOf(),
             pointFormedMyrAgo = history.formedMyrAgo.copyOf(),
             pointCrustAgeMyr = FloatArray(count) {
-                val orogeny = history.orogenyMyrAgo[it]
-                if (history.continental[it] && !orogeny.isNaN()) orogeny else history.formedMyrAgo[it]
+                if (history.continental[it]) (1f - history.reworkedShare[it]) * history.formedMyrAgo[it] + history.reworkedMomentMyr[it]
+                else history.formedMyrAgo[it]
             },
+            pointReworkedShare = FloatArray(count) { if (history.continental[it]) history.reworkedShare[it] else 0f },
+            pointReworkedMomentMyr = FloatArray(count) { if (history.continental[it]) history.reworkedMomentMyr[it] else 0f },
             pointRiftMyrAgo = FloatArray(count) { if (history.riftMyrAgo[it].isNaN()) -1f else history.riftMyrAgo[it] },
             pointBackArcMyrAgo = FloatArray(count) { if (history.backArcMyrAgo[it].isNaN()) -1f else history.backArcMyrAgo[it] },
             pointOrogenyKind = history.orogenyKind.copyOf(),
@@ -277,6 +293,8 @@ internal object CrustMap {
         val excess = FloatArray(cells)
         val floorAge = FloatArray(cells)
         val crustAge = FloatArray(cells)
+        val reworkedShare = FloatArray(cells)
+        val reworkedMoment = FloatArray(cells)
         val riftAge = FloatArray(cells)
         val backArcAge = FloatArray(cells)
         val kind = IntArray(cells)
@@ -324,6 +342,8 @@ internal object CrustMap {
                     var oceanWeight = 0.0
                     var floorAgeSum = 0.0
                     var crustAgeSum = 0.0
+                    var reworkedShareSum = 0.0
+                    var reworkedMomentSum = 0.0
                     var riftWeight = 0.0
                     var riftSum = 0.0
                     var backArcWeight = 0.0
@@ -341,6 +361,8 @@ internal object CrustMap {
                         val weight = exp(-(angle / spread) * (angle / spread))
                         weightSum += weight
                         crustAgeSum += weight * inputs.pointCrustAgeMyr[point]
+                        reworkedShareSum += weight * inputs.pointReworkedShare[point]
+                        reworkedMomentSum += weight * inputs.pointReworkedMomentMyr[point]
                         val tensor = STRIKE_COMPONENTS * point
                         txx += weight * inputs.pointStrikeTensor[tensor]
                         txy += weight * inputs.pointStrikeTensor[tensor + 1]
@@ -405,6 +427,8 @@ internal object CrustMap {
                         tyz = inputs.pointStrikeTensor[tensor + 4].toDouble(); tzz = inputs.pointStrikeTensor[tensor + 5].toDouble()
                         floorAgeSum = inputs.pointFormedMyrAgo[heaviest].toDouble()
                         crustAgeSum = inputs.pointCrustAgeMyr[heaviest].toDouble()
+                        reworkedShareSum = inputs.pointReworkedShare[heaviest].toDouble()
+                        reworkedMomentSum = inputs.pointReworkedMomentMyr[heaviest].toDouble()
                         votes = 1
                         votePlate[0] = inputs.pointPlate[heaviest]
                         voteWeight[0] = 1.0
@@ -425,6 +449,8 @@ internal object CrustMap {
                     floorAge[cell] = if (oceanWeight > 0.0) (floorAgeSum / oceanWeight).toFloat()
                     else inputs.pointFormedMyrAgo[heaviest]
                     crustAge[cell] = (crustAgeSum / weightSum).toFloat()
+                    reworkedShare[cell] = (reworkedShareSum / weightSum).toFloat()
+                    reworkedMoment[cell] = (reworkedMomentSum / weightSum).toFloat()
                     riftAge[cell] = if (riftWeight * 2 >= weightSum) (riftSum / riftWeight).toFloat() else -1f
                     backArcAge[cell] = if (backArcWeight * 2 >= weightSum) (backArcSum / backArcWeight).toFloat() else -1f
                     kind[cell] = inputs.pointOrogenyKind[heaviest]
@@ -457,7 +483,7 @@ internal object CrustMap {
             }
         }
         return CrustMapOutputs(
-            share, thickness, excess, floorAge, crustAge, riftAge, backArcAge, kind, terrane, plate,
+            share, thickness, excess, floorAge, crustAge, reworkedShare, reworkedMoment, riftAge, backArcAge, kind, terrane, plate,
             windowTectonic, windowWear, windowOnset, presentRate, strikeEastEast, strikeEastNorth, strikeNorthNorth
         )
     }

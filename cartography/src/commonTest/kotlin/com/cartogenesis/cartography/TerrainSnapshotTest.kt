@@ -3,6 +3,8 @@ package com.cartogenesis.cartography
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.ThermalLimits
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
@@ -57,23 +59,123 @@ class TerrainSnapshotTest {
             original.width, original.height, original.erosion.height.data
         )
 
-        // Now rebuild from the snapshot rather than by eroding again.
-        val reopened = WorldGenerationEngine.generate(
-            config, accelerator = StoredTerrain(snapshot)
-        )
+        // Now rebuild from the snapshot rather than by eroding again, counting what the engine
+        // still asks of the seam: a replay hands back the stage, it does not sweep.
+        val stored = CountingAccelerator(StoredTerrain(snapshot))
+        val reopened = WorldGenerationEngine.generate(config, accelerator = stored)
 
-        for (i in original.erosion.height.data.indices) {
-            assertEquals(
-                original.erosion.height.data[i].toRawBits(),
-                reopened.erosion.height.data[i].toRawBits(),
-                "terrain differed at cell $i"
+        // What the erosion stage hands the sea stage, bit for bit: the ground, the two deliveries
+        // the sediment fill spends, and the provisional sea's share. A delivery that is absent on
+        // one side and present on the other is a different world even where the other is zeros.
+        val handedOn = ArrayList<String>()
+        fun compare(name: String, before: FloatArray?, after: FloatArray?) {
+            if ((before == null) != (after == null)) {
+                handedOn.add("$name present on one side only")
+                return
+            }
+            if (before == null || after == null) return
+            val differing = before.indices.count { before[it].toRawBits() != after[it].toRawBits() }
+            if (differing > 0) handedOn.add("$name at $differing of ${before.size} cells")
+        }
+        compare("erosion.height", original.erosion.height.data, reopened.erosion.height.data)
+        compare("erosion.seaDeliveryMetres", original.erosion.seaDeliveryMetres?.data, reopened.erosion.seaDeliveryMetres?.data)
+        compare("erosion.lakeDeliveryMetres", original.erosion.lakeDeliveryMetres?.data, reopened.erosion.lakeDeliveryMetres?.data)
+        if (original.erosion.provisionalOceanShare.toRawBits() != reopened.erosion.provisionalOceanShare.toRawBits()) {
+            handedOn.add(
+                "erosion.provisionalOceanShare ${original.erosion.provisionalOceanShare} against " +
+                    "${reopened.erosion.provisionalOceanShare}"
             )
         }
-        assertEquals(original.sea.landCellCount, reopened.sea.landCellCount)
-        assertEquals(original.rivers.rivers.size, reopened.rivers.rivers.size)
-        assertEquals(original.nations.nations.size, reopened.nations.nations.size)
-        for (i in original.nations.nationId.indices) {
-            assertEquals(original.nations.nationId[i], reopened.nations.nationId[i])
+
+        // Every per-cell field a save carries, which is every field the sea stage and the river
+        // stage read (the plates, the erosion, the sea, the climate) and every one they write, and
+        // then the lists: the rivers, the lakes, the realms.
+        val differingSections = differingCellsBySection(original, reopened)
+        val firstDifference = WorldComparison.firstDifference(original, reopened)
+
+        // And the drawn map: every style's raster on the fantasy view, every view's raster in the
+        // default style, and the vectors laid over them.
+        val drawn = ArrayList<String>()
+        for (style in MapStyle.entries) {
+            val options = RenderOptions(style = style)
+            val differing = differingPixels(MapRasterizer.rasterize(original, options), MapRasterizer.rasterize(reopened, options))
+            if (differing > 0) drawn.add("$style at $differing pixels")
+        }
+        for (view in MapView.entries) {
+            val options = RenderOptions(view = view)
+            val differing = differingPixels(MapRasterizer.rasterize(original, options), MapRasterizer.rasterize(reopened, options))
+            if (differing > 0) drawn.add("the $view view at $differing pixels")
+        }
+        val overlayBefore = MapRasterizer.overlay(original)
+        val overlayAfter = MapRasterizer.overlay(reopened)
+        if (overlayBefore.riversDrawn != overlayAfter.riversDrawn || segmentsOf(overlayBefore) != segmentsOf(overlayAfter)) {
+            drawn.add("the rivers, ${overlayBefore.riversDrawn} drawn against ${overlayAfter.riversDrawn}")
+        }
+        if (overlayBefore.coastline.map { it.toList() } != overlayAfter.coastline.map { it.toList() }) drawn.add("the coastline")
+        if (!overlayBefore.openLakeWater.contentEquals(overlayAfter.openLakeWater)) drawn.add("the open lake water")
+
+        // Everything measured before anything is asserted, so a red names every field that moved
+        // and not only the first.
+        println("SNAPSHOT handed on $handedOn")
+        println("SNAPSHOT sections $differingSections")
+        println("SNAPSHOT first difference $firstDifference")
+        println("SNAPSHOT drawn $drawn")
+        println("SNAPSHOT thermal batches asked of the seam ${stored.calls}")
+        assertEquals(emptyList(), handedOn, "the restored erosion stage differs from the fresh one")
+        assertEquals(emptyMap(), differingSections, "the restored world differs from the fresh one, cells by field")
+        assertNull(firstDifference, "the restored world differs from the fresh one")
+        assertEquals(emptyList(), drawn, "the restored world draws differently")
+        assertEquals(0, stored.calls, "the replay still asked the seam for ${stored.calls} thermal batches")
+    }
+
+    /** Each saved per-cell section on which [actual] differs from [expected], with how many cells. */
+    private fun differingCellsBySection(expected: WorldMap, actual: WorldMap): Map<String, Int> {
+        val cells = expected.width * expected.height
+        val differing = LinkedHashMap<String, Int>()
+        for (spec in WorldSections.SECTIONS) {
+            val count = when (spec) {
+                is FloatSection -> {
+                    val before = spec.of(expected)
+                    val after = spec.of(actual)
+                    before.indices.count { before[it].toRawBits() != after[it].toRawBits() }
+                }
+                is IntSection -> {
+                    val before = spec.of(expected)
+                    val after = spec.of(actual)
+                    before.indices.count { before[it] != after[it] }
+                }
+                is ByteSection -> {
+                    val before = ByteArray(cells).also { spec.of(expected).copyInto(it, 0, 0, cells) }
+                    val after = ByteArray(cells).also { spec.of(actual).copyInto(it, 0, 0, cells) }
+                    before.indices.count { before[it] != after[it] }
+                }
+            }
+            if (count > 0) differing[spec.name] = count
+        }
+        return differing
+    }
+
+    private fun differingPixels(before: IntArray, after: IntArray): Int =
+        if (before.size != after.size) before.size else before.indices.count { before[it] != after[it] }
+
+    private fun segmentsOf(overlay: MapOverlay): List<List<Int>> = overlay.rivers.map { segment ->
+        listOf(segment.fromX, segment.fromY, segment.toX, segment.toY, segment.widthPixels).map { it.toRawBits() }
+    }
+
+    /** Hands every call on to [inner], counting the thermal batches it was asked for. */
+    private class CountingAccelerator(private val inner: ErosionAccelerator) : ErosionAccelerator by inner {
+        var calls = 0
+
+        override suspend fun erode(
+            width: Int,
+            height: Int,
+            heights: FloatArray,
+            limits: ThermalLimits,
+            passes: Int,
+            rate: Float
+        ): FloatArray? {
+            calls++
+            return inner.erode(width, height, heights, limits, passes, rate)
         }
     }
 

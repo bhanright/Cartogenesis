@@ -1,5 +1,43 @@
 # To do
 
+- **The continents' rims stand too high to take the drowned crust (CP2, measured).** With the
+  craton's relief Earth's in both bands and no regional floor, the sixty worlds' interiors still
+  hold more of the drowned crust than Earth's (median 0.466 by composition and 0.495 by elevation,
+  48 and 54 of the 60 over Earth's 0.291; `ContinentalConfigurationEnsembleTest`'s drowning clause,
+  failing). The ring, the crust within 300 km of its edge, is Earth's share of the crust (0.301
+  against 0.292) but drowns 0.44 of itself against Earth's 0.681; the interior crust drowns 0.19
+  against 0.116. On the standard four the ring platform (under 2 km, above -500 m) stands 531 to
+  890 m over the 29% cut where Earth's stands at 146 m, the interior platform 396 to 857 m where
+  Earth's stands at 458: the rims, not the interiors, are what differ. The ring's hot back-arcs
+  (the history's heated share of the continents 0.395 pooled on CA1's worlds against Earth's mobile
+  belts' quarter, recorded failing in `TectonicHistoryTest`), the margin's 700 m of relief and the belts at active margins are the candidates; none is
+  traced. The brief named the plate stage's fill of open sags as the next chunk if the drowning
+  held with Earth-like relief; the levels say the fill would answer the interiors' sags but not the
+  rims. 2026-10-31, CP2.
+- **The frozen band instrument reads the belts beside a craton (CP2, measured).** `ShieldReliefTest`'s
+  held and long bands are box means masked to the crust, so an interior cell's long band averages
+  every belt within half the flexural wavelength, 523 km. On the standard four the Airy datum alone
+  reads 216 to 449 m in each band over interiors whose own datum spreads 3 to 194 m, the two bands
+  nearly opposite; the model's continents' interiors (most 17 to 52 million km2) lie within reach of
+  more belts than Earth's nine boxes (1 to 5 million km2), which were drawn inside the shields.
+  Both clauses fail on CA1's head and on CP2 (held 264 and 266 m, long 444 and 292, against
+  Earth's 80 to 162 and 39 to 176). The same blur masked to the interior set itself reads Earth's
+  held band 39 to 127 m and long 7 to 171 by continent, CP2's 84 and 92 on the median, the head's 83
+  and 264. Which reading the clauses hold is the owner's: the instrument was fixed before the
+  numbers and is unchanged. 2026-10-31, CP2.
+- **The land stands lower since CP2 (measured).** The craton's swells went with its sags: the land's
+  mean 640 to 595 m against Earth's 840 +- 224, the 500 m to 1 km band 0.174 to 0.143 of the land
+  against 0.196 +- 0.029, under 500 m 0.591 to 0.636 (`HypsometryTest`, the standard four at 512
+  rows, two clauses failing). The one figure carried the epeirogenic swells, the Brazilian and
+  East African highlands at 1,000 to 1,700 m, which nothing else in the model makes; a field of
+  dynamic topography with its own fill, held to the long band's 97 m inside a craton after the
+  fill, is the place for them. 2026-10-31, CP2.
+- **The plate stage's shallow interior water grew (CP2, measured).** `InlandSeaTest`'s clause on the
+  stage's present at the 29% cut against Earth's 0.0377 today fails on 5 of its seven worlds on
+  CA1's head and 6 on CP2: seeds 8 and 22 and the site's world 0.064 to 0.096, then 0.143 to 0.186.
+  A flatter craton puts more of its interior within 200 m of a cut that falls on it. The finished
+  worlds' shallow interior water is 0.0004 to 0.0051 on both, the sediment filling the sags.
+  2026-10-31, CP2.
 - **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs
   both).** A record handed through `ErosionAccelerator.recordedStage` replaces the hydraulic
   rounds, so `onRound`, `incisionWatch`, `onReplay`, `weightSums` and the deposition log behind
@@ -1556,7 +1594,10 @@
   against the once-in-a-thousand bar of 23, the miss two-sided, assembled 24 and dispersed 15 against
   the hypothesis's 15 and 9; 18 once the build's retried partition rebuilt three worlds dispersed
   (16, 1001 and 1004, the last the frozen world), recorded (`ContinentalConfigurationEnsembleTest`,
-  assembled 24, dispersed 18). The breakup is not
+  assembled 24, dispersed 18). On CA1's worlds 20 intermediate, 31 assembled and 9 dispersed, the
+  calibration set's 16 assembled over its once-in-a-thousand bar; on CP2's, whose stage reads the
+  crust's layout more nearly (4 of the 53 worlds away from a phase's edge disagree, against 6), 18,
+  32 and 10, both sets' 16 assembled over it, recorded (CP2). The breakup is not
   fast: three or four releases inside 20 Myr, the last pair holding 30 to 86 Myr, later continental
   cuts 28 to 182 Myr on, a rift span of 152 Myr over long-broken worlds (docs/DESIGN_LEDGER.md,
   CP1). 2026-10-31.
@@ -1574,7 +1615,9 @@
   because Earth's 29% of land runs out inside continents covering 41% of the sphere; any
   negative noise drowns them. The fix belongs to the plate stage: the interior's long-wavelength
   relief held to the shields' measured spread, or the platform's freeboard against Earth's interiors,
-  which stand higher than their rims. Printed by the ensemble, no bar. 2026-10-31.
+  which stand higher than their rims. Printed by the ensemble, no bar. 2026-10-31. CP2 built the
+  first and armed the clause (at most 42 of the 60 over Earth's, a sign test): 52 and 53 on CA1's
+  worlds, 48 and 54 after; the rims are what stand too high (above, CP2).
 - **The history has no rift phase (CP1, measured).** A release's first gap is ocean floor in the
   release's own step: `fillGaps` lays it before `classifyBoundaries` has stretched a margin, so the
   stretch pool is empty, and new floor lies between two continents in the draw's own step on every

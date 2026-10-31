@@ -589,9 +589,9 @@ data class TectonicsConfig(
      * One hundred kilometers. Audet and Bürgmann (*Dominant role of tectonic inheritance in
      * supercontinent cycles*, Nature Geoscience 4, 2011) map the continents' elastic thickness from
      * their gravity and topography and find it above 100 km over the Archean and Proterozoic
-     * provinces, largest in the North American, West African and East European shields; a young
-     * orogen's plate and an average continent's, [IsostasyConfig.elasticThicknessKm], are thinner.
-     * Not that figure, because a foreland's 30 km would cut a craton's relief at 427 km and take
+     * provinces; a young orogen's plate and an average continent's,
+     * [IsostasyConfig.elasticThicknessKm], are thinner.
+     * Not that figure, because a foreland's 30 km would cut a craton's relief at 424 km and take
      * the shields' own hills and basins with it.
      *
      * The plate stage reads it as a length, the flexural wavelength `2 pi alpha` by the flexure's

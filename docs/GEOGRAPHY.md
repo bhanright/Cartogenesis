@@ -296,6 +296,13 @@ interiors and inland seas; on the 12,000 km planet four fifths of the drowned co
 then lay within 500 km of the crust's own edge, which is a shelf. On the Earth-sized planet the
 continents are three times as wide against the same margins, and what drowns beyond 800 km of the
 edge is the open sags of the base relief inside the largest of them; that is H1's recorded miss.
+Since CP2 the base relief has no regional floor, whose tilts grew with their wavelength and put the
+low halves of continents under water, and inside a craton it is parted at the plate's flexural
+wavelength, 1,046 km for the 100 km elastic thickness of a shield: the band the plate holds up and
+the band the mantle carries each have Earth's shields' measured spread, 103 and 97 m. The interiors
+still drown more than Earth's, because the rims stand too high to drown as Earth's do: Earth's ring
+of crust within 300 km of its edge drowns two thirds of itself and the model's under half, its
+platform standing 500 to 900 m over the cut where Earth's stands at 150 (docs/TODO.md).
 
 **The sea stands where Earth's does on its continents, and the hollows are full.** Earth's
 continental crust covers 41.2% of the surface and its land 29.2% (Cogley 1984), so the sea drowns

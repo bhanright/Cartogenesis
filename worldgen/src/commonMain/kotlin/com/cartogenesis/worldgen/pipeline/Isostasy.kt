@@ -348,10 +348,16 @@ internal object Isostasy {
          * not by cell, since a polar row's cells are slivers of ground. What is left bends with its
          * volume kept, so the bend's mean over the ground is nothing and its mean over the map's
          * cells is not.
+         *
+         * Returns the bend the mean would have made, meters, positive downward: the mean over the
+         * restoring term, the uniform part the datum takes. A caller that reads heights against a
+         * level fixed before the bend moves that level by it.
          */
-        fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray) {
-            val (_, bands, caps) = piecesOf(loadPascals)
+        fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray): Double {
+            val meanLoad = groundMeanOf(loadPascals)
+            val (_, bands, caps) = piecesOfCentered(centeredBy(loadPascals, meanLoad))
             sphere.assemble(bands, caps, deflection)
+            return meanLoad / restoringPerMetre
         }
 
         /**
@@ -359,8 +365,10 @@ internal object Isostasy {
          * mean on the ground, the bands' bends packed as [PlateOnTheSphere.Band.northOffset] lays
          * them out, and both caps' bends. For the card's parity fixture ([IsostasyParity]).
          */
-        internal fun piecesOf(loadPascals: FloatArray): Triple<FloatArray, FloatArray, FloatArray> {
-            val centered = centeredOnTheGround(loadPascals)
+        internal fun piecesOf(loadPascals: FloatArray): Triple<FloatArray, FloatArray, FloatArray> =
+            piecesOfCentered(centeredBy(loadPascals, groundMeanOf(loadPascals)))
+
+        private fun piecesOfCentered(centered: FloatArray): Triple<FloatArray, FloatArray, FloatArray> {
             val caps = FloatArray(2 * capCells)
             sphere.gatherCap(centered, northern = true, out = caps, offset = 0)
             sphere.gatherCap(centered, northern = false, out = caps, offset = capCells)
@@ -371,11 +379,12 @@ internal object Isostasy {
         /**
          * [deflectionMetres], with the per-cell passes on [accelerator] where it is handed one and
          * takes the job; the processor's own passes where it is null or declines. The transforms
-         * run on the processor either way.
+         * run on the processor either way. Returns the same uniform bend.
          */
-        suspend fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray, accelerator: IsostasyAccelerator?) {
+        suspend fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray, accelerator: IsostasyAccelerator?): Double {
             if (accelerator == null) return deflectionMetres(loadPascals, deflection)
-            val centered = centeredOnTheGround(loadPascals)
+            val meanLoad = groundMeanOf(loadPascals)
+            val centered = centeredBy(loadPascals, meanLoad)
             val caps = accelerator.gatherCaps(sphere.capGatherInputs(centered)) ?: FloatArray(2 * capCells).also {
                 sphere.gatherCap(centered, northern = true, out = it, offset = 0)
                 sphere.gatherCap(centered, northern = false, out = it, offset = capCells)
@@ -384,15 +393,15 @@ internal object Isostasy {
             val bands = bendBands(centered)
             val assembled = accelerator.assemble(sphere.assemblyInputs(bands, caps))
             if (assembled != null) assembled.copyInto(deflection) else sphere.assemble(bands, caps, deflection)
+            return meanLoad / restoringPerMetre
         }
 
         /**
-         * [loadPascals] less its mean over the planet's ground, each row's cells weighed by the
-         * cosine of its latitude, the frame's: a new array, so the caller may hand its own array in
-         * for the bend. Summed row by row in order, so the mean is the same bits however the
+         * [loadPascals]' mean over the planet's ground, each row's cells weighed by the cosine of its
+         * latitude, the frame's. Summed row by row in order, so the mean is the same bits however the
          * machine's cores are shared out.
          */
-        private fun centeredOnTheGround(loadPascals: FloatArray): FloatArray {
+        private fun groundMeanOf(loadPascals: FloatArray): Double {
             var weighed = 0.0
             var ground = 0.0
             for (row in 0 until cellsDown) {
@@ -403,9 +412,12 @@ internal object Isostasy {
                 weighed += weight * rowSum
                 ground += weight * cellsAcross
             }
-            val meanLoad = weighed / ground
-            return FloatArray(cellsAcross * cellsDown) { (loadPascals[it] - meanLoad).toFloat() }
+            return weighed / ground
         }
+
+        /** [loadPascals] less [meanLoad]: a new array, so the caller may hand its own array in for the bend. */
+        private fun centeredBy(loadPascals: FloatArray, meanLoad: Double): FloatArray =
+            FloatArray(cellsAcross * cellsDown) { (loadPascals[it] - meanLoad).toFloat() }
 
         /**
          * Bends both caps in place, the north's [PlateOnTheSphere.capSide] squared values first and

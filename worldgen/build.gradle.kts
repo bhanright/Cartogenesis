@@ -253,6 +253,8 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.ErosionSkipTest.report what skipping settled ground saves",
         // TH1-2: the belts' replay three times over, at its step, its half and its quarter.
         "com.cartogenesis.worldgen.BeltReplayTest.the replay converges as its step halves",
+        // BR1: a plateau laid in kilometers replayed at the same three steps, at the equator and by the pole.
+        "com.cartogenesis.worldgen.BeltReplayTest.a plateau laid in kilometers converges as its step halves, by the pole as at the equator",
         // TH1-3e: the flexure's card switch, three worlds at 128 rows a case, read where the erosion's
         // rounds and the glaciation call the card.
         "com.cartogenesis.worldgen.IsostasyAcceleratorSwitchTest"

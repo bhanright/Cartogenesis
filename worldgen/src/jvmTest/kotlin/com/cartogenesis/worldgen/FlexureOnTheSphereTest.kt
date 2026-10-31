@@ -463,7 +463,7 @@ class FlexureOnTheSphereTest {
         }
     }
 
-    private companion object {
+    internal companion object {
         /** The application's grid. */
         const val ROWS = 1024
         const val SEED = 42L

@@ -1,5 +1,12 @@
 # To do
 
+- **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs
+  both).** A record handed through `ErosionAccelerator.recordedStage` replaces the hydraulic
+  rounds, so `onRound`, `incisionWatch`, `onReplay`, `weightSums` and the deposition log behind
+  `LayerCapture.deposition` see nothing, and a geometry census of a restored world would find no
+  deposits laid. No caller hands a record and an observer together today (the census and
+  `LayerCaptureTest` generate afresh). If one ever does, the record carries the deposition log's
+  mechanism per cell, or the observer is refused rather than left empty. 2026-10-31, SN1.
 - **The thermal sweeps' count is the equator's cells of debris travel (R2 ground magnitudes,
   later).** `ErosionStage.sweepsFor` turns `ErosionConfig.debrisTravelKm` into sweeps at the
   equator's cell width, and material moves a cell a sweep, so east or west poleward debris travels

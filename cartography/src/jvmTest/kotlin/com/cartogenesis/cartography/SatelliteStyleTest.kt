@@ -952,6 +952,11 @@ class SatelliteStyleTest {
         println("SATELLITE control, the channels' wetness unspread: " + HELD.joinToString("; ") { "${it.name} ${channels.outcome(it)} (${channels.describe(it)})" })
     }
 
+    /**
+     * Rule 13 on every layer the style adds, at 512 rows. The riparian law's color layers are read
+     * here on both worlds; their control, the law on a drought stepped along the rows, reads too
+     * small to judge at 512 and is shown caught at 1,024 rows in the deep tier (`LowlandTextureTest`).
+     */
     @Test
     fun `the satellite's layers carry none of the grid's geometry`() {
         val desertFrame = GridFrame.of(world.config)
@@ -972,25 +977,6 @@ class SatelliteStyleTest {
             streaks.outcome(Detector.ALIGNED_SIDE) != Outcome.INSUFFICIENT,
             "the streaks are too few to measure: ${streaks.describe(Detector.ALIGNED_SIDE)}"
         )
-    }
-
-    /**
-     * The riparian law's census control: its color layers on a drought stepped along the rows
-     * ([SatelliteLayers.riparianLawOnASteppedDrought]) are caught on one of the two worlds, or the
-     * law's passing says nothing.
-     */
-    @Test
-    fun `the riparian census catches a drought stepped along the rows`() {
-        var caught = false
-        for (checked in listOf(world, lowlandWorld)) {
-            val frame = GridFrame.of(checked.config)
-            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(checked, RULED_PITCH_CELLS, "control, riparian law on a stepped drought, seed ${checked.config.seed},")) {
-                val reading = GeometryGuard.read(layer, frame, JUDGE)
-                println("SATELLITE ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
-                if (HELD.any { reading.outcome(it) == Outcome.VIOLATION }) caught = true
-            }
-        }
-        assertTrue(caught, "the census passed the riparian law on a drought stepped along the rows")
     }
 
     /**

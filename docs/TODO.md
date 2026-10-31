@@ -88,6 +88,38 @@
   Earth's 1 to 7 km of gallery trees, the low end. A share of the floodplain itself wants the
   floodplain's own extent in Earth's valley cells, which the 20 km land cover does not give.
   2026-10-30, LT1c.
+- **Wetland fans where an arid trunk spreads onto a flat floor (LT1e).** The riparian law (LT1d)
+  draws a natural desert river as Earth's own is at 20 km, a faint thread; what makes the dry
+  country's rivers visible from space are the seasonal wetland fans an exotic river spreads where it
+  leaves a confined valley onto a low arid basin floor (the inner Niger delta, the Okavango, the
+  Sudd, the Ili and Syr Darya deltas). Four of them, read whole-cell off the LC100 and Blue Marble
+  arrays, all read 0.57-0.59 of their surround's light (0.45-0.68 by month), wetland 0.13-0.64 and
+  water 0-0.3 of the cell, so the fan is a share of a dark endmember over the upland's own ground
+  (a palette slot, Y 0.062-0.15 by climate). First a census of candidate sites on the six worlds
+  (an arid trunk, slope under Earth's fan gradients, a flat floor below its region, discharge over
+  the Tarim's 5 km3 a year, or the reach above a terminal lake or playa); if the count is near zero
+  the matter is the generator's, to be reported rather than drawn around. 2026-10-30, LT1d.
+- **The riparian belt's own tone (LT1d, measured, not drawn).** The arid belt draws as
+  `RIVER_WOODLAND` and `WET_GROUND`, LT1c's pair, because its tone at a tenth of a cell does not
+  unmix reliably: the Sahel's six largest-excess cells return the upland's own tone (#A48F62), and
+  Central Asia's 17 (April to October, excess over 0.15) a dark green #454606, Y 0.056, 2.5 times
+  lighter than the pair. A seasonal-wetland endmember sampled for LT1e's fans may serve the belt by
+  the same drought weight, if the owner wants it then. 2026-10-30, LT1d.
+- **The desert belts draw two to three times Earth's (LT1d, measured, reported).** The worlds'
+  floodplains read 22-36 km across their desert rivers of 10-100 km3 a year (summed across the
+  channel), three to five times the Nile law's 6-8 km for the same water, so the riparian law's 0.20
+  lays 2.8-4.7 km of woodland across them against Earth's natural belt of 0.8-1.7 km, and a channel
+  cell reads 0.77-0.82 of its flanks' light against Earth's natural 0.92-1.03 (0.86-0.95 before the
+  law: the S1 corridor's cured straw, anchored on the irrigated Nile, already darkens it). The share
+  is Earth's; the floodplain's drawn width is the open question, with the corridor's two-cell floor
+  (`NARROWEST_DRAWN_CORRIDOR_CELLS`) and the shares of neighboring channels counted across.
+  2026-10-30, LT1d.
+- **The cold deserts' floodplains take the humid share (LT1d, reported).** The drought the riparian
+  law reads is attenuated from a mean annual 0 C to -10 C and zero below (`ClimateTint.coldness`),
+  so a cold desert's river draws nearer the humid share: per world 0 to 1,367 floodplain cells under
+  De Martonne 10 lie at 0 to -5 C (mean drought 0.80-0.87), 0 to 1,048 at -5 to -10 C (0.16-0.42)
+  and 0 to 599 colder (drought 0). Earth's cold arid rivers (the Tarim's upper reaches, Mongolia's)
+  were not measured; whether their belt follows the dryness or the cold is open. 2026-10-30, LT1d.
 - **The drawing restates Koppen's aridity line (LT1c).** The scarp woodland's and the open boreal
   ground's moisture gate read `SatelliteGround.aridityRatioOf`, a copy of
   `ClimateStage.koppenAridityThresholdMm`'s figures, which are private to the generator and which

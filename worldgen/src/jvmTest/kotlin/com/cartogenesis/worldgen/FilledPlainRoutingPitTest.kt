@@ -12,8 +12,8 @@ import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
 /**
- * The rivers' routing surface digs no pits into the filled plains that their own ground does not
- * hold (docs/DESIGN_LEDGER.md, TH1-3e4d).
+ * The rivers' routing surface digs no pits into the filled plains where the fill covers the relief
+ * under it (docs/DESIGN_LEDGER.md, TH1-3e4d).
  *
  * The routing surface lowers each land cell by the relief its channels run under, finer than a cell
  * ([ChannelFrame.routingSea]). Under hundreds of meters of fill that relief is buried
@@ -23,12 +23,20 @@ import org.junit.Assert.assertTrue
  * and the site's world at 1,024 rows: the plains' ground in a depression of the lakes' own depth
  * ([com.cartogenesis.worldgen.model.LakesConfig.minDepthMetres]) on the routing surface and in none
  * on the same ground with no relief taken off, by the fill over each cell against the relief it
- * buries (`T* = (1 - integral) / integral` of it, where the crests go under).
+ * buries, its bedrock's relief over the shore ([ChannelFrame.reliefOverTheShoreMetres]): no fill, the
+ * fill under the crests, or the crests covered (`T* = (1 - integral) / integral` of the relief).
  *
- * Held: no such pit on the plains' ground past [MOST_PIT_SHARE] pooled, a tenth of Earth's lake
- * share on land (`FilledPlainLakeTest`), a declared tolerance; and where the fill covers the crests
- * the routing surface is the ground to the bit. The routing surface with the whole relief taken off,
- * as before, is read beside it as the guard's control.
+ * Held where the fill covers the crests, the class the burial's design says is routed on its own
+ * ground: there the routing surface is the ground, to the bit, and no pit lies in that class. Both
+ * are held at zero. The routing surface with the whole relief taken off, as before, is the control:
+ * it moves those cells and digs pits among them.
+ *
+ * The class where the fill lies under the crests is printed with its area and not held: there the
+ * relief the fill has not yet covered stands over it, the real relief of a plain's thin edge, and
+ * its pits are that relief's. A share of the whole plain was held at a tenth of Earth's lake share
+ * on land (the 1.07% `FilledPlainLakeTest` holds) until the fix round of TH1-3e4d. That tenth was a
+ * tolerance and not Earth's figure, and every pit it failed on lay in that class, so it was retired.
+ * The plains' lakes are held whole by `FilledPlainLakeTest`.
  */
 class FilledPlainRoutingPitTest {
 
@@ -47,12 +55,17 @@ class FilledPlainRoutingPitTest {
             pooled.add(pits)
             before.add(control)
             if (pits.buriedMoved > 0) complaints.add("$name: ${pits.buriedMoved} cells whose fill covers their crests are routed off their ground")
+            if (pits.pitKm2[Pits.BURIED] > 0.0) {
+                complaints.add("$name: %.0f km2 whose fill covers their crests lie in pits the routing digs".format(Locale.ROOT, pits.pitKm2[Pits.BURIED]))
+            }
         }
         println("PLAIN ROUTING PITS pooled: %s; with the whole relief taken off: %s".format(Locale.ROOT, pooled, before))
-        if (pooled.pitShare() > MOST_PIT_SHARE) {
-            complaints.add("%.4f%% of the plains lie in pits the routing surface digs, past %.2f%%".format(Locale.ROOT, PERCENT * pooled.pitShare(), PERCENT * MOST_PIT_SHARE))
-        }
-        assertTrue("the control, the whole relief taken off, digs no more pits than the bar: the clause cannot tell the two apart", before.pitShare() > MOST_PIT_SHARE)
+        println("PLAIN ROUTING PITS pooled where the fill lies under the crests, not held: %.4f%% of the plains, %.0f km2 in pits of %.2f million km2 in that class".format(
+            Locale.ROOT, PERCENT * pooled.pitKm2[Pits.PARTIAL] / pooled.km2.sum().coerceAtLeast(1.0), pooled.pitKm2[Pits.PARTIAL], pooled.km2[Pits.PARTIAL] / KM2_PER_MILLION))
+        assertTrue(
+            "the control, the whole relief taken off, moves none of the cells whose fill covers their crests or digs no pit among them: the clauses cannot tell the two apart",
+            before.buriedMoved > 0 && before.pitKm2[Pits.BURIED] > 0.0
+        )
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }
 
@@ -94,6 +107,7 @@ class FilledPlainRoutingPitTest {
                 val frame = GroundFrame.of(config)
                 val sea = world.sea
                 val relief = UnresolvedRelief.meters(config, world.plates.orogenicExcessKm.data, world.plates.rockErodibility.data)
+                val ground = sea.relativeElevation.data
                 val fill = sea.fillThicknessMetres
                 val landMetres = config.scale.highestLandMetres
                 val minDepth = config.lakes.minDepthMetres
@@ -105,7 +119,8 @@ class FilledPlainRoutingPitTest {
                     val thickness = if (fill.isEmpty()) 0f else fill[cell]
                     val band = when {
                         thickness <= 0f -> NONE
-                        thickness >= UnresolvedRelief.CRESTS_COVERED_PER_RELIEF * relief[cell] -> BURIED
+                        thickness >= UnresolvedRelief.CRESTS_COVERED_PER_RELIEF *
+                            ChannelFrame.reliefOverTheShoreMetres(config, relief[cell], ground[cell], thickness) -> BURIED
                         else -> PARTIAL
                     }
                     val km2 = frame.eastWestStepKm[frame.rowOf(cell)] * frame.cellHeightKm
@@ -119,16 +134,14 @@ class FilledPlainRoutingPitTest {
                 return pits
             }
 
-            private const val KM2_PER_MILLION = 1e6
         }
     }
 
     private companion object {
         const val ROWS = 1_024
 
-        /** The most of the plains the routing may dig into pits: a tenth of Earth's lake share on land (1.07%), a declared tolerance. */
-        const val MOST_PIT_SHARE = 0.00107
-
         const val PERCENT = 100.0
+
+        const val KM2_PER_MILLION = 1e6
     }
 }

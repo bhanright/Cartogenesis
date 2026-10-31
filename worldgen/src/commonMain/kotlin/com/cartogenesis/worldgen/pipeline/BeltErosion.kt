@@ -170,7 +170,9 @@ internal object BeltErosion {
      * [rockErodibility] each cell's factor on the bedrock's (one where null), [provisionalSeaLevel] the
      * share of the planet's ground under the opening sea, and [unresolvedRelief] the relief each
      * cell's channels run under, field units. The crust's flexure runs its per-cell passes on
-     * [isostasyAccelerator] where one is handed in. Returns what the replay did ([BeltReplay]).
+     * [isostasyAccelerator] where one is handed in. [crustControl] answers the crust in place of the
+     * plate ([CrustRebound]), and only a guard's control hands one in. Returns what the replay did
+     * ([BeltReplay]).
      */
     suspend fun replay(
         config: WorldGenConfig,
@@ -183,7 +185,8 @@ internal object BeltErosion {
         provisionalSeaLevel: Float,
         shieldCut: Boolean,
         unresolvedRelief: FloatArray? = null,
-        isostasyAccelerator: IsostasyAccelerator? = null
+        isostasyAccelerator: IsostasyAccelerator? = null,
+        crustControl: CrustAnswer? = null
     ): BeltReplay {
         val erosion = config.erosion
         val scale = config.scale
@@ -321,7 +324,7 @@ internal object BeltErosion {
 
         // The crust answers whenever isostasy is on, whatever `IsostasyConfig.flexure` says of the
         // rounds: the replay stands in for the history's wear, which the plate stage always answers.
-        val crust = if (isostasy.enabled) CrustRebound(config, isostasyAccelerator) else null
+        val crust: CrustAnswer? = if (isostasy.enabled) crustControl ?: CrustRebound(config, isostasyAccelerator) else null
         val reference = if (crust != null) surface.copyOf() else FloatArray(0)
         val upliftedMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
         val reboundMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
@@ -513,7 +516,8 @@ internal object BeltErosion {
                 for (cell in 0 until cellCount) {
                     lossMeters[cell] = upliftedMeters[cell] + reboundMeters[cell] - (surface[cell] - reference[cell]) * metersPerFieldUnit
                 }
-                datumRiseMeters = crust.answer(lossMeters, answeredMeters)
+                reboundMeters.copyInto(answeredMeters)
+                datumRiseMeters = crust.answer(round, rounds, lossMeters, answeredMeters)
                 for (cell in 0 until cellCount) {
                     surface[cell] += (answeredMeters[cell] - reboundMeters[cell]) / metersPerFieldUnit
                     reboundMeters[cell] = answeredMeters[cell]
@@ -701,6 +705,21 @@ internal class BeltSlopes(
 }
 
 /**
+ * How the crust answers the rock the belts' replay has taken off, at the end of each of its rounds:
+ * [CrustRebound], the plate's flexure, in every world; another only as a guard's control, which
+ * reads the replay itself on an answer it exists to catch.
+ */
+internal fun interface CrustAnswer {
+    /**
+     * Writes into [reboundMeters], which holds the answer given the round before on entry (nothing
+     * before the first), how far each cell's ground stands risen under [lossMeters] of rock taken
+     * off by the end of [round] of [rounds], meters, one entry per cell; and returns the rise the
+     * answer leaves to the datum, meters, which the replay's sea is lowered by.
+     */
+    suspend fun answer(round: Int, rounds: Int, lossMeters: FloatArray, reboundMeters: FloatArray): Double
+}
+
+/**
  * The crust's answer to the rock the belts' replay has taken off: the plate's flexure on the sphere
  * ([Isostasy.Flexure]) under the whole loss so far, as the rounds bend it under theirs.
  *
@@ -711,11 +730,15 @@ internal class BeltSlopes(
  * the answer is the same on the ground at every latitude and on every grid. The per-cell passes of
  * the flexure run on [accelerator] where one is handed in, its transforms on the processor.
  */
-internal class CrustRebound(config: WorldGenConfig, private val accelerator: IsostasyAccelerator?) {
+internal class CrustRebound(config: WorldGenConfig, private val accelerator: IsostasyAccelerator?) : CrustAnswer {
 
     private val flexure = Isostasy.Flexure(config)
     private val pascalsPerMeterLost = config.isostasy.continentalCrustDensity * config.isostasy.gravity
     private val load = FloatArray(config.width * config.height)
+
+    /** The whole loss's answer every round, whatever was given before: [answer] below. */
+    override suspend fun answer(round: Int, rounds: Int, lossMeters: FloatArray, reboundMeters: FloatArray): Double =
+        answer(lossMeters, reboundMeters)
 
     /**
      * Writes into [reboundMeters] how far each cell's ground rises under [lossMeters] of rock taken

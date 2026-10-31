@@ -4,7 +4,9 @@ import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BeltErosion
 import com.cartogenesis.worldgen.pipeline.BeltReplay
+import com.cartogenesis.worldgen.pipeline.CrustAnswer
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
+import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.ReplayRound
@@ -220,7 +222,88 @@ class BeltReplayTest {
         assertTrue("the block's core stood %.4f of its loss off Airy's at round $worstRound".format(Locale.ROOT, worst), rounds > 0 && worst <= AIRY_TOLERANCE)
     }
 
+    /**
+     * The replay's crust answers, at the end of every round, as the plate's flexure answers the
+     * replay's own loss so far, run directly on it: on the plateau laid in kilometers
+     * ([PlateauFixture]) at the equator and at [POLAR_PLATEAU_LATITUDE_DEGREES], the cells' rise,
+     * the datum's added back, stands within [SAME_ANSWER_SHARE] of the plate's on the ground, as a
+     * share of the plate's whole rise there. This reads the replay on its own path, its loss, its
+     * cadence and its replacement update; what the plate's answer itself must be, a narrow cut's,
+     * a plateau's flanks by the pole and a loss's volume by the pole, is `BeltReboundTest`'s
+     * operator fixtures, so the two together hold the replay to the physics.
+     *
+     * The same replay handed the answer it gave before BR1 ([CellKernelEveryTenRounds], the kernel
+     * in cells every ten rounds) must fail, and on the rounds it answered as well as between them,
+     * so the clause reads the answer's shape and not its cadence alone.
+     */
+    @Test
+    fun `the replay's crust answers every round as the plate does, by the pole as at the equator`() {
+        val failures = ArrayList<String>()
+        for (latitude in listOf(0.0, POLAR_PLATEAU_LATITUDE_DEGREES)) {
+            val fixture = PlateauFixture(WorldGenConfig.forRows(SEED, ROWS), latitude, PLATEAU_EAST_WEST_KM, PLATEAU_NORTH_SOUTH_KM)
+            val plate = worstAgainstThePlate(fixture, null)
+            val kernel = worstAgainstThePlate(fixture, CellKernelEveryTenRounds(fixture.config))
+            println(
+                ("REPLAY crust against the plate, the plateau at %.0f degrees, over %d rounds: the replay's rise worst %.2e off the plate's; the kernel in cells" +
+                    " every ten rounds, as before BR1, %.4f (round %d), and on the rounds it answered %.4f (round %d)")
+                    .format(Locale.ROOT, latitude, plate.rounds, plate.share, kernel.share, kernel.round, kernel.answeredShare, kernel.answeredRound)
+            )
+            if (!(plate.rounds > 0 && plate.share <= SAME_ANSWER_SHARE)) {
+                failures += "the plateau at %.0f degrees: the replay's rise stands %.4f off the plate's at round %d".format(Locale.ROOT, latitude, plate.share, plate.round)
+            }
+            if (kernel.share <= SAME_ANSWER_SHARE || kernel.answeredShare <= SAME_ANSWER_SHARE) {
+                failures += "the plateau at %.0f degrees: the kernel in cells every ten rounds stands within %.2f of the plate's (%.4f, %.4f on the rounds it answered), so this clause no longer reads the answer"
+                    .format(Locale.ROOT, latitude, SAME_ANSWER_SHARE, kernel.share, kernel.answeredShare)
+            }
+        }
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
+
     // ------------------------------------------------------------------ the readings
+
+    /**
+     * The worst round's share of the plate's rise by which the replay's rise stands off it, on the
+     * ground, and that round, of how many read; and the same over the rounds the answer before BR1
+     * was asked on, every ten and the last.
+     */
+    private class OffThePlate(val share: Double, val round: Int, val rounds: Int, val answeredShare: Double, val answeredRound: Int)
+
+    /**
+     * Replays [fixture] with its crust answered by [crustControl] (the plate where null) and reads,
+     * every round, the replay's rise against the plate's flexure run directly on the round's loss.
+     */
+    private fun worstAgainstThePlate(fixture: PlateauFixture, crustControl: CrustAnswer?): OffThePlate {
+        val config = fixture.config
+        val flexure = Isostasy.Flexure(config)
+        val pascalsPerMeterLost = config.isostasy.continentalCrustDensity * config.isostasy.gravity
+        val load = FloatArray(config.width * config.height)
+        val bend = FloatArray(load.size)
+        var worst = 0.0
+        var worstRound = -1
+        var answeredWorst = 0.0
+        var answeredRound = -1
+        var rounds = 0
+        watching({ state ->
+            rounds++
+            for (cell in load.indices) load[cell] = -state.lossMeters[cell] * pascalsPerMeterLost
+            val uniformBend = flexure.deflectionMetres(load, bend)
+            var off = 0.0
+            var whole = 0.0
+            for (cell in load.indices) {
+                val ground = fixture.frame.cosLatitude[cell / config.width]
+                val plateRise = -bend[cell] - uniformBend
+                off += ground * abs(state.reboundMeters[cell] + state.datumRiseMeters - plateRise)
+                whole += ground * abs(plateRise)
+            }
+            val share = if (whole > 0.0) off / whole else 0.0
+            val reading = if (share.isNaN()) Double.POSITIVE_INFINITY else share
+            if (reading > worst) { worst = reading; worstRound = state.round }
+            val answeredBefore = (state.round + 1) % KERNEL_ROUNDS == 0 || state.round == state.rounds - 1
+            if (answeredBefore && reading > answeredWorst) { answeredWorst = reading; answeredRound = state.round }
+        }) { replayOf(config, fixture, crustControl) }
+        return OffThePlate(worst, worstRound, rounds, answeredWorst, answeredRound)
+    }
+
 
     /**
      * How much the eroded meters change from each step to the next, over the whole map and in each
@@ -310,12 +393,12 @@ class BeltReplayTest {
         }
     }
 
-    private fun replayOf(config: WorldGenConfig, fixture: PlateauFixture): BeltReplay {
+    private fun replayOf(config: WorldGenConfig, fixture: PlateauFixture, crustControl: CrustAnswer? = null): BeltReplay {
         val cells = config.width * config.height
         return runBlocking {
             BeltErosion.replay(
                 config, fixture.surface.copyOf(), fixture.window, null, FloatArray(cells) { RAIN_MM }, FloatArray(cells), null,
-                fixture.oceanShare, shieldCut = false
+                fixture.oceanShare, shieldCut = false, crustControl = crustControl
             )
         }
     }
@@ -397,6 +480,16 @@ class BeltReplayTest {
 
         /** How far the core may stand off Airy's, as a share of its loss: the margin for the core's distance from the edges. */
         const val AIRY_TOLERANCE = 0.05
+
+        /**
+         * How far the replay's rise may stand off the plate's run directly on the same loss, as a
+         * share of the plate's on the ground: `BeltReboundTest`'s hundredth, room for a float's
+         * rounding through a transform and nothing else.
+         */
+        const val SAME_ANSWER_SHARE = 0.01
+
+        /** How often the answer before BR1 was asked, in rounds, as [CellKernelEveryTenRounds] asks it. */
+        const val KERNEL_ROUNDS = 10
 
         /** How often the Airy block's reading is printed, in rounds. */
         const val REPORTED_EVERY_ROUNDS = 10

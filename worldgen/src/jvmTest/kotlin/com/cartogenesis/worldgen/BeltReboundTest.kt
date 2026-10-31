@@ -1,10 +1,7 @@
 package com.cartogenesis.worldgen
 
-import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundFrame
-import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
-import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.CrustRebound
 import com.cartogenesis.worldgen.pipeline.Isostasy
 import java.util.Locale
@@ -15,23 +12,28 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 
 /**
- * The crust's answer to the rock the belts' replay takes off (`CrustRebound`, docs/DESIGN_LEDGER.md,
- * BR1): the plate's flexure on the sphere, the same at every latitude on the ground, its volume the
- * Airy share of the loss's on the ground, and a narrow cut held up by the plate's stiffness.
+ * Operator fixtures for the crust's answer to the rock the belts' replay takes off (`CrustRebound`,
+ * docs/DESIGN_LEDGER.md, BR1): the plate's flexure on the sphere, the same at every latitude on the
+ * ground, its volume the Airy share of the loss's on the ground, and a narrow cut held up by the
+ * plate's stiffness.
  *
- * Each clause is run twice: on [CrustRebound], where it must hold, and on the answer the replay gave
- * before BR1, Airy's share of the loss through a Gaussian of the history's map kernel laid in cells
+ * Each reads the operator alone, handed a loss laid by the test, and not the replay: its cadence,
+ * its loss and its replacement update are `BeltReplayTest`'s, whose replay-level guard holds the
+ * replay's answer every round to the plate's run directly on the replay's own loss. Each clause is
+ * run twice: on [CrustRebound], where it must hold, and on the answer the replay gave before BR1,
+ * Airy's share of the loss through a Gaussian of the history's map kernel laid in cells
  * ([CellKernelRebound]), where it must fail. That second half is each guard shown failing on the
  * code it exists to catch, kept so it cannot quietly stop biting.
  */
 class BeltReboundTest {
 
     /**
-     * A trench one cell wide and [TRENCH_DEPTH_METERS] deep cut across a broad block at the equator
-     * rebounds, at its own cells, as the plate's flexure run directly on the trench's loss has it,
-     * within [SAME_ANSWER_TOLERANCE]: the replay's answer is the plate's, with nothing laid over it.
-     * A cut a cell wide is broadband, so its rebound is no single wavelength's share of Airy's; at
-     * 256 rows the plate gives back about half of Airy's at the trench, the kernel in cells two thirds.
+     * Operator fixture: a trench one cell wide and [TRENCH_DEPTH_METERS] deep cut across a broad
+     * block at the equator rebounds, at its own cells, as the plate's flexure run directly on the
+     * trench's loss has it, within [SAME_ANSWER_TOLERANCE]: the replay's answer is the plate's, with
+     * nothing laid over it. A cut a cell wide is broadband, so its rebound is no single wavelength's
+     * share of Airy's; at 256 rows the plate gives back about half of Airy's at the trench, the
+     * kernel in cells two thirds.
      */
     @Test
     fun `a trench a cell wide rebounds as the plate holds it`() {
@@ -72,14 +74,14 @@ class BeltReboundTest {
     }
 
     /**
-     * The same plateau of loss, [PLATEAU_EAST_WEST_KM] by [PLATEAU_NORTH_SOUTH_KM] of ground taken
-     * down [BLOCK_LOSS_METERS], rebounds alike at the equator and at [POLAR_LATITUDE_DEGREES]: its
-     * rebound over Airy's share of the loss across its east and west edges, along the middle half of
-     * its width north to south, binned by [PROFILE_BIN_KM] of ground distance from the edge out to
-     * [PROFILE_REACH_KM], within [FlexureOnTheSphereTest.DISC_TOLERANCE] of the equator's in every
-     * bin, the bar a disc of load is held to at every latitude. At the application's grid, where a
-     * cell is under a third of the flexural parameter; east and west, since that is the bearing a
-     * row's cells narrow along.
+     * Operator fixture: the same plateau of loss, [PLATEAU_EAST_WEST_KM] by
+     * [PLATEAU_NORTH_SOUTH_KM] of ground taken down [BLOCK_LOSS_METERS], rebounds alike at the
+     * equator and at [POLAR_LATITUDE_DEGREES]: its rebound over Airy's share of the loss across its
+     * east and west edges, along the middle half of its width north to south, binned by
+     * [PROFILE_BIN_KM] of ground distance from the edge out to [PROFILE_REACH_KM], within
+     * [FlexureOnTheSphereTest.DISC_TOLERANCE] of the equator's in every bin, the bar a disc of load
+     * is held to at every latitude. At the application's grid, where a cell is under a third of the
+     * flexural parameter; east and west, since that is the bearing a row's cells narrow along.
      *
      * The kernel in cells spreads 48 km of the equator's cells east and west on every row, a seventh
      * of that on the ground at 82 degrees, so the plateau's flanks there rise as a step.
@@ -111,10 +113,10 @@ class BeltReboundTest {
     }
 
     /**
-     * A loss on the rows by a pole, [BLOCK_LOSS_METERS] over every cell of the [POLAR_LOSS_ROWS] rows
-     * nearest the north pole, comes back on the ground as Airy's share of its volume on the ground,
-     * within [VOLUME_TOLERANCE]: the bend keeps its load's volume where the load is, the planet-wide
-     * mean it leaves to the datum added back. A kernel in cells keeps the cells' sum, and at the pole
+     * Operator fixture: a loss on the rows by a pole, [BLOCK_LOSS_METERS] over every cell of the
+     * [POLAR_LOSS_ROWS] rows nearest the north pole, comes back on the ground as Airy's share of its
+     * volume on the ground, within [VOLUME_TOLERANCE]: the bend keeps its load's volume where the
+     * load is, the planet-wide mean it leaves to the datum added back. A kernel in cells keeps the cells' sum, and at the pole
      * it clamps, so the slivers' loss comes back on rows with several times their ground.
      *
      * The same on row 0 alone falls short, and is recorded: the cap reads a node's load as the mean
@@ -200,21 +202,6 @@ class BeltReboundTest {
         }
         println("REBOUND plateau profile, %s (km from the edge: equator/%.0f degrees, of Airy's):%s; worst %.3f".format(Locale.ROOT, label, POLAR_LATITUDE_DEGREES, line, worst))
         return worst
-    }
-
-    /**
-     * The answer the replay gave before BR1, kept as the guards' control: Airy's share of the loss
-     * through a Gaussian of the history's map kernel ([CrustMap.KERNEL_SPREAD_SPACINGS] of
-     * `TectonicsConfig.historyCellKm`, 48 km) laid in the equator's cells on every row.
-     */
-    private class CellKernelRebound(private val config: WorldGenConfig) {
-        fun answer(lossMeters: FloatArray): FloatArray {
-            val spreadKm = CrustMap.KERNEL_SPREAD_SPACINGS * config.tectonics.historyCellKm
-            val field = FloatField(config.width, config.height, lossMeters.copyOf())
-            GaussianBlur.apply(field, spreadKm / config.cellWidthKm, spreadKm / config.cellHeightKm)
-            val share = airyShareOf(config).toFloat()
-            return FloatArray(lossMeters.size) { share * field.data[it] }
-        }
     }
 
     private companion object {

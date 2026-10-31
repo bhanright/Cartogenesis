@@ -49,7 +49,7 @@ class TerrainSnapshotTest {
         val restored = Json.decodeFromString(TerrainSnapshot.serializer(), json).restore()
 
         // Raw bits, not equality: this must be exact, and it should also carry the sign of a
-        // negative zero rather than quietly normalising it.
+        // negative zero rather than quietly normalizing it.
         assertBitsEqual("heights", erosion.height.data, restored.height.data)
         assertBitsEqual("sea delivery", erosion.seaDeliveryMetres!!.data, restored.seaDeliveryMetres!!.data)
         assertBitsEqual("lake delivery", erosion.lakeDeliveryMetres!!.data, restored.lakeDeliveryMetres!!.data)

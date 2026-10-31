@@ -35,10 +35,21 @@ import org.junit.Assert.assertTrue
  * the ground's own rise), or its own ground further in (its interior), where the grading alone
  * decides the course. The rate is each class's runs a thousand km of its own course. A flatter plain
  * backfills further up its valleys, so a right grading moves the fingers and the edges while it
- * removes the interior's chords, and the pooled rate cannot judge it; the pooled rate, the fingers'
- * and the edges' are printed (docs/DESIGN_LEDGER.md, TH1-3e4d). The longest interior run is held
- * within 60 degrees of the equator; the polar runs are listed with their places, the routing's
- * own (docs/TODO.md).
+ * removes the interior's chords, and the rate over every class cannot judge it; that rate, the
+ * fingers' and the edges' are printed (docs/DESIGN_LEDGER.md, TH1-3e4d).
+ *
+ * Three clauses on the interior, each run whatever the others find, so that one failing hides none:
+ * - **Within 60 degrees of the equator**, its rate and its longest run, against 05e2daab's: held.
+ * - **Pooled over every latitude**, its rate against 05e2daab's: a known failure, the routing
+ *   chunk's (docs/TODO.md). It fails on the polar bands alone, and they are the river stage's sheet
+ *   router's, which routes every row on the equator's step east: traced on the five worlds at
+ *   TH1-3e4d's head, the pooled rate read 0.9754 (60 to 75 degrees 1.854, 75 to 90 degrees 1.682),
+ *   0.9281 with the plains' own courses routed on each row's steps, and 0.6396 with the river
+ *   stage's router given each row's steps instead, its polar bands 0.761 and 0.709, its longest run
+ *   387.2 km and its bands within 60 degrees unchanged. Every run that moved was a tributary's
+ *   (726 to 337, 498 of the 726 poleward of 60 degrees); the trunks' 191 to 194 runs stayed. The
+ *   polar runs are listed with their places.
+ * - **In grid steps**, the plains' rate against the land's elsewhere: a known failure since TH1-3b.
  */
 class FilledPlainCourseTest {
 
@@ -108,30 +119,63 @@ class FilledPlainCourseTest {
         // plains before any grading on the ground (docs/DESIGN_LEDGER.md, TH1-3e4c and TH1-3e4d):
         // graded at one gradient from the outlet their rivers ran down a cone in ruled lines, graded
         // by a Gaussian of their catchments along the march's straight rays, and graded as the least
-        // path from the outlet across the chords of the floor's bends.
-        val interiorRate = classes.rate(PlainCourseClasses.INTERIOR)
-        assertTrue(
-            "the rivers through the filled plains' interiors run in ruled lines %.4f times a thousand km of course, past %.4f".format(Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM),
-            interiorRate <= MOST_INTERIOR_RUNS_PER_THOUSAND_KM
-        )
+        // path from the outlet across the chords of the floor's bends. Every clause runs, and what
+        // each finds is gathered, so a failing clause hides none after it.
+        val complaints = ArrayList<String>()
+        val heldRate = classes.rateWithin(PlainCourseClasses.INTERIOR, HELD_LATITUDE_DEGREES)
+        println("PLAIN COURSE INTERIOR within %.0f degrees: %.4f a thousand km (05e2daab %.4f)".format(Locale.ROOT, HELD_LATITUDE_DEGREES, heldRate, MOST_HELD_INTERIOR_RUNS_PER_THOUSAND_KM))
+        if (heldRate > MOST_HELD_INTERIOR_RUNS_PER_THOUSAND_KM) {
+            complaints.add(
+                "the rivers through the filled plains' interiors within %.0f degrees of the equator run in ruled lines %.4f times a thousand km of course, past %.4f".format(
+                    Locale.ROOT, HELD_LATITUDE_DEGREES, heldRate, MOST_HELD_INTERIOR_RUNS_PER_THOUSAND_KM)
+            )
+        }
         val longestInterior = classes.longestWithin(PlainCourseClasses.INTERIOR, HELD_LATITUDE_DEGREES)
-        assertTrue(
-            "a river through a filled plain's interior within %.0f degrees of the equator runs ruled for %.2f km, past %.2f".format(Locale.ROOT, HELD_LATITUDE_DEGREES, longestInterior, LONGEST_INTERIOR_RUN_KM),
-            longestInterior <= LONGEST_INTERIOR_RUN_KM
-        )
+        if (longestInterior > LONGEST_INTERIOR_RUN_KM) {
+            complaints.add(
+                "a river through a filled plain's interior within %.0f degrees of the equator runs ruled for %.2f km, past %.2f".format(
+                    Locale.ROOT, HELD_LATITUDE_DEGREES, longestInterior, LONGEST_INTERIOR_RUN_KM)
+            )
+        }
+        // Recorded, not armed: the pooled rate fails on the polar bands, the river stage's sheet
+        // router's, and the routing chunk owns it (docs/TODO.md).
+        val interiorRate = classes.rate(PlainCourseClasses.INTERIOR)
+        complaints.addAll(failureOf {
+            KnownFailures.expect("TH1-3e4d: the plains' interiors run straighter pooled over every latitude, the sheet router's polar runs (the routing chunk)", POOLED_INTERIOR_SIGNATURE) {
+                if (interiorRate > MOST_INTERIOR_RUNS_PER_THOUSAND_KM) {
+                    throw RecordedViolation(
+                        "the rivers through the filled plains' interiors run in ruled lines %.4f times a thousand km of course over every latitude, past %.4f".format(
+                            Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM),
+                        "%.3f against %.4f".format(Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM)
+                    )
+                }
+            }
+        })
         // Recorded, not armed, in the grid steps it was recorded in: the plains carry more ruled runs
         // than the land elsewhere, the plain's surface graded along a tree the priority flood draws
         // one grid step at a time (docs/TODO.md).
-        KnownFailures.expect("TH1-3b: the rivers on the filled plains run straighter than elsewhere", COURSE_SIGNATURE) {
-            if (plainGridRate > elsewhereGridRate) {
-                val found = "%.2f against %.2f".format(Locale.ROOT, plainGridRate, elsewhereGridRate)
-                throw RecordedViolation(
-                    "the rivers on the filled plains run in ruled lines %.2f times per thousand cells of course against %.2f elsewhere".format(Locale.ROOT, plainGridRate, elsewhereGridRate),
-                    found
-                )
+        complaints.addAll(failureOf {
+            KnownFailures.expect("TH1-3b: the rivers on the filled plains run straighter than elsewhere", COURSE_SIGNATURE) {
+                if (plainGridRate > elsewhereGridRate) {
+                    val found = "%.2f against %.2f".format(Locale.ROOT, plainGridRate, elsewhereGridRate)
+                    throw RecordedViolation(
+                        "the rivers on the filled plains run in ruled lines %.2f times per thousand cells of course against %.2f elsewhere".format(Locale.ROOT, plainGridRate, elsewhereGridRate),
+                        found
+                    )
+                }
             }
-        }
+        })
+        assertTrue(complaints.joinToString("; "), complaints.isEmpty())
     }
+
+    /** What [clause] failed with, as one complaint, or none where it passed. */
+    private fun failureOf(clause: () -> Unit): List<String> =
+        try {
+            clause()
+            emptyList()
+        } catch (failure: AssertionError) {
+            listOf(failure.message ?: failure.toString())
+        }
 
     /** One entry per cell, true where a drawn course runs through it on land, outside a lake. */
     private fun drawnCourse(world: WorldMap): BooleanArray {
@@ -147,8 +191,11 @@ class FilledPlainCourseTest {
         abs(frame.sinLatitude[frame.rowOf(cell)]) < sin(Math.toRadians(LOW_LATITUDE_DEGREES))
 
     private companion object {
-        /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course. */
-        const val COURSE_SIGNATURE = "9.71 against 5.72"
+        /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course, as TH1-3e4d's worlds read them. */
+        const val COURSE_SIGNATURE = "11.76 against 6.33"
+
+        /** The pooled interior's failure, recorded: its rate, and its bar ([MOST_INTERIOR_RUNS_PER_THOUSAND_KM]). */
+        const val POOLED_INTERIOR_SIGNATURE = "0.983 against 0.8420"
 
         /** The application's grid, where the ruled course on seed 42's plain was seen. */
         const val ROWS = 1_024
@@ -170,18 +217,27 @@ class FilledPlainCourseTest {
         const val POOLED_LONGEST_BEFORE_THE_GROUND_KM = 450.06
 
         /**
-         * The interior's ruled runs a thousand kilometers of its own course, and its longest run within
-         * [HELD_LATITUDE_DEGREES] of the equator, km, before the plains were graded on the ground
-         * (TH1-3e4): what grading them by their channels must not exceed. Measured on 05e2daab with
-         * [PlainCourseClasses], 788 runs over 935,859 km and 394.13 km, and set at 0.8420 and 394.1 km
-         * (docs/DESIGN_LEDGER.md, TH1-3e4d). TH1-3e4c's least-path grading read 1.3785 and 467.2 km.
+         * The interior's ruled runs a thousand kilometers of its own course over every latitude, and its
+         * longest run within [HELD_LATITUDE_DEGREES] of the equator, km, before the plains were graded on
+         * the ground (TH1-3e4): what grading them by their channels must not exceed. Measured on
+         * 05e2daab with [PlainCourseClasses], 788 runs over 935,859 km and 394.13 km, and set at 0.8420
+         * and 394.1 km (docs/DESIGN_LEDGER.md, TH1-3e4d). TH1-3e4c's least-path grading read 1.3785 and
+         * 467.2 km.
          */
         const val MOST_INTERIOR_RUNS_PER_THOUSAND_KM = 0.8420
         const val LONGEST_INTERIOR_RUN_KM = 394.1
 
         /**
-         * The latitudes the longest interior run is held within, degrees: 60. Poleward of them the
-         * longest runs are meridians the river stage routes on the equator's step east
+         * The interior's ruled runs a thousand kilometers of its own course within [HELD_LATITUDE_DEGREES]
+         * of the equator, a run in its first cell's latitude and a step in its first cell's, before the
+         * plains were graded on the ground: measured on 05e2daab with [PlainCourseClasses]' classes,
+         * 485 runs over 728,021 km, 0.6662. TH1-3e4c's least-path grading read 1.306 (790 over 605,029 km).
+         */
+        const val MOST_HELD_INTERIOR_RUNS_PER_THOUSAND_KM = 0.6662
+
+        /**
+         * The latitudes the interior's rate and its longest run are held within, degrees: 60. Poleward
+         * of them the runs are meridians the river stage routes on the equator's step east
          * (docs/TODO.md), listed and not held.
          */
         const val HELD_LATITUDE_DEGREES = 60.0
@@ -257,6 +313,9 @@ internal class PlainCourseClasses {
     private val longestKm = DoubleArray(CLASSES)
     private val listed = ArrayList<Run>()
 
+    /** Each class's course within [POLAR_DEGREES] of the equator, km, a step by the cell it leaves. */
+    private val courseKmWithinPolar = DoubleArray(CLASSES)
+
     /** One counted run: its world, first cell, bearing, ground, class, and its first cell's latitude. */
     class Run(val world: String, val cellsAcross: Int, val start: Int, val east: Int, val south: Int, val km: Double, val kind: Int, val latitudeDegrees: Double) {
         override fun toString(): String = "%s: %.0f km from (%d,%d) at %.1f degrees, bearing (%d,%d), %s".format(
@@ -268,12 +327,23 @@ internal class PlainCourseClasses {
             runs[kind] += other.runs[kind]
             courseKm[kind] += other.courseKm[kind]
             longestKm[kind] = maxOf(longestKm[kind], other.longestKm[kind])
+            courseKmWithinPolar[kind] += other.courseKmWithinPolar[kind]
         }
         listed.addAll(other.listed)
     }
 
     /** [kind]'s runs a thousand km of its own course. */
     fun rate(kind: Int): Double = PER_THOUSAND_KM * runs[kind] / courseKm[kind].coerceAtLeast(1.0)
+
+    /**
+     * [kind]'s runs a thousand km of its own course within [degrees] of the equator, a run by its first
+     * cell's latitude and a step by the latitude of the cell it leaves. Only [POLAR_DEGREES] is kept.
+     */
+    fun rateWithin(kind: Int, degrees: Double): Double {
+        require(degrees == POLAR_DEGREES) { "the course is kept within $POLAR_DEGREES degrees only, not $degrees" }
+        val runsWithin = listed.count { it.kind == kind && abs(it.latitudeDegrees) < degrees }
+        return PER_THOUSAND_KM * runsWithin / courseKmWithinPolar[kind].coerceAtLeast(1.0)
+    }
 
     /** [kind]'s longest run whose first cell lies within [degrees] of the equator, km. */
     fun longestWithin(kind: Int, degrees: Double): Double = listed.filter { it.kind == kind && abs(it.latitudeDegrees) < degrees }.maxOfOrNull { it.km } ?: 0.0
@@ -282,8 +352,8 @@ internal class PlainCourseClasses {
     fun polarRuns(count: Int): List<Run> = listed.filter { it.kind == INTERIOR && abs(it.latitudeDegrees) >= POLAR_DEGREES }.sortedByDescending { it.km }.take(count)
 
     override fun toString(): String = (0 until CLASSES).joinToString("; ") { kind ->
-        "%s %d runs over %.0f km of its course, %.4f a thousand km, the longest %.2f km (within 60 degrees %.2f)".format(
-            Locale.ROOT, NAMES[kind], runs[kind], courseKm[kind], rate(kind), longestKm[kind], longestWithin(kind, POLAR_DEGREES))
+        "%s %d runs over %.0f km of its course, %.4f a thousand km, the longest %.2f km (within 60 degrees %.4f a thousand km, the longest %.2f)".format(
+            Locale.ROOT, NAMES[kind], runs[kind], courseKm[kind], rate(kind), longestKm[kind], rateWithin(kind, POLAR_DEGREES), longestWithin(kind, POLAR_DEGREES))
     }
 
     companion object {
@@ -354,6 +424,9 @@ internal class PlainCourseClasses {
                     }
                     val stepKm = RuledLines.groundOfStep(frame, from, to)
                     classes.courseKm[kindOf[from]] += stepKm
+                    if (abs(Math.toDegrees(kotlin.math.asin(frame.sinLatitude[frame.rowOf(from)]))) < POLAR_DEGREES) {
+                        classes.courseKmWithinPolar[kindOf[from]] += stepKm
+                    }
                     var east = to % cellsAcross - from % cellsAcross
                     if (east > cellsAcross / 2) east -= cellsAcross
                     if (east < -cellsAcross / 2) east += cellsAcross

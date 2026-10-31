@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
@@ -154,7 +155,7 @@ class FlatCourseTest : BorrowsSharedWorlds() {
         )
         val filled = FlowRouting.fillDepressions(cellsAcross, cellsDown, isLand, ground)
         val surface = FlatRouting.surfaceOf(
-            cellsAcross, cellsDown, isLand, ground, filled, config.seed, config.cellHeightInCellWidths,
+            cellsAcross, cellsDown, isLand, ground, filled, config.seed, RowSteps.sheet(config.cellHeightInCellWidths, cellsDown),
             FlowRouting.smoothFieldLatticeColumns(config)
         )
         println(
@@ -188,12 +189,12 @@ class FlatCourseTest : BorrowsSharedWorlds() {
         // being measured. One pass read 3.9 ms against 1.7 quiet while another build ran beside
         // it, and put the share over the line it is meant to sit well under.
         var surfaceMs = Double.MAX_VALUE
-        val rowScale = world.config.cellHeightInCellWidths
+        val steps = world.config.routingSteps
         val latticeColumns = FlowRouting.smoothFieldLatticeColumns(world.config)
-        var surface = FlatRouting.surfaceOf(world.width, world.height, sea.isLand, sea.relativeElevation, filled, seed, rowScale, latticeColumns)
+        var surface = FlatRouting.surfaceOf(world.width, world.height, sea.isLand, sea.relativeElevation, filled, seed, steps, latticeColumns)
         repeat(3) {
             val surfaceStarted = System.nanoTime()
-            surface = FlatRouting.surfaceOf(world.width, world.height, sea.isLand, sea.relativeElevation, filled, seed, rowScale, latticeColumns)
+            surface = FlatRouting.surfaceOf(world.width, world.height, sea.isLand, sea.relativeElevation, filled, seed, steps, latticeColumns)
             surfaceMs = minOf(surfaceMs, (System.nanoTime() - surfaceStarted) / 1_000_000.0)
         }
         val passes = routingPassesPerGeneration(world.config)
@@ -293,7 +294,7 @@ internal object FlatCourse {
         val filled = world.rivers.filledElevation
         val flow = FlowRouting.flowDirections(
             world.width, world.height, sea.isLand, sea.relativeElevation, filled,
-            world.config.seed, world.config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(world.config),
+            world.config.seed, world.config.routingSteps, FlowRouting.smoothFieldLatticeColumns(world.config),
             world.config.facetRouting,
             world.config.flatPotential
         )

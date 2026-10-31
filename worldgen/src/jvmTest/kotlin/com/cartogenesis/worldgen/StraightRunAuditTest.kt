@@ -227,7 +227,7 @@ class StraightRunAuditTest {
         val seed = world.config.seed
 
         fun route(byFacet: Boolean) = FlowRouting.flowDirections(
-            cellsAcross, cellsDown, isLand, ground, filled, seed, world.config.cellHeightInCellWidths,
+            cellsAcross, cellsDown, isLand, ground, filled, seed, world.config.routingSteps,
             FlowRouting.smoothFieldLatticeColumns(world.config), byFacet
         )
 

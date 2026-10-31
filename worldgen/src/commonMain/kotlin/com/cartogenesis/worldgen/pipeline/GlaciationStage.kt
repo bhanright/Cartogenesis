@@ -412,7 +412,7 @@ object GlaciationStage {
             sea.relativeElevation,
             filled,
             config.seed,
-            config.cellHeightInCellWidths,
+            config.routingSteps,
             FlowRouting.smoothFieldLatticeColumns(config),
             config.facetRouting,
             config.flatPotential

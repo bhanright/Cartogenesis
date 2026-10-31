@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.sqrt
@@ -229,7 +230,7 @@ object RiverStage {
         val cellsDown = config.height
         val filled = fillDepressions(cellsAcross, cellsDown, sea)
         val flowTarget = computeFlowDirections(
-            cellsAcross, cellsDown, sea, filled, config.seed, config.cellHeightInCellWidths,
+            cellsAcross, cellsDown, sea, filled, config.seed, config.routingSteps,
             FlowRouting.smoothFieldLatticeColumns(config),
             config.facetRouting, config.flatPotential
         )
@@ -619,7 +620,7 @@ object RiverStage {
             for (cell in cells) pending[cell] = true
             LakeWaterBalance.routeIntoWater(
                 cellsAcross, cellsDown, ground, pending, sinks.toIntArray(), cells.size, flowTarget,
-                settled, basinMark++, pathKey, config.seed, config.cellHeightInCellWidths,
+                settled, basinMark++, pathKey, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config)
             )
         }
@@ -871,12 +872,12 @@ object RiverStage {
         sea: SeaLevelResult,
         filled: FloatField,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        steps: RowSteps,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
         overPotential: Boolean
     ): IntArray = FlowRouting.flowDirections(
-        width, height, sea.isLand, sea.relativeElevation, filled, seed, cellHeightInCellWidths,
+        width, height, sea.isLand, sea.relativeElevation, filled, seed, steps,
         smoothFieldLatticeColumns,
         byFacet, overPotential
     )

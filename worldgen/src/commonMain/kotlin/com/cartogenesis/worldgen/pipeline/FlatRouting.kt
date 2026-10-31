@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import kotlin.concurrent.Volatile
 import kotlin.math.sqrt
@@ -21,10 +22,11 @@ import kotlin.math.sqrt
  * evenly on the flat is the source, the entry the flood came through is the sink, and the rim the
  * flat cannot cross lets nothing through. Its level sets are smooth curves closing on the entry, so
  * the facet rule sees a bearing that turns as the course goes and the draw has a share to spend.
- * Solved here per flat, in double precision, and laid into the band between the entry's own height
- * and the flat's lowest raised level, so every rim cell that drained into the flat still stands
- * above all of it and the entry still stands below: the network stays a forest and nothing
- * downstream has to know.
+ * Solved here per flat, in double precision, on the ground: each row's own step east, so a flat
+ * near a pole is as round on the ground as one at the equator and its level sets are not the
+ * sheet's ([RowStencil]). Laid into the band between the entry's own height and the flat's lowest
+ * raised level, so every rim cell that drained into the flat still stands above all of it and the
+ * entry still stands below: the network stays a forest and nothing downstream has to know.
  *
  * The staircase itself is kept on the filled field for everything that reads it as a level — the
  * outlet walk in [HydraulicErosion] tells a real gradient from the fill's by that step, and the
@@ -42,7 +44,51 @@ internal object FlatRouting {
      * and a solve cut short by [MOST_ITERATIONS_FLOOR] might — keeps the staircase, and
      * [Surface.flatsKept] counts how many did.
      */
-    class Surface(val heights: DoubleArray, val flats: Int, val flatsKept: Int, val raisedCells: Int)
+    class Surface(
+        /** The routing surface, one entry per cell. */
+        val heights: DoubleArray,
+        /** The flats the fill raised, each one connected set of raised cells. */
+        val flats: Int,
+        /** How many of [flats] kept the fill's staircase. */
+        val flatsKept: Int,
+        /** The raised cells over every flat. */
+        val raisedCells: Int,
+        /**
+         * How many of [flats] the solve left with its residual above [RESIDUAL_TOLERANCE], stopped
+         * by its step cap or by the recurrence breaking down. Such a potential is still laid where it
+         * can be, as a converged one is, and is counted here because the laying cannot tell it apart.
+         */
+        val flatsCapped: Int,
+        /** The worst of the flats' residuals at the solve's exit, relative to the rain put in: 0 with no flat. */
+        val worstRelativeResidual: Double,
+        /**
+         * The worst of those among the flats whose potential was laid: what reaches the routing. A
+         * solve that stops far short tends to leave a member at or below nothing, and its flat then
+         * keeps the staircase, so the worst of all is usually a kept flat's.
+         */
+        val worstLaidRelativeResidual: Double
+    )
+
+    /**
+     * One flat's solve, handed to [flatWatch]: the row its members' median lies on, how many members
+     * it has, the conjugate-gradient steps taken, whether it stopped short of [RESIDUAL_TOLERANCE],
+     * its residual at exit relative to the rain put in, and whether its potential was laid.
+     */
+    class SolvedFlat(
+        val medianRow: Int,
+        val members: Int,
+        val iterations: Int,
+        val capped: Boolean,
+        val relativeResidual: Double,
+        val laid: Boolean
+    )
+
+    /**
+     * Handed every flat [surfaceOf] solves, while a probe or a guard is listening: the per-flat twin
+     * of [surfaceWatch], for reading the flats by latitude. Diagnostics only, and it changes nothing.
+     */
+    @Volatile
+    internal var flatWatch: ((SolvedFlat) -> Unit)? = null
 
     /**
      * Handed every [Surface] [surfaceOf] lays, while a guard is listening.
@@ -62,10 +108,12 @@ internal object FlatRouting {
         elevation: FloatField,
         filled: FloatField,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        steps: RowSteps,
         smoothFieldLatticeColumns: Int
     ): Surface {
+        require(steps.cellsDown == height) { "steps for ${steps.cellsDown} rows on a grid of $height" }
         val cellCount = width * height
+        val stencil = RowStencil.of(steps)
         val ground = elevation.data
         val lifted = filled.data
         val surface = DoubleArray(cellCount) {
@@ -79,6 +127,9 @@ internal object FlatRouting {
         var flats = 0
         var flatsKept = 0
         var raisedCells = 0
+        var flatsCapped = 0
+        var worstRelativeResidual = 0.0
+        var worstLaidRelativeResidual = 0.0
 
         for (start in 0 until cellCount) {
             if (!raised[start] || localIndex[start] >= 0) continue
@@ -113,18 +164,22 @@ internal object FlatRouting {
             // itself — had it been, it would be in this flat and lower still.
             val entryLevel = lowestLevel.toDouble()
             val entryHeight = highestEntryOf(width, height, members, memberCount, localIndex, surface, entryLevel)
-            val potential = solvePotential(
-                width, height, members, memberCount, localIndex, surface, entryLevel, seed, cellHeightInCellWidths,
-                smoothFieldLatticeColumns
+            val rows = IntArray(memberCount) { members[it] / width }
+            rows.sort()
+            val medianRow = rows[memberCount / 2]
+            val solved = solvePotential(
+                width, height, members, memberCount, localIndex, surface, entryLevel, seed, stencil,
+                stencil.runsAlongRows(medianRow), smoothFieldLatticeColumns
             )
+            val potential = solved.potential
+            if (solved.capped) flatsCapped++
+            if (solved.relativeResidual > worstRelativeResidual) worstRelativeResidual = solved.relativeResidual
 
-            if (potential != null &&
+            val laid = potential != null &&
                 layInBand(width, height, members, memberCount, surface, potential, entryHeight, entryLevel)
-            ) {
-                // laid
-            } else {
-                flatsKept++
-            }
+            if (!laid) flatsKept++
+            else if (solved.relativeResidual > worstLaidRelativeResidual) worstLaidRelativeResidual = solved.relativeResidual
+            flatWatch?.invoke(SolvedFlat(medianRow, memberCount, solved.iterations, solved.capped, solved.relativeResidual, laid))
             // The local index is per flat; clear it so the next flat's neighbours are not mistaken
             // for this one's. Raised cells of this flat stay marked as visited through `raised`.
             for (member in 0 until memberCount) {
@@ -132,10 +187,17 @@ internal object FlatRouting {
                 localIndex[members[member]] = LAID
             }
         }
-        val laid = Surface(surface, flats, flatsKept, raisedCells)
-        surfaceWatch?.invoke(laid)
-        return laid
+        val laidSurface = Surface(surface, flats, flatsKept, raisedCells, flatsCapped, worstRelativeResidual, worstLaidRelativeResidual)
+        surfaceWatch?.invoke(laidSurface)
+        return laidSurface
     }
+
+    /**
+     * What [solvePotential] returns: the potential, or null where the solve left a member at or
+     * below nothing; the steps it took; whether it stopped with its residual above
+     * [RESIDUAL_TOLERANCE]; and that residual relative to the rain put in.
+     */
+    private class Solved(val potential: DoubleArray?, val iterations: Int, val capped: Boolean, val relativeResidual: Double)
 
     /** Marks a raised cell whose flat has been handled, so the component walk does not revisit it. */
     private const val LAID = Int.MAX_VALUE
@@ -146,8 +208,81 @@ internal object FlatRouting {
      */
     private const val LONG_SIDE_WEIGHT = 1.0
 
-    /** The Laplacian's three weights: a neighbour east or west, north or south, and diagonal. */
+    /** The Laplacian's three weights on one shape of cell: a neighbour east or west, north or south, and diagonal. */
     internal class Stencil(val eastWest: Double, val northSouth: Double, val diagonal: Double)
+
+    /**
+     * The weights of [solvePotential]'s Laplacian on a grid whose rows have their own steps, per
+     * edge so the matrix stays symmetric: [eastWest] on a row's edges east and west, and
+     * [northSouthToSouth] and [diagonalToSouth] on the edges from a row to the row south of it; with
+     * [rainShare], the share of the equator's cell each row's cell is on the ground, which is the
+     * share of the flat's rain it gathers.
+     *
+     * Each weight is [stencil]'s for the cell its edge crosses, the shape the edge's legs give it: a
+     * row's own step east and a row's height for an edge along the row, and for an edge between two
+     * rows the step east at the geometric mean of their cosines, the haversine's own term, the one
+     * the diagonal's length is read by ([RowSteps]). Then each is scaled so that its stencil's
+     * second derivative on the ground carries the coefficient its cell's ground does: the
+     * equator's, times the cosine of the latitude, the cell's area against the equator's. That is the
+     * finite-volume form of the sphere's own Laplacian, whose row-to-row term `(1/cos) d/dphi (cos
+     * d/dphi)` the cosine's change between the two edges of a row carries. With one coefficient on
+     * every row instead the operator is the tangent plane's at each row: on a flat three degrees
+     * across at 80 degrees the potential then stood 3.9% higher on its poleward side than on its
+     * equatorward one at the same distance on the ground, against 0.6% this way
+     * (docs/DESIGN_LEDGER.md, R1 row steps). Isotropy at a cell holds to the cosine's change over
+     * one row; every weight is positive, as [stencil]'s are, so the maximum principle holds.
+     *
+     * Read on a flat sheet ([RowSteps.sheet]) every cosine is one, every scale is one to the bit,
+     * and the weights are [stencil]'s for the sheet's cells, the stencil the flats were solved on
+     * before each row had its own steps.
+     */
+    internal class RowStencil(
+        val eastWest: DoubleArray,
+        val northSouthToSouth: DoubleArray,
+        val diagonalToSouth: DoubleArray,
+        val rainShare: DoubleArray,
+        /** A row's height in the equator's cell widths, which [runsAlongRows] sets each row's step east against. */
+        private val northSouthInCellWidths: Double,
+        private val eastWestInCellWidths: DoubleArray
+    ) {
+        /**
+         * Whether a flat whose members' median lies on [row] is preconditioned along its rows rather
+         * than its columns: where the row's step east is shorter than its step north, the east-west
+         * weight is the larger and the rows are the stiff direction ([LineRuns]).
+         */
+        fun runsAlongRows(row: Int): Boolean = eastWestInCellWidths[row] < northSouthInCellWidths
+
+        companion object {
+            fun of(steps: RowSteps): RowStencil {
+                val rows = steps.cellsDown
+                val northSouth = steps.cellHeightInCellWidths
+                val cosine = DoubleArray(rows) { steps.eastWestInCellWidthsAt(it) }
+                // The equator's coefficient, on the sheet's cell a cell width wide.
+                val equator = stencil(northSouth)
+                val equatorCoefficient = equator.eastWest + 2.0 * equator.diagonal
+                // [stencil]'s weights for a cell [across] wide, scaled to carry [across] times the
+                // equator's coefficient: its own coefficient is (e + 2d) across^2 on the ground.
+                fun scaled(across: Double): Pair<Stencil, Double> {
+                    val shape = stencil(northSouth / across)
+                    return shape to equatorCoefficient / ((shape.eastWest + 2.0 * shape.diagonal) * across)
+                }
+                val eastWest = DoubleArray(rows)
+                for (row in 0 until rows) {
+                    val (shape, scale) = scaled(cosine[row])
+                    eastWest[row] = shape.eastWest * scale
+                }
+                val between = (rows - 1).coerceAtLeast(0)
+                val northSouthToSouth = DoubleArray(between)
+                val diagonalToSouth = DoubleArray(between)
+                for (row in 0 until between) {
+                    val (shape, scale) = scaled(kotlin.math.sqrt(cosine[row] * cosine[row + 1]))
+                    northSouthToSouth[row] = shape.northSouth * scale
+                    diagonalToSouth[row] = shape.diagonal * scale
+                }
+                return RowStencil(eastWest, northSouthToSouth, diagonalToSouth, cosine, northSouth, cosine)
+            }
+        }
+    }
 
     /**
      * The weights of [solvePotential]'s Laplacian on cells [cellHeightInCellWidths] as tall as they
@@ -190,12 +325,12 @@ internal object FlatRouting {
      * at nothing, the rim lets nothing through. Conjugate gradients on the eight-neighbour
      * Laplacian, which is symmetric and positive definite as soon as one entry cell exists.
      *
-     * The Laplacian is the ground's. On cells [cellHeightInCellWidths] as tall as they are wide, an
-     * eight-neighbour stencil with every weight one is the operator `3 (w^2 d2/dx2 + h^2 d2/dy2)`
-     * on the ground, four times as conductive east-west as north-south on this map's cells, and the
-     * level lines it draws round an outlet are ellipses twice as long east-west. The weights of
-     * [stencil] make it isotropic and keep every weight positive, which keeps the discrete maximum
-     * principle the guarantee below rests on.
+     * The Laplacian is the ground's. On cells `h` as tall as they are `w` wide, an eight-neighbour
+     * stencil with every weight one is the operator `3 (w^2 d2/dx2 + h^2 d2/dy2)` on the ground,
+     * four times as conductive east-west as north-south on the 512 grid's cells, and the level lines
+     * it draws round an outlet are ellipses twice as long east-west. The weights of [stencil], per
+     * edge from each row's own steps ([RowStencil]), make it isotropic and keep every weight
+     * positive, which keeps the discrete maximum principle the guarantee below rests on.
      *
      * The price of an isotropic ground is an anisotropic matrix: on this map's cells a member is
      * held to the members above and below it 13.6 times as hard as to the ones beside it, and plain
@@ -205,11 +340,12 @@ internal object FlatRouting {
      * stiff direction out whole and leaves the solve converging at the pace of the soft one: the
      * same flat takes 148. The block is symmetric and positive definite, being a principal part of
      * a matrix that is, so the steps are still conjugate gradients and the answer is the same one
-     * to the tolerance; see [ColumnRuns]. On cells taller than they are wide the stiff direction is
-     * along the row instead, and the column runs precondition less; the answer is the same.
+     * to the tolerance. Where a row's step east is shorter than its step north the stiff direction is
+     * along the row instead, and the runs are taken along the rows ([LineRuns], chosen by [alongRows]
+     * at the flat's median row).
      *
-     * Returns null where the solve produced a non-positive value, which a converged solve cannot
-     * (the discrete maximum principle puts every member strictly above the average of its
+     * The potential is null where the solve produced a non-positive value, which a converged solve
+     * cannot (the discrete maximum principle puts every member strictly above the average of its
      * neighbours and so strictly above the entry) and which therefore means it was cut short.
      */
     private fun solvePotential(
@@ -221,14 +357,10 @@ internal object FlatRouting {
         surface: DoubleArray,
         entryLevel: Double,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        stencil: RowStencil,
+        alongRows: Boolean,
         smoothFieldLatticeColumns: Int
-    ): DoubleArray? {
-        val stencil = stencil(cellHeightInCellWidths)
-        val diagonal = stencil.diagonal
-        val northSouth = stencil.northSouth
-        val eastWest = stencil.eastWest
-
+    ): Solved {
         // The stencil per member: its weighted degree over members and entries, and its member
         // neighbours with their weights.
         val degree = DoubleArray(memberCount)
@@ -250,10 +382,12 @@ internal object FlatRouting {
                     var neighbourColumn = (column + columnStep) % width
                     if (neighbourColumn < 0) neighbourColumn += width
                     val neighbour = neighbourRow * width + neighbourColumn
+                    // The edge's own weight, read on the row it runs from toward the south.
+                    val northernRow = if (rowStep > 0) row else neighbourRow
                     val weight = when {
-                        columnStep != 0 && rowStep != 0 -> diagonal
-                        rowStep != 0 -> northSouth
-                        else -> eastWest
+                        columnStep != 0 && rowStep != 0 -> stencil.diagonalToSouth[northernRow]
+                        rowStep != 0 -> stencil.northSouthToSouth[northernRow]
+                        else -> stencil.eastWest[row]
                     }
                     val local = localIndex[neighbour]
                     if (local in 0 until memberCount && local != LAID) {
@@ -281,19 +415,20 @@ internal object FlatRouting {
             }
         }
 
-        // The rain: a unit on every cell, varied by the relief a grid this coarse cannot hold. A
-        // sheet fed evenly and draining to a straight edge flows in straight parallel lines, which
-        // is a ruler again; fed unevenly on the scale of a few cells its flow lines bend around the
-        // wetter patches. The variation stays inside the unit, so the source is positive everywhere
-        // and the potential keeps its guarantee of a lower neighbour at every cell.
+        // The rain: a unit on every cell's share of the equator's ground, varied by the relief a grid
+        // this coarse cannot hold. A sheet fed evenly and draining to a straight edge flows in
+        // straight parallel lines, which is a ruler again; fed unevenly on the scale of a few cells
+        // its flow lines bend around the wetter patches. The variation stays inside the unit, so the
+        // source is positive everywhere and the potential keeps its guarantee of a lower neighbour
+        // at every cell.
         val x = DoubleArray(memberCount)
         val residual = DoubleArray(memberCount) {
             val cell = members[it]
-            1.0 + RAIN_RELIEF * FlowRouting.smoothSeededField(
+            stencil.rainShare[cell / width] * (1.0 + RAIN_RELIEF * FlowRouting.smoothSeededField(
                 width, smoothFieldLatticeColumns, cell % width, cell / width, seed xor RAIN_RELIEF_SALT
-            )
+            ))
         }
-        val runs = ColumnRuns(width, members, memberCount, localIndex, degree, northSouth)
+        val runs = LineRuns(width, members, memberCount, localIndex, degree, stencil, alongRows)
         val preconditioned = DoubleArray(memberCount)
         runs.solve(residual, preconditioned)
         val direction = preconditioned.copyOf()
@@ -304,6 +439,7 @@ internal object FlatRouting {
             residualNorm += residual[member] * residual[member]
             residualAgainstPreconditioned += residual[member] * preconditioned[member]
         }
+        val rainNorm = residualNorm
         val stopAt = residualNorm * RESIDUAL_TOLERANCE * RESIDUAL_TOLERANCE
         val mostIterations = MOST_ITERATIONS_FLOOR + (MOST_ITERATIONS_PER_ROOT_CELL * sqrt(memberCount.toDouble())).toInt()
 
@@ -332,34 +468,53 @@ internal object FlatRouting {
             iteration++
         }
 
-        for (member in 0 until memberCount) if (!(x[member] > 0.0)) return null
-        return x
+        val capped = residualNorm > stopAt
+        val relativeResidual = if (rainNorm > 0.0) sqrt(residualNorm / rainNorm) else 0.0
+        for (member in 0 until memberCount) if (!(x[member] > 0.0)) return Solved(null, iteration, capped, relativeResidual)
+        return Solved(x, iteration, capped, relativeResidual)
     }
 
     /**
-     * The preconditioner of [solvePotential]: the flat's matrix with only the north-south couplings
-     * inside each column kept, solved exactly.
+     * The preconditioner of [solvePotential]: the flat's matrix with only the couplings along one
+     * axis kept, each run of members along it solved exactly.
      *
-     * A run is a column's members one under the next, unbroken; each is a tridiagonal system whose
-     * diagonal is the members' own weighted degrees and whose off-diagonal is the north-south
-     * weight, factorised once here by Thomas's elimination and solved once a step. The pivots are
-     * positive because the block is a principal part of a positive definite matrix, and the
-     * elimination is stable on it because every row of it is diagonally dominant: a member's degree
-     * is the sum of all its weights, of which the block holds at most two.
+     * Along the columns where a row's step east is longer than its step north, as on
+     * the 512 grid's half-height cells within 60 degrees of the equator: there the north-south weight
+     * is the larger, the stiff direction, and a run is a column's members one under the next,
+     * unbroken, from its northernmost down. Along the rows where the step east is the shorter:
+     * poleward of 60 degrees on those cells, and off the equator everywhere on the application's
+     * square ones, because there the east-west weight is the larger. At 80 degrees on square cells
+     * it is 158 times the north-south one, which column runs would leave whole for the steps to pay
+     * for. A run is then a row's members side by
+     * side, eastward from one with no member west of it, round the seam; a row whose members close
+     * round the whole parallel is opened at its first member, which drops one coupling from the
+     * preconditioner and none from the matrix. Which axis is chosen moves the steps the solve takes
+     * and not the answer it converges to.
+     *
+     * Each run is a tridiagonal system whose diagonal is the members' own weighted degrees and whose
+     * off-diagonal is the weight of the edge between neighbours along it, factorised once here by
+     * Thomas's elimination and solved once a step. The pivots are positive because the block is a
+     * principal part of a positive definite matrix, and the elimination is stable on it because every
+     * row of it is diagonally dominant: a member's degree is the sum of all its weights, of which the
+     * block holds at most two.
      */
-    private class ColumnRuns(
+    private class LineRuns(
         width: Int,
         members: IntArray,
         memberCount: Int,
         localIndex: IntArray,
         degree: DoubleArray,
-        private val northSouth: Double
+        stencil: RowStencil,
+        alongRows: Boolean
     ) {
-        /** The members in run order, each run from its northernmost member down. */
+        /** The members in run order, each run from its first member along the axis. */
         private val order = IntArray(memberCount)
 
         /** Where each run starts in [order], and one past the last. */
         private val runStart: IntArray
+
+        /** The weight of the edge from each position's member back to the one before it in its run; 0 at a run's start. */
+        private val coupling = DoubleArray(memberCount)
 
         /** Thomas's modified diagonal, per position in [order]. */
         private val pivot = DoubleArray(memberCount)
@@ -370,27 +525,47 @@ internal object FlatRouting {
                 val local = localIndex[cell]
                 return if (local in 0 until memberCount) local else -1
             }
+            // The cell before and after [cell] along the axis: north and south down a column, which
+            // does not wrap past a pole; west and east along a row, which wraps at the seam.
+            fun before(cell: Int): Int =
+                if (!alongRows) cell - width
+                else if (cell % width == 0) cell + width - 1 else cell - 1
+            fun after(cell: Int): Int =
+                if (!alongRows) cell + width
+                else if (cell % width == width - 1) cell - width + 1 else cell + 1
+            fun weightBetween(earlier: Int, later: Int): Double =
+                if (alongRows) stencil.eastWest[earlier / width] else stencil.northSouthToSouth[earlier / width]
+
+            val placed = BooleanArray(memberCount)
             val starts = ArrayList<Int>()
-            var placed = 0
-            for (member in 0 until memberCount) {
-                // A run starts at a member with no member directly north of it; a column does not
-                // wrap north-south, so a member in the top row always starts one.
-                if (memberAt(members[member] - width) >= 0) continue
-                starts.add(placed)
-                var here = member
-                while (here >= 0) {
-                    order[placed++] = here
-                    here = memberAt(members[here] + width)
+            var count = 0
+            fun walkFrom(first: Int) {
+                starts.add(count)
+                var here = first
+                var previous = -1
+                while (here >= 0 && !placed[here]) {
+                    placed[here] = true
+                    coupling[count] = if (previous < 0) 0.0 else weightBetween(members[previous], members[here])
+                    order[count++] = here
+                    previous = here
+                    here = memberAt(after(members[here]))
                 }
             }
-            starts.add(placed)
+            // A run starts at a member with nothing before it along the axis.
+            for (member in 0 until memberCount) {
+                if (memberAt(before(members[member])) >= 0) continue
+                walkFrom(member)
+            }
+            // What is left closes round a whole parallel, and is opened at its first member.
+            for (member in 0 until memberCount) if (!placed[member]) walkFrom(member)
+            starts.add(count)
             runStart = starts.toIntArray()
             for (run in 0 until runStart.size - 1) {
                 for (position in runStart[run] until runStart[run + 1]) {
                     val diagonal = degree[order[position]]
                     pivot[position] =
                         if (position == runStart[run]) diagonal
-                        else diagonal - northSouth * northSouth / pivot[position - 1]
+                        else diagonal - coupling[position] * coupling[position] / pivot[position - 1]
                 }
             }
         }
@@ -400,14 +575,14 @@ internal object FlatRouting {
             for (run in 0 until runStart.size - 1) {
                 val first = runStart[run]
                 val last = runStart[run + 1] - 1
-                // Down the column: each member's equation with the one above it eliminated.
+                // Along the run: each member's equation with the one before it eliminated.
                 for (position in first..last) {
-                    val carried = if (position == first) 0.0 else northSouth * into[order[position - 1]]
+                    val carried = if (position == first) 0.0 else coupling[position] * into[order[position - 1]]
                     into[order[position]] = (right[order[position]] + carried) / pivot[position]
                 }
-                // Back up it: each member's answer with the one below it put back.
+                // Back along it: each member's answer with the one after it put back.
                 for (position in last - 1 downTo first) {
-                    into[order[position]] += northSouth / pivot[position] * into[order[position + 1]]
+                    into[order[position]] += coupling[position + 1] / pivot[position] * into[order[position + 1]]
                 }
             }
         }

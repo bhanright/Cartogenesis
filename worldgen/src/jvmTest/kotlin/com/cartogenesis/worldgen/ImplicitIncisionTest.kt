@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -686,7 +687,7 @@ class ImplicitIncisionTest {
             val filled = FlowRouting.fillDepressions(side, side, isLand, relative)
             if (rounds <= ROUTED_ROUNDS) {
                 directions = FlowRouting.flowDirections(
-                    side, side, isLand, relative, filled, config.seed, config.cellHeightInCellWidths,
+                    side, side, isLand, relative, filled, config.seed, RowSteps.sheet(config.cellHeightInCellWidths, side),
                     FlowRouting.smoothFieldLatticeColumns(config),
                     config.facetRouting, config.flatPotential
                 )

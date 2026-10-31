@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.LakeWaterBalance
@@ -594,7 +595,7 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
         com.cartogenesis.worldgen.pipeline.LakeWaterBalance.routeIntoWater(
             w, h, ground, pending, water.toIntArray(), w * h, flowTarget,
             IntArray(w * h) { -1 }, 0, FloatArray(w * h), seed = 59758L,
-            cellHeightInCellWidths = WorldGenConfig().cellHeightInCellWidths,
+            steps = RowSteps.sheet(WorldGenConfig().cellHeightInCellWidths, h),
             // The 512 by 512 grid's eight-cell smooth-field period, as lattice cells across this grid.
             smoothFieldLatticeColumns = w / 8
         )

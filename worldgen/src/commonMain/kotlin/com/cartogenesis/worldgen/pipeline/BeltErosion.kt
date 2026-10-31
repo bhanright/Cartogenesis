@@ -2,11 +2,16 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.GaussianBlur
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import kotlin.concurrent.Volatile
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -94,6 +99,20 @@ internal class BeltReplay(
  */
 internal object BeltErosion {
 
+    /**
+     * Handed, every round of the replay while a probe or a guard is listening, the round and how
+     * many belt cells its flood raised onto the fill's staircase: all of them, and those poleward
+     * of [WATCHED_POLEWARD_DEGREES]. The replay routes those cells over the staircase and not over
+     * a solved potential, so on a polar row a step east of a few kilometers reads the staircase's
+     * rise as a slope (docs/TODO.md). Diagnostics only, and it changes nothing.
+     */
+    @Volatile
+    internal var staircaseWatch: ((round: Int, raised: Int, raisedPoleward: Int) -> Unit)? = null
+
+    /** The latitude [staircaseWatch] counts the raised cells poleward of, degrees. */
+    internal const val WATCHED_POLEWARD_DEGREES = 60.0
+    private const val DEGREES_PER_HALF_TURN = 180.0
+
     fun replay(
         config: WorldGenConfig,
         surface: FloatArray,
@@ -170,7 +189,7 @@ internal object BeltErosion {
             val field = FloatField(cellsAcross, cellsDown, opening.relativeElevation.data)
             val filled = FlowRouting.fillDepressions(cellsAcross, cellsDown, isLand, field)
             val directions = FlowRouting.flowDirections(
-                cellsAcross, cellsDown, isLand, field, filled, config.seed, config.cellHeightInCellWidths,
+                cellsAcross, cellsDown, isLand, field, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential
             )
             val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount) { weights[it] }
@@ -197,6 +216,9 @@ internal object BeltErosion {
         val swept = (belt.toList() + frontier).toIntArray()
 
         val rates = HydraulicErosion.Rates(config, provisionalSeaLevel)
+        // The replay routes on each row's own steps, as the rounds do; its courant number still
+        // reads the equator's step to the receiver (docs/TODO.md, the erosion's lengths).
+        val routingSteps = config.routingSteps
         val steps = GroundSteps(config.cellHeightInCellWidths)
         val pondDepthField = HydraulicErosion.POND_DEPTH_METRES / metersPerFieldUnit
         val sweepsPerRound = (ErosionStage.sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)
@@ -291,12 +313,25 @@ internal object BeltErosion {
                 val cell = belt[local]
                 if (isLand[cell] && surface[cell] > shoreline) routing[cell] = filled[local].toDouble()
             }
+            staircaseWatch?.let { watch ->
+                val polewardSine = sin(WATCHED_POLEWARD_DEGREES * PI / DEGREES_PER_HALF_TURN)
+                var raised = 0
+                var raisedPoleward = 0
+                for (local in 0 until beltCells) {
+                    val cell = belt[local]
+                    if (!isLand[cell] || surface[cell] <= shoreline || filled[local] <= channelAt(cell)) continue
+                    raised++
+                    val sine = GroundFrame.sinLatitudeOfRow(cell / cellsAcross, cellsDown)
+                    if (abs(sine) >= polewardSine) raisedPoleward++
+                }
+                watch(round, raised, raisedPoleward)
+            }
             // Where each land cell's water goes: the facet rule over the filled ground.
             parallelChunks(0, beltCells) { from, to ->
                 for (local in from until to) {
                     val cell = belt[local]
                     receiver[local] = if (!isLand[cell] || surface[cell] <= shoreline) -1
-                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, steps, config.seed)
+                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, routingSteps, config.seed)
                 }
             }
             // The order the water runs in, every cell before the cell it drains to: counted from the

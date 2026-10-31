@@ -190,7 +190,7 @@ class ReceiverClampTest {
         val filled = FlowRouting.fillDepressions(w, h, sea.isLand, sea.relativeElevation)
         val flow =
             FlowRouting.flowDirections(
-                w, h, sea.isLand, sea.relativeElevation, filled, config.seed, config.cellHeightInCellWidths,
+                w, h, sea.isLand, sea.relativeElevation, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config)
             )
         val area = FlowRouting.accumulate(w, h, sea.isLand, filled, flow, sea.landCellCount) { 1f }

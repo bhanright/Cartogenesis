@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -314,7 +315,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
             val field = FloatField(SHELF_GRID, SHELF_GRID, relative.copyOf())
             val filled = FlowRouting.fillDepressions(SHELF_GRID, SHELF_GRID, isLand, field)
             val flow = FlowRouting.flowDirections(
-                SHELF_GRID, SHELF_GRID, isLand, field, filled, config.seed, config.cellHeightInCellWidths,
+                SHELF_GRID, SHELF_GRID, isLand, field, filled, config.seed, RowSteps.sheet(config.cellHeightInCellWidths, SHELF_GRID),
                 FlowRouting.smoothFieldLatticeColumns(config)
             )
             val area = FlowRouting.accumulate(SHELF_GRID, SHELF_GRID, isLand, filled, flow, landCells.toInt()) { 1f }

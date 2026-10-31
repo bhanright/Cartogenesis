@@ -1,7 +1,10 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.AssemblyView
 import com.cartogenesis.worldgen.pipeline.CratonFlood
 import com.cartogenesis.worldgen.pipeline.FibonacciSphere
+import com.cartogenesis.worldgen.pipeline.GreatCircleArcs
 import com.cartogenesis.worldgen.pipeline.SutureField
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import java.util.Locale
@@ -64,8 +67,9 @@ class SutureFieldTest {
             cells[index] = offTheTrueLineKm(sphere, axis, origin, offset, cells = true, chordKm = neighborKm).first
             println(
                 ("SUTURE the 300 km contour off the true line's at %d degrees off the axis, km at worst: between the points %.2f, the lattice's cells %.2f " +
-                    "(bar %.1f); the line's tightest radius %.0f km, a chord's sagitta there %.2f")
-                    .format(Locale.ROOT, offset.toInt(), lines[index], cells[index], bar, tightestKm, neighborKm * neighborKm / (8 * tightestKm))
+                    "(bar %.1f); the line's tightest radius %.0f km, a chord's sagitta there %.2f; exactly %s and %s")
+                    .format(Locale.ROOT, offset.toInt(), lines[index], cells[index], bar, tightestKm, neighborKm * neighborKm / (8 * tightestKm),
+                        lines[index].toString(), cells[index].toString())
             )
         }
         fun holds(worst: DoubleArray) = worst.all { it <= bar } && abs(worst[0] - worst[1]) <= agreement
@@ -219,6 +223,216 @@ class SutureFieldTest {
             line.append(" %d deg %.4f".format(Locale.ROOT, degrees, ratio))
         }
         println("SUTURE the graph metric over the ground's distance, 1,500 km out, by bearing off the axis:$line")
+    }
+
+    /**
+     * G6: no suture ends where no other continues it, and no place stands alone, on the real worlds'
+     * own sutures (docs/DESIGN_LEDGER.md, CA1b). A suture is the boundary between two domains, and a
+     * boundary on a sphere closes or meets others; an end no line continues reads its distance to a
+     * point, so the categorical mark (`TectonicHistory`'s [TectonicHistory.ASSEMBLY_MARK_REACH_KM])
+     * draws a half-disc about it and the thickening's level sets are half-circles there, and a place
+     * no line runs through draws whole discs. Counted within the mark's reach of the supercontinent,
+     * where a reader sees them, with [SutureGeometry]'s tolerances, the arcs' own.
+     */
+    @Test
+    fun `no suture ends where none continues it, and no place stands alone`() {
+        val failing = ArrayList<String>()
+        for (seed in SEEDS) {
+            val census = SutureGeometry.endCensus(assemblyOf(seed))
+            println(
+                ("SUTURE ENDS seed %d: free ends %d (coastal %d, interior %d), isolated places %d (coastal %d, interior %d) within %.0f km of the supercontinent; " +
+                    "beyond it %d and %d; %s")
+                    .format(Locale.ROOT, seed, census.free, census.freeCoastal, census.freeInterior, census.isolated, census.isolatedCoastal,
+                        census.isolatedInterior, SutureGeometry.REACH_KM, census.freeBeyondReach, census.isolatedBeyondReach, census.where)
+            )
+            if (census.free + census.isolated > 0) failing.add("seed $seed: ${census.free} free ends, ${census.isolated} isolated places")
+        }
+        assertTrue("sutures end where no other continues them: $failing", failing.isEmpty())
+    }
+
+    /**
+     * G7: the flood finds every supercontinent point's nearest arc exactly. The flood carries only
+     * the arc winning at each point to its neighbors, so it is not given that a point ever hears of
+     * its nearest; here every point's arc and distance are held against the exhaustive reading, the
+     * least `angleTo * radiusKm` over every arc with ties to the lower arc, the flood's own rule put
+     * to all arcs ([SutureGeometry.exhaustiveNearest]). The two are the same expression of the same
+     * inputs, so nothing is tolerated: the arc is the same, and the distance to the bit.
+     */
+    @Test
+    fun `the flood finds every supercontinent point's nearest arc`() {
+        val failing = ArrayList<String>()
+        for (seed in SEEDS) {
+            val view = assemblyOf(seed)
+            val missed = missedNearest(view, view.nearestArc, view.nearestArcKm)
+            println(
+                ("SUTURE NEAREST seed %d: %d of %d supercontinent points read another arc than their nearest: %d at the same distance, a tie the flood gave to a higher arc, " +
+                    "%d farther (%d by over a kilometer, %d never reached), %d nearer; the largest excess %.3f km; %d of them across the %.0f km mark, %d of another pair")
+                    .format(Locale.ROOT, seed, missed.points, missed.of, missed.ties, missed.farther, missed.fartherByAKilometer, missed.unreached, missed.nearer,
+                        missed.largestExcessKm, missed.acrossMark, SutureGeometry.REACH_KM, missed.otherPair)
+            )
+            if (missed.points > 0) failing.add("seed $seed: ${missed.points}")
+        }
+        assertTrue("the flood misses supercontinent points' nearest arcs: $failing", failing.isEmpty())
+    }
+
+    /**
+     * Printed, not held: what the closed sutures leave and what they withhold, per world
+     * (docs/DESIGN_LEDGER.md, CA1b). The turn at every vertex within the mark's reach of land, where
+     * the points whose foot falls off both lines read their distance to the vertex over a sector of
+     * the turn's extent; the points whose nearest arcs all measure them to an end; the crossed
+     * edges by the triangles holding them, since an edge in one triangle is the one way an end can
+     * stay free; the points the shore flood leaves unlabeled; the lines born in straits and the arcs
+     * whose pair touches nowhere on land; the land those arcs shadow from a collision's thickening;
+     * the land marked by a pair that parts a craton and a block at once; and the land newly within
+     * the mark's reach against the open-ended sutures of the same build.
+     */
+    @Test
+    fun `the assembly's bends, shadows and strait lines, printed`() {
+        for (seed in SEEDS) {
+            val view = assemblyOf(seed)
+            val lines = SutureGeometry.Lines(view)
+            val vertices = SutureGeometry.vertices(view, lines)
+            val turns = vertices.map { it.exposedDegrees }.sorted()
+            fun quartile(share: Double) = if (turns.isEmpty()) Double.NaN else turns[((turns.size - 1) * share).toInt()]
+            val sharpest = vertices.maxByOrNull { it.exposedDegrees }
+            val sharpestCoastal = vertices.filter { it.coastal }.maxByOrNull { it.exposedDegrees }
+            println(
+                "SUTURE BENDS seed %d: vertices whose sector exceeds 30, 60, 90 and 120 degrees: %s; at the coast %s"
+                    .format(Locale.ROOT, seed, TURN_TAILS_DEGREES.map { tail -> vertices.count { it.exposedDegrees > tail } },
+                        TURN_TAILS_DEGREES.map { tail -> vertices.count { it.coastal && it.exposedDegrees > tail } })
+            )
+            println(
+                "SUTURE BENDS seed %d: %d vertices within %.0f km of land; the sector read to the vertex, degrees: quartiles %.1f, %.1f, %.1f, sharpest %.1f at %s (%d lines); at the coast %d vertices, sharpest %.1f at %s"
+                    .format(Locale.ROOT, seed, vertices.size, SutureGeometry.REACH_KM, quartile(0.25), quartile(0.5), quartile(0.75),
+                        sharpest?.exposedDegrees ?: Double.NaN, sharpest?.let { SutureGeometry.latLon(it.x, it.y, it.z) }, sharpest?.lines ?: 0,
+                        vertices.count { it.coastal }, sharpestCoastal?.exposedDegrees ?: Double.NaN,
+                        sharpestCoastal?.let { SutureGeometry.latLon(it.x, it.y, it.z) })
+            )
+            val changes = SutureGeometry.keyChanges(view, lines)
+            println(
+                "SUTURE PAIRS seed %d: vertices where the pair changes: at centroids %d, at split middles %d, at merges of a both-part pair %d, elsewhere %d %s"
+                    .format(Locale.ROOT, seed, changes.atCentroids, changes.atMiddles, changes.atBothChangeMerges, changes.elsewhere, changes.elsewhereAt)
+            )
+            val nearest = SutureGeometry.exhaustiveNearest(view)
+            val sphere = view.sphere
+            val marked = (0 until sphere.cellCount).count { view.supercontinent[it] && view.sutureDistanceKm[it] < SutureGeometry.REACH_KM }
+            val toAnEnd = (0 until sphere.cellCount).count {
+                view.supercontinent[it] && view.sutureDistanceKm[it] < SutureGeometry.REACH_KM && nearest.toAnEnd[it]
+            }
+            println(
+                "SUTURE CAPS seed %d: %d of the %d marked supercontinent points (%.4f) read their distance to an end of every nearest arc"
+                    .format(Locale.ROOT, seed, toAnEnd, marked, toAnEnd.toDouble() / marked.coerceAtLeast(1))
+            )
+            val incidence = SutureGeometry.edgeIncidence(view)
+            println(
+                "SUTURE EDGES seed %d: crossed edges held by 0, 1, 2, 3+ triangles: %s; within %.0f km of land %s; one-triangle edges near land at %s"
+                    .format(Locale.ROOT, seed, incidence.all.toList(), SutureGeometry.REACH_KM, incidence.withinReach.toList(), incidence.oneTriangleWithinReachAt)
+            )
+            val unlabeledLand = (0 until sphere.cellCount).count { view.supercontinent[it] && view.label[it] < 0 }
+            val unlabeledSea = (0 until sphere.cellCount).count { !view.supercontinent[it] && view.label[it] < 0 }
+            println("SUTURE LABELS seed %d: unlabeled supercontinent points %d, unlabeled points off it %d".format(Locale.ROOT, seed, unlabeledLand, unlabeledSea))
+            printShoreFigures(seed, view, lines, nearest, marked)
+            println("SUTURE TIME seed %d: build fields ms %s".format(Locale.ROOT, seed, buildFieldsMs[seed]))
+        }
+    }
+
+    /** The figures of the sea's lines: strait-born, unmarking, the shadow, the both-part marks, and the land against the open ends. */
+    private fun printShoreFigures(seed: Long, view: AssemblyView, lines: SutureGeometry.Lines, nearest: SutureGeometry.Nearest, marked: Int) {
+        val sphere = view.sphere
+        val sutures = view.sutures
+        fun onLand(cell: Int) = view.supercontinent[cell]
+        val (straitBorn, coastal) = SutureGeometry.straitBorn(view)
+        var arcsNear = 0
+        var unmarkingNear = 0
+        for (arc in 0 until sutures.arcs.count) {
+            if (!lines.isLine(arc) && !sutures.arcs.isOnePlace(arc)) continue
+            val start = sutures.arcs.endOf(arc, 0)
+            val end = sutures.arcs.endOf(arc, 1)
+            if (!SutureGeometry.withinReachOfLand(view, start[0], start[1], start[2]) && !SutureGeometry.withinReachOfLand(view, end[0], end[1], end[2])) continue
+            arcsNear++
+            if (!sutures.touchesOnLand[arc]) unmarkingNear++
+        }
+        println(
+            "SUTURE STRAITS seed %d: %d coastal crossings, %d of them farther than %.1f spacings from any land crossing of their family; arcs within %.0f km of land %d, %d (%.4f) of a pair that touches nowhere on land"
+                .format(Locale.ROOT, seed, coastal, straitBorn.size, FibonacciSphere.NEIGHBOR_REACH_SPACINGS, SutureGeometry.REACH_KM, arcsNear, unmarkingNear,
+                    unmarkingNear.toDouble() / arcsNear.coerceAtLeast(1))
+        )
+        // The shadow: land whose nearest arc parts a pair that never touched on land, within reach of one that did.
+        val shadowed = (0 until sphere.cellCount).filter { onLand(it) && nearest.nearestArc[it] >= 0 && !sutures.touchesOnLand[nearest.nearestArc[it]] }
+        val markingOnly = SutureGeometry.exhaustiveNearest(view, markingArcsOf(view), startFrom = null, points = shadowed)
+        var shadow = 0
+        var withheldKm = 0.0
+        for (cell in shadowed) {
+            val markingKm = markingOnly.nearestKm[cell]
+            if (markingKm < SutureGeometry.REACH_KM) {
+                shadow++
+                withheldKm += SutureGeometry.thickeningKm(markingKm)
+            }
+        }
+        val bothMarked = (0 until sphere.cellCount).count {
+            onLand(it) && view.suturePair[it] >= 0 && view.sutureDistanceKm[it] < SutureGeometry.REACH_KM && SutureGeometry.partsBoth(view, view.suturePair[it])
+        }
+        println(
+            "SUTURE SHADOW seed %d: %d supercontinent points within %.0f km of a marking arc read no suture, nearer one that does not mark (%.4f of the %d marked); thickening withheld %.0f km summed; %d marked points read a pair that parts a craton and a block at once"
+                .format(Locale.ROOT, seed, shadow, SutureGeometry.REACH_KM, shadow.toDouble() / marked.coerceAtLeast(1), marked, withheldKm, bothMarked)
+        )
+        // Against the open-ended sutures of the same build: the head's operator on the same inputs.
+        val open = SutureField.of(sphere, view.supercontinent, view.cratons, view.cratonCount, view.labelCount, view.blockOf, view.blockMargin)
+            .distances(sphere, view.supercontinent)
+        var newlyMarked = 0; var noLongerMarked = 0
+        var thickeningChangeKm = 0.0
+        for (cell in 0 until sphere.cellCount) {
+            if (!onLand(cell)) continue
+            val now = view.suturePair[cell] >= 0 && view.sutureDistanceKm[cell] < SutureGeometry.REACH_KM
+            val before = open.second[cell] >= 0 && open.first[cell] < SutureGeometry.REACH_KM
+            if (now && !before) newlyMarked++
+            if (before && !now) noLongerMarked++
+            val nowKm = if (view.suturePair[cell] >= 0) SutureGeometry.thickeningKm(view.sutureDistanceKm[cell]) else 0.0
+            val beforeKm = if (open.second[cell] >= 0) SutureGeometry.thickeningKm(open.first[cell]) else 0.0
+            thickeningChangeKm += nowKm - beforeKm
+        }
+        println(
+            "SUTURE AGAINST OPEN ENDS seed %d: %d supercontinent points newly within %.0f km of a marking suture, %d no longer; the thickening summed over the supercontinent moves %.1f km"
+                .format(Locale.ROOT, seed, newlyMarked, SutureGeometry.REACH_KM, noLongerMarked, thickeningChangeKm)
+        )
+    }
+
+    /** The arcs of [view]'s sutures whose pair touched on land, alone. */
+    private fun markingArcsOf(view: AssemblyView): GreatCircleArcs {
+        val arcs = view.sutures.arcs
+        val builder = GreatCircleArcs.Builder()
+        for (arc in 0 until arcs.count) if (view.sutures.touchesOnLand[arc]) builder.add(arcs.endOf(arc, 0), arcs.endOf(arc, 1))
+        return builder.build()
+    }
+
+    /** How many of [view]'s supercontinent points the flood's [arcOf] and [kmOf] put on another arc, or at another distance, than the exhaustive reading. */
+    private class Missed(
+        val points: Int, val of: Int, val ties: Int, val farther: Int, val fartherByAKilometer: Int, val unreached: Int, val nearer: Int,
+        val largestExcessKm: Double, val acrossMark: Int, val otherPair: Int
+    )
+
+    private fun missedNearest(view: AssemblyView, arcOf: IntArray, kmOf: DoubleArray): Missed {
+        val exhaustive = SutureGeometry.exhaustiveNearest(view, view.sutures.arcs, startFrom = kmOf)
+        var points = 0; var of = 0; var largest = 0.0; var across = 0; var otherPair = 0
+        var ties = 0; var farther = 0; var fartherByAKilometer = 0; var unreached = 0; var nearer = 0
+        for (cell in 0 until view.sphere.cellCount) {
+            if (!view.supercontinent[cell]) continue
+            of++
+            val arc = exhaustive.nearestArc[cell]
+            if (arcOf[cell] == arc && kmOf[cell] == exhaustive.nearestKm[cell]) continue
+            points++
+            when {
+                kmOf[cell] == Double.MAX_VALUE -> unreached++
+                kmOf[cell] == exhaustive.nearestKm[cell] -> ties++
+                kmOf[cell] > exhaustive.nearestKm[cell] -> { farther++; if (kmOf[cell] - exhaustive.nearestKm[cell] > 1.0) fartherByAKilometer++ }
+                else -> nearer++
+            }
+            largest = maxOf(largest, if (kmOf[cell] == Double.MAX_VALUE) Double.POSITIVE_INFINITY else kmOf[cell] - exhaustive.nearestKm[cell])
+            if ((kmOf[cell] < SutureGeometry.REACH_KM) != (exhaustive.nearestKm[cell] < SutureGeometry.REACH_KM)) across++
+            val pairNow = if (arcOf[cell] < 0) -1 else view.sutures.pairKey[arcOf[cell]]
+            if (arc >= 0 && pairNow != view.sutures.pairKey[arc]) otherPair++
+        }
+        return Missed(points, of, ties, farther, fartherByAKilometer, unreached, nearer, largest, across, otherPair)
     }
 
     /**
@@ -424,6 +638,30 @@ class SutureFieldTest {
     }
 
     private companion object {
+        /** The standard seeds the rest of the suite reads, plus the author's own world, as `TectonicHistoryTest` has them. */
+        val SEEDS = SharedWorlds.STANDARD_SEEDS + 718106L
+
+        private val assemblies = HashMap<Long, AssemblyView>()
+        val buildFieldsMs = HashMap<Long, String>()
+
+        /** The assembly of [seed]'s history, its build observed; each world's history run once for the class and kept. */
+        @Synchronized
+        fun assemblyOf(seed: Long): AssemblyView = assemblies.getOrPut(seed) {
+            var view: AssemblyView? = null
+            TectonicHistory.run(
+                WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS),
+                trace = { line -> if (line.startsWith(BUILD_FIELDS_TRACE)) buildFieldsMs[seed] = line.removePrefix(BUILD_FIELDS_TRACE).trim() },
+                buildObserver = { view = it }
+            )
+            view!!
+        }
+
+        /** The bends whose sector is counted apart, degrees: up to the census's own arc bar of 120 degrees of a fitted circle. */
+        val TURN_TAILS_DEGREES = listOf(30.0, 60.0, 90.0, 120.0)
+
+        /** The build's trace line for the time its fields take. */
+        const val BUILD_FIELDS_TRACE = "build fields ms"
+
         const val EARTH_RADIUS_KM = 6_371.0
         const val HISTORY_CELL_KM = 80.0
 

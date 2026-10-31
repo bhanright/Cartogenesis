@@ -197,6 +197,37 @@ internal class HistoryStep(
 )
 
 /**
+ * The assembly as the build leaves it, handed to the guards once ([TectonicHistory.run]'s
+ * `buildObserver`): the sutures the belt is read from and every input that placed them. The arrays
+ * the build goes on to read are copies, so an observer reads and never steers.
+ */
+internal class AssemblyView(
+    val sphere: FibonacciSphere,
+    /** Whether each point is the supercontinent's. */
+    val supercontinent: BooleanArray,
+    /** Each point's block, -1 off the supercontinent, and how far a block's reach at a point stands past the cover's threshold, radians. */
+    val blockOf: IntArray,
+    val blockMargin: (cell: Int, block: Int) -> Double,
+    /**
+     * The cratons' domains over the supercontinent ([CratonFlood]), and the shores' off it, which
+     * carry every land label out over the sea; null where the sutures were built with open ends.
+     */
+    val cratons: CratonFlood,
+    val shore: CratonFlood?,
+    val cratonCount: Int,
+    val labelCount: Int,
+    /** Every point's full label, its craton plus its block times [cratonCount], -1 where it has none. */
+    val label: IntArray,
+    val sutures: SutureField,
+    /** Each point's nearest arc and its distance, km, as the flood found them, before any point is withheld; -1 and [Double.MAX_VALUE] where none. */
+    val nearestArc: IntArray,
+    val nearestArcKm: DoubleArray,
+    /** What the build reads: each supercontinent point's distance from its suture, km, and the suture's pair key; [Double.MAX_VALUE] and -1 where it reads none. */
+    val sutureDistanceKm: DoubleArray,
+    val suturePair: IntArray
+)
+
+/**
  * The assembly's belt as it was once drawn, for the guards and their renders alone: each clause
  * that holds the crust's record to owe nothing to the lattice is shown failing on the operators it
  * replaced (docs/DESIGN_LEDGER.md, CA1). No world is made with any of them.
@@ -261,18 +292,21 @@ internal object TectonicHistory {
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
      * [latticeTurnOf] its seed. [stepObserver], where given, is handed a copy of the history at
      * the end of every step ([HistoryStep]); it reads and never steers, so a history run with one
-     * is the history run without. [assemblySeam] is the guards' alone: the assembly's sutures as
-     * they were once drawn, the controls their clauses must catch ([AssemblySeam]).
+     * is the history run without. [buildObserver] is handed the assembly once, as the build has
+     * placed its sutures ([AssemblyView]), and reads it the same way. [assemblySeam] is the guards'
+     * alone: the assembly's sutures as they were once drawn, the controls their clauses must catch
+     * ([AssemblySeam]).
      */
     fun run(
         config: WorldGenConfig,
         trace: ((String) -> Unit)? = null,
         latticeOrientation: DoubleArray? = null,
         stepObserver: ((HistoryStep) -> Unit)? = null,
+        buildObserver: ((AssemblyView) -> Unit)? = null,
         assemblySeam: AssemblySeam? = null
     ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
-        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver, assemblySeam)
+        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver, buildObserver, assemblySeam)
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         simulation.build()
@@ -289,6 +323,7 @@ internal object TectonicHistory {
         private val trace: ((String) -> Unit)?,
         latticeOrientation: DoubleArray?,
         private val stepObserver: ((HistoryStep) -> Unit)?,
+        private val buildObserver: ((AssemblyView) -> Unit)?,
         private val assemblySeam: AssemblySeam?
     ) {
         private val tectonics = config.tectonics
@@ -378,7 +413,16 @@ internal object TectonicHistory {
             val labelCount = (cratonOf.maxOrNull() ?: 0) + 1
             val sutureAgeMyr = sutureAges()
             val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin)
-            val (sutureDistanceKm, suturePair) = sutures.distances(sphere, superCells)
+            val measured = sutures.measure(sphere, superCells)
+            val sutureDistanceKm = measured.distanceKm
+            val suturePair = measured.pair
+            buildObserver?.invoke(
+                AssemblyView(
+                    sphere, superCells.copyOf(), blockOf.copyOf(), supercontinent.blockMargin, cratons, null, cratonCount, labelCount,
+                    cratonOf.copyOf(), sutures, measured.nearestArc.copyOf(), measured.nearestArcKm.copyOf(),
+                    sutureDistanceKm.copyOf(), suturePair.copyOf()
+                )
+            )
             // The guards' controls draw the record from the lattice's cells; the crust's dynamics
             // read the line between them whatever the record says.
             val (recordDistanceKm, recordPair) = if (assemblySeam?.latticeCellSources == true)

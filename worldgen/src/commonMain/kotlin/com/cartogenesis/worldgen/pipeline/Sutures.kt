@@ -52,15 +52,38 @@ internal class GreatCircleArcs private constructor(
         val a = 6 * arc
         val ax = ends[a]; val ay = ends[a + 1]; val az = ends[a + 2]
         if (onePlace[arc]) return angleBetween(px, py, pz, ax, ay, az)
+        val nx = normals[3 * arc]; val ny = normals[3 * arc + 1]; val nz = normals[3 * arc + 2]
+        if (footLiesBetweenEnds(arc, px, py, pz)) return asin(abs(px * nx + py * ny + pz * nz).coerceAtMost(1.0))
+        return min(angleBetween(px, py, pz, ax, ay, az), angleBetween(px, py, pz, ends[a + 3], ends[a + 4], ends[a + 5]))
+    }
+
+    /**
+     * Whether [angleTo] measures the unit vector ([px], [py], [pz]) to one of [arc]'s ends rather
+     * than to the great circle between them: the place's foot falls off the arc, or the arc is one
+     * place. Where it does, the distance's level sets about that end are circles.
+     */
+    fun measuresToAnEnd(arc: Int, px: Double, py: Double, pz: Double): Boolean =
+        onePlace[arc] || !footLiesBetweenEnds(arc, px, py, pz)
+
+    /**
+     * The foot lies between the ends where the place is on the end's side of the start's
+     * perpendicular plane and on the start's side of the end's: (a x p) . n and (p x b) . n.
+     */
+    private fun footLiesBetweenEnds(arc: Int, px: Double, py: Double, pz: Double): Boolean {
+        val a = 6 * arc
+        val ax = ends[a]; val ay = ends[a + 1]; val az = ends[a + 2]
         val bx = ends[a + 3]; val by = ends[a + 4]; val bz = ends[a + 5]
         val nx = normals[3 * arc]; val ny = normals[3 * arc + 1]; val nz = normals[3 * arc + 2]
-        // The foot lies between the ends where the place is on the end's side of the start's
-        // perpendicular plane and on the start's side of the end's: (a x p) . n and (p x b) . n.
         val afterStart = (ay * pz - az * py) * nx + (az * px - ax * pz) * ny + (ax * py - ay * px) * nz
         val beforeEnd = (py * bz - pz * by) * nx + (pz * bx - px * bz) * ny + (px * by - py * bx) * nz
-        if (afterStart >= 0.0 && beforeEnd >= 0.0) return asin(abs(px * nx + py * ny + pz * nz).coerceAtMost(1.0))
-        return min(angleBetween(px, py, pz, ax, ay, az), angleBetween(px, py, pz, bx, by, bz))
+        return afterStart >= 0.0 && beforeEnd >= 0.0
     }
+
+    /** [arc]'s start, where [end] is 0, or its end, where it is 1: a unit vector, copied. */
+    fun endOf(arc: Int, end: Int): DoubleArray = ends.copyOfRange(6 * arc + 3 * end, 6 * arc + 3 * end + 3)
+
+    /** Whether [arc] is one place, its ends closer than [SHORTEST_ARC_RADIANS]. */
+    fun isOnePlace(arc: Int): Boolean = onePlace[arc]
 
     /** Arcs gathered one at a time, each with the points it is first heard at. */
     class Builder {
@@ -221,17 +244,41 @@ internal class CratonFlood(
 internal class SutureField private constructor(
     val arcs: GreatCircleArcs,
     /** Each arc's pair, `low * labelCount + high` of the two labels it parts. */
-    val pairKey: IntArray
+    val pairKey: IntArray,
+    /**
+     * Per arc, whether the pair it parts ever touched on land: the two labels faced each other across
+     * an edge between two supercontinent points, or a crossing there carried the pair.
+     */
+    val touchesOnLand: BooleanArray,
+    /** The crossings the arcs were joined from, for the guards ([SutureCrossings]). */
+    val crossings: SutureCrossings,
+    /**
+     * What each arc's two ends are, two to an arc, start first: [END_AT_CROSSING], [END_AT_MIDDLE]
+     * or [END_AT_CENTROID]. An arc always starts at a crossing; the guards read where a line's pair
+     * changes from this.
+     */
+    val endKinds: ByteArray
 ) {
 
     /**
      * Every allowed point's distance from the nearest suture, km, and that suture's pair key, -1 and
      * [Double.MAX_VALUE] where none reaches.
      */
-    fun distances(sphere: FibonacciSphere, allowed: BooleanArray, reachKm: Double = Double.MAX_VALUE): Pair<DoubleArray, IntArray> {
-        if (arcs.count == 0) return DoubleArray(sphere.cellCount) { Double.MAX_VALUE } to IntArray(sphere.cellCount) { -1 }
+    fun distances(sphere: FibonacciSphere, allowed: BooleanArray, reachKm: Double = Double.MAX_VALUE): Pair<DoubleArray, IntArray> =
+        measure(sphere, allowed, reachKm).let { it.distanceKm to it.pair }
+
+    /**
+     * [distances], with each point's nearest arc and its distance beside them as the flood found
+     * them, before any point is withheld ([SutureDistances]).
+     */
+    fun measure(sphere: FibonacciSphere, allowed: BooleanArray, reachKm: Double = Double.MAX_VALUE): SutureDistances {
+        if (arcs.count == 0) {
+            val none = DoubleArray(sphere.cellCount) { Double.MAX_VALUE }
+            val noArc = IntArray(sphere.cellCount) { -1 }
+            return SutureDistances(none, noArc.copyOf(), none.copyOf(), noArc)
+        }
         val (distanceKm, arc) = sphere.distanceFlood(arcs, allowed, reachKm)
-        return distanceKm to IntArray(sphere.cellCount) { if (arc[it] < 0) -1 else pairKey[arc[it]] }
+        return SutureDistances(distanceKm, IntArray(sphere.cellCount) { if (arc[it] < 0) -1 else pairKey[arc[it]] }, distanceKm.copyOf(), arc)
     }
 
     companion object {
@@ -239,6 +286,11 @@ internal class SutureField private constructor(
         private const val CRATON_FAMILY = 0
         private const val BLOCK_FAMILY = 1
         private const val FAMILIES = 2
+
+        /** What an arc's end is ([endKinds]): a crossing's own place, the middle between two crossings of different pairs, a triangle's centroid. */
+        const val END_AT_CROSSING: Byte = 0
+        const val END_AT_MIDDLE: Byte = 1
+        const val END_AT_CENTROID: Byte = 2
 
         /** Where a crossing lies along its edge when the two ends cannot place it: halfway. */
         private const val HALFWAY = 0.5
@@ -264,13 +316,18 @@ internal class SutureField private constructor(
             val positions = ArrayList<DoubleArray>()
             val keys = ArrayList<Int>()
             val edgeEnds = ArrayList<Long>()
+            val familyMasks = ArrayList<Int>()
             val crossingOn = Array(FAMILIES) { HashMap<Long, Int>() }
+            // The pairs that touch on land: every land edge's facing labels and every land crossing's key.
+            val landPairs = HashSet<Int>()
             fun place(family: Int, i: Int, j: Int, share: Double, key: Int) {
                 val edge = (i.toLong() shl 32) or j.toLong()
                 crossingOn[family][edge] = positions.size
                 positions.add(GreatCircleArcs.between(pointOf(sphere, i), pointOf(sphere, j), share.coerceIn(0.0, 1.0)))
                 keys.add(key)
                 edgeEnds.add(edge)
+                familyMasks.add(1 shl family)
+                landPairs.add(key)
             }
             for (i in 0 until sphere.cellCount) {
                 if (!allowed[i] || cratons.label[i] < 0) continue
@@ -292,6 +349,7 @@ internal class SutureField private constructor(
                         val marginJ = blockMargin(j, earlier)
                         if (marginI == marginJ) HALFWAY else marginI / (marginI - marginJ)
                     }
+                    if (cratonI != cratonJ || blockI != blockJ) landPairs.add(keyOf(labelOf(cratonI, blockI), labelOf(cratonJ, blockJ)))
                     when {
                         cratonShare.isNaN() && blockShare.isNaN() -> {}
                         blockShare.isNaN() ->
@@ -312,10 +370,13 @@ internal class SutureField private constructor(
             }
             val builder = GreatCircleArcs.Builder()
             val arcKeys = ArrayList<Int>()
+            val endKinds = ArrayList<Byte>()
             val joined = BooleanArray(positions.size)
-            fun arc(start: Int, end: DoubleArray, key: Int, vararg points: Int) {
+            fun arc(start: Int, end: DoubleArray, endKind: Byte, key: Int, vararg points: Int) {
                 builder.add(positions[start], end, *points)
                 arcKeys.add(key)
+                endKinds.add(END_AT_CROSSING)
+                endKinds.add(endKind)
             }
             val found = IntArray(3)
             sphere.forEachTriangle { first, second, third ->
@@ -330,21 +391,21 @@ internal class SutureField private constructor(
                     }
                     when (crossings) {
                         0 -> {}
-                        1 -> arc(found[0], positions[found[0]], keys[found[0]], first, second, third)
+                        1 -> arc(found[0], positions[found[0]], END_AT_CROSSING, keys[found[0]], first, second, third)
                         2 -> {
                             val start = found[0]
                             val end = found[1]
                             if (keys[start] == keys[end]) {
-                                arc(start, positions[end], keys[start], first, second, third)
+                                arc(start, positions[end], END_AT_CROSSING, keys[start], first, second, third)
                             } else {
                                 val middle = GreatCircleArcs.between(positions[start], positions[end], HALFWAY)
-                                arc(start, middle, keys[start], first, second, third)
-                                arc(end, middle, keys[end], first, second, third)
+                                arc(start, middle, END_AT_MIDDLE, keys[start], first, second, third)
+                                arc(end, middle, END_AT_MIDDLE, keys[end], first, second, third)
                             }
                         }
                         else -> {
                             val centroid = centroidOf(positions[found[0]], positions[found[1]], positions[found[2]])
-                            for (index in 0 until crossings) arc(found[index], centroid, keys[found[index]], first, second, third)
+                            for (index in 0 until crossings) arc(found[index], centroid, END_AT_CENTROID, keys[found[index]], first, second, third)
                         }
                     }
                     for (index in 0 until crossings) joined[found[index]] = true
@@ -354,9 +415,15 @@ internal class SutureField private constructor(
             for (crossing in positions.indices) {
                 if (joined[crossing]) continue
                 val edge = edgeEnds[crossing]
-                arc(crossing, positions[crossing], keys[crossing], (edge ushr 32).toInt(), (edge and 0xFFFFFFFFL).toInt())
+                arc(crossing, positions[crossing], END_AT_CROSSING, keys[crossing], (edge ushr 32).toInt(), (edge and 0xFFFFFFFFL).toInt())
             }
-            return SutureField(builder.build(), arcKeys.toIntArray())
+            val record = SutureCrossings(
+                DoubleArray(3 * positions.size) { positions[it / 3][it % 3] },
+                edgeEnds.toLongArray(), keys.toIntArray(), familyMasks.toIntArray()
+            )
+            return SutureField(
+                builder.build(), arcKeys.toIntArray(), BooleanArray(arcKeys.size) { arcKeys[it] in landPairs }, record, endKinds.toByteArray()
+            )
         }
 
         /**
@@ -378,7 +445,9 @@ internal class SutureField private constructor(
                     break
                 }
             }
-            return SutureField(builder.build(), keys.toIntArray())
+            return SutureField(
+                builder.build(), keys.toIntArray(), BooleanArray(keys.size) { true }, SutureCrossings.NONE, ByteArray(2 * keys.size) { END_AT_CROSSING }
+            )
         }
 
         /** A triangle's three edges as its corners' places, lower first: (0, 1), (0, 2), (1, 2). */
@@ -395,3 +464,25 @@ internal class SutureField private constructor(
         }
     }
 }
+
+/**
+ * The crossings a [SutureField] joined into its arcs, for the guards: each crossing's place, three to
+ * a crossing (a unit vector); the edge it lies on, the lower point in the high half and the higher
+ * in the low; the pair it parts; and which families it is a crossing of, one bit each, the cratons'
+ * first.
+ */
+internal class SutureCrossings(val positions: DoubleArray, val edges: LongArray, val keys: IntArray, val familyMasks: IntArray) {
+    val count: Int get() = keys.size
+
+    companion object {
+        val NONE = SutureCrossings(DoubleArray(0), LongArray(0), IntArray(0), IntArray(0))
+    }
+}
+
+/**
+ * What [SutureField.measure] reads: every allowed point's distance from its suture, km, and the
+ * suture's pair key, [Double.MAX_VALUE] and -1 where it reads none; and every point's nearest arc
+ * and its distance as the flood found them, km, before any point is withheld, -1 and
+ * [Double.MAX_VALUE] where the flood never reached.
+ */
+internal class SutureDistances(val distanceKm: DoubleArray, val pair: IntArray, val nearestArcKm: DoubleArray, val nearestArc: IntArray)

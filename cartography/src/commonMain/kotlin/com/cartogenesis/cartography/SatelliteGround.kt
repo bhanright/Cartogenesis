@@ -5,6 +5,7 @@ import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
+import com.cartogenesis.worldgen.pipeline.CrustReworking
 import com.cartogenesis.worldgen.pipeline.Runoff
 import com.cartogenesis.worldgen.pipeline.VegetationDensity
 import kotlin.math.PI
@@ -38,7 +39,9 @@ import kotlin.math.tanh
  *    rather than grass.
  *  - **Weathering** follows the crust's age (`PlateResult.crustAgeMyr`, a craton's 1,500 Myr and
  *    more where nothing deformed it since) on dry ground: young ground pale cream, middle-aged ground pinkish buff, and only
- *    the oldest sand iron red. Desert sands redden as an iron-oxide coat grows on grains a
+ *    the oldest sand iron red. Where an orogeny reworked part of the crust's record, the protolith's
+ *    part and the reworked part each weather by their own age and the two are mixed by the share
+ *    reworked (`PlateResult.reworkedShare`), so a belt's stain fades across it as its reworking does. Desert sands redden as an iron-oxide coat grows on grains a
  *    stable dune holds still, so the red is a patch where old crust and a sand sea meet rather
  *    than the color of every shield.
  *  - **Dark stone** (hamada) is dry ground that sheds its sand: a high plateau or rough hill
@@ -234,9 +237,16 @@ internal object SatelliteGround {
         // How far the dry ground has weathered toward red, by the crust's age and softened by a
         // Gaussian so the hues fade over a few tens of kilometers rather than stopping at the line
         // where one belt's age meets the next. Two stages of one process: a middle-aged surface has
-        // gone pinkish buff, and only the oldest has gone iron red.
+        // gone pinkish buff, and only the oldest has gone iron red. The age is a mixture, and the
+        // Gaussian is linear, so the record's apparent age, its reworked share and that share's
+        // moment are softened alike and the mixture they make stays one.
         val crustAge = world.plates.crustAgeMyr.copy()
-        GroundGaussian(frame, IRON_STAIN_SOFTENING_KM).apply(crustAge)
+        val reworkedShare = world.plates.reworkedShare.copy()
+        val reworkedMoment = world.plates.reworkedMomentMyr.copy()
+        val stainSoftening = GroundGaussian(frame, IRON_STAIN_SOFTENING_KM)
+        stainSoftening.apply(crustAge)
+        stainSoftening.apply(reworkedShare)
+        stainSoftening.apply(reworkedMoment)
 
         val salt = FloatField(cellsAcross, cellsDown)
         for (cell in 0 until cellCount) if (world.rivers.lakes.isPlaya(cell)) salt.data[cell] = 1f
@@ -264,6 +274,8 @@ internal object SatelliteGround {
         for (cell in 0 until cellCount) {
             if (!land[cell]) continue
             val age = crustAge.data[cell]
+            val share = reworkedShare.data[cell]
+            val moment = reworkedMoment.data[cell]
             val dry = drought[cell]
             val slope = slopeDegrees[cell]
             val altitude = altitudeMetres.data[cell]
@@ -276,10 +288,12 @@ internal object SatelliteGround {
             // Red is the oldest sand's: an iron coat grows on grains a stable dune holds still
             // for long enough, while the reg and hamada between the ergs go dark with varnish.
             // Bare ground on the oldest crust takes a little of it, as Australia's gibber does.
-            val oldest = smoothstep(OLDEST_UNREDDENED_CRUST_AGE_MYR, FULLY_REDDENED_CRUST_AGE_MYR, age)
+            // Each part of the crust's record weathers by its own age, and the two are mixed by the
+            // share reworked: a belt's stain fades in as its reworking fades out, never at a line.
+            val oldest = CrustReworking.blend(share, moment, age) { smoothstep(OLDEST_UNREDDENED_CRUST_AGE_MYR, FULLY_REDDENED_CRUST_AGE_MYR, it) }
+            val blushed = CrustReworking.blend(share, moment, age) { smoothstep(YOUNGEST_BLUSHED_CRUST_AGE_MYR, OLDEST_UNREDDENED_CRUST_AGE_MYR, it) }
             val red = dry * IRON_STAIN_MOST * oldest * (RED_OFF_THE_SAND + (1f - RED_OFF_THE_SAND) * sand)
-            val blush = dry * BLUSH_MOST * smoothstep(YOUNGEST_BLUSHED_CRUST_AGE_MYR, OLDEST_UNREDDENED_CRUST_AGE_MYR, age) *
-                (BLUSH_OFF_THE_SAND + (1f - BLUSH_OFF_THE_SAND) * sand)
+            val blush = dry * BLUSH_MOST * blushed * (BLUSH_OFF_THE_SAND + (1f - BLUSH_OFF_THE_SAND) * sand)
 
             // Stone: the dark, varnished lag of ground that sheds its sand rather than holding it:
             // ground the erosion wore down more than its region, by as much as a sand sheet holds,
@@ -293,7 +307,10 @@ internal object SatelliteGround {
             // alpine slopes above the tree line, where the cold leaves too short a season for
             // the cover to close over the scree.
             val steep = smoothstep(BARE_ROCK_SLOPE_START_DEGREES, BARE_ROCK_SLOPE_FULL_DEGREES, slope)
-            val activeBelt = (1f - smoothstep(0f, ACTIVE_BELT_CRUST_AGE_MYR, world.plates.crustAgeMyr.data[cell])) *
+            // The active belt is the reworked part's: a young belt on old crust keeps its rock.
+            val activeBelt = CrustReworking.blend(
+                world.plates.reworkedShare.data[cell], world.plates.reworkedMomentMyr.data[cell], world.plates.crustAgeMyr.data[cell]
+            ) { 1f - smoothstep(0f, ACTIVE_BELT_CRUST_AGE_MYR, it) } *
                 smoothstep(ROCKY_BELT_START_METRES, ROCKY_BELT_FULL_METRES, altitude)
             // Above the tree line the cold, not the slope, keeps the cover open, so any ground too
             // steep to hold loose sediment shows its scree; a flat alpine plain is tundra.

@@ -94,7 +94,10 @@ val auditOnlyClasses = listOf(
     "com.cartogenesis.cartography.R1RenderDump",
     "com.cartogenesis.cartography.S3RenderDump",
     "com.cartogenesis.cartography.S1RenderDump",
-    "com.cartogenesis.cartography.geometry.GeometryGuardAuditTest"
+    "com.cartogenesis.cartography.geometry.GeometryGuardAuditTest",
+    // CA1: the night trace's count of the stain's straight runs on its eight worlds at 1,024 rows,
+    // printed beside the census at 2048, whose worlds it reads.
+    "com.cartogenesis.cartography.geometry.IronStainRunsTest"
 )
 
 /*
@@ -113,9 +116,7 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.cartography.RiverSelectionTest.one pane draws the same density from a 512 world and a 1024 world",
         // R1: the coast, lakes and rivers of the geometry audit's seven worlds at 1,024 rows, and the
         // polar river courses of two of them, read with the census's judge.
-        "com.cartogenesis.cartography.geometry.RoutingCensusTest",
-        // CA1: the night trace's count of the stain's straight runs on its eight worlds at 1,024 rows, printed.
-        "com.cartogenesis.cartography.geometry.IronStainRunsTest"
+        "com.cartogenesis.cartography.geometry.RoutingCensusTest"
     )
 )
 val deepClasses = deepClassesByStage.values.flatten()

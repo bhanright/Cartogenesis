@@ -268,11 +268,12 @@ internal object CrustMeasures {
     /**
      * A line on the map: the boundary of a mask, traced as polylines of cell edges in kilometers,
      * unwrapped east-west, the mask on the right. D3's tracing, by which the crust's edge was found
-     * to be the plates' polygons.
+     * to be the plates' polygons. Where [valid] is given, an edge against a cell it does not mark
+     * is no line, as the poles' edges are not, so the boundary is read only between cells it marks.
      */
     class Lines(val polylines: List<Pair<DoubleArray, DoubleArray>>, val worldWidthKm: Double, val cellHeightKm: Double, val rows: Int)
 
-    fun traceLines(config: WorldGenConfig, mask: BooleanArray): Lines {
+    fun traceLines(config: WorldGenConfig, mask: BooleanArray, valid: BooleanArray? = null): Lines {
         val width = config.width
         val height = config.height
         val cellWidthKm = config.cellWidthKm
@@ -297,10 +298,13 @@ internal object CrustMeasures {
             val topRight = row * width + right
             val bottomRight = (row + 1) * width + right
             val bottomLeft = (row + 1) * width + column
-            if (row == 0 || !mask[cell - width]) addEdge(topLeft, topRight, row == 0, 0)
-            if (!mask[row * width + right]) addEdge(topRight, bottomRight, false, 1)
-            if (row == height - 1 || !mask[cell + width]) addEdge(bottomRight, bottomLeft, row == height - 1, 2)
-            if (!mask[row * width + (column + width - 1) % width]) addEdge(bottomLeft, topLeft, false, 3)
+            fun beyond(other: Int) = valid != null && !valid[other]
+            val west = row * width + (column + width - 1) % width
+            val east = row * width + right
+            if (row == 0 || !mask[cell - width]) addEdge(topLeft, topRight, row == 0 || beyond(cell - width), 0)
+            if (!mask[east]) addEdge(topRight, bottomRight, beyond(east), 1)
+            if (row == height - 1 || !mask[cell + width]) addEdge(bottomRight, bottomLeft, row == height - 1 || beyond(cell + width), 2)
+            if (!mask[west]) addEdge(bottomLeft, topLeft, beyond(west), 3)
         }
         val worldWidthKm = width * cellWidthKm
         fun cornerKm(corner: Int): Pair<Double, Double> = Pair((corner % width) * cellWidthKm, (corner / width) * cellHeightKm)

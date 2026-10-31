@@ -78,6 +78,8 @@ internal object SyntheticWorlds {
                 continentalShare = field(),
                 upliftRateMmPerYear = field(),
                 crustAgeMyr = field(),
+                reworkedShare = field(),
+                reworkedMomentMyr = field(),
                 crustThicknessKm = field(),
                 orogenicExcessKm = field(),
                 orogenyKind = IntArray(cells) { it % OrogenyKind.entries.size },

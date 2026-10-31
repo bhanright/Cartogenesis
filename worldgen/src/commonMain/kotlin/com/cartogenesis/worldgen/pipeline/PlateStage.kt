@@ -154,15 +154,24 @@ data class PlateResult(
      */
     val upliftRateMmPerYear: FloatField,
     /**
-     * How long ago the crust under each cell was last made or deformed, in millions of years: on a
-     * continent the time since its last orogeny, or since it formed where it never had one (a
-     * craton's 1,500 to 3,000 Myr); on the ocean floor the floor's own age.
+     * The crust's apparent age under each cell, in millions of years: on a continent the mean of
+     * its age record, the protolith's age (a craton's 1,500 to 3,000 Myr) mixed with the times the
+     * history's orogenies reworked it, by [reworkedShare]; on the ocean floor the floor's own age.
      *
-     * A real age from the tectonic history (docs/DESIGN_LEDGER.md, TH1-1), where it was a band of 0
-     * to 1 counted in epochs before: what lets a consumer tell an Appalachian belt from an Alpine
-     * one without measuring either.
+     * A real age from the tectonic history (docs/DESIGN_LEDGER.md, TH1-1 and CA1), where it was a
+     * band of 0 to 1 counted in epochs before: what lets a consumer tell an Appalachian belt from
+     * an Alpine one without measuring either. A consumer that reads an age through a threshold or
+     * a decay reads the two parts apart ([CrustReworking.blend]).
      */
     val crustAgeMyr: FloatField,
+    /**
+     * The share of the crust's age record under each cell that the history's thickening and
+     * thinning reworked, 0 to 1, and that share's moment, the share times the reworked part's mean
+     * age, Myr; both nothing on the ocean floor. The protolith's moment is [crustAgeMyr] less
+     * [reworkedMomentMyr] ([CrustReworking]; docs/DESIGN_LEDGER.md, CA1).
+     */
+    val reworkedShare: FloatField,
+    val reworkedMomentMyr: FloatField,
     /**
      * The continental crust's thickness under each cell, in kilometers, from the history: a craton's
      * column, thinned where a margin was stretched, thickened where orogeny piled crust on. The
@@ -745,6 +754,8 @@ object PlateStage {
             seafloorHalfSpreadingRateKmPerMyr = meanHalfSpreadingRateKmPerMyr(history),
             upliftRateMmPerYear = upliftRate,
             crustAgeMyr = FloatField(cellsAcross, cellsDown, crust.crustAgeMyr),
+            reworkedShare = FloatField(cellsAcross, cellsDown, crust.reworkedShare),
+            reworkedMomentMyr = FloatField(cellsAcross, cellsDown, crust.reworkedMomentMyr),
             crustThicknessKm = FloatField(cellsAcross, cellsDown, crust.thicknessKm),
             orogenicExcessKm = FloatField(cellsAcross, cellsDown, crust.excessKm),
             orogenyKind = crust.orogenyKind,
@@ -806,8 +817,12 @@ object PlateStage {
         for (cell in 0 until cells) {
             val share = continentalShare[cell]
             val kind = crust.orogenyKind[cell]
-            val ageMyr = crust.crustAgeMyr[cell].coerceAtLeast(0f)
-            val fading = exp(-ageMyr / decayMyr)
+            // A belt's weak cover fades with the age of what reworked it, a craton's with its own:
+            // each part of the record read by the decay and weighed by its share, which on crust
+            // reworked wholly or not at all is the decay of its one age.
+            val fading = CrustReworking.blend(crust.reworkedShare[cell], crust.reworkedMomentMyr[cell], crust.crustAgeMyr[cell]) { ageMyr ->
+                exp(-ageMyr.coerceAtLeast(0f) / decayMyr)
+            }
             if (share > 0f) {
                 val inherited = (crust.excessKm[cell] * (1f - stampedShare[cell]) / excessForFullOrogen).coerceIn(0f, 1f)
                 ridgeAmplitude[cell] = tectonics.orogenReliefStandardDeviationMetres * inherited * share

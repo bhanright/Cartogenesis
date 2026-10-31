@@ -161,11 +161,13 @@ internal object WorldSections {
         FloatSection("plates.continentalShare") { it.plates.continentalShare.data },
         FloatSection("plates.seafloorAgeMyr") { it.plates.seafloorAgeMyr.data },
         FloatSection("plates.upliftRateMmPerYear") { it.plates.upliftRateMmPerYear.data },
-        // What the tectonic history made of each cell's crust: how long ago it was last built, how
-        // thick it is and how much of that orogeny piled on, what last deformed it, which piece of
-        // continent it began as and when it was stretched. None of it can be recovered from the
-        // height field, which isostasy made out of it.
+        // What the tectonic history made of each cell's crust: its apparent age and how much of its
+        // record the orogenies reworked, and when, how thick it is and how much of that orogeny
+        // piled on, what last deformed it, which piece of continent it began as and when it was
+        // stretched. None of it can be recovered from the height field, which isostasy made out of it.
         FloatSection("plates.crustAgeMyr") { it.plates.crustAgeMyr.data },
+        FloatSection("plates.reworkedShare") { it.plates.reworkedShare.data },
+        FloatSection("plates.reworkedMomentMyr") { it.plates.reworkedMomentMyr.data },
         FloatSection("plates.crustThicknessKm") { it.plates.crustThicknessKm.data },
         FloatSection("plates.orogenicExcessKm") { it.plates.orogenicExcessKm.data },
         IntSection("plates.orogenyKind", { 0 until OrogenyKind.entries.size }) { it.plates.orogenyKind },
@@ -366,6 +368,8 @@ internal object WorldSections {
                 seafloorHalfSpreadingRateKmPerMyr = lists.seafloorHalfSpreadingRateKmPerMyr,
                 upliftRateMmPerYear = field("plates.upliftRateMmPerYear"),
                 crustAgeMyr = field("plates.crustAgeMyr"),
+                reworkedShare = field("plates.reworkedShare"),
+                reworkedMomentMyr = field("plates.reworkedMomentMyr"),
                 crustThicknessKm = field("plates.crustThicknessKm"),
                 orogenicExcessKm = field("plates.orogenicExcessKm"),
                 orogenyKind = ints("plates.orogenyKind"),

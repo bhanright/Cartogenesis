@@ -1,5 +1,40 @@
 # To do
 
+- **The history's own orogenies still draw from the lattice's cells (CA1, measured).** CA1 drew
+  the assembly's sutures as lines between the lattice's points and read the crust's record as a
+  mixture reworked by every change of thickness, so the record has no edge but its thickening's.
+  The thickening of the history's own belts is still spread from lattice points: arcs and
+  collisions from their trench and collision points (`spreadFromSources`), a rifted margin's
+  stretching from the split's points (`stretchMargins`, whose path is a shortest path across the
+  neighbors), and a back-arc's from its trench. On the four standard worlds at 1,024 rows the long
+  straight runs (over 200 km) of the reworked share's half-level line lie within 4 degrees of a local
+  lattice axis 1.54 times as long as on the flanks either side for those belts (lower bound 1.08,
+  270 runs), against 1.14 (0.88) for the assembly's and 3.79 (3.13) for the assembly stamped on the
+  lattice's cells as it was (`CrustMapGeometryTest`'s printout; the clause holds the whole, 1.26 and
+  1.02). The same lines would serve them: a trench, a collision front or a split as the zero of a
+  field between the points (`SutureField`'s), and their spreads from it. 2026-10-31, CA1.
+- **The terranes' weak zones and the orogenies' kinds still rasterize (CA1, flagged).**
+  `PlateStage.terraneBoundaryKm` measures from the map's cells where two terranes meet, and every
+  categorical mark is a lattice point's (the assembly's at its suture's old 300 km, now measured
+  from the line). Nothing draws either; the first softens the rock along terrane boundaries and the
+  second sets a belt's softness and where the history splits plates and lets a back-arc heat. Both
+  could read the sutures' line. 2026-10-31, CA1.
+- **The design's suture fixture did not tell the cells from the line (CA1, measured).** Two cratons
+  1,500 km apart across a line 3 and 33 degrees off the spiral's axis of step 233 at 24 degrees,
+  their rough metric between: the 300 km contour's longest Douglas-Peucker run at a quarter of the
+  spacing is 1,739 and 1,369 km from the line between the points, 1,176 and 913 from the lattice's
+  cells, and 913 and 868 on a lattice four times finer. With the flood a true Dijkstra the boundary
+  bends so gently that the contour runs straight for a thousand kilometers whatever draws it. The
+  fixture held instead (`SutureFieldTest`) is a known line, the zero of the cratons' noise added to
+  a great circle's distance: the drawn contour stands 12.8 and 12.3 km at worst off the true line's
+  (bar a quarter spacing, 20 km; the bearings within an eighth), the cells 99 and 120. 2026-10-31,
+  CA1.
+- **The rift's basins are as old as their crust's apparent age (CA1, noted).** `SedimentFill` reads a
+  basin's age as the median of its cells' crust ages, and the age is now the mixture, so a rift's
+  basin on margin crust the stretching reworked to 0.8 reads a fifth of the craton's age on top of
+  the rift's. A basin's sediment owed is linear in its age, so the mixture is that reading's own
+  blend; whether a basin's age should be the event that made it is the sediment's question.
+  2026-10-31, CA1.
 - **The thermal sweeps' count is the equator's cells of debris travel (R2 ground magnitudes,
   later).** `ErosionStage.sweepsFor` turns `ErosionConfig.debrisTravelKm` into sweeps at the
   equator's cell width, and material moves a cell a sweep, so east or west poleward debris travels

@@ -32,10 +32,12 @@ class GpuCrustMapTest {
         println(
             ("TH1-1 PARITY %dx%d cells: share at worst %.2e apart (bar %.2e); thickness %.3f km (bar %.3f); floor age %.3f Myr" +
                 " (bar %.3f); crust age %.3f Myr (bar %.3f); the belts' books %.2e of their spans (bar %.2e);" +
+                " the reworked share and moment %.2e of their spans (bar %.2e);" +
                 " categories differ on %.5f of the cells (bar %.5f); the worst share at row %d column %d, %.4f here and %.4f on the card")
                 .format(
                     fixture.cellsAcross, fixture.cellsDown, gap.shareWorst, gap.shareBar, gap.thicknessWorstKm, gap.thicknessBarKm,
                     gap.floorAgeWorstMyr, gap.floorAgeBarMyr, gap.crustAgeWorstMyr, gap.crustAgeBarMyr, gap.beltBooksWorstShare, gap.shareBar,
+                    gap.reworkedBooksWorstShare, gap.shareBar,
                     gap.categoriesDiffering, gap.categoriesBar, gap.worstRow, gap.worstColumn, gap.worstProcessorShare, gap.worstDeviceShare
                 )
         )
@@ -44,6 +46,7 @@ class GpuCrustMapTest {
         assertTrue(gap.floorAgeWorstMyr <= gap.floorAgeBarMyr, "the card's floor age is ${gap.floorAgeWorstMyr} Myr off")
         assertTrue(gap.crustAgeWorstMyr <= gap.crustAgeBarMyr, "the card's crust age is ${gap.crustAgeWorstMyr} Myr off")
         assertTrue(gap.beltBooksWorstShare <= gap.shareBar, "the card's belt books are ${gap.beltBooksWorstShare} of their spans off")
+        assertTrue(gap.reworkedBooksWorstShare <= gap.shareBar, "the card's reworked record is ${gap.reworkedBooksWorstShare} of its spans off")
         assertTrue(gap.categoriesDiffering <= gap.categoriesBar, "the card's categories differ on ${gap.categoriesDiffering} of the cells")
     }
 }

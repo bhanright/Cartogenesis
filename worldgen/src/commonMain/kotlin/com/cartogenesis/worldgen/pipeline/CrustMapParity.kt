@@ -25,7 +25,10 @@ import kotlin.math.max
  *
  * The belts' books (TH1-2: the exposure window's tectonic change, wear and onset, the present
  * thickening rate, and the strike tensor) are weighted means the same way, so each is held to the
- * same share of its own span; whether a cell has an onset at all is a category.
+ * same share of its own span; whether a cell has an onset at all is a category. So are the crust's
+ * reworked share and its moment (CA1). A span is floored, a share's at [SHARE_SPAN_FLOOR] and an
+ * age's at [AGE_SPAN_FLOOR_MYR], so a field the fixture holds at one value everywhere is still
+ * held, to that much, rather than passed for having no span to be a share of.
  */
 class CrustMapParity private constructor(private val inputs: CrustMapInputs, private val reference: CrustMapOutputs) {
 
@@ -50,6 +53,8 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
          * the strike tensor's, and the back-arc's age where both read one.
          */
         val beltBooksWorstShare: Double,
+        /** The reworked share's worst gap and its moment's, each as a share of its own span, floored. */
+        val reworkedBooksWorstShare: Double,
         /** Cells whose plate, orogeny kind, terrane, or whether they were ever rifted or have an onset, differ: a share of all cells. */
         val categoriesDiffering: Double,
         val categoriesBar: Double,
@@ -61,7 +66,8 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
     ) {
         val withinBars: Boolean
             get() = shareWorst <= shareBar && thicknessWorstKm <= thicknessBarKm && floorAgeWorstMyr <= floorAgeBarMyr &&
-                crustAgeWorstMyr <= crustAgeBarMyr && beltBooksWorstShare <= shareBar && categoriesDiffering <= categoriesBar
+                crustAgeWorstMyr <= crustAgeBarMyr && beltBooksWorstShare <= shareBar && reworkedBooksWorstShare <= shareBar &&
+                categoriesDiffering <= categoriesBar
     }
 
     fun compare(device: CrustMapOutputs): Gap {
@@ -78,13 +84,18 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
             device.windowWearKm to reference.windowWearKm,
             device.presentThickeningKmPerMyr to reference.presentThickeningKmPerMyr
         ).map { (there, here) -> Triple(there, here, span(here)) }
+        val reworkedBooks = listOf(
+            Triple(device.reworkedShare, reference.reworkedShare, max(span(reference.reworkedShare), SHARE_SPAN_FLOOR)),
+            Triple(device.reworkedMomentMyr, reference.reworkedMomentMyr, max(span(reference.reworkedMomentMyr), AGE_SPAN_FLOOR_MYR))
+        )
+        var reworkedWorst = 0.0
         val tensorBooks = listOf(
             device.strikeEastEast to reference.strikeEastEast,
             device.strikeEastNorth to reference.strikeEastNorth,
             device.strikeNorthNorth to reference.strikeNorthNorth
         ).map { (there, here) -> Triple(there, here, span(here)) }
-        val onsetSpan = span(reference.windowOnsetMyrAgo)
-        val backArcSpan = span(reference.backArcAgeMyr)
+        val onsetSpan = max(span(reference.windowOnsetMyrAgo), AGE_SPAN_FLOOR_MYR)
+        val backArcSpan = max(span(reference.backArcAgeMyr), AGE_SPAN_FLOOR_MYR)
         var booksWorst = 0.0
         fun book(gap: Float, span: Double) {
             if (span > 0.0) booksWorst = max(booksWorst, abs(gap.toDouble()) / span)
@@ -99,6 +110,7 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
             if (reference.continentalShare[cell] >= HALF) {
                 thicknessWorst = max(thicknessWorst, abs((device.thicknessKm[cell] - reference.thicknessKm[cell]).toDouble()))
                 for ((there, here, span) in continentalBooks) book(there[cell] - here[cell], span)
+                for ((there, here, span) in reworkedBooks) reworkedWorst = max(reworkedWorst, abs((there[cell] - here[cell]).toDouble()) / span)
                 if (device.windowOnsetMyrAgo[cell] >= 0f && reference.windowOnsetMyrAgo[cell] >= 0f) {
                     book(device.windowOnsetMyrAgo[cell] - reference.windowOnsetMyrAgo[cell], onsetSpan)
                 }
@@ -126,6 +138,7 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
             crustAgeWorstMyr = crustWorst,
             crustAgeBarMyr = shareBar * span(reference.crustAgeMyr),
             beltBooksWorstShare = booksWorst,
+            reworkedBooksWorstShare = reworkedWorst,
             categoriesDiffering = differing.toDouble() / cells,
             categoriesBar = CATEGORY_TIES,
             worstRow = worstCell / inputs.mapColumns,
@@ -140,6 +153,14 @@ class CrustMapParity private constructor(private val inputs: CrustMapInputs, pri
         const val ROWS = 512
 
         private const val HALF = 0.5f
+
+        /**
+         * The least span a share's book and an age's are read against: a thousandth of a share,
+         * the least share a reader of the reworked record weighs ([CrustReworking.SMALLEST_READ_SHARE]),
+         * and a million years, the unit the history's ages are booked in.
+         */
+        val SHARE_SPAN_FLOOR: Double = CrustReworking.SMALLEST_READ_SHARE.toDouble()
+        const val AGE_SPAN_FLOOR_MYR = 1.0
 
         /** The weight of a point at the kernel's reach against one at the cell: `exp(-(1.5 / 0.6)^2)`, about 0.0019. */
         val TAIL_WEIGHT: Double = exp(-(CrustMap.KERNEL_REACH_SPACINGS / CrustMap.KERNEL_SPREAD_SPACINGS).let { it * it })

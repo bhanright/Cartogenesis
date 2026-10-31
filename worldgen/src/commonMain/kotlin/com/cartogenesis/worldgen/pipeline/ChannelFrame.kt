@@ -109,15 +109,56 @@ internal class ChannelFrame(
          * routed over, as the erosion's rounds routed theirs. Routed over the ground instead, a
          * plain draining through a gorge in a range is a pit under the range's mean, which the
          * river stage's fill would draw as a lake (docs/DESIGN_LEDGER.md, TH1-1c).
+         *
+         * Under the sediment the relief is buried ([UnresolvedRelief.buriedRelief]): what stands over
+         * a filled cell's fill is what the fill's thickness, [SeaLevelResult.fillThicknessMetres],
+         * leaves uncovered, and none once it covers the crests. Lowered by the whole relief, a plain
+         * a few centimeters a kilometer across lay over its bedrock's relief from cell to cell, which
+         * closed pits the river stage drew as lakes (docs/DESIGN_LEDGER.md, TH1-3e4d). A cell with
+         * no fill is lowered as before, to the bit.
+         *
+         * The fill buries the relief its bedrock holds over the shore, [reliefOverTheShoreMetres], as
+         * the sediment's laying buries it when it lays a plain in its channels' frame: the shoreline
+         * caps what the bedrock can stand over its channel, since a channel runs no lower than the sea
+         * it leaves for, and the fill is then laid over that bedrock. Buried whole and capped after,
+         * a coastal plain was routed under relief its bedrock never held, below the level its plain
+         * was graded to, and the fill a lowered sea leaves as land, laid under water where no channel
+         * ran, under the whole relief of the ground it lies on.
          */
         fun routingSea(config: WorldGenConfig, sea: SeaLevelResult, plates: PlateResult): SeaLevelResult {
             val reliefMeters = UnresolvedRelief.meters(config, plates.orogenicExcessKm.data, plates.rockErodibility.data)
             val ground = sea.relativeElevation.data
+            val fill = sea.fillThicknessMetres
             val channels = FloatArray(ground.size) { cell ->
-                val drop = if (sea.isLand[cell]) minOf(config.scale.reliefShareOfMetres(reliefMeters[cell]), ground[cell]) else 0f
+                val thickness = if (fill.isEmpty()) 0f else fill[cell]
+                val drop = when {
+                    !sea.isLand[cell] -> 0f
+                    thickness <= 0f -> minOf(config.scale.reliefShareOfMetres(reliefMeters[cell]), ground[cell])
+                    else -> {
+                        val overTheShore = reliefOverTheShoreMetres(config, reliefMeters[cell], ground[cell], thickness)
+                        minOf(config.scale.reliefShareOfMetres(UnresolvedRelief.buriedRelief(overTheShore, thickness)), ground[cell])
+                    }
+                }
                 if (drop > 0f) ground[cell] - drop else ground[cell]
             }
             return sea.copy(relativeElevation = FloatField(sea.relativeElevation.width, sea.relativeElevation.height, channels))
+        }
+
+        /**
+         * The relief, meters, a filled land cell's bedrock holds over its channel where the sea stands
+         * at the shoreline: its relief [reliefMeters], no more than its bedrock stands over the shore,
+         * and none where its bedrock lies under it. [groundRelative] is the cell's ground with its fill,
+         * on [SeaLevelResult.relativeElevation]'s ruler, and the bedrock lies under it by the rise
+         * [fillMetres] of compacted fill makes as it floats on the mantle
+         * ([MarineSediment.surfaceRiseMetres]), the books' own rule. The rise is less than the
+         * column, since the column is denser than water, so where the relief stands lower than the
+         * ground less the whole column the cap cannot bite and the relief is returned as it is.
+         */
+        fun reliefOverTheShoreMetres(config: WorldGenConfig, reliefMeters: Float, groundRelative: Float, fillMetres: Float): Float {
+            val groundMetres = config.scale.metresAboveShoreline(groundRelative)
+            if (reliefMeters <= groundMetres - fillMetres) return reliefMeters
+            val riseMetres = MarineSediment.surfaceRiseMetres(fillMetres.toDouble(), MarineSediment.Domain.MARGIN, config.isostasy)
+            return minOf(reliefMeters.toDouble(), groundMetres - riseMetres).coerceAtLeast(0.0).toFloat()
         }
     }
 }

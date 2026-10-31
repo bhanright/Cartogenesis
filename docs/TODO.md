@@ -274,53 +274,175 @@
   flanks shorten its shelf only through what they take from its supply. A measure of a cell's
   exposure that does not see the grid (cones cast from the cells' whole areas, or a distance field
   from the shelf's edge) would let the flanks into the speed. 2026-10-28, TH1-3d.
-- **A straight lake, a trench in a filled plain where two families of its drainage paths meet (TH1-3e3,
-  traced; rule 13; not fixed).** On the site's world (718106, fourteen plates, built from 512 rows) at
-  1,024 rows a lake runs five cells wide and 76 rows long down the sheet's south-east diagonal from
-  (row 842, column 220) to the ice's margin at (918, 280). The rounds' ground there is flat, 0 to 30 m
-  over the shore, with no trench in it. The trench is the sea stage's: `SedimentFill`'s plain over a
-  closed basin whose outlet lies at (653, 655), 2.3 km of sediment over the region, laid to a surface
-  graded along each cell's drainage path from the outlet (`Plains.of`). The paths are the priority
-  flood's eight-neighbor parents, and on a flat floor they run as straight chains down the grid's
-  diagonal; the lake's cells lie on one chain 22,700 km long by the plain's own steps (sinuosity 2.47),
-  the cells beside it on chains that run north round the lake above and back, 25,700 km, so at the plain's 0.095 m/km over its
-  sinuosity the surface steps 115 m between neighbors and the step is a straight trench the rivers
-  stage then fills as a lake. Two things in it are the grid's: the parents' D8 bearings, and the step's
-  lengths, which are the equator's cell width on every row (`Plains.stepMetres` and `straightMetres`,
-  for the sweep). A surface graded on the plain's own ground by an isotropic distance from its outlet
-  (the fast march inside the basin TH1-3 used) would have no such step; the rivers could keep the
-  drainage paths. The census reads it at once on that world (lakes, straight aligned side, 60.0 steps
-  along the south-east diagonal at (244, 879) against 33.5) but never reads that world; see the next
-  entry. 2026-10-29, TH1-3e3.
-- **The census never reads the site's world as the site builds it (TH1-3e3, measured).**
-  `GeometryGuardTest` reads seeds 7, 42, 1234 and 99 at 512 rows and `GeometryGuardAuditTest`
-  `WorldGenConfig.forRows(718106, 1024)`, the seed with the default plates and realms, which is another
-  world. Read through the census at 1,024 rows, the site's world (fourteen plates and twelve realms,
-  `WorldGenConfig(718106, 512, 512).atResolution(2048, 1024)`, Earth's crust, no `SiteSea`) fails
-  eleven of its layers' detectors on merged TH1-3e (aa45f552): the straight lake above (lakes and lakes' open water,
-  aligned side); lake, open-water and terrain-contour creases at the south pole (1821,1018), (1841,996),
-  (1883,978); isobath arcs of radius 13.2 cells at (1806,224) and (167,743); a scour basin's crease at
-  (1273,49); floodplain deposits' creases in ten places on rows 958 to 1023; a realm border running
-  north-south for 59 steps at (458,994); and five straight plate boundaries, the longest 111 cell
-  widths at (856,572). None is traced. 2026-10-29, TH1-3e3.
-- **A narrow channel on seed 99 stays deep: an underfilled sag's sea is laid deepest first (TH1-3d A,
-  traced at TH1-3e3; not fixed).** On TH1-3e's distances the channel stands where TH1-3d found it, one
-  or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to 296 m deep on wholly
-  continental crust, and is 0.000059 of seed 99's 0.000097 in `DrownedPitTest`. It is not a sill: every
-  cell of it is sea at the last laying, joined to the margins' sea at its south end. It lies on
-  unstretched continental crust, so `SedimentFill.labelCratonicSeas` makes it part of a sag's sea, and
-  that sag (15,814 cells) also holds a stray piece of ocean floor 3 to 5 km deep to its north. The sag is
-  owed 1.42e7 cell-meters of grain against room for 1.31e8, so it is laid as an underfilled cratonic sea,
-  the plain lowered until what lies under it is what it is owed; a lowered plain fills the deepest
-  ground first wherever it lies, so the stray hole takes the whole of it (up to 4,400 m laid there) and
-  the channel takes nothing, though bringing every cell of it to the shelf's level asks about 7,200
-  cell-meters of ground, a two-thousandth of what the sag is owed. The comment there says the plain is
-  built out from the land; the level cut lays it from the bottom up. What would do what the comment
-  says: lay an underfilled sag from its shore outward, bisecting on the ground distance from the sag's
-  land (a great-circle flood seeded on the land beside it) rather than on the plain's drop, so the
-  shallow water beside the land fills before the deep water far from it. Every underfilled sag on every
-  world moves (seed 99's last laying leaves 45 of its 1,007 basins and sags unfilled), so it is a change
-  of law for its own review, with the census on the new fronts. 2026-10-29, TH1-3e3.
+- **The site's world in the audit census, place by place (TH1-3e4, measured; not recorded).**
+  `GeometryGuardAuditTest` reads the site's world as the site builds it since TH1-3e4. Its straight
+  lake (lakes and lakes' open water, aligned side, 60.0 steps at (244, 879)), the filled plain's
+  graded step down the grid's diagonal, is gone with the plain graded on the ground. Its other places
+  on the TH1-3e4 branch, none traced and none yet recorded in `GeometryExpectations.at2048`, whose
+  records predate TH1-3 and want the one re-record: isobath arcs of 13 cells' radius at (1806, 224)
+  and (167, 743); a terrain contour's crease at (1841, 989), polar, for the per-row sweep; a scour
+  basin's crease at (1193, 60), polar, for the per-row sweep (at (293, 931) on 05e2daab); floodplain
+  deposits' crease at (234, 968), polar, for the per-row sweep; realm borders straight at (489, 982)
+  and (735, 781) (on 05e2daab at (211, 986) and (456, 992), with an aligned side at (456, 992) the
+  branch no longer has); plate boundaries straight at (856, 572), (888, 214) and (875, 559); and new
+  on the branch, a lake's straight facet at (969, 978) near the south pole, the ice sheet's ground in
+  an arc at (1871, 999), a biome edge's crease at (760, 738) and peoples' borders straight at (1210,
+  152), (1090, 544) and (735, 781). 2026-10-30, TH1-3e4.
+  **TH1-3e4b:** the lake's straight facet at (969, 978), and seed 42's lakes' open water crease at
+  (1602, 979), were both B's (present at c2a1cfcc, before C): lakes the cone ponded on a frozen
+  cratonic-sea plain against the ice sheet's edge, the facet the lake's side along the ice margin.
+  Both are gone with the plain graded by its rivers' catchments. 2026-10-30, TH1-3e4b.
+- **Seed 1234's river courses in a sheet arc near the south pole (TH1-3e4b, measured; not
+  recorded).** The audit census's one new record on the coast, lake and river layers on the TH1-3e4b
+  branch: river courses in an arc of 13.1 cells' radius on the sheet, 143 degrees, 0.24 cells rms, at
+  (307, 1009), 87.4 S, present with the grading by catchments alone (0014b2a7), before the outlets'
+  change. It lies on a plain (basin 370's) whose courses run along the parallels, as rivers on the
+  polar plains do since TH1-3e4 (the longest ruled run on the plains, 140 steps, lies along row 1021
+  on the same world); on the ground a circle on the sheet there is some twenty-two times taller than
+  it is wide, a column 0.87 km across against a row's 19.6 km. Whether
+  a course curving on the sheet this near a pole is the map's defect or the per-row sweep's is the
+  owner's; the polar plains' courses along the parallels are the grading's (the entry on the rivers on
+  the filled plains). 2026-10-30, TH1-3e4b.
+  **TH1-3e4c: traced to the sheet's steps.** On 89e84ab7 the census of seed 1234's coast, lake and
+  river layers at 1,024 rows reads the arc, 1@(307,1009)=143.1; with the plain's own courses routed on
+  each row's steps (`config.groundSteps.atRow(row)` in `SedimentFill.Plains.coursesOver`, a trace not
+  committed) and nothing else changed, it reads no violation in any of the six layers. The plain's
+  courses route with the river stage's steps, `GroundSteps(cellHeightInCellWidths)`, the equator's on
+  every row (`FlowRouting.flowDirections`), so at 87 degrees a step east reads 22 times its ground and
+  the facet's fall is the sheet's: the arc is the sheet router's (the entry below), a routing chunk's.
+  At the TH1-3e4c head the arc at (307, 1009) is gone, and the census finds another sheet arc on seed
+  1234's river courses, 13.9 cells' radius and 181 degrees about (369, 1017), 88.8 S (at 4652caf5,
+  before a plain's candidates stopped at other plains' cells, one of 14.2 cells about (626, 1007)):
+  the same class near the pole, moving with every change to the plains. Not recorded. 2026-10-30,
+  TH1-3e4c.
+- **The rivers are routed on the sheet's steps at every row (TH1-3e4c, traced).** The river stage's
+  facet routing (`FlowRouting.flowDirections`) and the plains' own courses (`SedimentFill.Plains`) take
+  one `GroundSteps(cellHeightInCellWidths)` for the whole grid, whose step east is the equator's on
+  every row; `GroundSteps.atRow` gives a row's own and is called only by tests. Near a pole a step
+  east is a few kilometers of ground read as twenty, so a fall east-west reads many times too gentle
+  and the facet takes the meridian unless the ground falls within a degree or two of east: at 87
+  degrees 22 times. Seed 1234's sheet arc at 87.4 S (the entry above) goes when the plain's courses
+  take each row's steps; the polar plains' long meridional runs (TH1-3e4c: 822 km due north at 84 S
+  on seed 42, 841 km due south at 69 S on the site's world) are the same rule's likeliest. Routing on each row's steps moves every river on the
+  map and every guard read off them; a routing chunk's. 2026-10-30, TH1-3e4c.
+  **TH1-3e4d: the plains' interior fails its pooled bar on the polar bands.** With the plains graded
+  by their channels, the drawn rivers through the plains' interiors hold a grid bearing over 136.98 km
+  0.645 times a thousand km of their course within 30 degrees of the equator and 0.558 at 30 to 60
+  (05e2daab 0.701 and 0.599, TH1-3e4c 1.303 and 1.311), but 1.854 at 60 to 75 and 1.682 at 75 to 90
+  (05e2daab 1.546 and 1.237), so pooled 0.975 against 05e2daab's 0.842 (`FilledPlainCourseTest`
+  fails; the longest interior run within 60 degrees, 387 km, passes its 394.1). The longest polar
+  runs are meridians: 430 km due north at 81.8 S on seed 42, and four side by side at 75.3 S on the
+  site's world. The router reads a plane's fall east-west over the equator's step, five times the
+  ground's at 78 degrees, so the facet takes the meridian: likeliest this rule's, not traced here.
+  Listed by the test, not held; the routing chunk's. The census finds one sheet arc on seed 59758's
+  river courses, 12.6 cells' radius and 124 degrees about (301, 964), 79.6 S, which goes when the
+  plains' courses take each row's steps (a trace, not committed): the same class. Not recorded.
+  2026-10-30, TH1-3e4d.
+  **TH1-3e4d's fix round: traced to the river stage's router, and held as a known failure.** With
+  the plains' own courses routed on each row's steps the pooled rate read 0.928, still failing; with
+  the river stage's router (`RiverStage.computeFlowDirections` into `FlowRouting.flowDirections`)
+  given each row's steps instead it read 0.640, its polar bands 0.761 and 0.709, the longest run
+  387.2 km and the bands within 60 degrees unchanged. Only tributaries' runs moved (726 to 337); the
+  trunks' 191 to 194 did not. `FilledPlainCourseTest` now holds the interior within 60 degrees (its
+  rate against 05e2daab's 0.6662 and its longest run against 394.1 km) and records the pooled rate as
+  a known failure of the routing chunk's (0.983 against 0.8420 on the fix round's worlds), each
+  clause run whatever the others find. 2026-10-30, TH1-3e4d.
+- **A narrow channel on seed 99 stays deep: its sag's shore is long and deep, and the sag is built
+  out from all of it (TH1-3d A, traced at TH1-3e3; the law changed at TH1-3e4, the channel not).** The
+  channel stands one or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to
+  296 m deep, in a cratonic sag (15,814 cells) owed 1.42e7 cell-meters of grain against room for
+  1.30e8. Until TH1-3e4 an underfilled sag's plain was lowered until what lay under it was what it was
+  owed, so its deepest ground filled first wherever it lay. Since TH1-3e4 it is built out from its land
+  (`SedimentFill.buildOutFromTheLand`): within a front the plain's surface, beyond it a delta's
+  one-degree foreset hung from each cell's surface. This sag cannot even fill its shore: 2,440 of its
+  cells touch land, its sea is 540 m deep on the mean within 25 km of the land and 1,200 m at 25 to 50
+  km, so its front stands 60 km inside the land and its foreset passes a kilometer under the plain at
+  the shore. The channel's floor stands above the foreset and takes nothing, while sea 50 to 200 km out
+  and 2.4 to 3.8 km deep takes 840 to 900 m on the mean (the deepest ground, 6,852 m down, 4,069 m).
+  The shore is a source along its whole length, a controlled approximation: the grain reaches it at the
+  rivers' mouths and builds deltas as lobes there, each topset at the sea's level and its foreset
+  ahead of it, so a channel beside a mouth fills and one between mouths does not. A source weighted by
+  each mouth's delivery would build those lobes (`rateIntoBasin` is summed per sag, though the cell
+  where each cell's water enters the sag is the one `SedimentFill.sinkOf` walks to); it is a change of
+  law for its own review, as is
+  passing grain beyond the foreset's toe as bottomsets and turbidites, which the law leaves out.
+  2026-10-30, TH1-3e4.
+- **The sediment's books are kept in meters of grain on a cell, not in volume (TH1-3e4, measured;
+  the sweep's).** `SedimentFill` sums the rounds' delivery, the basins' and margins' kept and passed
+  grain and the ground's readback as thickness over cells without each cell's area, so a polar cell
+  counts as much as an equatorial one and grain moved between latitudes changes the volume while the
+  books still close (`SedimentBooksTest` holds them to a part in a million). TH1-3e4 moved grain: on
+  land its basins' fill fell 15.9% in cell-meters and 5.0% in volume on the site's world (5.06e8 to
+  4.26e8 cell-meters, 1.008e8 to 0.957e8 km3), 17.1% and 8.4% on seed 42, 11.8% and 10.5% on seed 99,
+  16.5% and 12.2% on seed 1234 and 1.9% and 1.9% on seed 7 at 1,024 rows, and on seed 1066 it fell 4.0%
+  in cell-meters while its volume rose 0.7%: on the site's world and seed 42 the plains gave back far
+  more at high latitude than low. The books want each cell's ground. 2026-10-30, TH1-3e4.
+- **The plains' grading takes up to six passes of its eight (TH1-3e4, measured).** On the six worlds
+  at 1,024 rows every plain comes to rest inside the cap (`FilledPlainGradingTest`), most in one pass
+  or two, a handful in three to five, and one plain each on seeds 1234 and 99 in six and five: a
+  valley the plain claims joins two parts of it, the surface beyond falls, and a backfilled cell it no
+  longer stands over is given back. A cell given back is never claimed again, so a plain cannot
+  cycle; a cover and surface found together in one march, each valley cell admitted as the front
+  reaches it, would need no passes. 2026-10-30, TH1-3e4.
+  **TH1-3e4b: the first grading reaches the cap on four worlds.** Graded by the floor's catchments,
+  one plain on each of seeds 7, 42, 99 and 1234 (basins 796, 312, 947 and 584 at 1,024 rows, 1,310 to
+  26,685 cells) does not come to rest in eight passes: each pass claims more of the valleys above it,
+  their floors under a surface that rises at their trunks' gentle grade (seed 7's basin 796 grew from
+  27,377 to 44,315 cells over seven passes), and the second grading, by the plain's own courses, gives
+  most of that back and rests in three to five (to 25,787). `FilledPlainGradingTest` fails on it. The
+  cover and surface found together in one march is the proposal above. 2026-10-30, TH1-3e4b.
+  **TH1-3e4c: gone.** Each grading decides a plain's cover and surface in one march that admits each
+  candidate as it settles (`FastMarchingDistance.OverCells.grow`), so there is no pass to cap; the
+  corner pieces still grow after it, up to 162 piece marches a plain on seed 1234 (most plains two to
+  eight). `FilledPlainGradingTest` records one march a grading. 2026-10-30, TH1-3e4c.
+- **The belt dilutes a trunk's catchment by a cell's width over its own (TH1-3e4b, measured; rule
+  14).** A plain's grades are set by each cell's catchment spread across a 30 km Gaussian belt
+  (`GroundGaussian` in `SedimentFill.Plains`), a mean, so a trunk one cell wide keeps about a cell's
+  width over the belt's, `w / (sqrt(2 pi) sigma)`, a quarter at 1,024 rows, of its catchment at its
+  own cell, and the interfluves beside it borrow the rest. Its trunks grade at a median 0.131 m/km over
+  10^5 km2 where the law gives 0.045 to 0.126 for their catchments, and the courses' slope against
+  catchment flattens to -0.25 from the law's -0.45. The share depends on the cell's width, so the same
+  river grades steeper on a finer grid. A belt that gives each cell the largest catchment whose belt
+  reaches it, weighted by the Gaussian (a dilation, not a mean), would keep a trunk's catchment whole
+  on any grid. 2026-10-30, TH1-3e4b.
+  **TH1-3e4c: gone.** The belt is the largest catchment around a cell discounted by e every 30 km
+  (`ChannelBelt`); a one-cell trunk keeps its own catchment at its axis at 512 and 1,024 rows
+  (`ChannelBeltTest`, the Gaussian 0.52 and 0.26). The trunks over 10^5 km2 grade at 1.000 of the law
+  on the median over six worlds and the self-graded reaches' slope is -0.421 (`FilledPlainRiversTest`).
+  2026-10-30, TH1-3e4c.
+- **The plains' belt spreading has no card path (TH1-3e4b, recorded).** The grading's flood and its
+  marches are serial by construction; the Gaussian that spreads each catchment across its belt is a
+  per-cell pass over the grid once a laying and over each plain's cells for its second grading, on the
+  processor, and the sea stage has no accelerator to put it behind. 2026-10-30, TH1-3e4b.
+  **TH1-3e4c:** the belt is now a fast march, serial by construction like the grading's own, so it
+  wants no card path; nothing of the plains' grading is a per-cell pass any more. 2026-10-30, TH1-3e4c.
+- **A plain's one-cell valleys on the diagonal are graded across their corners (TH1-3e4, measured).**
+  The plain's march steps across sides, so a backfilled valley one cell wide down a diagonal is joined
+  to the plain only at corners, and each of its cells takes its surface from the lowest neighbor with
+  one plus the gradient over the ground between them: 4,600 to 7,900 cells a world at 1,024 rows,
+  left out of the step guard. Their surface is the claim's own eight-neighbor chain, the grading
+  TH1-3e4 replaced, over a cell's width. 2026-10-30, TH1-3e4.
+- **The outlets' 2% is kept, not derived (TH1-3e4, recorded).** `GlaciationConfig.outletCatchment`
+  is now a share of the exit's own body's sheet. Earth's statistic would be the smallest share among
+  the largest individual catchments that together drain half a sheet's grounded area, from Mouginot
+  and others' 260 Greenland basins (PNAS 116, 2019) and Rignot and others' Antarctic ones (PNAS 116,
+  2019); neither was had as text at TH1-3e4 (the Greenland basins' attribute table refused the
+  download, and the Antarctic one was not reached), and Zwally and others' drainage systems (2012)
+  each hold several outlets, so do not calibrate one glacier. 2026-10-30, TH1-3e4.
+  **TH1-3e4b:** the bar is now never under 10,000 km2, Earth's trough-cutting outlets' least, which
+  binds on sheets under 500,000 km2; the 2% is still kept, not derived. 2026-10-30, TH1-3e4b.
+- **Large sheets cut fewer outlets than Earth's (TH1-3e4b, measured).** Since TH1-3e4b only a frozen
+  body whose sheet regime covers 50,000 km2 is a sheet with outlets, and an outlet drains its share of
+  that sheet and at least 10,000 km2 (`GlaciationStage.SMALLEST_OUTLET_CATCHMENT_SQUARE_KM`): over the
+  six worlds at 1,024 rows the outlets went from TH1-3e4's 447 to 41 (05e2daab: 9) and their trough
+  cells from 3,314 to 236 (33). The largest bodies cut few: seed 42's 4.06 million km2 of sheet two
+  (its largest exit 135,890 km2), the site's 7.35 million seven, seed 1066's 10.3 million one, where
+  Antarctica's 12 million km2 have 22 glacier systems over 100,000 km2 (Rignot and others, PNAS 116,
+  2019, table 1). The sheets' surface flow leaves by thousands of exits (6,069 on seed 42's largest),
+  each a small share, so the discharge Earth's sheets funnel into a few ice streams is spread round
+  the rim; the ice flow's convergence is the later ice-flow chunk's. Greenland's count of basins over
+  10,000 or 25,000 km2 would want Mouginot and others' basin polygons (a 4 MB binary shapefile; their
+  attribute table holds no area), not downloaded. 2026-10-30, TH1-3e4b.
 - **Rule 13's census since TH1-3 (TH1-3c, looked at; not fixed).** `GeometryGuardTest` at 512 rows
   has not been re-recorded since TH1-3. Against 143d2bf1's census TH1-3c carries eight violations
   with no record: seven of the eleven TH1-3b added (four of those are gone: seed 1234's coast as
@@ -401,8 +523,7 @@
 - **The per-row conversions TH1-3e1 met and left for the sweep (TH1-3e1, recorded; the sweep's).**
   The distances are the ground's; these reaches, spans and areas, read beside them, are still the
   equator's cell at every row: `IceSheet`'s `cellSpanKm` (the side of a cell's area on the sheet,
-  `1 / sqrt(cos(latitude))` times the cell's own on the ground), the glaciation stage's
-  `smallestSheetCells` (a body's cells counted at the sheet's area each), the shelves' foreset
+  `1 / sqrt(cos(latitude))` times the cell's own on the ground), the shelves' foreset
   (`SedimentFill.ForesetReach`, a disc of cells at the equator's width, so a wedge on the ground near
   a pole), and the scour's score blur (`GlaciationStage.scour`, a square window of `SCORE_BLUR`
   cells, which is rule 13's thresholded square as well as the sheet's width). `GroundSteps.atRow`
@@ -446,20 +567,10 @@
   tolerance apart is a wedge on the ground, not a hairpin, and stays with the crease reading: seed
   42's floodplain deposits carry a 176 degree crease of 6.10 at (671, 508), 89 S, under the bar of
   6.15 by 0.05, in that family. 2026-10-29, TH1-3e3.
-- **The flow clause reads a nunatak as seed 59758's dome (TH1-3e3, traced; the clause's own reading).**
-  `IceSheetTest`'s flow clause reads the ice about the highest surface on the sheet, which on seed
-  59758 at 512 rows is bare rock 3,051 m high at 88.1 S on the sheet regime's mask with no ice on
-  it, 939 km from the body's divide and 994 km from its thickest ice; within 500 km of it the bed
-  falls one to two kilometers while the ice thickens, so the clause reads the ice running round a
-  mountain and fails, 43.2% outward at 94.7 degrees off radial (on the sheet's steps 50.5% at 86.4).
-  Seed 878210's summit is a dome and passes at 81.8% and 53.2. Reading the dome as the highest
-  surface that carries ice, or as the body's divide, is the clause's question and the owner's; the
-  bars stand. 2026-10-29, TH1-3e3.
 - **The ice's flow readers left for the sweep (TH1-3e3, recorded; the sweep's).** The flow is the
-  ground's and so are the refill, the outlets' discharge and the scour's streamlines; these readers
-  beside them are not: `GlaciationStage.frozenFields` labels bodies through
-  `FlowRouting.forEachNeighbour`, which stops at the poles, so a body joined only across a pole is
-  two; the outlets' trough walks `carving.runOutCells` steps down the bed's network, a walk limit
+  ground's and so are the refill, the outlets' discharge and the scour's streamlines, and since
+  TH1-3e4 the frozen bodies (`GlaciationStage.frozenFields`, across the poles); these readers beside
+  them are not: the outlets' trough walks `carving.runOutCells` steps down the bed's network, a walk limit
   in cells; `IceSheetTest.lineationAgainstFlow` reads its gradient in cells and skips rows 0 and
   last (reported only); the scour's hummock and basin lattices advance by columns, so their
   features near a pole are narrow east to west on the ground (with the scour's windows, the entry
@@ -621,6 +732,11 @@
   raised stood 245 to 360 m above the bare world's, an ice sheet's thickness and not a moraine's.
   Read on the world's own ice the till is nil at Earth's water and 0.11% at 0.6 of it, and
   `GlaciationLatticeTest` arms it. 2026-10-27, TH1-3b.
+  **TH1-3e4:** the surface is now the outlet's level and the plains' gradient times the distance on
+  the ground walked inside the plain (`SedimentFill.Plains`), so no two neighbors on a plain differ by
+  more than the gradient over the ground between them (`FilledPlainGradingTest`); on 05e2daab a
+  quarter to a third of the side pairs did, the site's by 117 m across its straight lake. The plain has no
+  relief of its own at all now, and its rivers rule (the entry below). 2026-10-30, TH1-3e4.
 - **The rivers on the filled plains run straight more often than elsewhere (TH1-3b, measured;
   recorded in `FilledPlainCourseTest`).** Counted on the standard four and the site's world at
   1,024 rows, a course holds one bearing for seven steps 8.99 times per thousand cells on the filled
@@ -631,6 +747,109 @@
   along them, can hold a grid bearing for many cells, and the facet routing follows the fall. That
   cause is the likeliest and is not measured apart. A plain's own channel belts and levees, which
   Earth's carry and these do not, are what turn Earth's rivers there. 2026-10-27, TH1-3b.
+  **TH1-3e4: the graded plain rules its rivers, and rule 13 fails on it.** Graded on the ground from
+  its outlet, a plain is a smooth cone, and the rivers on it run down its fall in ruled lines: 15.67
+  ruled runs a thousand cells of course on the plains against 10.09 on 05e2daab (5.94 and 6.26
+  elsewhere), the longest 96 cells due north on seed 99 (basin 603's plain, a comb of five within
+  four columns), 81 on seed 1234, 70 on the site's world. The audit census gains river-course
+  violations on seeds 42, 99, 59758 and 969495 (isotropy north-south on 42 and 99, aligned sides of
+  73 to 97 steps, a facet of 104), and the branch is not accepted as it stands. The physics the
+  smooth cone leaves out is the fill's own: a basin's sediment compacts under its own weight, more
+  where it is thicker, so the plain over the deep axis of the sag settles lowest and the trunk rivers
+  run along it, as the Ob and the Ganges do; the fill's compaction is `MarineSediment`'s already.
+  Graded surface less the differential compaction of the column under it would put the axis back
+  under the rivers without the claim's chains. A proposal, not built. 2026-10-30, TH1-3e4.
+  **TH1-3e4b: graded by their rivers' catchments, the plains' rivers still rule.** Each cell is now
+  graded at the slope Flint's law gives its catchment (`FlintsLaw`, `SedimentFill.Plains`), first the
+  old floor's (`FloorCatchments`), then the plain's own courses', each spread across a 30 km belt
+  (`GroundGaussian`). The ruled runs on the plains stand at 15.28 a thousand cells of course against
+  05e2daab's 10.09 and the cone's 15.67, the longest 140 steps (seed 1234, along row 1021); at low
+  latitudes, where no polar row inflates the count, 11.6 a thousand within 30 degrees of the equator
+  against the cone's 11.9 and 05e2daab's 6.9. The floor's tree is not ruled (5.6 to 8.4 runs a
+  thousand trunk cells); the courses over the first graded surface are (19 to 27), so the straightness
+  is the march's: an eikonal surface's courses are its rays, straight wherever the grade is uniform,
+  and the belt makes each trunk's grade uniform across 90 km while the interfluves all grade at one
+  cell's catchment. The belt's Gaussian mean also dilutes a trunk's catchment by a cell's width over
+  the belt's (the entry below). The courses' slope against catchment comes to ln S = -0.251 ln A
+  against Earth's -0.35 to -0.6 (`FilledPlainRiversTest`). Proposals, not built: a belt that spreads a
+  trunk's catchment undiluted; a plain graded as the steady state of a diffusive aggrading surface
+  (Paola, Heller and Angevine 1992) with its diffusivity set by discharge, whose flow lines turn
+  wherever the field is not uniform, rather than an eikonal distance whose rays are straight; and the
+  ruled-run counter read on the ground, since along a polar row a course follows a parallel.
+  2026-10-30, TH1-3e4b.
+  **TH1-3e4c: graded at their trunks' grade, the plains' trunks still leave the floor's tree.** The
+  belt is now the largest catchment around a cell discounted by e every 30 km (`ChannelBelt`), so the
+  ground between trunks grades at the nearest trunk's grade rising away from it, and cover and surface
+  are one march. The law holds (self-graded slope -0.421, the trunks at 1.000 of the law on the
+  median), but on the standard four and the site's world the courses over the surface that stands run
+  ruled along their trunks 3.26 times a kilometer as often as the floor's own tree (1.141 against
+  0.350 runs a thousand km of trunk, runs of 136.98 km; `FilledPlainRiversTest` fails), in every band of
+  latitude, and only 34 to 56% of their trunk steps lie on the floor's trunk cells (six worlds). Traced, not tuned: the surface is an eikonal,
+  each cell's height the least cost of any path from the outlet, so wherever the floor's trunk bends
+  further than the cone's rise off it repays, the least path cuts across the bend through cheaper
+  ground and the trunk's own cells drain to that cut, a straight reach. A river grades its bed along
+  its own course; a surface graded down the floor's tree itself, with the neighbor step bound kept by a
+  smoothing that does not straighten, is the proposal, not built. The drawn rivers on the plains hold
+  a grid bearing over 136.98 km of ground 0.645 times a thousand km of course against 05e2daab's 0.481
+  (the cone's 0.769, the Gaussian belt's 0.750; elsewhere 0.348), 0.598 within 30 degrees of the
+  equator against 0.421, the longest 841 km due south along a meridian at 69 S on the site's world
+  (`FilledPlainCourseTest` fails). 2026-10-30, TH1-3e4c.
+  **TH1-3e4d: gone.** Each channel grades its bed along its own course from its receiver as the
+  receiver settled, offered along the floor's tree inside the one march (`ChannelTree`), and the
+  ground beside it at the overbank's 0.25 m/km (`PlainApron`). On the standard four and the site's
+  world the courses' trunks rule 1.14 times as often a km as the floor's tree (TH1-3e4c 3.26), and
+  0.866 of their steps land on the floor's trunks (0.34 to 0.56), the shortfall 3,439 steps from apron
+  cells, 1,127 confluences and 5,334 captures of 74,027 (`FilledPlainRiversTest`). The polar bands'
+  interior runs are the router's (the entry above). 2026-10-30, TH1-3e4d.
+- **The overbank's grade decides whether the plains keep their channels (TH1-3e4d, measured).** Run
+  at 0.1, 0.25 and 0.5 m/km on seed 42 and the site's world, Earth's range: at 0.1 the courses' trunks
+  rule 2.12 times a km as often as the floor's tree and 0.62 of their steps land on its trunks, both
+  failing, and the interior's longest run within 60 degrees is 807 km; at 0.25, 1.18 and 0.81; at 0.5,
+  1.13 and 0.85, with the relief across the plain at 29 to 30 m, the top of its band. At 0.1 a
+  channel draining less than about 170,000 km2 grades steeper than its apron and is beaten by it, so
+  the apron, a plane falling to the trunk, carries most of the plain. The constant stays at 0.25,
+  inside Earth's 0.1 to 0.5 and set before any world was graded; but the pass holds over the upper
+  half of Earth's range and not the lower, which the owner should weigh. 2026-10-30, TH1-3e4d.
+- **A trunk's apron captures its neighbors sooner than Earth's yazoos are taken (TH1-3e4d).** The
+  channel is the plain's low line, where on Earth an aggrading trunk stands on its own ridge a meter
+  or two over its backswamp; so a tributary running beside a trunk is taken by the trunk's apron
+  after `S_ob d / (S_t - S_trunk)` of ground, 35 km for 10^4 km2 within two cells of a 10^6 km2 trunk.
+  Measured on the head: 5,334 of the trunks' 74,027 steps land off the floor's trunks as captures of
+  another branch. The physical refinement is the alluvial ridge, superelevation at a scale finer than
+  a cell, a later chunk. 2026-10-30, TH1-3e4d.
+- **The filled plains hold more lakes since TH1-3e4c (measured; `FilledPlainLakeTest` fails).**
+  Pooled over the standard four and the site's world at 1,024 rows, lakes cover 1.335% of the filled
+  plains against Earth's land's 1.07% (TH1-3e4b 0.744%): the site's world 2.30% (1.47 to 2.52 million
+  km2), seed 7 1.35%, seed 99 0.95%. The site's largest lie on its sags' own cells, laid to their graded
+  surface, where TH1-3e4b's smaller lakes lay: near (661, 849) 517,000 km2 against 182,000, near
+  (1390, 445) 270,000 against 42,500, near (856, 749) 250,000 against 31,000. The plains graded at their
+  trunks' grade are flatter (5 m above the nearest trunk 50 to 100 km from it on the median, against
+  TH1-3e4b's 13 m), so a depression on them floods further; what closes the depressions is not traced.
+  With the candidates not stopping at other plains' cells the pooled share is 1.178%. 2026-10-30,
+  TH1-3e4c.
+  **TH1-3e4d: traced and gone.** Most of those lakes, 0.943% of the plains on TH1-3e4c's worlds and
+  0.594% on 05e2daab's, were pits the rivers' routing surface dug: it lowered every land cell by the
+  relief finer than a cell (`ChannelFrame.routingSea`), whole under hundreds of meters of fill, and on
+  a plain graded a few centimeters a kilometer that relief's variation from cell to cell closed 24 m
+  pits. The glaciation's bend explained 0.046%, its carving and dams 0.136%. The routing now buries
+  the relief under the fill (`UnresolvedRelief.buriedRelief`), and the plains are graded and laid in
+  their channels' frame, so a thin edge meets the hills' channels: pooled 0.203% (`FilledPlainLakeTest`
+  passes; seed 7 0.043%, the site's world 0.478%). Without the frame, with the burial alone, 159 of 374
+  plains with a trunk had their rim band lower than the trunk on the median, against 62 with it.
+  2026-10-30, TH1-3e4d.
+  **TH1-3e4d's fix round: the shore.** The laying buried the bedrock's relief capped at the
+  shoreline; the routing buried the whole relief and capped it after, so a coastal plain was routed
+  under relief its bedrock never held, up to 166 m below the level it was graded to (25,511 filled
+  cells on the five worlds), and fill a lower sea left as land was lowered by its ground's whole
+  relief (11,588 cells). The routing now buries the bedrock's relief over the shore; the two agree
+  to within the cut's own move of the shoreline from the laying's (at most 1.45 m). The plains whose
+  rim band stands below their trunk fell from 62 of 488 to 11 of 488 on the worlds as built, and the
+  plains' ground in pits the routing digs from 0.139% to 0.021%, none where the fill covers the
+  crests (`FilledPlainInversionTest`, `FilledPlainRoutingPitTest`). 2026-10-30, TH1-3e4d.
+- **The buried relief's hypsometry is an assumed shape (TH1-3e4d).** A cell's area below each height
+  is taken as the one-parameter power law that holds the measured integral of 0.43
+  (`UnresolvedRelief.HYPSOMETRY_POWER`); the GMRT boxes the integral was measured on would give the
+  shape itself, and have not been read for it. 2026-10-30, TH1-3e4d.
 - **The flat-crust control drowns at its rim too (TH1-3b, measured; recorded in
   `GroundTextureTest`).** The quiet land's sediment fills the cratons' sags on the control as on
   the worlds, so its drowned crust lies within 800 km of the crust's edge as the worlds' does

@@ -137,6 +137,11 @@ object WorldCodec {
     /**
      * The only version this build reads or writes.
      *
+     * 30 because the sea carries the sediment's thickness over the bedrock,
+     * `sea.fillThicknessMetres`, which the rivers' routing buries the relief finer than a cell
+     * under (docs/DESIGN_LEDGER.md, TH1-3e4d). A format-29 file has no such section, and its rivers
+     * were routed over every filled plain lowered by the whole of its bedrock's relief.
+     *
      * 29 because the sea stands where the planet's water fills its basins (docs/DESIGN_LEDGER.md,
      * TH1-3): `seaLevel`, a share of the surface, became `oceanWaterInEarthOceans`, a volume; the
      * crust's share became `tectonics.continentalCrustShareOfSurface` where
@@ -356,7 +361,7 @@ object WorldCodec {
      * every cell-valued name took a `Cells` suffix. 3 was the container below with none of that, 2
      * the JSON text that preceded it; none of them opens.
      */
-    const val FORMAT_VERSION = 29
+    const val FORMAT_VERSION = 30
 
     private val MAGIC = byteArrayOf('C'.code.toByte(), 'G'.code.toByte(), 'W'.code.toByte(), 'D'.code.toByte())
 

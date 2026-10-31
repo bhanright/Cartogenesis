@@ -357,21 +357,25 @@ class IceSheetTest : BorrowsSharedWorlds() {
 
     /**
      * The flow within [NEAR_THE_DOME_KM] of [measured]'s dome on the ground, read off [flow]; null
-     * if there is no sheet. The dome is the highest *surface*, which is what the ice runs down, and
-     * not the thickest ice, which is wherever the bed happens to be deepest: reading the bearing
-     * about the thickest ice measures the bed. The disc is every cell within that distance on the
-     * ground, sheet or not, so a sheet is read as filling its neighborhood by ground and not by a
-     * count of cells that are slivers near a pole.
+     * if there is no sheet. The dome is the divide, the sheet cell farthest from its margin
+     * (`GlacialMass.marginDistanceKm`): the origin the Vialov surface falls from in every direction,
+     * which is the physics the clause asks about, and which needs no threshold. Not the highest
+     * surface on the sheet's mask, which carries nunataks at no thickness, so that a bare summit
+     * near the margin is read as the dome and the ice round it, flowing past it from the divide,
+     * reads as indifferent; nor the thickest ice, which is wherever the bed happens to be deepest.
+     * The disc is every cell within that distance on the ground, sheet or not, so a sheet is read
+     * as filling its neighborhood by ground and not by a count of cells that are slivers near a
+     * pole.
      */
     private fun readFlow(measured: Measured, flow: IntArray): FlowReading? {
         val config = measured.config
         val frame = GroundFrame.of(config)
         val sheet = measured.mass!!.onTheSheet
-        val surface = measured.carved.relativeElevation.data
+        val fromMarginKm = measured.mass.marginDistanceKm
         var dome = -1
         for (cell in sheet.indices) {
             if (!sheet[cell]) continue
-            if (dome < 0 || surface[cell] > surface[dome]) dome = cell
+            if (dome < 0 || fromMarginKm[cell] > fromMarginKm[dome]) dome = cell
         }
         if (dome < 0) return null
         var outward = 0

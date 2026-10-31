@@ -185,6 +185,9 @@ internal object WorldSections {
         FloatSection("erosion.lakeDeliveryMetres") { deliveryOf(it.erosion.lakeDeliveryMetres, it.width * it.height) },
         ByteSection("sea.isLand", ByteMeaning.FLAG) { flagsOf(it.sea.isLand) },
         FloatSection("sea.relativeElevation") { it.sea.relativeElevation.data },
+        // The sediment's thickness over the bedrock, which the rivers' routing buries the relief
+        // finer than a cell under (docs/DESIGN_LEDGER.md, TH1-3e4d); zeros where nothing was laid.
+        FloatSection("sea.fillThicknessMetres") { fillOf(it.sea.fillThicknessMetres, it.width * it.height) },
         FloatSection("ocean.velocityX") { it.ocean.velocityX.data },
         FloatSection("ocean.velocityY") { it.ocean.velocityY.data },
         FloatSection("ocean.temperature") { it.ocean.temperature.data },
@@ -242,6 +245,9 @@ internal object WorldSections {
 
     /** A delivery field, or one of zeros where the world ran no rounds and has none. */
     private fun deliveryOf(field: FloatField?, cells: Int): FloatArray = field?.data ?: FloatArray(cells)
+
+    /** [thickness] as a save carries it: the whole grid, zeros where the world laid nothing and holds none. */
+    private fun fillOf(thickness: FloatArray, cells: Int): FloatArray = if (thickness.isEmpty()) FloatArray(cells) else thickness
 
     private fun flagsOf(values: BooleanArray) = ByteElements { target, targetOffset, from, count ->
         for (step in 0 until count) target[targetOffset + step] = if (values[from + step]) 1 else 0
@@ -381,7 +387,8 @@ internal object WorldSections {
                 shorelineHeight = lists.shorelineHeight,
                 isLand = flags("sea.isLand"),
                 relativeElevation = field("sea.relativeElevation"),
-                landCellCount = lists.landCellCount
+                landCellCount = lists.landCellCount,
+                fillThicknessMetres = field("sea.fillThicknessMetres").data
             ),
             ocean = OceanResult(
                 velocityX = field("ocean.velocityX"),

@@ -346,7 +346,8 @@ class IncrementalReuseTest {
                 shorelineHeight = world.sea.shorelineHeight,
                 isLand = world.sea.isLand.copyOf(),
                 relativeElevation = field(world.sea.relativeElevation),
-                landCellCount = world.sea.landCellCount
+                landCellCount = world.sea.landCellCount,
+                fillThicknessMetres = world.sea.fillThicknessMetres.copyOf()
             ),
             ocean = OceanResult(
                 velocityX = field(world.ocean.velocityX),

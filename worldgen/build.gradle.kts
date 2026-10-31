@@ -285,6 +285,22 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         // TH1-3d: the margins' shelf across a trench from its mouths, and the open ocean's
         // shallows' shapes against Earth's island shelves, on the standard four.
         "com.cartogenesis.worldgen.ShelfLobeTest",
+        // TH1-3e4: the filled plains graded on the ground and an underfilled sag built out from its
+        // shores, on the standard four and the site's world at 1,024 rows, and the outlets' share of
+        // their own bodies of ice on the standard four at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainGradingTest",
+        // TH1-3e4b: the plains' rivers graded by their catchments, gathered to one mouth and
+        // joining, on the standard four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainRiversTest",
+        // TH1-3e4d: the rivers' routing surface over the filled plains, its pits and its bare land, on
+        // the standard four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainRoutingPitTest",
+        "com.cartogenesis.worldgen.RoutingSurfaceOffTheFillTest",
+        // TH1-3e4d: the plains' rims against their trunks on the routing surface, on the standard
+        // four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainInversionTest",
+        "com.cartogenesis.worldgen.UnderfilledSagTest",
+        "com.cartogenesis.worldgen.IceOutletBodyTest",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet feeds its outlets, and what they cut is reported",
         "com.cartogenesis.worldgen.IceSheetTest.the sheet mask's edge follows the ground",

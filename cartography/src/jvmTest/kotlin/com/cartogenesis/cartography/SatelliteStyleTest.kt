@@ -150,10 +150,47 @@ class SatelliteStyleTest {
 
         /**
          * The CRC-32 of the riverbank byte over the land of [WORLD] and of [LOWLAND_WORLD], in
-         * cell order, as drawn on the commit before the riparian law (docs/DESIGN_LEDGER.md, LT1d).
+         * cell order: as drawn on the commit before the area law, which the corridors' square-root
+         * strength draws to the bit, and as the area law draws it, recorded on its own commit
+         * (docs/DESIGN_LEDGER.md, LT1e-1). The figures LT1d recorded before the riparian law, 194321692
+         * and 3480055080, went stale with the filled plains' grading, which moved the rivers.
          */
-        const val RIVERBANK_CRC_DESERT_WORLD = 194_321_692L
-        const val RIVERBANK_CRC_LOWLAND_WORLD = 3_480_055_080L
+        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD = 3_596_387_878L
+        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_LOWLAND_WORLD = 548_735_613L
+        const val RIVERBANK_CRC_DESERT_WORLD = 2_765_007_310L
+        const val RIVERBANK_CRC_LOWLAND_WORLD = 2_946_415_158L
+
+        /**
+         * The CRC-32 of the raw floodplain's zero mask over the land of [WORLD] and of
+         * [LOWLAND_WORLD] (a byte a land cell, 1 where the share is zero, in cell order) and how
+         * many land cells are zero, as drawn on the commit before the area law (docs/DESIGN_LEDGER.md,
+         * LT1e-1).
+         */
+        val FLOODPLAIN_ZERO_MASK_DESERT_WORLD: Pair<Long, Long> = 3_940_427_544L to 105_438L
+        val FLOODPLAIN_ZERO_MASK_LOWLAND_WORLD: Pair<Long, Long> = 4_173_733_543L to 100_478L
+
+        /**
+         * How far a straight reach's drawn area may stand from the law's: a hundredth. The reach
+         * factor is reckoned for a reach on one row, and a reach along a column or a diagonal crosses
+         * rows whose cells differ in size by the change of a row's latitude, under a part in a
+         * hundred to 70 degrees on the application's grid.
+         */
+        const val REACH_AREA_TOLERANCE = 0.01
+
+        /** How far a channel cell's raw share may stand from its law's: a float's rounding over a few steps. */
+        const val CORRIDOR_LAW_TOLERANCE = 1e-5
+
+        /** The fewest lone channel cells under their floor the corridor law is believed on, a world: a sample, not a bar. */
+        const val FEWEST_LONE_CHANNEL_CELLS = 500
+
+        /** How far the packed wet byte may stand from its copy across the exposure's half step: its own rounding. */
+        const val WET_BYTE_STEPS = 1.0
+
+        /** Half a byte step of a share, the rounding of a share read back from its byte. */
+        const val HALF_A_BYTE = 0.5f / 255f
+
+        /** The cover a fully green river gives its banks, restated from the drawing: the irrigated Nile's. */
+        const val RIVERBANK_COVER = 0.8f
     }
 
     /**
@@ -259,16 +296,18 @@ class SatelliteStyleTest {
     }
 
     /**
-     * The river corridor is not the riparian law's to move: the riverbank byte (the climate word's
-     * second) over every land cell of both worlds hashes to what it hashed to before the law, the
-     * figures recorded on that commit ([RIVERBANK_CRC_DESERT_WORLD], [RIVERBANK_CRC_LOWLAND_WORLD]).
-     * Shown failing on the same desert world with ten times every river's discharge, which moves
-     * the corridor.
+     * The river corridor is the area law's and moves for nothing else: the riverbank byte (the
+     * climate word's second) over every land cell of both worlds hashes to what it hashed to on the
+     * law's commit ([RIVERBANK_CRC_DESERT_WORLD], [RIVERBANK_CRC_LOWLAND_WORLD]), and drawn with the
+     * square root's strength to what it hashed to before the area law
+     * ([RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD]), so the strength alone moved it. Shown
+     * failing on the same desert world with ten times every river's discharge, which moves the
+     * corridor.
      */
     @Test
-    fun `the river corridor is the one drawn before the riparian law`() {
-        fun riverbankCrc(of: WorldMap): Long {
-            val surface = SatelliteGround.of(of)
+    fun `the river corridor is the area law's`() {
+        fun riverbankCrc(of: WorldMap, terms: SatelliteGround.Terms = SatelliteGround.Terms()): Long {
+            val surface = SatelliteGround.of(of, terms)
             val land = of.sea.isLand
             val crc = java.util.zip.CRC32()
             for (cell in land.indices) if (land[cell]) crc.update((surface.climate[cell] ushr 8) and 0xFF)
@@ -278,11 +317,16 @@ class SatelliteStyleTest {
         for (cell in wetter.data.indices) wetter.data[cell] *= TENFOLD
         val desert = riverbankCrc(world)
         val lowland = riverbankCrc(lowlandWorld)
+        val desertBefore = riverbankCrc(world, squareRootCorridors)
+        val lowlandBefore = riverbankCrc(lowlandWorld, squareRootCorridors)
         val control = riverbankCrc(world.copy(rivers = world.rivers.copy(flowAccumulation = wetter)))
         println("SATELLITE riverbank byte CRC: seed ${WORLD.seed} $desert (recorded $RIVERBANK_CRC_DESERT_WORLD), " +
-            "seed ${LOWLAND_WORLD.seed} $lowland (recorded $RIVERBANK_CRC_LOWLAND_WORLD); tenfold discharge $control")
+            "seed ${LOWLAND_WORLD.seed} $lowland (recorded $RIVERBANK_CRC_LOWLAND_WORLD); with the square root's strength $desertBefore and $lowlandBefore " +
+            "(recorded before the law $RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD and $RIVERBANK_CRC_BEFORE_THE_AREA_LAW_LOWLAND_WORLD); tenfold discharge $control")
         assertEquals(RIVERBANK_CRC_DESERT_WORLD, desert, "the riverbank byte moved on seed ${WORLD.seed}")
         assertEquals(RIVERBANK_CRC_LOWLAND_WORLD, lowland, "the riverbank byte moved on seed ${LOWLAND_WORLD.seed}")
+        assertEquals(RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD, desertBefore, "the square root's strength no longer draws the corridor before the law on seed ${WORLD.seed}")
+        assertEquals(RIVERBANK_CRC_BEFORE_THE_AREA_LAW_LOWLAND_WORLD, lowlandBefore, "the square root's strength no longer draws the corridor before the law on seed ${LOWLAND_WORLD.seed}")
         assertTrue(control != RIVERBANK_CRC_DESERT_WORLD, "the hash passed a corridor moved by tenfold discharge")
     }
 
@@ -529,6 +573,228 @@ class SatelliteStyleTest {
         assertEquals(0, asDrawn, "the woodland's share moved ground off the floodplains")
         assertTrue(control > 0, "the clause passed a floodplain byte forced on everywhere")
         assertTrue(onTheFloodplain > 0, "the woodland's share moved nothing")
+    }
+
+    /** The corridors drawn as they were before the area law, to the bit: the square root's strength. */
+    private val squareRootCorridors = SatelliteGround.Terms(corridorStrength = SatelliteGround.CorridorStrength.SQUARE_ROOT)
+
+    /** The corridors laid on their channels' own cells, the floor dropped: the footprint's and the census's control. */
+    private val floorDropped = SatelliteGround.Terms(corridorFloorCells = 0f)
+
+    /**
+     * A corridor is drawn at the law's area: on straight reaches along a row, along a column and
+     * down and up a diagonal, at the equator and at 30, 45, 60 and 70 degrees on the application's
+     * grid, the area the corridor lays over its middle steps is the law's, its width times the
+     * reach's length there, within [REACH_AREA_TOLERANCE]. Shown failing on the law's share of each
+     * cell without the reach's length ([SatelliteGround.CorridorStrength.AREA_PER_CELL]), short on
+     * the diagonals, and on the square root's strength, wide on every reach.
+     */
+    @Test
+    fun `a corridor lays the law's area on straight reaches of every bearing`() {
+        fun offTheLaw(reaches: List<CorridorLaw.Reach>) = reaches.filter { abs(it.drawnOverLaw - 1.0) > REACH_AREA_TOLERANCE }
+        val law = CorridorLaw.straightReaches(WORLD, SatelliteGround.CorridorStrength.AREA)
+        val perCell = CorridorLaw.straightReaches(WORLD, SatelliteGround.CorridorStrength.AREA_PER_CELL)
+        val squareRoot = CorridorLaw.straightReaches(WORLD, SatelliteGround.CorridorStrength.SQUARE_ROOT)
+        for (index in law.indices) {
+            println("SATELLITE corridor area, %d N %s: drawn over the law %.4f (per cell %.4f, square root %.4f)".format(
+                law[index].latitudeDegrees, law[index].bearing, law[index].drawnOverLaw, perCell[index].drawnOverLaw, squareRoot[index].drawnOverLaw))
+        }
+        assertTrue(offTheLaw(law).isEmpty(), "reaches off the law's area: " + offTheLaw(law).joinToString { "${it.latitudeDegrees} N ${it.bearing} %.4f".format(it.drawnOverLaw) })
+        assertTrue(offTheLaw(perCell).isNotEmpty(), "the clause passed the law's share without the reach's length")
+        assertTrue(offTheLaw(squareRoot).size == squareRoot.size, "the clause passed the square root's strength on some reach")
+    }
+
+    /**
+     * A channel cell under its floor draws its law's share of the cell: on every land cell of both
+     * worlds whose own floodplain is narrower than the cell and which no channel within the
+     * kernel's reach could outdraw ([CorridorLaw.lawOnLoneChannels]), the raw floodplain is the
+     * Nile law's half-width over the cell's size, times the reach's length factor and the channel's
+     * wetness, within [CORRIDOR_LAW_TOLERANCE], on at least [FEWEST_LONE_CHANNEL_CELLS] cells a
+     * world. Shown failing on the square root's strength, the corridor as drawn before the law.
+     */
+    @Test
+    fun `a channel cell under its floor draws its law's share of the cell`() {
+        for (checked in listOf(world, lowlandWorld)) {
+            val lowland = SatelliteGround.lowlandOf(checked)
+            val law = CorridorLaw.lawOnLoneChannels(checked, CorridorLaw.floodplainHalfWidthsKm(checked, lowland), lowland.channelWetness)
+            val asDrawn = CorridorLaw.against(law, lowland.floodplain, CORRIDOR_LAW_TOLERANCE)
+            val control = CorridorLaw.against(law, SatelliteGround.lowlandOf(checked, terms = squareRootCorridors).floodplain, CORRIDOR_LAW_TOLERANCE)
+            println("SATELLITE floodplain law, seed ${checked.config.seed}: $asDrawn; the square root's strength: $control")
+            assertTrue(asDrawn.cells >= FEWEST_LONE_CHANNEL_CELLS, "seed ${checked.config.seed}: only ${asDrawn.cells} lone channel cells")
+            assertEquals(0, asDrawn.misses, "seed ${checked.config.seed}: $asDrawn")
+            assertTrue(control.misses > 0, "seed ${checked.config.seed}: the clause passed the square root's strength")
+        }
+    }
+
+    /**
+     * The riverbank's corridor and the wadi floors follow the same law as the floodplain: their raw
+     * shares ([SatelliteGround.riverbankOf], [SatelliteGround.wadiOf]), before their cover, the fans
+     * and the drought weigh them, are their own laws' on every lone channel cell under its floor,
+     * within [CORRIDOR_LAW_TOLERANCE]. Shown failing on the square root's strength, which is what a
+     * fix laid on the floodplain's caller alone would leave the two drawing.
+     */
+    @Test
+    fun `the riverbank and the wadi floors draw their law's share as the floodplain does`() {
+        for (checked in listOf(world, lowlandWorld)) {
+            val riverbankLaw = CorridorLaw.lawOnLoneChannels(checked, CorridorLaw.riverbankHalfWidthsKm(checked), null)
+            val wadiLaw = CorridorLaw.lawOnLoneChannels(checked, CorridorLaw.wadiHalfWidthsKm(checked), null)
+            val riverbank = CorridorLaw.against(riverbankLaw, SatelliteGround.riverbankOf(checked), CORRIDOR_LAW_TOLERANCE)
+            val wadi = CorridorLaw.against(wadiLaw, SatelliteGround.wadiOf(checked), CORRIDOR_LAW_TOLERANCE)
+            val riverbankControl = CorridorLaw.against(riverbankLaw, SatelliteGround.riverbankOf(checked, squareRootCorridors), CORRIDOR_LAW_TOLERANCE)
+            val wadiControl = CorridorLaw.against(wadiLaw, SatelliteGround.wadiOf(checked, squareRootCorridors), CORRIDOR_LAW_TOLERANCE)
+            println("SATELLITE corridor law, seed ${checked.config.seed}: riverbank $riverbank (square root $riverbankControl); " +
+                "wadi floors $wadi (square root $wadiControl)")
+            assertTrue(riverbank.cells >= FEWEST_LONE_CHANNEL_CELLS, "seed ${checked.config.seed}: only ${riverbank.cells} lone riverbank cells")
+            assertEquals(0, riverbank.misses, "seed ${checked.config.seed}: riverbank $riverbank")
+            assertEquals(0, wadi.misses, "seed ${checked.config.seed}: wadi floors $wadi")
+            assertTrue(riverbankControl.misses > 0, "seed ${checked.config.seed}: the riverbank clause passed the square root's strength")
+            if (wadi.cells > 0) assertTrue(wadiControl.misses > 0, "seed ${checked.config.seed}: the wadi clause passed the square root's strength")
+        }
+    }
+
+    /**
+     * The area law moves no corridor's footprint: the land cells whose raw floodplain is zero are
+     * the ones they were before it, by count and by the CRC-32 of the zero mask recorded on that
+     * commit ([FLOODPLAIN_ZERO_MASK_DESERT_WORLD], [FLOODPLAIN_ZERO_MASK_LOWLAND_WORLD]) and against
+     * the square root's strength drawn now; and on every channel cell whose river is at least as
+     * wide as its cell and whose wetness is the largest within the kernel's reach, the raw
+     * floodplain is the square root's to the bit. Shown failing on the floor dropped, which takes
+     * every corridor off the cells beside a narrow channel.
+     */
+    @Test
+    fun `the area law keeps every corridor's footprint`() {
+        val recorded = mapOf(WORLD.seed to FLOODPLAIN_ZERO_MASK_DESERT_WORLD, LOWLAND_WORLD.seed to FLOODPLAIN_ZERO_MASK_LOWLAND_WORLD)
+        for (checked in listOf(world, lowlandWorld)) {
+            val seed = checked.config.seed
+            val frame = com.cartogenesis.worldgen.math.GroundFrame.of(checked.config)
+            val law = SatelliteGround.lowlandOf(checked)
+            val squareRoot = SatelliteGround.lowlandOf(checked, terms = squareRootCorridors).floodplain
+            val dropped = SatelliteGround.lowlandOf(checked, terms = floorDropped).floodplain
+            val asDrawn = CorridorLaw.zeroMask(checked, law.floodplain)
+            val before = CorridorLaw.zeroMask(checked, squareRoot)
+            val control = CorridorLaw.zeroMask(checked, dropped)
+            // The wide rivers' channel cells whose wetness no channel within the kernel's reach passes.
+            val half = CorridorLaw.floodplainHalfWidthsKm(checked, law)
+            val across = checked.width
+            val reachRows = kotlin.math.ceil((half.max() + CorridorLaw.cellKm(frame, checked.height / 2)) / frame.cellHeightKm).toInt()
+            var wide = 0
+            var unlike = 0
+            for (cell in half.indices) {
+                val row = cell / across
+                if (half[cell] <= 0f || half[cell] < CorridorLaw.cellKm(frame, row)) continue
+                val reachColumns = kotlin.math.min(kotlin.math.ceil((half.max() + CorridorLaw.cellKm(frame, checked.height / 2)) / frame.eastWestStepKm[row]).toInt(), frame.halfTurnColumns)
+                var wettest = true
+                loop@ for (rowOffset in -reachRows..reachRows) {
+                    val other = row + rowOffset
+                    if (other < 0 || other >= checked.height) continue
+                    for (columnOffset in -reachColumns..reachColumns) {
+                        val channel = other * across + ((cell % across + columnOffset) % across + across) % across
+                        if (half[channel] > 0f && law.channelWetness[channel] > law.channelWetness[cell]) { wettest = false; break@loop }
+                    }
+                }
+                if (!wettest) continue
+                wide++
+                if (law.floodplain[cell].toRawBits() != squareRoot[cell].toRawBits()) unlike++
+            }
+            println("SATELLITE corridor footprint, seed $seed: ${asDrawn.second} zero land cells, mask CRC ${asDrawn.first} " +
+                "(recorded ${recorded[seed]}; the square root's ${before.second}, ${before.first}); the floor dropped ${control.second}, ${control.first}; " +
+                "$wide wide wettest channel cells, $unlike unlike the square root's")
+            assertEquals(recorded[seed], asDrawn.first to asDrawn.second.toLong(), "seed $seed: the floodplain's footprint moved")
+            assertEquals(before, asDrawn, "seed $seed: the floodplain's footprint differs from the square root's")
+            assertEquals(0, unlike, "seed $seed: $unlike wide channel cells moved")
+            assertTrue(wide > 0, "seed $seed: no wide channel cell to compare")
+            assertTrue(control.first != asDrawn.first, "seed $seed: the mask passed the floor dropped")
+        }
+    }
+
+    /**
+     * The wet ground follows the floodplain: on every land cell of both worlds the raw wet share is
+     * an independent copy of the drawing's arithmetic on the raw floodplain, the drainage's own
+     * saturation and the drought, within [shareTolerance]; and the packed wet byte is a copy of its
+     * share of the open ground, from the raw wet, mire, drawn cover and riverbank and the exposure
+     * read back from its byte: within a byte step of the copy taken anywhere across the exposure's
+     * own half step, since under a near-closed canopy the share divides by a small open share and
+     * the exposure's rounding moves it by more than a step. Shown
+     * failing on the surface drawn with the square root's strength, whose wet byte is the corridor's
+     * before the law.
+     */
+    @Test
+    fun `the wet ground follows the floodplain`() {
+        val humidShare = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+        val aridShare = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN
+        fun closure(cover: Float): Float {
+            val trees = ((cover - SatelliteGround.OPEN_FOREST_COVER) * SatelliteGround.TREES_PER_COVER).coerceIn(0f, 1f)
+            val wooded = trees * trees * (3f - 2f * trees)
+            return kotlin.math.min(cover * (1f + (SatelliteGround.CLOSURE_PER_COVER - 1f) * wooded), 1f)
+        }
+        for (checked in listOf(world, lowlandWorld)) {
+            val land = checked.sea.isLand
+            val lowland = SatelliteGround.lowlandOf(checked)
+            val surface = SatelliteGround.of(checked)
+            val before = SatelliteGround.of(checked, squareRootCorridors)
+            val cover = SatelliteGround.drawnCoverOf(checked)
+            val riverbank = SatelliteGround.riverbankOf(checked)
+            var rawMisses = 0
+            var byteMisses = 0
+            var controlMisses = 0
+            var cells = 0
+            var floodplainWins = 0
+            for (cell in land.indices) {
+                if (!land[cell]) continue
+                cells++
+                val drought = ClimateTint.droughtAt(checked, cell)
+                val humid = 1f - drought
+                val share = humidShare + (aridShare - humidShare) * drought
+                val floodplainWet = lowland.floodplain[cell] * (share + (1f - share) * humid)
+                if (floodplainWet > lowland.saturation[cell]) floodplainWins++
+                val wet = kotlin.math.max(lowland.saturation[cell], floodplainWet)
+                if (abs(wet - lowland.wet[cell]) > shareTolerance) rawMisses++
+                val bank = riverbank[cell] * RIVERBANK_COVER
+                fun openWetBytes(exposure: Float): Double {
+                    val canopy = closure(cover[cell]) * (1f - exposure)
+                    val shownBefore = kotlin.math.max(canopy, bank)
+                    val shown = kotlin.math.max(canopy * (1f - lowland.mire[cell]), bank)
+                    val open = 1f - shown
+                    val openWet = if (open <= 0f) 0f else ((shownBefore - shown) + (1f - shownBefore) * wet) / open
+                    return (openWet.coerceIn(0f, 1f) * 255f).toDouble()
+                }
+                val exposureByte = byteOf(surface.terrain[cell], 3)
+                val copies = listOf(-HALF_A_BYTE, 0f, HALF_A_BYTE).map { openWetBytes((exposureByte + it).coerceIn(0f, 1f)) }
+                fun offTheCopy(byte: Int) = byte < copies.min() - WET_BYTE_STEPS || byte > copies.max() + WET_BYTE_STEPS
+                if (offTheCopy(surface.lowland[cell] and 0xFF)) byteMisses++
+                if (offTheCopy(before.lowland[cell] and 0xFF)) controlMisses++
+            }
+            println("SATELLITE wet ground, seed ${checked.config.seed}: $cells land cells, the floodplain's wet the larger on $floodplainWins; " +
+                "$rawMisses raw shares and $byteMisses bytes off the copy; the square root's strength $controlMisses bytes off")
+            assertEquals(0, rawMisses, "seed ${checked.config.seed}: $rawMisses raw wet shares off the copy")
+            assertEquals(0, byteMisses, "seed ${checked.config.seed}: $byteMisses wet bytes off the copy")
+            assertTrue(controlMisses > 0, "seed ${checked.config.seed}: the clause passed the wet byte drawn before the law")
+        }
+    }
+
+    /**
+     * Rule 13 on the floodplain's corridor at 512 rows: the raw floodplain's layers on both worlds
+     * ([CorridorLaw.floodplainLayers]) carry no violation of the detectors the satellite's layers
+     * are held to. The floor dropped, the control, is read beside them and printed; it is held to be
+     * caught at 1,024 rows in the deep tier (`LowlandTextureTest`), where the layer is resolved.
+     */
+    @Test
+    fun `the floodplain's corridor carries none of the grid's geometry`() {
+        val failures = ArrayList<String>()
+        for (checked in listOf(world, lowlandWorld)) {
+            val frame = GridFrame.of(checked.config)
+            val seed = checked.config.seed
+            for (layer in CorridorLaw.floodplainLayers(checked, SatelliteGround.Terms(), "satellite floodplain corridor, seed $seed,")) {
+                val reading = GeometryGuard.read(layer, frame, JUDGE)
+                println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                HELD.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
+            }
+            for (layer in CorridorLaw.floodplainLayers(checked, floorDropped, "control, floodplain corridor with the floor dropped, seed $seed,")) {
+                val reading = GeometryGuard.read(layer, frame, JUDGE)
+                println("SATELLITE census ${reading.layer}: " + HELD.joinToString("; ") { "${it.name} ${reading.outcome(it)} (${reading.describe(it)})" })
+            }
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
 
     private fun aridByte(surface: SatelliteSurface, cell: Int): Int = (surface.climate[cell] ushr 24) and 0xFF

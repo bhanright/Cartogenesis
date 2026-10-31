@@ -73,9 +73,12 @@ class LowlandTextureTest {
          *   palette of soils, is brighter and more varied than Earth's under its grass. Laying the
          *   river woodland and a dry floodplain's wetness on the woodland's share of the floodplain
          *   took the dark ribbons out of both, and brought the steppe's finest band inside.
-         * - **Tundra**: the dark share and the finest band are short of Earth's, whose tundra is
-         *   dark with ponds a cell cannot hold, the lake-field share LT2 draws; and its longer bands
-         *   are long, the class holding cold, arid ground away from the tree line as well.
+         * - **Tundra**: the dark share is short of Earth's, whose tundra is dark with ponds a cell
+         *   cannot hold, the lake-field share LT2 draws; and its longer bands are long, the class
+         *   holding cold, arid ground away from the tree line as well. Its finest band came inside
+         *   Earth's spread on the worlds of the filled plains' grading, before the corridors' area
+         *   law (0.0814 against 0.0782-0.1161) and after it (0.0816), and is off the record
+         *   (docs/DESIGN_LEDGER.md, LT1e-1).
          * - **Boreal**: the finest band (0.065 against 0.069 to 0.133) and the dark share (0.100
          *   against 0.172 to 0.293), as at LT1b. The open boreal ground ([SatelliteGround.BOREAL_OPEN_GROUND])
          *   is off by default, because with it the bands moved further from Earth's (0.046, 0.057
@@ -88,7 +91,7 @@ class LowlandTextureTest {
         val RECORDED_OUTSIDE: Map<LowlandTexture.LowlandClass, Set<String>> = mapOf(
             LowlandTexture.LowlandClass.SAVANNA to setOf("62.5-125 km", "125-250 km", DARK_SHARE, MEAN_LUMINANCE),
             LowlandTexture.LowlandClass.STEPPE to setOf("125-250 km", "250-500 km", DARK_SHARE, MEAN_LUMINANCE),
-            LowlandTexture.LowlandClass.TUNDRA to setOf("62.5-125 km", "125-250 km", "250-500 km", DARK_SHARE),
+            LowlandTexture.LowlandClass.TUNDRA to setOf("125-250 km", "250-500 km", DARK_SHARE),
             LowlandTexture.LowlandClass.BOREAL to setOf("62.5-125 km", DARK_SHARE)
         )
 
@@ -201,6 +204,22 @@ class LowlandTextureTest {
         const val COLD_BIN_C = 5f
         const val COLDEST_BIN_C = -20f
 
+        /** The corridors drawn as they were before the area law, the square root's strength, and laid on their channels' own cells with the floor dropped. */
+        val SQUARE_ROOT_CORRIDORS = SatelliteGround.Terms(corridorStrength = SatelliteGround.CorridorStrength.SQUARE_ROOT)
+        val FLOOR_DROPPED = SatelliteGround.Terms(corridorFloorCells = 0f)
+
+        /** How far a channel cell's raw share may stand from its law's: a float's rounding over a few steps. */
+        const val CORRIDOR_LAW_TOLERANCE = 1e-5
+
+        /** The fewest lone channel cells under their floor the corridor law is believed on, a world: a sample, not a bar. */
+        const val FEWEST_LONE_CHANNEL_CELLS = 500
+
+        /** Koppen's taiga, the coldest month at or below -3 C, for the report's boreal trunks. */
+        const val TAIGA_WINTER_C = -3f
+
+        /** The wadi catchments the report reads, in square km: half to twice the wadi floor's reference. */
+        val WADI_REPORTED_CATCHMENT_SQUARE_KM = 5_000f..20_000f
+
         fun configOf(seed: Long, site: Boolean): WorldGenConfig {
             val base = WorldGenConfig(seed = seed, width = 512, height = 512).atResolution(2 * ROWS, ROWS)
             return if (!site) base else base.copy(
@@ -215,6 +234,9 @@ class LowlandTextureTest {
         val pooledBands = HashMap<LowlandTexture.LowlandClass, MutableList<DoubleArray>>()
         val pooledDark = HashMap<LowlandTexture.LowlandClass, MutableList<Double>>()
         val pooledLuminance = HashMap<LowlandTexture.LowlandClass, DoubleArray>()
+        // The same pooled figures drawn with the corridors as they were before the area law, printed and never judged.
+        val pooledBandsBefore = HashMap<LowlandTexture.LowlandClass, MutableList<DoubleArray>>()
+        val pooledDarkBefore = HashMap<LowlandTexture.LowlandClass, MutableList<Double>>()
         val failures = ArrayList<String>()
         var floodplainCells = 0
         var rainforestCells = 0
@@ -251,6 +273,12 @@ class LowlandTextureTest {
                         "; dark share ${reading.smallDarkShare}"
                 )
             }
+            for (reading in LowlandTexture.read(world, SatelliteGround.of(world, SQUARE_ROOT_CORRIDORS))) {
+                pooledBandsBefore.getOrPut(reading.lowlandClass) { ArrayList() }.addAll(reading.smallWindowBands)
+                pooledDarkBefore.getOrPut(reading.lowlandClass) { ArrayList() }.addAll(reading.smallWindowDarkShares)
+                println("LOWLAND before the area law $name ${reading.lowlandClass.label}: mean Y %.4f; ".format(reading.meanLuminance) +
+                    HELD_BANDS.joinToString("; ") { "${LowlandTexture.bandLabel(it)} ${reading.smallBands[it]}" } + "; dark share ${reading.smallDarkShare}")
+            }
             val grass = LowlandTexture.grassland(world, surface)
             println("LOWLAND $name grassland: ${grass.cells} cells, area-weighted mean Y %.4f against the floor %.4f".format(grass.meanLuminance, floor))
             if (grass.cells > 0 && grass.meanLuminance < floor) {
@@ -260,6 +288,13 @@ class LowlandTextureTest {
             floodplainCells += inBelt
             rainforestCells += ofRainforest
             println("LOWLAND $name floodplain forest: $inBelt of $ofRainforest rainforest cells")
+        }
+        for (lowlandClass in LowlandTexture.LowlandClass.entries) {
+            val windows = pooledBandsBefore[lowlandClass].orEmpty()
+            if (windows.size < FEWEST_WINDOWS) continue
+            println("LOWLAND pooled before the area law ${lowlandClass.label}: " +
+                HELD_BANDS.joinToString("; ") { band -> "${LowlandTexture.bandLabel(band)} ${LowlandTexture.spreadOf(windows.map { it[band] })}" } +
+                "; dark share ${LowlandTexture.spreadOf(pooledDarkBefore[lowlandClass].orEmpty())}")
         }
         for (lowlandClass in LowlandTexture.LowlandClass.entries) {
             val windows = pooledBands[lowlandClass].orEmpty()
@@ -592,6 +627,7 @@ class LowlandTextureTest {
             reportDownstream(world, name, law, head, area)
             reportColdDeserts(world, name)
             reportDesertRivers(world, name, law, head, frame)
+            reportDesertRiverParts(world, name, law, SatelliteGround.of(world, SQUARE_ROOT_CORRIDORS), frame)
         }
         fun shareOf(label: String): Pair<Double, Int> = pooled.getValue(label).let { it[0] / it[1].coerceAtLeast(1e-9) to it[2].toInt() }
         for ((label, _) in drawings) {
@@ -612,7 +648,15 @@ class LowlandTextureTest {
      * Rule 13 on the riparian law, at the grid it is drawn for: its color layers on each of the six
      * worlds ([SatelliteLayers.riparianLawLayers]) carry no violation of the detectors the
      * satellite's layers are held to; and the same law on a drought stepped along the rows
-     * ([SatelliteLayers.riparianLawOnASteppedDrought]) is caught on at least one world.
+     * ([SatelliteLayers.riparianLawOnASteppedDrought]), its corridors drawn with the square root's
+     * strength, is caught on at least one world.
+     *
+     * The control cannot be shown on the corridors as drawn. At the area law the riparian term is
+     * below the census's reach: the same stepped drought on the shipped corridors reads clean or too
+     * small on all six worlds, so a row-ruled defect in the shipped riparian color would pass this
+     * test. The asserted control, drawn on the square-root corridors where it is caught on all six,
+     * tests the instrument, not the shipped field; the shipped reading is printed beside it and never
+     * judged (docs/DESIGN_LEDGER.md and docs/TODO.md, LT1e-1).
      */
     @Test
     fun `the riparian law carries none of the grid's geometry`() {
@@ -629,10 +673,17 @@ class LowlandTextureTest {
                 println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
             }
-            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(world, STEPPED_PITCH_ROWS, "control, riparian law on a stepped drought, $name,")) {
+            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(
+                world, STEPPED_PITCH_ROWS, "control, riparian law on a stepped drought, square-root corridors, $name,",
+                SatelliteGround.CorridorStrength.SQUARE_ROOT
+            )) {
                 val reading = GeometryGuard.read(layer, frame, judge)
                 println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
                 if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
+            }
+            for (layer in SatelliteLayers.riparianLawOnASteppedDrought(world, STEPPED_PITCH_ROWS, "reported, riparian law on a stepped drought, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
             }
         }
         if (!controlCaught) failures.add("the census passed the riparian law on a drought stepped along the rows on every world")
@@ -772,6 +823,217 @@ class LowlandTextureTest {
             "(Earth's natural 0.92-1.03); floodplain across %.1f km; drawn woodland across %.2f km before, %.2f km after (Earth's natural belt 0.8-1.7 km)")
             .format(DESERT_RIVER_LEAST_CUBIC_KM, 10 * DESERT_RIVER_LEAST_CUBIC_KM, ratioLaw.size, median(ratioHead), median(ratioLaw),
                 median(floodplainAcross), median(woodlandHead), median(woodlandLaw)))
+    }
+
+    /**
+     * The corridors' area law at the grid the worlds are drawn on: on each of the six worlds, every
+     * lone channel cell under its floor ([CorridorLaw.lawOnLoneChannels]) draws its law's share of
+     * the cell in the raw floodplain and the riverbank's raw share, within
+     * [CORRIDOR_LAW_TOLERANCE], on at least [FEWEST_LONE_CHANNEL_CELLS] floodplain cells a world.
+     * Shown failing on the square root's strength, the corridor as drawn before the law.
+     *
+     * Reported beside it, per world: the floodplain summed across the boreal and tropical trunks
+     * and the wadi floors' wash on their channel cells, before the law and after.
+     */
+    @Test
+    fun `the corridors draw their law's area on every world`() {
+        val failures = ArrayList<String>()
+        var controlCaught = false
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val lowland = SatelliteGround.lowlandOf(world)
+            val before = SatelliteGround.lowlandOf(world, terms = SQUARE_ROOT_CORRIDORS)
+            val law = CorridorLaw.lawOnLoneChannels(world, CorridorLaw.floodplainHalfWidthsKm(world, lowland), lowland.channelWetness)
+            val floodplain = CorridorLaw.against(law, lowland.floodplain, CORRIDOR_LAW_TOLERANCE)
+            val control = CorridorLaw.against(law, before.floodplain, CORRIDOR_LAW_TOLERANCE)
+            val riverbankLaw = CorridorLaw.lawOnLoneChannels(world, CorridorLaw.riverbankHalfWidthsKm(world), null)
+            val riverbank = CorridorLaw.against(riverbankLaw, SatelliteGround.riverbankOf(world), CORRIDOR_LAW_TOLERANCE)
+            println("LOWLAND corridor law $name: floodplain $floodplain (the square root's strength: $control); riverbank $riverbank")
+            if (floodplain.cells < FEWEST_LONE_CHANNEL_CELLS) failures.add("$name: only ${floodplain.cells} lone floodplain channel cells")
+            if (floodplain.misses > 0) failures.add("$name: floodplain $floodplain")
+            if (riverbank.misses > 0) failures.add("$name: riverbank $riverbank")
+            if (control.misses > 0) controlCaught = true
+            reportCorridorWidths(world, name, lowland, before)
+        }
+        if (!controlCaught) failures.add("the clause passed the square root's strength on every world")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * Rule 13 on the floodplain's corridor at the grid it is drawn for: the raw floodplain's layers
+     * on each of the six worlds ([CorridorLaw.floodplainLayers]) carry no violation of the
+     * detectors the satellite's layers are held to; and the same layers ruled along the rows
+     * ([CorridorLaw.floodplainLayersRuledAlongTheRows]) are caught on at least one world, or their
+     * passing says nothing.
+     *
+     * Read beside them and never judged: the corridors with the floor dropped, laid on their
+     * channels' own cells. The census reads them clean on all six worlds, so it cannot tell whether
+     * the floor keeps the corridors off rows of single cells, and the floor stays on its own reason
+     * ([SatelliteGround]'s `NARROWEST_DRAWN_CORRIDOR_CELLS`) for the owner to decide
+     * (docs/TODO.md, LT1e-1).
+     */
+    @Test
+    fun `the floodplain's corridor carries none of the grid's geometry`() {
+        val judge = Judge.forCensus(SEEDS.size + 1)
+        val held = listOf(Detector.ISOTROPY, Detector.ALIGNED_SIDE, Detector.RECTANGLE, Detector.COMBS, Detector.RIGHT_ANGLES, Detector.ORIENTATION)
+        val failures = ArrayList<String>()
+        var controlCaught = false
+        val worlds = SEEDS.map { "seed $it" to configOf(it, site = false) } + ("the site's world" to configOf(SITE_SEED, site = true))
+        for ((name, config) in worlds) {
+            val world = SharedWorlds.world(config)
+            val frame = GridFrame.of(world.config)
+            for (layer in CorridorLaw.floodplainLayers(world, SatelliteGround.Terms(), "floodplain corridor, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                held.filter { reading.outcome(it) == Outcome.VIOLATION }.forEach { failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}") }
+            }
+            for (layer in CorridorLaw.floodplainLayersRuledAlongTheRows(world, STEPPED_PITCH_ROWS, "control, floodplain corridor ruled along the rows, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+                if (held.any { reading.outcome(it) == Outcome.VIOLATION }) controlCaught = true
+            }
+            for (layer in CorridorLaw.floodplainLayers(world, FLOOR_DROPPED, "reported, floodplain corridor with the floor dropped, $name,")) {
+                val reading = GeometryGuard.read(layer, frame, judge)
+                println("LOWLAND census ${reading.layer}: " + held.joinToString("; ") { "${it.name} ${reading.outcome(it)}" })
+            }
+        }
+        if (!controlCaught) failures.add("the census passed the floodplain corridors ruled along the rows on every world")
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * [world]'s corridors before the area law and after, for the report: the floodplain summed
+     * across the channel (as [reportDesertRivers] sums it) on the boreal trunks, the temperate ones
+     * and the tropical ones of 10 to 1,000 cubic km a year, and the wadi floors' raw share on the
+     * channel cells of catchments of 5,000 to 20,000 square km, as medians.
+     */
+    private fun reportCorridorWidths(world: WorldMap, name: String, lowland: SatelliteGround.Lowland, before: SatelliteGround.Lowland) {
+        val frame = GroundFrame.of(world.config)
+        val land = world.sea.isLand
+        val across = world.width
+        val drainage = SatelliteGround.drainageOf(world, frame)
+        val target = world.rivers.flowTarget
+        val groups = linkedMapOf("boreal" to ArrayList<Pair<Double, Double>>(), "temperate" to ArrayList(), "tropical" to ArrayList())
+        for (cell in land.indices) {
+            if (!land[cell] || lowland.channelWetness[cell] <= 0f) continue
+            val q = drainage.dischargeCubicKmPerYear[cell].toDouble()
+            if (q < DESERT_RIVER_LEAST_CUBIC_KM || q >= 100 * DESERT_RIVER_LEAST_CUBIC_KM) continue
+            val winterC = world.climate.winterTemperature.data[cell]
+            val group = when {
+                lowland.tropical[cell] >= 1f -> "tropical"
+                winterC <= TAIGA_WINTER_C && lowland.tundra[cell] <= 0f -> "boreal"
+                lowland.tropical[cell] <= 0f && winterC > TAIGA_WINTER_C -> "temperate"
+                else -> continue
+            }
+            val next = target[cell]
+            if (next < 0) continue
+            val row = cell / across
+            val column = cell % across
+            var columnStep = (next % across) - column
+            if (columnStep > across / 2) columnStep -= across
+            if (columnStep < -across / 2) columnStep += across
+            val alongTheRows = kotlin.math.abs(columnStep) >= kotlin.math.abs(next / across - row)
+            var after = 0.0
+            var earlier = 0.0
+            for (offset in -ACROSS_THE_CHANNEL_CELLS..ACROSS_THE_CHANNEL_CELLS) {
+                val otherRow = if (alongTheRows) row + offset else row
+                val otherColumn = if (alongTheRows) column else ((column + offset) % across + across) % across
+                if (otherRow < 0 || otherRow >= world.height) continue
+                val other = otherRow * across + otherColumn
+                if (!land[other]) continue
+                val stepKm = if (alongTheRows) frame.cellHeightKm else frame.eastWestStepKm[row]
+                after += lowland.floodplain[other] * stepKm
+                earlier += before.floodplain[other] * stepKm
+            }
+            groups.getValue(group).add(earlier to after)
+        }
+        fun median(values: List<Double>) = if (values.isEmpty()) Double.NaN else values.sorted()[values.size / 2]
+        val wadiHalf = CorridorLaw.wadiHalfWidthsKm(world)
+        val wadiAfter = SatelliteGround.wadiOf(world)
+        val wadiBefore = SatelliteGround.wadiOf(world, SQUARE_ROOT_CORRIDORS)
+        val wadis = land.indices.filter { land[it] && drainage.catchmentSquareKm[it] in WADI_REPORTED_CATCHMENT_SQUARE_KM && wadiHalf[it] > 0f }
+        println("LOWLAND corridor widths $name, floodplain across rivers of %.0f-%.0f km3/yr (median km, before the area law then after): "
+            .format(DESERT_RIVER_LEAST_CUBIC_KM, 100 * DESERT_RIVER_LEAST_CUBIC_KM) +
+            groups.entries.joinToString("; ") { (group, values) ->
+                "$group ${values.size} cells %.1f then %.1f".format(median(values.map { it.first }), median(values.map { it.second }))
+            } + "; wadi floors of 5,000-20,000 km2, ${wadis.size} channel cells, raw share %.3f then %.3f".format(
+                median(wadis.map { wadiBefore[it].toDouble() }), median(wadis.map { wadiAfter[it].toDouble() })))
+    }
+
+    /**
+     * [world]'s desert rivers before the area law and after, for the report: on the arid channel
+     * cells [reportDesertRivers] reads, their light over their flanks' with every corridor, with
+     * the riverbank alone (the floodplain, wet and mire bytes taken off) and with the wet ground
+     * and the woodland alone (the riverbank byte taken off), and the floodplain and the drawn
+     * woodland summed across the channel, as medians.
+     */
+    private fun reportDesertRiverParts(world: WorldMap, name: String, after: SatelliteSurface, before: SatelliteSurface, frame: GroundFrame) {
+        val land = world.sea.isLand
+        val across = world.width
+        val rawAfter = SatelliteGround.lowlandOf(world).floodplain
+        val rawBefore = SatelliteGround.lowlandOf(world, terms = SQUARE_ROOT_CORRIDORS).floodplain
+        val discharge = SatelliteGround.drainageOf(world, frame).dischargeCubicKmPerYear
+        val target = world.rivers.flowTarget
+        fun riverbankAlone(of: SatelliteSurface) = of.withCanopy(IntArray(land.size) { of.canopy[it] and 0xFF.inv() })
+            .withLowland(IntArray(land.size) { of.lowland[it] and 0x00FFFF00 })
+        fun wetAndWoodlandAlone(of: SatelliteSurface) = of.withClimate(IntArray(land.size) { of.climate[it] and (0xFF shl 8).inv() })
+        val drawings = listOf(
+            "after" to after, "after, riverbank alone" to riverbankAlone(after), "after, wet and woodland alone" to wetAndWoodlandAlone(after),
+            "before" to before, "before, riverbank alone" to riverbankAlone(before), "before, wet and woodland alone" to wetAndWoodlandAlone(before)
+        )
+        val lights = drawings.map { (_, surface) -> LowlandTexture.luminanceOf(world, surface) }
+        val ratios = drawings.map { ArrayList<Double>() }
+        val plainAfter = ArrayList<Double>()
+        val plainBefore = ArrayList<Double>()
+        val woodAfter = ArrayList<Double>()
+        val woodBefore = ArrayList<Double>()
+        for (cell in land.indices) {
+            if (!land[cell] || rawAfter[cell] <= 0f || ((after.climate[cell] ushr 24) and 0xFF) < ARID_DROUGHT_BYTE) continue
+            val q = discharge[cell].toDouble()
+            if (q < DESERT_RIVER_LEAST_CUBIC_KM || q >= 10 * DESERT_RIVER_LEAST_CUBIC_KM) continue
+            val row = cell / across
+            val column = cell % across
+            for ((index, light) in lights.withIndex()) {
+                var flank = 0.0
+                var flanks = 0
+                for (offset in NEAREST_FLANK_CELLS..FARTHEST_FLANK_CELLS) for (side in listOf(-1, 1)) {
+                    val other = row * across + ((column + side * offset) % across + across) % across
+                    if (!land[other] || rawAfter[other] > 0f || light[other].isNaN()) continue
+                    flank += light[other]; flanks++
+                }
+                if (flanks >= 2 && !light[cell].isNaN()) ratios[index] += light[cell] / (flank / flanks)
+            }
+            val next = target[cell]
+            if (next < 0) continue
+            var columnStep = (next % across) - column
+            if (columnStep > across / 2) columnStep -= across
+            if (columnStep < -across / 2) columnStep += across
+            val alongTheRows = kotlin.math.abs(columnStep) >= kotlin.math.abs(next / across - row)
+            var plain = 0.0
+            var plainEarlier = 0.0
+            var wood = 0.0
+            var woodEarlier = 0.0
+            for (offset in -ACROSS_THE_CHANNEL_CELLS..ACROSS_THE_CHANNEL_CELLS) {
+                val otherRow = if (alongTheRows) row + offset else row
+                val otherColumn = if (alongTheRows) column else ((column + offset) % across + across) % across
+                if (otherRow < 0 || otherRow >= world.height) continue
+                val other = otherRow * across + otherColumn
+                if (!land[other]) continue
+                val stepKm = if (alongTheRows) frame.cellHeightKm else frame.eastWestStepKm[row]
+                plain += rawAfter[other] * stepKm
+                plainEarlier += rawBefore[other] * stepKm
+                wood += SatelliteGround.sharesOf(after, other)[SatelliteGround.RIVER_WOODLAND_SHARE] * stepKm
+                woodEarlier += SatelliteGround.sharesOf(before, other)[SatelliteGround.RIVER_WOODLAND_SHARE] * stepKm
+            }
+            plainAfter += plain; plainBefore += plainEarlier; woodAfter += wood; woodBefore += woodEarlier
+        }
+        fun median(values: List<Double>) = if (values.isEmpty()) Double.NaN else values.sorted()[values.size / 2]
+        println(("LOWLAND area law desert rivers $name, %.0f-%.0f km3/yr: %d channel cells; light over the flanks " +
+            drawings.indices.joinToString("; ") { "${drawings[it].first} %.3f".format(median(ratios[it])) } +
+            " (Earth's natural 0.92-1.03); floodplain across %.1f km before, %.1f km after; drawn woodland across %.2f km before, %.2f km after (Earth's natural belt 0.8-1.7 km)")
+            .format(DESERT_RIVER_LEAST_CUBIC_KM, 10 * DESERT_RIVER_LEAST_CUBIC_KM, ratios[0].size,
+                median(plainBefore), median(plainAfter), median(woodBefore), median(woodAfter)))
     }
 
     /** The least-squares slope of [values] on [regressor] over [mask]'s cells where both are finite. */

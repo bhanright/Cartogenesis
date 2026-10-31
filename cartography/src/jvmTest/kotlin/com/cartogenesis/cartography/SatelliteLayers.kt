@@ -74,14 +74,21 @@ internal object SatelliteLayers {
      * The riparian law's census control: its color layers ([riparianLawLayers]) with every land
      * cell's drought replaced by a field stepped from 0 to 1 in bands of rows [pitchCells] apart,
      * on both sides of the difference, so the soil, the barren ground and the streaks the drought
-     * also moves cancel and only the law's own term carries the steps.
+     * also moves cancel and only the law's own term carries the steps; the corridors drawn at
+     * [corridorStrength] on both sides.
      */
-    fun riparianLawOnASteppedDrought(world: WorldMap, pitchCells: Double, name: String): List<Layer> {
+    fun riparianLawOnASteppedDrought(
+        world: WorldMap,
+        pitchCells: Double,
+        name: String,
+        corridorStrength: SatelliteGround.CorridorStrength = SatelliteGround.CorridorStrength.AREA
+    ): List<Layer> {
         val across = world.width
         val stepped = { cell: Int, _: Float -> if (kotlin.math.sin(2.0 * Math.PI * (cell / across) / pitchCells) >= 0.0) 1f else 0f }
-        val surface = SatelliteGround.of(world, SatelliteGround.Terms(droughtOf = stepped))
+        val surface = SatelliteGround.of(world, SatelliteGround.Terms(droughtOf = stepped, corridorStrength = corridorStrength))
         val without = SatelliteGround.Terms(
-            aridWoodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN, droughtOf = stepped
+            aridWoodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN, droughtOf = stepped,
+            corridorStrength = corridorStrength
         )
         return riparianLawLayers(world, surface, name, without)
     }

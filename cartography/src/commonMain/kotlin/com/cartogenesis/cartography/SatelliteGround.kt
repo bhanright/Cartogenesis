@@ -123,7 +123,11 @@ internal object SatelliteGround {
      * is zero and the surface is LT1c's without it, to the bit. And
      * [floodplainForestTropicalGate] keeps the floodplain forest to the tropics. [reliefOf], when
      * given, replaces each land cell's relief in meters before the law reads it: a defective
-     * relief for the census's control, never the product's.
+     * relief for the census's control, never the product's. [corridorStrength] is how a corridor
+     * narrower than its floor is drawn ([CorridorStrength.AREA] as drawn), and
+     * [corridorFloorCells] the floor in cells ([NARROWEST_DRAWN_CORRIDOR_CELLS] as drawn; zero
+     * lays every corridor on its channel's own cells, the floor's census control); both reach the
+     * floodplain, the riverbank and the wadis alike, through [corridors].
      */
     internal class Terms(
         val seasonalCanopy: Boolean = SEASONAL_CANOPY_SHOWN,
@@ -135,7 +139,9 @@ internal object SatelliteGround {
         val borealOpenGround: Boolean = false,
         val floodplainForestTropicalGate: Boolean = true,
         val reliefOf: ((cell: Int, reliefMetres: Float) -> Float)? = null,
-        val droughtOf: ((cell: Int, drought: Float) -> Float)? = null
+        val droughtOf: ((cell: Int, drought: Float) -> Float)? = null,
+        val corridorStrength: CorridorStrength = CorridorStrength.AREA,
+        val corridorFloorCells: Float = NARROWEST_DRAWN_CORRIDOR_CELLS
     ) {
         companion object {
             /**
@@ -154,6 +160,34 @@ internal object SatelliteGround {
              */
             val WITHOUT_RIPARIAN_LAW: Terms = Terms(aridWoodlandShareOfFloodplain = WOODLAND_SHARE_OF_FLOODPLAIN)
         }
+    }
+
+    /**
+     * How [corridors] draws a corridor narrower than its floor, the corridor spread across the
+     * floor's cells. Where the corridor is as wide as its floor or wider it is drawn by its own
+     * overlap with each cell and all three are one.
+     */
+    internal enum class CorridorStrength {
+        /**
+         * The law's area: the floor's spread is a kernel of unit mass, so the cells a reach
+         * crosses carry the corridor's width times the reach's length between them, on every
+         * bearing the routing takes and every row ([reachLengthFactorsOf]). As drawn.
+         */
+        AREA,
+
+        /**
+         * The law's share of each channel cell spread over the floor, without the reach's length:
+         * exact on a reach along a row or a column, short on a diagonal one, whose cross-flow
+         * neighbors two of its channel cells share.
+         */
+        AREA_PER_CELL,
+
+        /**
+         * Fainter by the square root of the corridor's width over the floor's, the drawing as it
+         * stood before the law's area, to the bit: the corridor then integrates to the geometric
+         * mean of its width and the floor's (docs/DESIGN_LEDGER.md, LT1e-1).
+         */
+        SQUARE_ROOT
     }
 
     /** Each land cell's drought ([ClimateTint.droughtAt]) as [terms] draws it, 0 at sea. */
@@ -210,11 +244,11 @@ internal object SatelliteGround {
 
         val drought = droughtOf(world, terms)
         val drainage = drainageOf(world, frame)
-        val riparian = riverCorridors(world, altitudeMetres, frame)
-        val washes = wadiAndFanWashes(world, altitudeMetres, slopeDegrees, drainage.catchmentSquareKm, frame)
+        val riparian = riverCorridors(world, altitudeMetres, frame, terms)
+        val washes = wadiAndFanWashes(world, altitudeMetres, slopeDegrees, drainage.catchmentSquareKm, frame, terms)
         val lowland = lowlandOf(
             world, altitudeMetres, slopeDegrees, sediment.regionalAltitudeMetres, drainage, frame, drought,
-            terms.woodlandShareOfFloodplain, terms.aridWoodlandShareOfFloodplain
+            terms.woodlandShareOfFloodplain, terms.aridWoodlandShareOfFloodplain, terms
         )
         val drawnCover = scarpWoodlandCover(world, altitudeMetres, lowland, frame, terms)
 
@@ -513,8 +547,29 @@ internal object SatelliteGround {
         val regional = GroundGaussian(frame, DRAINAGE_REGION_KM).landAverage(altitudeMetres, land)
         return lowlandOf(
             world, altitudeMetres, slopeDegrees(altitudeMetres, land, frame), regional, drainageOf(world, frame), frame,
-            droughtOf(world, terms), woodlandShareOfFloodplain, aridWoodlandShareOfFloodplain
+            droughtOf(world, terms), woodlandShareOfFloodplain, aridWoodlandShareOfFloodplain, terms
         )
+    }
+
+    /**
+     * The riverbank's corridor share of each land cell as [terms] draws it, 0 to 1, before
+     * [RIVERBANK_COVER] scales it and the byte rounds it: what the guards hold to the law
+     * ([riverCorridors]).
+     */
+    internal fun riverbankOf(world: WorldMap, terms: Terms = Terms()): FloatArray {
+        val frame = GroundFrame.of(world.config)
+        return corridors(world, riverbankHalfWidthsKm(world), altitudeMetresOf(world), frame, null, terms)
+    }
+
+    /**
+     * The wadi floors' corridor share of each land cell as [terms] draws it, 0 to 1, before
+     * [WADI_WASH_MOST] scales it, the fans' wash is laid over it and the drought weighs it: what
+     * the guards hold to the law ([wadiAndFanWashes]).
+     */
+    internal fun wadiOf(world: WorldMap, terms: Terms = Terms()): FloatArray {
+        val frame = GroundFrame.of(world.config)
+        val catchment = drainageOf(world, frame).catchmentSquareKm
+        return corridors(world, wadiHalfWidthsKm(world, catchment), altitudeMetresOf(world), frame, null, terms)
     }
 
     /** [scarpWoodlandCover] with its inputs worked out from [world]: the living cover a surface drawn with [terms] carries. */
@@ -1335,11 +1390,28 @@ internal object SatelliteGround {
     private const val VALLEY_FLOOR_RISE_METRES = 50f
 
     /**
-     * The narrowest a corridor is drawn, in cells: two, a cell either side of its channel, so a
-     * corridor sits between cells the way the ground does rather than in a row of single cells.
-     * The drawing's own choice ([corridors]).
+     * The narrowest a corridor's spread is drawn, in cells: two, a cell either side of its
+     * channel, so a corridor narrower than a cell sits between cells the way the ground does
+     * rather than in a row of single cells. The routing puts each channel at a cell's center and
+     * the river runs somewhere in the cell; the floor spreads the corridor by that uncertainty and
+     * keeps its area ([corridors]), so it is the grid's correction, not a widening. The census does
+     * not show it: the floodplain drawn with the floor dropped reads clean on all six of the deep
+     * tier's worlds, so the floor stands on this reason alone (docs/DESIGN_LEDGER.md, LT1e-1).
      */
     private const val NARROWEST_DRAWN_CORRIDOR_CELLS = 2f
+
+    /**
+     * The bearings of the routing's step [reachLengthFactorsOf] tells apart, as indices: along a
+     * row, along a column, down a diagonal (a row south and a column east) and up one (a row north
+     * and a column east); [REACH_COLUMN_STEPS] and [REACH_ROW_STEPS] are each one's step.
+     */
+    internal const val REACH_ALONG_A_ROW = 0
+    internal const val REACH_ALONG_A_COLUMN = 1
+    internal const val REACH_DOWN_A_DIAGONAL = 2
+    internal const val REACH_UP_A_DIAGONAL = 3
+    internal const val REACH_BEARINGS = 4
+    private val REACH_COLUMN_STEPS = intArrayOf(1, 0, 1, 1)
+    private val REACH_ROW_STEPS = intArrayOf(0, 1, 1, -1)
 
     /**
      * The widest a corridor is drawn either side of its channel, in kilometers: twice the Nile's
@@ -1729,15 +1801,22 @@ internal object SatelliteGround {
      * The width is the downstream hydraulic geometry's: a channel's width grows as the square root
      * of its discharge (Leopold and Maddock 1953), and the valley floor it waters is taken to grow
      * with it, anchored on the Nile below Aswan, whose cultivated plain is 10 to 15 km wide for a
-     * natural discharge of about 84 cubic km a year. A corridor narrower than a cell covers only
-     * its share of the cell, so a small river's green thins and fades rather than being drawn a
-     * cell wide.
+     * natural discharge of about 84 cubic km a year. A corridor narrower than a cell covers its
+     * area's share of the cells it crosses ([corridors]), so a small river's green thins and fades
+     * rather than being drawn a cell wide.
      *
      * The discharge is the river stage's own, `RiverResult.flowAccumulation`, millimeters summed
      * over cells, turned into cubic kilometers on the equator's cell: the stage keeps no areas, so
      * a polar river's corridor is drawn a little wider than its water makes it (docs/TODO.md).
      */
-    internal fun riverCorridors(world: WorldMap, altitudeMetres: FloatField, frame: GroundFrame): FloatArray {
+    internal fun riverCorridors(world: WorldMap, altitudeMetres: FloatField, frame: GroundFrame, terms: Terms): FloatArray {
+        val share = corridors(world, riverbankHalfWidthsKm(world), altitudeMetres, frame, null, terms)
+        for (cell in share.indices) share[cell] *= RIVERBANK_COVER
+        return share
+    }
+
+    /** Each land cell's riverbank corridor half-width by the Nile's law, in kilometers, 0 where it drains nothing ([riverCorridors]). */
+    private fun riverbankHalfWidthsKm(world: WorldMap): FloatArray {
         val config = world.config
         val land = world.sea.isLand
         val cellAreaSquareMetres = config.cellWidthKm * config.cellHeightKm * SQUARE_METRES_PER_SQUARE_KM
@@ -1751,9 +1830,7 @@ internal object SatelliteGround {
                 sqrt(dischargeCubicKmPerYear / NILE_DISCHARGE_CUBIC_KM_PER_YEAR)).toFloat()
                 .coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
         }
-        val share = corridors(world, halfWidthKm, altitudeMetres, frame)
-        for (cell in share.indices) share[cell] *= RIVERBANK_COVER
-        return share
+        return halfWidthKm
     }
 
     /**
@@ -1771,17 +1848,11 @@ internal object SatelliteGround {
         altitudeMetres: FloatField,
         slopeDegrees: FloatArray,
         catchmentSquareKm: FloatArray,
-        frame: GroundFrame
+        frame: GroundFrame,
+        terms: Terms
     ): FloatArray {
         val land = world.sea.isLand
-        val halfWidthKm = FloatArray(land.size)
-        for (cell in land.indices) {
-            if (!land[cell] || catchmentSquareKm[cell] < WADI_SMALLEST_CATCHMENT_SQUARE_KM) continue
-            halfWidthKm[cell] = (HALF * WADI_REFERENCE_FLOOR_KM *
-                sqrt(catchmentSquareKm[cell] / WADI_REFERENCE_CATCHMENT_SQUARE_KM)).toFloat()
-                .coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
-        }
-        val wadis = corridors(world, halfWidthKm, altitudeMetres, frame)
+        val wadis = corridors(world, wadiHalfWidthsKm(world, catchmentSquareKm), altitudeMetres, frame, null, terms)
 
         val uplands = FloatField(world.width, world.height)
         for (cell in land.indices) {
@@ -1801,6 +1872,19 @@ internal object SatelliteGround {
                 max(wadis[cell] * WADI_WASH_MOST, fan)
             }
         }
+    }
+
+    /** Each land cell's wadi floor half-width by its catchment, in kilometers, 0 under [WADI_SMALLEST_CATCHMENT_SQUARE_KM] ([wadiAndFanWashes]). */
+    private fun wadiHalfWidthsKm(world: WorldMap, catchmentSquareKm: FloatArray): FloatArray {
+        val land = world.sea.isLand
+        val halfWidthKm = FloatArray(land.size)
+        for (cell in land.indices) {
+            if (!land[cell] || catchmentSquareKm[cell] < WADI_SMALLEST_CATCHMENT_SQUARE_KM) continue
+            halfWidthKm[cell] = (HALF * WADI_REFERENCE_FLOOR_KM *
+                sqrt(catchmentSquareKm[cell] / WADI_REFERENCE_CATCHMENT_SQUARE_KM)).toFloat()
+                .coerceAtMost(WIDEST_CORRIDOR_HALF_KM)
+        }
+        return halfWidthKm
     }
 
     /**
@@ -1893,7 +1977,7 @@ internal object SatelliteGround {
      * The floodplains along the rivers are the channels' own wetness laid across their valley
      * floors, as wide as the Nile's law makes them for their discharge and up to
      * [WIDEST_FLOODPLAIN_HALF_KM], on the ground no higher than [VALLEY_FLOOR_RISE_METRES] above
-     * the channel, as [corridors] keeps them.
+     * the channel, as [corridors] keeps them, at the strength and on the floor [terms] names.
      *
      * Frozen ground saturates sooner: its index gains the log of [SOIL_PROFILE_METRES] over
      * [ACTIVE_LAYER_METRES], blended on the mean annual temperature across the permafrost zones.
@@ -1935,7 +2019,8 @@ internal object SatelliteGround {
         frame: GroundFrame,
         drought: FloatArray,
         woodlandShareOfFloodplain: Float,
-        aridWoodlandShareOfFloodplain: Float
+        aridWoodlandShareOfFloodplain: Float,
+        terms: Terms
     ): Lowland {
         val land = world.sea.isLand
         val cellsAcross = world.width
@@ -1971,7 +2056,7 @@ internal object SatelliteGround {
             floodplainHalfKm[cell] = (HALF * NILE_VALLEY_FLOOR_KM * sqrt(discharge / NILE_DISCHARGE_CUBIC_KM_PER_YEAR)).toFloat()
                 .coerceAtMost(WIDEST_FLOODPLAIN_HALF_KM)
         }
-        val floodplain = corridors(world, floodplainHalfKm, altitudeMetres, frame, channelWetness)
+        val floodplain = corridors(world, floodplainHalfKm, altitudeMetres, frame, channelWetness, terms)
 
         val wet = FloatArray(land.size)
         val saturation = FloatArray(land.size)
@@ -2046,37 +2131,76 @@ internal object SatelliteGround {
      * The share of each land cell a set of channel corridors covers, 0 to 1: a corridor
      * [halfWidthKm] either side of each channel cell (0 where there is none), across the ground
      * no more than [VALLEY_FLOOR_RISE_METRES] above that channel, each channel as strong as
-     * [channelStrength] says (1 everywhere when it is null).
+     * [channelStrength] says (1 everywhere when it is null), drawn as [terms] says
+     * ([Terms.corridorStrength] and [Terms.corridorFloorCells]).
      *
      * The share is the corridor's overlap with the cell along the great circle between their
      * centers, so one three cells wide covers its neighbors too and fades at its edges by how far
-     * into them it reaches. A cell's own size is its ground's, its row's east-west step by a
-     * row's height, so a corridor near a pole covers as much ground as one at the equator. A
-     * corridor narrower than [NARROWEST_DRAWN_CORRIDOR_CELLS] is drawn that wide and fainter as
-     * it is narrower, by the square root of its width over the drawn width: a valley a ninth of
-     * the drawn width is a soft thread a third as strong, not a cell-wide stroke. The square root
-     * is an appearance choice, the map's emphasis on a feature smaller than its pixels: strictly
-     * by area, every river but the greatest would vanish on a grid of twenty-kilometer cells,
-     * where the Nile's own valley is little over half a cell wide.
+     * into them it reaches; where two corridors reach a cell it takes the larger. A cell's own size
+     * is its ground's, its row's east-west step by a row's height, so a corridor near a pole covers
+     * as much ground as one at the equator.
+     *
+     * A corridor narrower than its floor ([NARROWEST_DRAWN_CORRIDOR_CELLS]) is drawn across the
+     * floor at the strength that keeps its area: its width over the floor's, times its reach's
+     * length factor ([reachLengthFactorsOf]), so the cells a reach crosses carry the corridor's
+     * width times the reach's length and the floor spreads the corridor without widening it. On a
+     * straight reach at the equator the floor's spread is the triangle (1, 1/2, 1/2) across the
+     * channel cell and its two neighbors, the expectation of a cell's overlap with a corridor whose
+     * place in its channel cell is unknown: the routing puts every channel at a cell's center and
+     * the river runs somewhere in the cell.
+     *
+     * The strength stops at a whole cell, and a corridor as wide as its floor is drawn by its own
+     * overlap as it always was, so near the floor a reach whose factor is over 1 draws less than the
+     * law: at a half-width of 0.9 of a cell 0.85 of it on the equator's diagonals (0.92 along a row
+     * and 0.97 on a diagonal at 60 degrees), and at a whole cell, where the overlap alone draws it,
+     * 0.77 on the equator's diagonals, 0.83 along a row and 0.88 on a diagonal at 60. Only rivers
+     * past about 500 cubic km a year on the application's grid are that wide. Carrying the excess to
+     * the neighbors would widen the overlap of every corridor past its floor, the drawing kept to the
+     * bit there, so it is left and stated (docs/TODO.md, LT1e-1).
      */
     private fun corridors(
         world: WorldMap,
         halfWidthKm: FloatArray,
         altitudeMetres: FloatField,
         frame: GroundFrame,
-        channelStrength: FloatArray? = null
+        channelStrength: FloatArray?,
+        terms: Terms
+    ): FloatArray = corridorsOn(
+        world.sea.isLand, world.rivers.flowTarget, halfWidthKm, altitudeMetres, frame, channelStrength,
+        terms.corridorStrength, terms.corridorFloorCells
+    )
+
+    /**
+     * [corridors] on the cells [land] marks, each channel draining to its [flowTarget] (an index,
+     * or -1 where its water leaves the grid), with the floor [floorCells] cells wide and the
+     * strength [strengthLaw] draws: for the world's own fields, and for the guards' straight reaches
+     * on a grid of their own.
+     */
+    internal fun corridorsOn(
+        land: BooleanArray,
+        flowTarget: IntArray,
+        halfWidthKm: FloatArray,
+        altitudeMetres: FloatField,
+        frame: GroundFrame,
+        channelStrength: FloatArray?,
+        strengthLaw: CorridorStrength,
+        floorCells: Float
     ): FloatArray {
-        val cellsAcross = world.width
-        val cellsDown = world.height
-        val land = world.sea.isLand
-        val cellKmOfRow = FloatArray(cellsDown) { row -> sqrt(frame.eastWestStepKm[row] * frame.cellHeightKm).toFloat() }
+        val cellsAcross = frame.cellsAcross
+        val cellsDown = frame.cellsDown
+        val cellKmOfRow = cellKmOfRow(frame)
         var widest = 0f
         for (cell in halfWidthKm.indices) widest = max(widest, halfWidthKm[cell])
-        widest = max(widest, cellKmOfRow.max() * NARROWEST_DRAWN_CORRIDOR_CELLS * HALF)
+        widest = max(widest, cellKmOfRow.max() * floorCells * HALF)
         val largestCellKm = cellKmOfRow.max()
         val reachRows = ceil((widest + largestCellKm) / frame.cellHeightKm).toInt()
         val reachColumnsOfRow = IntArray(cellsDown) { row ->
             ceil((widest + largestCellKm) / frame.eastWestStepKm[row]).toInt().coerceAtMost(frame.halfTurnColumns)
+        }
+        val reachFactor = if (strengthLaw == CorridorStrength.AREA) {
+            reachLengthFactorOfChannels(flowTarget, halfWidthKm, frame, floorCells)
+        } else {
+            null
         }
         val share = FloatArray(land.size)
         val widestReachColumns = reachColumnsOfRow.max()
@@ -2094,7 +2218,7 @@ internal object SatelliteGround {
                     }
                 }
                 val cellKm = cellKmOfRow[row]
-                val narrowestHalfKm = cellKm * NARROWEST_DRAWN_CORRIDOR_CELLS * HALF
+                val narrowestHalfKm = cellKm * floorCells * HALF
                 for (column in 0 until cellsAcross) {
                     val cell = row * cellsAcross + column
                     if (!land[cell]) continue
@@ -2112,7 +2236,13 @@ internal object SatelliteGround {
                             val physicalHalf = halfWidthKm[channel]
                             if (physicalHalf <= 0f) continue
                             val half = max(physicalHalf, narrowestHalfKm)
-                            val strength = sqrt(physicalHalf / half) * (channelStrength?.get(channel) ?: 1f)
+                            val drawnShare = when (strengthLaw) {
+                                CorridorStrength.AREA ->
+                                    if (physicalHalf >= half) 1f else min(physicalHalf / half * reachFactor!![channel], 1f)
+                                CorridorStrength.AREA_PER_CELL -> physicalHalf / half
+                                CorridorStrength.SQUARE_ROOT -> sqrt(physicalHalf / half)
+                            }
+                            val strength = drawnShare * (channelStrength?.get(channel) ?: 1f)
                             if (strength <= best) continue
                             val distance = distances[if (columnOffset < 0) -columnOffset else columnOffset]
                             val overlapKm = min(distance + cellKm * HALF, half) - max(distance - cellKm * HALF, -half)
@@ -2127,6 +2257,132 @@ internal object SatelliteGround {
             }
         }
         return share
+    }
+
+    /** A cell's size for the corridors, in kilometers, per row: the side of a square of its ground, its row's east-west step by a row's height. */
+    private fun cellKmOfRow(frame: GroundFrame): FloatArray =
+        FloatArray(frame.cellsDown) { row -> sqrt(frame.eastWestStepKm[row] * frame.cellHeightKm).toFloat() }
+
+    /**
+     * The routing's step from a channel to its [receiver] as one of the bearings
+     * [reachLengthFactorsOf] measures: [REACH_ALONG_A_ROW], [REACH_ALONG_A_COLUMN],
+     * [REACH_DOWN_A_DIAGONAL] (a row south and a column east, or a row north and a column west) or
+     * [REACH_UP_A_DIAGONAL]; -1 where the channel drains to no neighbor, its water leaving the
+     * grid or leaving a lake by a far outlet. A step across a pole, from the first or last row to the
+     * same row half a turn round ([GroundFrame.northOf]), is a step along the meridian, a column's.
+     */
+    internal fun reachBearingOf(channel: Int, receiver: Int, frame: GroundFrame): Int {
+        if (receiver < 0) return -1
+        val cellsAcross = frame.cellsAcross
+        val rowStep = receiver / cellsAcross - channel / cellsAcross
+        var columnStep = receiver % cellsAcross - channel % cellsAcross
+        if (columnStep > frame.halfTurnColumns) columnStep -= cellsAcross
+        if (columnStep < -frame.halfTurnColumns) columnStep += cellsAcross
+        val row = channel / cellsAcross
+        val acrossAPole = rowStep == 0 && (columnStep == frame.halfTurnColumns || columnStep == -frame.halfTurnColumns) &&
+            (row == 0 || row == frame.cellsDown - 1)
+        return when {
+            acrossAPole -> REACH_ALONG_A_COLUMN
+            rowStep < -1 || rowStep > 1 || columnStep < -1 || columnStep > 1 || (rowStep == 0 && columnStep == 0) -> -1
+            rowStep == 0 -> REACH_ALONG_A_ROW
+            columnStep == 0 -> REACH_ALONG_A_COLUMN
+            rowStep == columnStep -> REACH_DOWN_A_DIAGONAL
+            else -> REACH_UP_A_DIAGONAL
+        }
+    }
+
+    /**
+     * Each channel's reach length factor ([reachLengthFactorsOf]) for the step to its receiver
+     * along [flowTarget]; 1 where there is no channel, or no step to a neighbor ([reachBearingOf]).
+     */
+    internal fun reachLengthFactorOfChannels(
+        flowTarget: IntArray,
+        halfWidthKm: FloatArray,
+        frame: GroundFrame,
+        floorCells: Float
+    ): FloatArray {
+        val factors = reachLengthFactorsOf(frame, floorCells)
+        return FloatArray(halfWidthKm.size) { channel ->
+            if (halfWidthKm[channel] <= 0f) {
+                1f
+            } else {
+                val bearing = reachBearingOf(channel, flowTarget[channel], frame)
+                if (bearing < 0) 1f else factors[(channel / frame.cellsAcross) * REACH_BEARINGS + bearing]
+            }
+        }
+    }
+
+    /**
+     * How much stronger a corridor narrower than its floor is drawn, per row and per bearing of
+     * the routing's step, so that the cells a straight reach crosses carry its width times its
+     * length: twice the step's ground length over the area the floor's overlap lays per step,
+     * `2 L / sum(min(overlap / cellKm, 1) x ground / half)` over the cells of one step of the
+     * reach, each cell taking the largest overlap of any channel along it, as [corridors] takes it.
+     * Indexed `row x REACH_BEARINGS + bearing` ([reachBearingOf]).
+     *
+     * The floor's spread is not the same on every bearing: on a reach along a row or a column each
+     * cross-flow neighbor is one channel cell's nearest, while on a diagonal two channel cells share
+     * each of them and the larger of two overlaps is less than their sum, so without this a diagonal
+     * reach draws 0.77 of its area at the equator. Along a row or a column the factor is 1 at the
+     * equator and departs from it toward the poles, where a row's east-west step falls under a
+     * cell's size; it is reckoned on each row's own cells, so it holds on every row and every grid.
+     * 1 everywhere when [floorCells] is zero, the floor that never binds.
+     */
+    internal fun reachLengthFactorsOf(frame: GroundFrame, floorCells: Float): FloatArray {
+        val cellsDown = frame.cellsDown
+        val factors = FloatArray(cellsDown * REACH_BEARINGS) { 1f }
+        if (floorCells <= 0f) return factors
+        val cellKmOfRow = cellKmOfRow(frame)
+        // How far a floor's overlap reaches from its channel on a row, in kilometers: the floor's
+        // half and half the cell's own size.
+        fun reachKmOfRow(row: Int): Double = cellKmOfRow[row] * (floorCells + 1f) * HALF.toDouble()
+        val reachRows = ceil(cellKmOfRow.max() * (floorCells + 1f) * HALF / frame.cellHeightKm).toInt() + 1
+        for (row in 0 until cellsDown) {
+            // The most columns a floor reaches across on any row near this one, so no cell a
+            // channel's floor overlaps is left out.
+            var reachColumns = 1
+            for (near in max(0, row - reachRows)..min(cellsDown - 1, row + reachRows)) {
+                reachColumns = max(reachColumns, ceil(reachKmOfRow(near) / frame.eastWestStepKm[near]).toInt() + 1)
+            }
+            reachColumns = min(reachColumns, frame.halfTurnColumns)
+            for (bearing in 0 until REACH_BEARINGS) {
+                val columnStep = REACH_COLUMN_STEPS[bearing]
+                val rowStep = REACH_ROW_STEPS[bearing]
+                // The reach runs on over a pole as the routing's steps do ([GroundFrame.cellAt]), so
+                // on the polar rows, where the kernel reads whole rows, its channels across the pole
+                // are counted as the kernel counts them.
+                fun channelAt(step: Int): Int = frame.cellAt(0, row, step * columnStep, step * rowStep)
+                val next = channelAt(1)
+                val stepKm = frame.arcKm(frame.haversineBetween(0, row, frame.columnOf(next), frame.rowOf(next)))
+                // The channels k steps along the reach from this row's, and the cells of one step:
+                // a column across the rows for a reach along a row, and this row's cells for every
+                // other, since each of their steps moves the reach a row.
+                val channelSteps = if (rowStep == 0) reachColumns else reachRows
+                // A row's cells counted once each, however far the reach runs round it.
+                val acrossTheRow = min(reachColumns + reachRows, frame.halfTurnColumns)
+                val cellsOfAStep = if (rowStep == 0) {
+                    (max(0, row - reachRows)..min(cellsDown - 1, row + reachRows)).map { 0 to it }
+                } else {
+                    (-acrossTheRow..acrossTheRow).filter { it > -frame.halfTurnColumns }.map { it to row }
+                }
+                var areaPerStep = 0.0
+                for ((column, cellRow) in cellsOfAStep) {
+                    val cellKm = cellKmOfRow[cellRow].toDouble()
+                    val half = cellKm * floorCells * HALF
+                    var largest = 0.0
+                    for (step in -channelSteps..channelSteps) {
+                        val channel = channelAt(step)
+                        if (channel < 0) continue
+                        val distance = frame.arcKm(frame.haversineBetween(column, cellRow, frame.columnOf(channel), frame.rowOf(channel)))
+                        val overlapKm = min(distance + cellKm * HALF, half) - max(distance - cellKm * HALF, -half)
+                        if (overlapKm > 0.0) largest = max(largest, min(overlapKm / cellKm, 1.0))
+                    }
+                    areaPerStep += largest * frame.eastWestStepKm[cellRow] * frame.cellHeightKm / half
+                }
+                if (areaPerStep > 0.0) factors[row * REACH_BEARINGS + bearing] = (2.0 * stepKm / areaPerStep).toFloat()
+            }
+        }
+        return factors
     }
 
     /** The two upwind averages, per cell: the streaks and the sand the wind brings. */

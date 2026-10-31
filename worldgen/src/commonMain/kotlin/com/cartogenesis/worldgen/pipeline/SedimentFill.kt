@@ -78,6 +78,15 @@ internal object SedimentFill {
     internal var channelSolved: ((Double) -> Unit)? = null
 
     /**
+     * Whether the plains are graded and laid on their means, the relief over each cell's channel
+     * taken as none in [ChannelLevels], while the rivers' routing surface still buries it under the
+     * fill ([ChannelFrame.routingSea]): the burial alone, which drains a plain's rim below its trunk
+     * (docs/DESIGN_LEDGER.md, TH1-3e4d). Only the inversion guard's control sets it
+     * (`FilledPlainInversionTest`); false in the pipeline.
+     */
+    internal var plainsOnTheirMeans = false
+
+    /**
      * One basin's graded plain as [Plains] drew it, before any of it is laid: what the guards on the
      * plains' surface read. Every array is one entry per cell of [cells].
      */
@@ -127,6 +136,12 @@ internal object SedimentFill {
          * ([SIDE]), an offer along its channel ([TREE]) or across a corner ([CORNER]).
          */
         val arrivedBy: ByteArray,
+        /**
+         * How each cell's surface came to it in the first grading, as [arrivedBy] says it for the
+         * grading that stands, or [NOT_IN_THE_FIRST] where the first grading's plain did not take the
+         * cell: what says how many cells the second grading moved onto or off a channel.
+         */
+        val firstArrivedBy: ByteArray,
         /** The cell of the plain whose settling set each cell's surface, -1 for a source's own. */
         val offeredBy: IntArray,
         /** The grade each cell's channel was offered at along the tree where its surface came that way, meters a kilometer; NaN elsewhere. */
@@ -136,7 +151,10 @@ internal object SedimentFill {
         /**
          * The courses over each grading's surface, the floor's catchments' first and the plain's own
          * courses' second: what set the second grading's grades, and what the rivers on the plain
-         * that stands follow.
+         * that stands follow. The first is routed over that grading's surface as the march left it,
+         * which is what set the second's grades; the second over [surface], the surface as laid, in
+         * the height field's float and with the stranded cells' last place, which is what the rivers
+         * are routed over.
          */
         val passes: List<PlainPass>
     ) {
@@ -146,6 +164,9 @@ internal object SedimentFill {
             const val SIDE: Byte = 1
             const val TREE: Byte = 2
             const val CORNER: Byte = 3
+
+            /** [firstArrivedBy]'s value for a cell the first grading's plain did not take. */
+            const val NOT_IN_THE_FIRST: Byte = -1
         }
     }
 
@@ -343,7 +364,8 @@ internal object SedimentFill {
         val levels = ChannelLevels(
             ground,
             FloatArray(cellCount) { cell ->
-                if (isOcean[cell]) 0f else minOf(reliefMetres[cell], ((ground[cell] - shorelineHeight) * metresPerField).toFloat()).coerceAtLeast(0f)
+                if (isOcean[cell] || plainsOnTheirMeans) 0f
+                else minOf(reliefMetres[cell], ((ground[cell] - shorelineHeight) * metresPerField).toFloat()).coerceAtLeast(0f)
             },
             metresPerField, table
         )
@@ -1107,6 +1129,8 @@ internal object SedimentFill {
                 val firstCells = plainCells(candidates)
                 val firstWithout = withoutATreeOffer(firstCells)
                 val firstCourses = coursesOver(firstCells, wallsOf(candidates))
+                // Kept for the guards only: the second grading writes over the first's arrivals.
+                val firstArrivals = if (plainDrawn != null) ByteArray(firstCells.size) { arrivedAt[firstCells[it]] } else null
                 gradeByTheCourses(firstCells, firstCourses)
                 // The second's are the plain's own courses over the first surface, and the floor's
                 // where the first surface did not reach.
@@ -1126,7 +1150,7 @@ internal object SedimentFill {
                     for (cell in sources) marked[cell] = true
                     val isSource = BooleanArray(plainCells.size) { marked[plainCells[it]] }
                     for (cell in sources) marked[cell] = false
-                    val secondCourses = coursesOver(plainCells, wallsOf(candidates))
+                    val secondCourses = coursesOver(plainCells, wallsOf(candidates), plain.surface)
                     observe(
                         DrawnPlain(
                             basin, basin >= firstCratonicSea, plainCells, plain.surface, plain.own, isSource,
@@ -1139,6 +1163,10 @@ internal object SedimentFill {
                             IntArray(plainCells.size) { parent[plainCells[it]] },
                             plainCells.count { takenBy[it] >= 0 && takenBy[it] != basin },
                             ByteArray(plainCells.size) { arrivedAt[plainCells[it]] },
+                            ByteArray(plainCells.size) {
+                                val at = firstCells.binarySearch(plainCells[it])
+                                if (at >= 0 && firstArrivals != null) firstArrivals[at] else DrawnPlain.NOT_IN_THE_FIRST
+                            },
                             IntArray(plainCells.size) { offeredAt[plainCells[it]] },
                             FloatArray(plainCells.size) {
                                 if (arrivedAt[plainCells[it]] == DrawnPlain.TREE) (channelGradeAt[plainCells[it]] * metresPerField).toFloat() else Float.NaN
@@ -1363,11 +1391,14 @@ internal object SedimentFill {
          * each cell's own ground with what drains onto it from off the plain along the floor's
          * receivers. The surface has a lower neighbor at every cell but a source, so the routing
          * finds no flat and lays no potential over one. With the grading's [walls], for the record.
+         * The surface is [laid], one entry per cell of [plainCells], where it is given: the plain as
+         * laid in the field's float, for the guards, which read the courses the rivers run. Else it
+         * is the march's own, in double, which is what the next grading's grades are set by.
          */
-        private fun coursesOver(plainCells: IntArray, walls: IntArray): Courses {
+        private fun coursesOver(plainCells: IntArray, walls: IntArray, laid: FloatArray? = null): Courses {
             val count = plainCells.size
             for ((index, cell) in plainCells.withIndex()) {
-                routingSurface[cell] = surfaceAt[cell]
+                routingSurface[cell] = laid?.get(index)?.toDouble() ?: surfaceAt[cell]
                 indexOf[cell] = index
             }
             val receiver = IntArray(count) { index ->
@@ -1383,7 +1414,7 @@ internal object SedimentFill {
                 catchmentKm2[index] = oneCellKm2(cell) + inflowKm2[index]
             }
             // Highest first: every receiver stands lower than the cells draining to it.
-            val highestFirst = (0 until count).sortedByDescending { surfaceAt[plainCells[it]] }
+            val highestFirst = (0 until count).sortedByDescending { routingSurface[plainCells[it]] }
             for (index in highestFirst) {
                 val down = receiver[index]
                 if (down >= 0) catchmentKm2[indexOf[down]] += catchmentKm2[index]

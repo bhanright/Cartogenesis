@@ -296,6 +296,9 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         // the standard four and the site's world at 1,024 rows.
         "com.cartogenesis.worldgen.FilledPlainRoutingPitTest",
         "com.cartogenesis.worldgen.RoutingSurfaceOffTheFillTest",
+        // TH1-3e4d: the plains' rims against their trunks on the routing surface, on the standard
+        // four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainInversionTest",
         "com.cartogenesis.worldgen.UnderfilledSagTest",
         "com.cartogenesis.worldgen.IceOutletBodyTest",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",

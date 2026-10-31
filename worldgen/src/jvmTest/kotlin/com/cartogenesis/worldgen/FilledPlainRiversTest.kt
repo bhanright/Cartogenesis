@@ -53,7 +53,8 @@ import org.junit.Assert.assertTrue
  *
  * Reported beside them, and not guarded:
  * - The plains' mean rise to their outlets, Earth's about 0.02 to 0.2 m/km; the trunks' grade against
- *   their bearing on the ground; the share of cells whose course the second grading moved; the cells
+ *   their bearing on the ground; the share of cells whose course the second grading moved, and of
+ *   the cells it moved onto or off a channel ([PlainRivers.ChannelStatus]); the cells
  *   the plain took by ancestry beside a cell it left; and the cells of plains above where its
  *   candidates stopped.
  * - **One mouth.** The share of the ground entering each cratonic sea's plain off the land around
@@ -78,6 +79,7 @@ class FilledPlainRiversTest {
         val plainCourses = PlainRivers.TrunkRuns()
         val relief = PlainRivers.Relief()
         val lowLine = PlainRivers.LowLine()
+        val channelStatus = PlainRivers.ChannelStatus()
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
             val drawn = FilledPlains.drawn(world)
@@ -111,7 +113,11 @@ class FilledPlainRiversTest {
             on.add(worldOn)
             off.add(worldOff)
             println("PLAIN COURSES MOVED %s at %d rows: %s; %s".format(Locale.ROOT, name, ROWS, PlainRivers.receiverChange(drawn), PlainRivers.admittedBeside(drawn)))
+            val worldStatus = PlainRivers.ChannelStatus().also { it.add(drawn) }
+            channelStatus.add(worldStatus)
+            println("PLAIN CHANNELS MOVED %s at %d rows: %s".format(Locale.ROOT, name, ROWS, worldStatus))
         }
+        println("PLAIN CHANNELS MOVED pooled: $channelStatus")
         println("PLAIN MOUTHS pooled: %.3f of %.0f km2 entering the sags' plains leaves by each plain's largest mouth".format(
             Locale.ROOT, if (entering > 0.0) byTheLargest / entering else 0.0, entering))
         println("PLAIN JUNCTIONS pooled: on the plains %s; off them %s".format(Locale.ROOT, on, off))
@@ -743,6 +749,53 @@ internal object PlainRivers {
             }
         }
         return "%d of %d cells in both gradings, %.3f, took another course in the second".format(Locale.ROOT, moved, both, if (both > 0) moved.toDouble() / both else 0.0)
+    }
+
+    /**
+     * The plains' cells by whether their surface came to them along their channel, a tree offer
+     * ([SedimentFill.DrawnPlain.TREE]), in each of the two gradings: of the cells both gradings took,
+     * how many the second moved onto a channel and how many off one, reported and not held
+     * (docs/DESIGN_LEDGER.md, TH1-3e4d).
+     */
+    class ChannelStatus {
+        var both = 0
+        var channelInTheFirst = 0
+        var channelInTheSecond = 0
+        var movedOnto = 0
+        var movedOff = 0
+        var secondOnly = 0
+
+        fun add(drawn: FilledPlains.Drawn) {
+            for (plain in drawn.plains) for (index in plain.cells.indices) {
+                val first = plain.firstArrivedBy[index]
+                if (first == SedimentFill.DrawnPlain.NOT_IN_THE_FIRST) {
+                    secondOnly++
+                    continue
+                }
+                both++
+                val wasChannel = first == SedimentFill.DrawnPlain.TREE
+                val isChannel = plain.arrivedBy[index] == SedimentFill.DrawnPlain.TREE
+                if (wasChannel) channelInTheFirst++
+                if (isChannel) channelInTheSecond++
+                if (isChannel && !wasChannel) movedOnto++
+                if (wasChannel && !isChannel) movedOff++
+            }
+        }
+
+        fun add(other: ChannelStatus) {
+            both += other.both
+            channelInTheFirst += other.channelInTheFirst
+            channelInTheSecond += other.channelInTheSecond
+            movedOnto += other.movedOnto
+            movedOff += other.movedOff
+            secondOnly += other.secondOnly
+        }
+
+        override fun toString(): String =
+            "%d of %d cells in both gradings, %.3f, changed whether their surface came along their channel: %d onto one, %d off one; along a channel %d in the first, %d in the second (%.3f of the first's channel cells left it); %d cells in the second only".format(
+                Locale.ROOT, movedOnto + movedOff, both, if (both > 0) (movedOnto + movedOff).toDouble() / both else 0.0, movedOnto, movedOff,
+                channelInTheFirst, channelInTheSecond, if (channelInTheFirst > 0) movedOff.toDouble() / channelInTheFirst else 0.0, secondOnly
+            )
     }
 
     /** The plains' cells whose surface stands no higher than a source's or has no course down, for the record: see [SedimentFill.PlainPass]. */

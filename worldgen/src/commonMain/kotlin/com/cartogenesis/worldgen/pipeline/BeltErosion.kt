@@ -115,7 +115,7 @@ internal class ReplayRound(
  * a cell they run under, its flats laid with the potential the rounds route over ([FlatRouting]),
  * as the rounds route ([ChannelFrame]), the lakes' floors not cut; every step on the ground each
  * row stands for; the slopes, the ground's, relaxed toward their critical fall by the rounds' own
- * sweeps.
+ * sweeps, each exchange between two rows a volume on the ground ([BeltSlopes]).
  *
  * **The rock taken off is answered by the plate, every round.** The replay stands in for the
  * history's lumped wear, which thins the crust and lets the ground sink a seventh of what went, as
@@ -317,6 +317,7 @@ internal object BeltErosion {
         // Each row's cell on the ground, so every volume the replay books is the ground's.
         val frame = GroundFrame.of(config)
         val rowAreaM2 = DoubleArray(cellsDown) { config.squareKilometresPerCell * SQUARE_METERS_PER_KM2 * frame.cosLatitude[it] }
+        val slopes = BeltSlopes(cellsAcross, cellsDown, belt, localOf, swept, limits, erosion.rate, metersPerFieldUnit, rowAreaM2)
 
         // The crust answers whenever isostasy is on, whatever `IsostasyConfig.flexure` says of the
         // rounds: the replay stands in for the history's wear, which the plate stage always answers.
@@ -333,8 +334,6 @@ internal object BeltErosion {
         var toSea = 0.0
         var toLand = 0.0
         var shed = 0.0
-        val next = FloatArray(swept.size)
-        val giveRate = FloatArray(beltCells)
 
         for (round in 0 until rounds) {
             // The rock rises where the belt has begun to.
@@ -502,47 +501,9 @@ internal object BeltErosion {
                 }
             }
 
-            // The slopes, relaxed toward their critical fall by the rounds' own sweeps.
-            repeat(sweepsPerRound) {
-                parallelChunks(0, beltCells) { from, to ->
-                    for (local in from until to) {
-                        val cell = belt[local]
-                        val here = surface[cell]
-                        var excess = 0f
-                        var steepest = 0f
-                        forEachNeighborWithLimit(cellsAcross, cellsDown, cell, limits) { neighbor, limit ->
-                            val drop = here - surface[neighbor]
-                            if (drop > 0f) {
-                                if (drop > steepest) steepest = drop
-                                if (drop > limit) excess += drop - limit
-                            }
-                        }
-                        giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
-                        else minOf(erosion.rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
-                    }
-                }
-                parallelChunks(0, swept.size) { from, to ->
-                    for (index in from until to) {
-                        val cell = swept[index]
-                        val here = surface[cell]
-                        val own = localOf[cell]
-                        var received = 0f
-                        var given = 0f
-                        forEachNeighborWithLimit(cellsAcross, cellsDown, cell, limits) { neighbor, limit ->
-                            val incoming = surface[neighbor] - here
-                            val giver = localOf[neighbor]
-                            if (incoming > limit && giver >= 0) received += giveRate[giver] * (incoming - limit)
-                            else if (-incoming > limit && own >= 0) given += giveRate[own] * (-incoming - limit)
-                        }
-                        next[index] = here - given + received
-                    }
-                }
-                for (index in swept.indices) {
-                    val cell = swept[index]
-                    if (localOf[cell] < 0) shed += (next[index] - surface[cell]).toDouble() * metersPerFieldUnit * rowAreaM2[cell / cellsAcross]
-                    surface[cell] = next[index]
-                }
-            }
+            // The slopes, relaxed toward their critical fall by the rounds' own sweeps, each exchange
+            // a volume on the ground.
+            repeat(sweepsPerRound) { shed += slopes.sweep(surface) }
 
             // The crust answering everything the rivers and the slopes have taken so far: the rise
             // plus the rebound already given less the net change is the rock gone, and the plate's
@@ -590,40 +551,8 @@ internal object BeltErosion {
         }
     }
 
-    /**
-     * The same, with the critical drop toward each, as the thermal sweeps read it
-     * ([ErosionStage.thermalLimits]): the row's own along it, and a diagonal's the pair of rows', so
-     * the cell that gives and the cell that receives subtract one figure.
-     */
-    private inline fun forEachNeighborWithLimit(
-        cellsAcross: Int,
-        cellsDown: Int,
-        cell: Int,
-        limits: ThermalLimits,
-        visit: (Int, Float) -> Unit
-    ) {
-        val column = cell % cellsAcross
-        val row = cell / cellsAcross
-        for (rowStep in -1..1) {
-            val neighborRow = row + rowStep
-            if (neighborRow < 0 || neighborRow >= cellsDown) continue
-            for (columnStep in -1..1) {
-                if (rowStep == 0 && columnStep == 0) continue
-                val limit = when {
-                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
-                    rowStep != 0 -> limits.northSouth
-                    else -> limits.eastWestAt(row)
-                }
-                visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit)
-            }
-        }
-    }
-
     /** [HydraulicErosion]'s cover shielding, the same half. */
     private const val COVER_SHIELDING = 0.5f
-
-    /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
-    private const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
 
     /** Rounding only, so a window a whole number of rounds long counts all of them. */
     private const val ROUND_ROUNDING = 1e-9
@@ -631,6 +560,144 @@ internal object BeltErosion {
     private const val METERS_PER_KM = 1_000f
     private const val MILLIMETERS_PER_METER = 1_000.0
     private const val SQUARE_METERS_PER_KM2 = 1e6
+}
+
+/**
+ * The slopes' sweeps over the belts' replay: a belt cell steeper toward a neighbor than its critical
+ * drop sheds toward it, as the rounds' thermal sweeps shed ([ErosionStage.thermalSweep]), and the
+ * ground just beyond the belts, [swept]'s cells that are not [belt]'s, takes what is shed onto it
+ * and sheds nothing. [localOf] is each map cell's place in [belt], -1 off it; [limits] the critical
+ * drops ([ErosionStage.thermalLimits]); [rate] the share of the excess a sweep moves
+ * (`ErosionConfig.rate`); [rowAreaM2] each row's cell on the ground, square meters; and
+ * [metersPerFieldUnit] what a unit of the height field is worth, for the volume shed.
+ *
+ * The law gives each exchange a height, the giver's share of its excess. Between two cells of one
+ * row that height leaves the one and lands on the other. Across rows the two cells' ground differs
+ * by the cosines of their latitudes, so the exchange is a volume: the law's height times the
+ * harmonic mean of the two cells' ground, and each side's height changes by that volume over its
+ * own ground, which is the law's height times twice the other cell's ground over the pair's
+ * ([exchangeShareNorth], [exchangeShareSouth]). That is the one volume that closes the drop between
+ * the two by twice the law's height, as along a row, so every edge relaxes at the law's rate; and
+ * with each share under two, no cell's exchanges close the drop to its steepest neighbor past level,
+ * which is what the law's bound on the give is for ([MAX_SHARE_OF_STEEPEST_DROP]). The ground's
+ * volume is kept to the floats' rounding. A height moved as it stands between rows of unequal ground
+ * made or lost rock wherever a slope crossed a row, the more the nearer a pole, and the crust
+ * answered it as a load.
+ *
+ * [volumeOnTheGround] false moves the law's height on both sides, as the replay did before; it is
+ * only ever false in the guard's control that shows those moves not keeping the ground's volume.
+ */
+internal class BeltSlopes(
+    private val cellsAcross: Int,
+    private val cellsDown: Int,
+    private val belt: IntArray,
+    private val localOf: IntArray,
+    private val swept: IntArray,
+    private val limits: ThermalLimits,
+    private val rate: Float,
+    private val metersPerFieldUnit: Float,
+    private val rowAreaM2: DoubleArray,
+    volumeOnTheGround: Boolean = true
+) {
+    private val giveRate = FloatArray(belt.size)
+    private val next = FloatArray(swept.size)
+
+    /**
+     * Each row's share of the law's height in an exchange with the row north of it, and with the row
+     * south: twice the other row's ground over the pair's. One where there is no such row, which
+     * nothing reads, and on every row where the heights move as they stand.
+     */
+    private val exchangeShareNorth = FloatArray(cellsDown) { row ->
+        if (!volumeOnTheGround || row == 0) 1f else exchangeShare(rowAreaM2[row], rowAreaM2[row - 1])
+    }
+    private val exchangeShareSouth = FloatArray(cellsDown) { row ->
+        if (!volumeOnTheGround || row == cellsDown - 1) 1f else exchangeShare(rowAreaM2[row], rowAreaM2[row + 1])
+    }
+
+    /**
+     * One sweep over [surface], the height field's units, written in place: every belt cell's give
+     * worked out from the surface as it stands, then every swept cell's change. Returns the volume
+     * shed onto the ground beyond the belts, cubic meters.
+     */
+    fun sweep(surface: FloatArray): Double {
+        parallelChunks(0, belt.size) { from, to ->
+            for (local in from until to) {
+                val cell = belt[local]
+                val here = surface[cell]
+                var excess = 0f
+                var steepest = 0f
+                forEachNeighborWithLimit(cell) { neighbor, limit, _ ->
+                    val drop = here - surface[neighbor]
+                    if (drop > 0f) {
+                        if (drop > steepest) steepest = drop
+                        if (drop > limit) excess += drop - limit
+                    }
+                }
+                giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
+                else minOf(rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
+            }
+        }
+        parallelChunks(0, swept.size) { from, to ->
+            for (index in from until to) {
+                val cell = swept[index]
+                val here = surface[cell]
+                val own = localOf[cell]
+                var received = 0f
+                var given = 0f
+                forEachNeighborWithLimit(cell) { neighbor, limit, share ->
+                    val incoming = surface[neighbor] - here
+                    val giver = localOf[neighbor]
+                    if (incoming > limit && giver >= 0) received += giveRate[giver] * (incoming - limit) * share
+                    else if (-incoming > limit && own >= 0) given += giveRate[own] * (-incoming - limit) * share
+                }
+                next[index] = here - given + received
+            }
+        }
+        var shed = 0.0
+        for (index in swept.indices) {
+            val cell = swept[index]
+            if (localOf[cell] < 0) shed += (next[index] - surface[cell]).toDouble() * metersPerFieldUnit * rowAreaM2[cell / cellsAcross]
+            surface[cell] = next[index]
+        }
+        return shed
+    }
+
+    /**
+     * Each of the eight neighbors of [cell], wrapping east-west and stopping at the poles, with the
+     * critical drop toward it as the thermal sweeps read it ([ErosionStage.thermalLimits]: the row's
+     * own along it, and a diagonal's the pair of rows', so the cell that gives and the cell that
+     * receives subtract one figure) and the cell's share of the law's height in an exchange with it.
+     */
+    private inline fun forEachNeighborWithLimit(cell: Int, visit: (neighbor: Int, limit: Float, share: Float) -> Unit) {
+        val column = cell % cellsAcross
+        val row = cell / cellsAcross
+        for (rowStep in -1..1) {
+            val neighborRow = row + rowStep
+            if (neighborRow < 0 || neighborRow >= cellsDown) continue
+            val share = when (rowStep) {
+                -1 -> exchangeShareNorth[row]
+                1 -> exchangeShareSouth[row]
+                else -> 1f
+            }
+            for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val limit = when {
+                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
+                    rowStep != 0 -> limits.northSouth
+                    else -> limits.eastWestAt(row)
+                }
+                visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit, share)
+            }
+        }
+    }
+
+    private companion object {
+        /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
+        const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
+
+        /** Twice [otherGround] over the pair's, [ownGround] the cell's own: the exchange's harmonic mean over the cell's own ground. */
+        fun exchangeShare(ownGround: Double, otherGround: Double): Float = (2.0 * otherGround / (ownGround + otherGround)).toFloat()
+    }
 }
 
 /**

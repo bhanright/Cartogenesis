@@ -147,7 +147,35 @@ class SatelliteStyleTest {
 
         /** How near July's temperature and January's may lie for the summer half to be unreadable from them, in degrees. */
         const val SEASONLESS_C = 1f
+
+        /**
+         * The CRC-32 of the riverbank byte over the land of [WORLD] and of [LOWLAND_WORLD], in
+         * cell order, as drawn on the commit before the riparian law (docs/DESIGN_LEDGER.md, LT1d).
+         */
+        const val RIVERBANK_CRC_DESERT_WORLD = 194_321_692L
+        const val RIVERBANK_CRC_LOWLAND_WORLD = 3_480_055_080L
     }
+
+    /**
+     * The fewest floodplain cells the riparian law's clauses are believed on, pooled over the two
+     * worlds: a sample, not a bar.
+     */
+    private val fewestLawCells = 100
+
+    /** How far a share read back from the color's contributions may stand from the law's: the division's rounding. */
+    private val shareTolerance = 1e-6f
+
+    /** How far the floodplain's wet ground may stand from the law's prediction: a float's rounding over a few steps. */
+    private val wetTolerance = 1e-5f
+
+    /** Ground whose drought is this or more is arid for the wet ground's clause. */
+    private val aridDrought = 0.9f
+
+    /** The riparian law with its two ends swapped, the regression guards' control: the arid share where the year is humid. */
+    private val swappedLaw = SatelliteGround.Terms(
+        woodlandShareOfFloodplain = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN,
+        aridWoodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+    )
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
     private val lowlandWorld: WorldMap by lazy { SharedWorlds.world(LOWLAND_WORLD) }
@@ -228,6 +256,34 @@ class SatelliteStyleTest {
         assertTrue(green(after) > green(before) * 1.5, "tenfold discharge laid too little more green")
         assertTrue(corridorCells(after) > corridorCells(before), "the corridors did not widen")
         assertTrue(lessGreen == 0, "$lessGreen cells less green under more water")
+    }
+
+    /**
+     * The river corridor is not the riparian law's to move: the riverbank byte (the climate word's
+     * second) over every land cell of both worlds hashes to what it hashed to before the law, the
+     * figures recorded on that commit ([RIVERBANK_CRC_DESERT_WORLD], [RIVERBANK_CRC_LOWLAND_WORLD]).
+     * Shown failing on the same desert world with ten times every river's discharge, which moves
+     * the corridor.
+     */
+    @Test
+    fun `the river corridor is the one drawn before the riparian law`() {
+        fun riverbankCrc(of: WorldMap): Long {
+            val surface = SatelliteGround.of(of)
+            val land = of.sea.isLand
+            val crc = java.util.zip.CRC32()
+            for (cell in land.indices) if (land[cell]) crc.update((surface.climate[cell] ushr 8) and 0xFF)
+            return crc.value
+        }
+        val wetter = world.rivers.flowAccumulation.copy()
+        for (cell in wetter.data.indices) wetter.data[cell] *= TENFOLD
+        val desert = riverbankCrc(world)
+        val lowland = riverbankCrc(lowlandWorld)
+        val control = riverbankCrc(world.copy(rivers = world.rivers.copy(flowAccumulation = wetter)))
+        println("SATELLITE riverbank byte CRC: seed ${WORLD.seed} $desert (recorded $RIVERBANK_CRC_DESERT_WORLD), " +
+            "seed ${LOWLAND_WORLD.seed} $lowland (recorded $RIVERBANK_CRC_LOWLAND_WORLD); tenfold discharge $control")
+        assertEquals(RIVERBANK_CRC_DESERT_WORLD, desert, "the riverbank byte moved on seed ${WORLD.seed}")
+        assertEquals(RIVERBANK_CRC_LOWLAND_WORLD, lowland, "the riverbank byte moved on seed ${LOWLAND_WORLD.seed}")
+        assertTrue(control != RIVERBANK_CRC_DESERT_WORLD, "the hash passed a corridor moved by tenfold discharge")
     }
 
     /**
@@ -475,6 +531,178 @@ class SatelliteStyleTest {
         assertTrue(onTheFloodplain > 0, "the woodland's share moved nothing")
     }
 
+    private fun aridByte(surface: SatelliteSurface, cell: Int): Int = (surface.climate[cell] ushr 24) and 0xFF
+
+    /** The largest difference between two colors' channels, in byte steps. */
+    private fun channelSteps(first: Int, second: Int): Int = (0..16 step 8).maxOf { shift ->
+        abs(((first shr shift) and 0xFF) - ((second shr shift) and 0xFF))
+    }
+
+    /**
+     * The woodland's share of each floodplain cell of [checked] as [surface] draws it, read from the
+     * color's own contributions ([SatelliteGround.sharesOf]): the river woodland's share over the
+     * floodplain byte's share times the open ground's, where that product is above zero, with the
+     * cell's drought byte.
+     */
+    private fun drawnWoodlandShares(checked: WorldMap, surface: SatelliteSurface): List<Pair<Int, Float>> {
+        val land = checked.sea.isLand
+        return land.indices.mapNotNull { cell ->
+            if (!land[cell]) return@mapNotNull null
+            val shares = SatelliteGround.sharesOf(surface, cell)
+            val floodplain = (surface.canopy[cell] and 0xFF) * SatelliteGround.UNIT_PER_BYTE
+            val underTheWoodland = floodplain * (1f - shares[SatelliteGround.SHOWN])
+            if (underTheWoodland <= 0f) null else aridByte(surface, cell) to shares[SatelliteGround.RIVER_WOODLAND_SHARE] / underTheWoodland
+        }
+    }
+
+    /**
+     * The Plains' figure where the Plains' aridity holds: on every floodplain cell (raw) whose
+     * drought is exactly zero, read raw before it is rounded to a byte, the ground drawn with the
+     * riparian law is the ground drawn without it ([SatelliteGround.Terms.WITHOUT_RIPARIAN_LAW]) to
+     * the bit, and the woodland's share read back from the color's contributions at drought byte
+     * zero is [SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN]; where the raw drought is above zero
+     * and its byte rounds to zero, within a byte step a channel, since the wet ground there may
+     * round either way. Shown failing on the law with its two ends swapped, which moves every
+     * humid floodplain.
+     */
+    @Test
+    fun `the riparian law leaves the humid floodplains as they were drawn`() {
+        var exactCells = 0
+        var controlUnlike = 0
+        for (checked in listOf(world, lowlandWorld)) {
+            val land = checked.sea.isLand
+            val raw = SatelliteGround.lowlandOf(checked).floodplain
+            val drought = FloatArray(land.size) { if (land[it]) ClimateTint.droughtAt(checked, it) else 0f }
+            val head = SatelliteGround.of(checked, SatelliteGround.Terms.WITHOUT_RIPARIAN_LAW)
+            val law = SatelliteGround.of(checked)
+            val swapped = SatelliteGround.of(checked, swappedLaw)
+            val exact = land.indices.filter { land[it] && raw[it] > 0f && drought[it] == 0f }
+            val rounded = land.indices.filter { land[it] && raw[it] > 0f && drought[it] > 0f && aridByte(law, it) == 0 }
+            fun unlike(of: SatelliteSurface) =
+                exact.count { SatelliteGround.groundColor(of, it) != SatelliteGround.groundColor(head, it) } +
+                    rounded.count { channelSteps(SatelliteGround.groundColor(of, it), SatelliteGround.groundColor(head, it)) > 1 }
+            val humidShares = drawnWoodlandShares(checked, law).filter { (byte, _) -> byte == 0 }
+            val shareOff = humidShares.count { (_, share) -> abs(share - SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN) > shareTolerance }
+            val asDrawn = unlike(law)
+            val control = unlike(swapped)
+            println("SATELLITE riparian law, seed ${checked.config.seed}, humid floodplains: ${exact.size} cells at drought 0, ${rounded.size} at byte 0; " +
+                "$asDrawn unlike the floodplain drawn before the law, the swapped law $control; " +
+                "${humidShares.size} cells at byte 0 read back, $shareOff off ${SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN}")
+            assertEquals(0, asDrawn, "seed ${checked.config.seed}: the law moved $asDrawn humid floodplain cells")
+            assertEquals(0, shareOff, "seed ${checked.config.seed}: $shareOff humid floodplain cells drew a share other than the Plains'")
+            exactCells += exact.size
+            controlUnlike += control
+        }
+        assertTrue(exactCells >= fewestLawCells, "only $exactCells humid floodplain cells")
+        assertTrue(controlUnlike > 0, "the clause passed the law with its ends swapped")
+    }
+
+    /**
+     * The drawn share never falls as the drought rises and never leaves the law's two ends: over
+     * every floodplain cell of both worlds, read from the color's contributions and grouped by the
+     * drought byte, each byte's least share is at or above the greatest of the bytes below it, and
+     * every share lies between [SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN] and
+     * [SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN]. Shown failing on the swapped law.
+     */
+    @Test
+    fun `the drawn woodland share rises with the drought inside the law's ends`() {
+        val low = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+        val high = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN
+        fun breaches(terms: SatelliteGround.Terms): Triple<Int, Int, Int> {
+            val shares = listOf(world, lowlandWorld).flatMap { drawnWoodlandShares(it, SatelliteGround.of(it, terms)) }
+            val outside = shares.count { (_, share) -> share < low - shareTolerance || share > high + shareTolerance }
+            val byByte = shares.groupBy({ it.first }, { it.second }).toSortedMap()
+            var falls = 0
+            var greatestBelow = Float.NEGATIVE_INFINITY
+            for ((_, group) in byByte) {
+                if (group.min() < greatestBelow - shareTolerance) falls++
+                greatestBelow = maxOf(greatestBelow, group.max())
+            }
+            return Triple(shares.size, outside, falls)
+        }
+        val (cells, outside, falls) = breaches(SatelliteGround.Terms())
+        val (_, controlOutside, controlFalls) = breaches(swappedLaw)
+        println("SATELLITE riparian law, monotone: $cells floodplain cells, $outside outside %.3f-%.3f, $falls bytes falling; the swapped law $controlOutside outside, $controlFalls falling"
+            .format(low, high))
+        assertTrue(cells >= fewestLawCells, "only $cells floodplain cells under the woodland")
+        assertEquals(0, outside, "$outside floodplain cells drew a share outside the law's ends")
+        assertEquals(0, falls, "the drawn share fell with the drought at $falls bytes")
+        assertTrue(controlFalls > 0, "the clause passed the law with its ends swapped")
+    }
+
+    /**
+     * The riparian law moves the floodplains alone: wherever the floodplains' share is zero (read
+     * raw, from [SatelliteGround.lowlandOf], before it is rounded to a byte), the ground drawn with
+     * the law is the ground drawn without it to the bit, both surfaces made from the world so the
+     * wet, the mire, the shown canopy, the straw's open share and the floodplain forest's weight
+     * are all worked out again. Shown failing, by its color, on a floodplain byte forced on
+     * everywhere.
+     */
+    @Test
+    fun `the riparian law moves only the floodplains`() {
+        var moved = 0
+        var control = 0
+        for (checked in listOf(world, lowlandWorld)) {
+            val land = checked.sea.isLand
+            val raw = SatelliteGround.lowlandOf(checked).floodplain
+            val law = SatelliteGround.of(checked)
+            val head = SatelliteGround.of(checked, SatelliteGround.Terms.WITHOUT_RIPARIAN_LAW)
+            fun forced(of: SatelliteSurface) = of.withCanopy(IntArray(land.size) { of.canopy[it] or 0xFF })
+            fun offTheFloodplain(first: SatelliteSurface, second: SatelliteSurface) = land.indices.count {
+                land[it] && raw[it] == 0f && SatelliteGround.groundColor(first, it) != SatelliteGround.groundColor(second, it)
+            }
+            val onTheFloodplain = land.indices.count {
+                land[it] && raw[it] > 0f && SatelliteGround.groundColor(law, it) != SatelliteGround.groundColor(head, it)
+            }
+            val asDrawn = offTheFloodplain(law, head)
+            val forcedControl = offTheFloodplain(forced(law), forced(head))
+            println("SATELLITE riparian law, seed ${checked.config.seed}: $onTheFloodplain floodplain cells moved, $asDrawn off the floodplains; the forced control $forcedControl")
+            assertEquals(0, asDrawn, "seed ${checked.config.seed}: the law moved $asDrawn cells off the floodplains")
+            moved += onTheFloodplain
+            control += forcedControl
+        }
+        assertTrue(moved > 0, "the riparian law moved nothing")
+        assertTrue(control > 0, "the clause passed a floodplain byte forced on everywhere")
+    }
+
+    /**
+     * The floodplain's wet ground follows the law's share: where the raw drought is
+     * [aridDrought] or more, the floodplain's share is above zero and the drainage's own wet share
+     * is under the floodplain's as drawn without the law (so the wet is the floodplain's on both),
+     * the wet with the law less the wet without it is the floodplain times the law's rise times
+     * the drought squared, `floodplain (aridShare - share) (1 - humid)^2`, within [wetTolerance].
+     * Shown failing on the floodplain drawn without the law, whose difference is zero.
+     */
+    @Test
+    fun `the floodplain's wet ground follows the law's share`() {
+        val share = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+        val rise = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN - share
+        var cells = 0
+        var misses = 0
+        var controlMisses = 0
+        for (checked in listOf(world, lowlandWorld)) {
+            val land = checked.sea.isLand
+            val law = SatelliteGround.lowlandOf(checked)
+            val head = SatelliteGround.lowlandOf(checked, share, share)
+            for (cell in land.indices) {
+                if (!land[cell]) continue
+                val drought = ClimateTint.droughtAt(checked, cell)
+                val floodplain = law.floodplain[cell]
+                val humid = 1f - drought
+                if (drought < aridDrought || floodplain <= 0f) continue
+                if (head.saturation[cell] >= floodplain * (share + (1f - share) * humid)) continue
+                cells++
+                val predicted = floodplain * rise * (1f - humid) * (1f - humid)
+                if (abs(law.wet[cell] - head.wet[cell] - predicted) > wetTolerance) misses++
+                if (abs(head.wet[cell] - head.wet[cell] - predicted) > wetTolerance) controlMisses++
+            }
+        }
+        println("SATELLITE riparian law, wet ground: $cells arid floodplain cells, $misses off the law's wet; the floodplain without the law $controlMisses off")
+        assertTrue(cells >= fewestLawCells, "only $cells arid floodplain cells")
+        assertEquals(0, misses, "$misses arid floodplain cells' wet ground is not the law's")
+        assertTrue(controlMisses > 0, "the clause passed the floodplain drawn without the law")
+    }
+
     /**
      * The open boreal ground moves the boreal openings alone: wherever its share is zero (raw),
      * the ground with it is the ground without it to the bit. Shown failing on a zone byte forced
@@ -609,7 +837,7 @@ class SatelliteStyleTest {
     /**
      * [SatelliteGround.groundColor] written out again, independently, as it stood before the
      * seasonal canopy's term: the bare ground, the wet ground and the river woodland on its share
-     * of the floodplain, the living cover from its open tone (the grass's, or the open boreal
+     * of the floodplain (the riparian law's, between its humid and arid ends by the drought byte), the living cover from its open tone (the grass's, or the open boreal
      * ground's) with the tropical floodplain's forest and the straw, and the snow, in the same
      * order and on the same tables. With [floodplains] false it leaves the floodplains out too,
      * its own control.
@@ -650,7 +878,9 @@ class SatelliteStyleTest {
         val straw = share(lowland, 1) * open
         val wet = share(lowland, 0)
         val floodplain = if (floodplains) share(canopy, 0) else 0f
-        val riverWoodland = floodplain * open * surface.woodlandShareOfFloodplain
+        val woodlandShare = surface.woodlandShareOfFloodplain +
+            (surface.aridWoodlandShareOfFloodplain - surface.woodlandShareOfFloodplain) * arid
+        val riverWoodland = floodplain * open * woodlandShare
         val table = SatelliteGround.LINEAR_OF_BYTE
         val steps = SatelliteGround.SRGB_STEP_OF_LINEAR
         fun channel(shift: Int): Int {
@@ -722,11 +952,17 @@ class SatelliteStyleTest {
         println("SATELLITE control, the channels' wetness unspread: " + HELD.joinToString("; ") { "${it.name} ${channels.outcome(it)} (${channels.describe(it)})" })
     }
 
+    /**
+     * Rule 13 on every layer the style adds, at 512 rows. The riparian law's color layers are read
+     * here on both worlds; their control, the law on a drought stepped along the rows, reads too
+     * small to judge at 512 and is shown caught at 1,024 rows in the deep tier (`LowlandTextureTest`).
+     */
     @Test
     fun `the satellite's layers carry none of the grid's geometry`() {
         val desertFrame = GridFrame.of(world.config)
         val readings = layersOf(world, SatelliteGround.of(world)) + lowlandLayersOf(lowlandWorld, SatelliteGround.of(lowlandWorld)) +
-            SatelliteLayers.scarpColorLayers(world, SatelliteGround.of(world), "satellite scarp woodland's color, seed ${WORLD.seed},")
+            (SatelliteLayers.scarpColorLayers(world, SatelliteGround.of(world), "satellite scarp woodland's color, seed ${WORLD.seed},") +
+                SatelliteLayers.riparianLawLayers(world, SatelliteGround.of(world), "satellite riparian law's color, seed ${WORLD.seed},"))
                 .map { GeometryGuard.read(it, desertFrame, JUDGE) }
         val failures = ArrayList<String>()
         readings.forEach { reading ->
@@ -956,7 +1192,8 @@ class SatelliteStyleTest {
                 smoothField = true, followsLatitude = true),
             Layer("satellite woodland share's color", Contours.ofField(SatelliteLayers.colorChange(world, surface, SatelliteGround.Terms(woodlandShareOfFloodplain = 1f), signed = false), COLOR_CHANGE_SHARE, frame, land),
                 smoothField = true)
-        ) + SatelliteLayers.scarpColorLayers(world, surface, "satellite scarp woodland's color")
+        ) + SatelliteLayers.scarpColorLayers(world, surface, "satellite scarp woodland's color") +
+            SatelliteLayers.riparianLawLayers(world, surface, "satellite riparian law's color, seed ${world.config.seed},")
         return layers.map { GeometryGuard.read(it, frame, JUDGE) }
     }
 }

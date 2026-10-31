@@ -350,6 +350,11 @@ class RasterRecipe(
      * in the same order.
      */
     val satelliteWoodlandShareOfFloodplain: Float = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN,
+    /**
+     * The share of a floodplain the river's woodland covers where the year is arid, the surface's
+     * own ([SatelliteSurface.aridWoodlandShareOfFloodplain]), carried as the humid share is.
+     */
+    val satelliteAridWoodlandShareOfFloodplain: Float = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN,
     /** The zone byte's zero and its unit per step ([SatelliteSurface.zone]), which [biome] carries on this view. */
     val satelliteZoneZeroByte: Int = SatelliteGround.ZONE_ZERO_BYTE,
     val satelliteUnitPerZoneByte: Float = SatelliteGround.UNIT_PER_ZONE_BYTE
@@ -441,6 +446,7 @@ class RasterRecipe(
             var colorsB: IntArray? = null
             var vegetation: FloatArray? = null
             var woodlandShareOfFloodplain = SatelliteGround.WOODLAND_SHARE_OF_FLOODPLAIN
+            var aridWoodlandShareOfFloodplain = SatelliteGround.ARID_WOODLAND_SHARE_OF_FLOODPLAIN
 
             val viewId = when (view) {
                 MapView.FANTASY -> {
@@ -468,6 +474,7 @@ class RasterRecipe(
                         // slot, the engraving's ice stipple, is drawn only by a line-art style.
                         biomes = ByteArray(cellCount) { surface.zone[it].toByte() }
                         woodlandShareOfFloodplain = surface.woodlandShareOfFloodplain
+                        aridWoodlandShareOfFloodplain = surface.aridWoodlandShareOfFloodplain
                     } else if (style.climateTint > 0f) {
                         scalarA = ClimateTint.drynessField(world)
                         scalarB = ClimateTint.coldnessField(world)
@@ -649,7 +656,8 @@ class RasterRecipe(
                 showCoastline = options.showCoastline,
                 showBorders = borders,
                 satellite = view == MapView.FANTASY && style.satellite,
-                satelliteWoodlandShareOfFloodplain = woodlandShareOfFloodplain
+                satelliteWoodlandShareOfFloodplain = woodlandShareOfFloodplain,
+                satelliteAridWoodlandShareOfFloodplain = aridWoodlandShareOfFloodplain
             )
         }
 

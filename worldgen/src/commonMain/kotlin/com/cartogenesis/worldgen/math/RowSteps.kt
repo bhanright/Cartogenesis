@@ -52,6 +52,24 @@ class RowSteps private constructor(
         else -> eastWestAt(row)
     }
 
+    /**
+     * The step between two neighboring cells of a grid [width] cells across, whichever way round
+     * the east-west seam it runs, in the equator's cell widths: the twin of [GroundSteps.between]
+     * on each row's own steps. A diagonal is read off the pair of rows it joins, the lower-numbered
+     * one's entry, so the step from [from] to [to] is the step from [to] to [from] to the bit: a
+     * slope, a length summed along a path or a transfer between two cells reads one figure for one
+     * edge, whichever end reads it.
+     */
+    fun between(from: Int, to: Int, width: Int): Float {
+        val fromRow = from / width
+        val toRow = to / width
+        return when {
+            fromRow == toRow -> eastWestByRow[fromRow]
+            from % width == to % width -> northSouth
+            else -> diagonalSouthByRow[if (fromRow < toRow) fromRow else toRow]
+        }
+    }
+
     companion object {
         /**
          * Each row's own steps on a grid of [cellsDown] rows whose cells are [cellHeightInCellWidths]

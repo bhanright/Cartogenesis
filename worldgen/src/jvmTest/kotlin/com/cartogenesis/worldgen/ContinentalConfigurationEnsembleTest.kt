@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
+import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import com.cartogenesis.worldgen.pipeline.TerrainStage
@@ -57,6 +58,72 @@ class ContinentalConfigurationEnsembleTest {
     @Test
     fun `the validation seeds span the cycle`() = assertSpansTheCycle("validation", VALIDATION_SEEDS)
 
+    /**
+     * The hypothesis's intermediate share, read over the sixty predeclared worlds together: the
+     * count fails where a binomial draw of sixty at 0.60 would come out as low less than once in a
+     * thousand ensembles, the lower tail's mirror of the excess clauses' bar; at sixty that is 23
+     * or fewer. Pooled, because a set of thirty cannot tell 10 from 0.60 at that level (its bar
+     * would be 9), and because a configuration is a statistic of the ensemble, not of a set. Each
+     * set's own tail is printed beside it.
+     *
+     * Recorded where it fails: the history's worlds are intermediate a third of the time where
+     * Earth's cycle says three fifths (docs/DESIGN_LEDGER.md, CP1).
+     */
+    @Test
+    fun `the sixty worlds are intermediate about as often as Earth's cycle says`() {
+        val readings = (CALIBRATION_SEEDS + VALIDATION_SEEDS).map { readingOf(it) }
+        val target = TARGET_SHARES.getValue(CrustMeasures.Phase.INTERMEDIATE)
+        fun intermediate(of: List<Reading>) = of.count { CrustMeasures.phaseOf(it.largest) == CrustMeasures.Phase.INTERMEDIATE }
+        val count = intermediate(readings)
+        val tail = lowerTail(count, readings.size, target)
+        for ((name, seeds) in listOf("calibration" to CALIBRATION_SEEDS, "validation" to VALIDATION_SEEDS)) {
+            val set = seeds.map { readingOf(it) }
+            println(
+                "ENSEMBLE %s intermediate %d of %d; a count this low or lower %.5f"
+                    .format(Locale.ROOT, name, intermediate(set), set.size, lowerTail(intermediate(set), set.size, target))
+            )
+        }
+        println(
+            "ENSEMBLE pooled intermediate %d of %d against the hypothesis's %.2f; a count this low or lower %.5f (fails under %.3f)"
+                .format(Locale.ROOT, count, readings.size, target, tail, GROSS_EXCESS_PROBABILITY)
+        )
+        KnownFailures.expect(SHORTFALL_FINDING, "pooled under the bar") {
+            if (tail < GROSS_EXCESS_PROBABILITY) {
+                throw RecordedViolation(
+                    "the sixty worlds read intermediate %d times against the hypothesis's %.2f, a count this low %.5f"
+                        .format(Locale.ROOT, count, target, tail),
+                    "pooled under the bar"
+                )
+            }
+        }
+    }
+
+    /**
+     * Every world's plates move at every step after the first: the forces booked on the boundaries
+     * move some plate, so the rotations are the forces' and not left as they were
+     * (`PlateSpeedRecord.unforcedStepsMyrAgo`), and the median plate's root-mean-square speed is
+     * above nothing. Every plate on Earth moves; a world whose plates stand still has nothing to
+     * start it, since a boundary between still plates books no force (docs/DESIGN_LEDGER.md, CP1).
+     *
+     * The control is the world the history froze before CP1, seed 1004: its build left one ocean
+     * plate round the supercontinent with no rotation, and it stood still for 200 Myr.
+     */
+    @Test
+    fun `the plates move at every step of every world`() {
+        val still = ArrayList<String>()
+        for (seed in CALIBRATION_SEEDS + VALIDATION_SEEDS) {
+            val history = historyReadingOf(seed)
+            if (history.unforcedSteps > 0 || history.slowestMedianSpeedMmPerYear <= 0.0) {
+                still.add(
+                    "seed %d (%d steps unforced, slowest median speed %.1f mm a year)"
+                        .format(Locale.ROOT, seed, history.unforcedSteps, history.slowestMedianSpeedMmPerYear)
+                )
+            }
+        }
+        println("HISTORY STILL worlds: ${still.size} of ${CALIBRATION_SEEDS.size + VALIDATION_SEEDS.size} ${still.joinToString("; ")}")
+        assertTrue("worlds whose plates stand still: $still", still.isEmpty())
+    }
+
     private class Reading(
         val largest: Double,
         val korcak: Double,
@@ -64,7 +131,28 @@ class ContinentalConfigurationEnsembleTest {
         val collision: Double,
         val hemisphere: Double,
         /** When the world's supercontinent began to part, Myr ago; NaN if it has not. */
-        val breakupMyrAgo: Double
+        val breakupMyrAgo: Double,
+        /**
+         * The share of the drowned crust lying more than [CrustMeasures.INTERIOR_DROWNING_KM] inside
+         * the crust's edge, the crust read by composition and by elevation.
+         */
+        val interiorDrownedByComposition: Double,
+        val interiorDrownedByElevation: Double
+    )
+
+    /**
+     * What the history does through a world's cycle, read on its own lattice ([HistoryLand]): how
+     * many steps after the first its forces moved no plate, the slowest step's median plate speed
+     * (mm a year), how many Myr after the breakup its largest landmass stood at three quarters of
+     * the land or more (NaN if it has not broken), and how many lasting rises that share took
+     * afterwards.
+     */
+    private class HistoryReading(
+        val breakupMyrAgo: Double,
+        val unforcedSteps: Int,
+        val slowestMedianSpeedMmPerYear: Double,
+        val assembledMyrAfterBreakup: Double,
+        val lastingRises: Int
     )
 
     private fun read(seed: Long): Reading {
@@ -74,26 +162,91 @@ class ContinentalConfigurationEnsembleTest {
         val masses = CrustMeasures.landmasses(config, land)
         val edge = CrustMeasures.crustEdgeCells(config, plates)
         val classes = CrustMeasures.boundaryClassShares(plates)
+        val byComposition = BooleanArray(land.size) { plates.continentalShare.data[it] >= CRUST_SHARE }
         return Reading(
             largest = masses.largestShare,
             korcak = masses.korcakK,
             passive = CrustMeasures.shareFartherThan(config, plates, edge, PASSIVE_KM),
             collision = classes[BoundaryClass.COLLISION_PLATEAU.ordinal],
             hemisphere = CrustMeasures.landHemisphereShare(config, land),
-            breakupMyrAgo = TectonicHistory.run(config).breakupMyrAgo
+            breakupMyrAgo = historyReadingOf(seed).breakupMyrAgo,
+            interiorDrownedByComposition = CrustMeasures.interiorDrownedShare(config, byComposition, land),
+            interiorDrownedByElevation = CrustMeasures.interiorDrownedShare(config, CrustMeasures.crustByElevation(config, plates.height, land), land)
         )
+    }
+
+    private fun readHistory(seed: Long): HistoryReading {
+        val config = WorldGenConfig.forRows(seed, ROWS)
+        val columns = Isostasy.Columns(config.isostasy)
+        val largestByStep = ArrayList<Pair<Double, Double>>()
+        val history = TectonicHistory.run(config, stepObserver = { step ->
+            largestByStep.add(step.agoEndMyr to HistoryLand.largestShare(config, step, columns))
+        })
+        val breakup = history.breakupMyrAgo
+        val speeds = history.plateSpeeds
+        // The first step's speeds are the build's kick alone, the supercontinent's plates still in it.
+        val firstStepMyrAgo = speeds.myrAgo.maxOrNull()
+        val rowsByStep = (0 until speeds.size).filter { speeds.myrAgo[it] != firstStepMyrAgo }.groupBy { speeds.myrAgo[it] }
+        val slowestMedian = rowsByStep.values.minOfOrNull { rows ->
+            rows.map { speeds.rmsSpeedMmPerYear[it].toDouble() }.sorted().let { it[it.size / 2] }
+        } ?: 0.0
+        val stepMyr = config.tectonics.historyStepMyr
+        val afterBreakup = if (breakup.isNaN()) emptyList() else largestByStep.filter { it.first <= breakup }
+        val assembledMyr = afterBreakup.count { it.second >= CrustMeasures.ASSEMBLED_LARGEST_SHARE } * stepMyr
+        return HistoryReading(
+            breakup, speeds.unforcedStepsMyrAgo.size, slowestMedian, if (breakup.isNaN()) Double.NaN else assembledMyr,
+            lastingRises(afterBreakup.filter { breakup - it.first > RISES_AFTER_MYR }.map { it.second })
+        )
+    }
+
+    /**
+     * How many times [shares], a world's largest landmass step by step, rises by [LASTING_RISE] or
+     * more from the mean of [RISE_WINDOW_STEPS] steps to the mean of the next as many; each rise is
+     * counted once, the count going on past its window.
+     */
+    private fun lastingRises(shares: List<Double>): Int {
+        var rises = 0
+        var step = RISE_WINDOW_STEPS
+        while (step + RISE_WINDOW_STEPS <= shares.size) {
+            val before = shares.subList(step - RISE_WINDOW_STEPS, step).average()
+            val after = shares.subList(step, step + RISE_WINDOW_STEPS).average()
+            if (after - before >= LASTING_RISE) {
+                rises++
+                step += RISE_WINDOW_STEPS
+            } else {
+                step++
+            }
+        }
+        return rises
     }
 
     private fun assertSpansTheCycle(name: String, seeds: List<Long>) {
         val readings = seeds.map { seed ->
-            read(seed).also {
+            readingOf(seed).also {
                 println(
-                    "ENSEMBLE %s seed %d: largest %.3f (%s), K %.3f, passive %.3f, collision %.3f, land hemisphere %.3f, breakup %.0f Myr ago"
+                    ("ENSEMBLE %s seed %d: largest %.3f (%s), K %.3f, passive %.3f, collision %.3f, land hemisphere %.3f, breakup %.0f Myr ago;" +
+                        " drowned crust over %.0f km inside the edge %.3f by composition, %.3f by elevation;" +
+                        " history lattice: %.0f Myr assembled after the breakup, %d lasting rises")
                         .format(Locale.ROOT, name, seed, it.largest, CrustMeasures.phaseOf(it.largest), it.korcak, it.passive, it.collision,
-                            it.hemisphere, it.breakupMyrAgo)
+                            it.hemisphere, it.breakupMyrAgo, CrustMeasures.INTERIOR_DROWNING_KM, it.interiorDrownedByComposition,
+                            it.interiorDrownedByElevation, historyReadingOf(seed).assembledMyrAfterBreakup, historyReadingOf(seed).lastingRises)
                 )
             }
         }
+        val broken = seeds.map { historyReadingOf(it) }.filter { !it.breakupMyrAgo.isNaN() }
+        val longBrokenRises = broken.filter { it.breakupMyrAgo >= LONG_BROKEN_MYR }.map { it.lastingRises }.sorted()
+        println(
+            ("ENSEMBLE %s history lattice: assembled for %.1f Myr after the breakup on the mean of %d broken worlds;" +
+                " lasting rises over the %d broken %.0f Myr ago or more, median %s")
+                .format(Locale.ROOT, name, broken.map { it.assembledMyrAfterBreakup }.average(), broken.size, longBrokenRises.size,
+                    LONG_BROKEN_MYR, if (longBrokenRises.isEmpty()) "none" else longBrokenRises[longBrokenRises.size / 2].toString())
+        )
+        fun medianOf(values: List<Double>) = values.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }
+        println(
+            "ENSEMBLE %s drowned crust over %.0f km inside the edge, median %.3f by composition and %.3f by elevation (Earth %.3f by elevation)"
+                .format(Locale.ROOT, name, CrustMeasures.INTERIOR_DROWNING_KM, medianOf(readings.map { it.interiorDrownedByComposition }),
+                    medianOf(readings.map { it.interiorDrownedByElevation }), CrustMeasures.EARTH_INTERIOR_DROWNED_SHARE)
+        )
         fun describe(label: String, values: List<Double>) {
             val sorted = values.filter { !it.isNaN() }.sorted()
             fun at(share: Double) = sorted[((sorted.size - 1) * share).toInt()]
@@ -162,6 +315,17 @@ class ContinentalConfigurationEnsembleTest {
         return (center - half).coerceAtLeast(0.0) to (center + half).coerceAtMost(1.0)
     }
 
+    /** The chance of [count] or fewer successes in [n] draws of probability [p]: [upperTail]'s mirror. */
+    private fun lowerTail(count: Int, n: Int, p: Double): Double {
+        var sum = 0.0
+        for (k in 0..count) {
+            var logTerm = ln(p) * k + ln(1 - p) * (n - k)
+            for (i in 1..k) logTerm += ln((n - k + i).toDouble()) - ln(i.toDouble())
+            sum += exp(logTerm)
+        }
+        return sum.coerceAtMost(1.0)
+    }
+
     /** The chance of [count] or more successes in [n] draws of probability [p]. */
     private fun upperTail(count: Int, n: Int, p: Double): Double {
         var sum = 0.0
@@ -175,6 +339,33 @@ class ContinentalConfigurationEnsembleTest {
 
     private companion object {
         const val ROWS = 512
+
+        private val readings = HashMap<Long, Reading>()
+        private val historyReadings = HashMap<Long, HistoryReading>()
+
+        /** Each world is read once a run, whichever clause asks for it first. */
+        @Synchronized
+        fun readingOf(seed: Long): Reading = readings.getOrPut(seed) { ContinentalConfigurationEnsembleTest().read(seed) }
+
+        @Synchronized
+        fun historyReadingOf(seed: Long): HistoryReading = historyReadings.getOrPut(seed) { ContinentalConfigurationEnsembleTest().readHistory(seed) }
+
+        const val SHORTFALL_FINDING = "CP1: the history's worlds are intermediate less often than Earth's cycle says"
+
+        /** A cell at least half continental crust is the crust, read by composition. */
+        const val CRUST_SHARE = 0.5f
+
+        /**
+         * A lasting rise of the largest landmass: a tenth of the land or more, between the means of
+         * three steps, 15 Myr, either side; counted from 30 Myr after the breakup, past the release
+         * of its first pieces.
+         */
+        const val LASTING_RISE = 0.10
+        const val RISE_WINDOW_STEPS = 3
+        const val RISES_AFTER_MYR = 30.0
+
+        /** A world broken this long ago has had Earth's time since Pangea's first floor to come back together. */
+        const val LONG_BROKEN_MYR = 150.0
 
         /** Predeclared before the first run: thirty seeds for the calibration, thirty more held apart. */
         val CALIBRATION_SEEDS: List<Long> = (1L..30L).toList()

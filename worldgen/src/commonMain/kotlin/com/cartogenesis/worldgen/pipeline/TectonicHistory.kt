@@ -133,6 +133,12 @@ internal class PlateSpeedRecord {
     val subductingEdgeShare = ArrayList<Float>()
     val rmsSpeedMmPerYear = ArrayList<Float>()
 
+    /**
+     * When, Myr before the present, a step after the first found no plate its forces move, so
+     * every rotation stood as it was: a world with nothing to start it, which Earth never is.
+     */
+    val unforcedStepsMyrAgo = ArrayList<Float>()
+
     val size: Int get() = myrAgo.size
 
     fun add(ago: Double, area: Double, continental: Double, subducting: Double, speed: Double) {
@@ -370,14 +376,8 @@ internal object TectonicHistory {
             // share of the planet's plates, as Pangea was carried on several, and the ocean round it
             // cut into the rest, each split along its weakest path.
             val supercontinentPlates = max(2, (targetPlates * continentalShare).roundToInt())
-            while (plates.count { it.alive && it.assembled } < supercontinentPlates) {
-                val largest = largestPlate { plates[it].assembled } ?: break
-                if (!splitAlongWeakestPath(largest)) break
-            }
-            while (livePlateCount() < targetPlates) {
-                val largest = largestPlate { !plates[it].assembled } ?: break
-                if (!splitAlongWeakestPath(largest)) break
-            }
+            splitLargestUntil({ plates.count { it.alive && it.assembled } >= supercontinentPlates }) { largestPlate { plates[it].assembled } }
+            splitLargestUntil({ livePlateCount() >= targetPlates }) { largestPlate { !plates[it].assembled } }
             trace?.invoke("build splits ms ${buildMark.elapsedNow().inWholeMilliseconds}")
             initialOceanAges()
             initialMotions()
@@ -385,6 +385,28 @@ internal object TectonicHistory {
 
             budget.startingAreaKm2 = continentalAreaKm2()
             budget.startingVolumeKm3 = continentalVolumeKm3()
+        }
+
+        /**
+         * Splits the plate [largest] names along its weakest path until [done], each try drawing its
+         * candidate cuts afresh from the seeded stream; a draw whose every cut fails (a half under
+         * [MIN_SPLIT_SHARE], or the cut's ends too near each other) is drawn again, and the plate is
+         * left as it stands after [MAX_FAILED_SPLIT_DRAWS] such draws in a row. A single failed draw
+         * once ended the partition, and on one world left the whole ocean one plate round the
+         * supercontinent, which nothing then moved (docs/DESIGN_LEDGER.md, CP1).
+         */
+        private fun splitLargestUntil(done: () -> Boolean, largest: () -> Int?) {
+            var failedInARow = 0
+            while (!done()) {
+                val plate = largest() ?: return
+                if (splitAlongWeakestPath(plate)) {
+                    failedInARow = 0
+                    continue
+                }
+                failedInARow++
+                trace?.invoke("  build split draw failed plate=$plate in a row=$failedInARow")
+                if (failedInARow >= MAX_FAILED_SPLIT_DRAWS) return
+            }
         }
 
         private fun slabNoiseAt(x: Double, y: Double, z: Double): Double =
@@ -719,9 +741,17 @@ internal object TectonicHistory {
         }
 
         /**
-         * The plates' motions at the start: the ocean's plates moving toward the supercontinent at a
-         * median plate's speed, which is the ring of subduction an assembled supercontinent stands in;
-         * the supercontinent itself still, until its trenches' pull is booked after the first step.
+         * The plates' motions at the start, an initial condition and not a force: the mantle's flow
+         * under an assembled supercontinent is of degree one, one hemisphere of downwelling under
+         * the assembly and one of upwelling (Zhong, Zhang, Li and Roberts 2007, as
+         * [assembleBlocks] cites them), so every ocean plate is set turning toward the
+         * supercontinent's center at a median plate's speed, which is the ring of subduction an
+         * assembled supercontinent stands in. The supercontinent itself stands still until its
+         * trenches' pull is booked after the first step. A plate whose centroid lies on the axis
+         * through that center has no velocity toward it to be given; it waits for the forces its
+         * boundaries book once its neighbors move. Only a world whose ocean were one such plate
+         * would never start, which is why the build retries its partition of the ocean until it has
+         * its plates ([MAX_FAILED_SPLIT_DRAWS]).
          */
         private fun initialMotions() {
             val center = supercontinentCenter
@@ -928,7 +958,11 @@ internal object TectonicHistory {
                 val together = assembledBalance.solve()
                 for (plate in plates) if (plate.alive && plate.assembled) raw[plate.id] = together
             }
-            val scale = speedScale(raw) ?: return
+            val scale = speedScale(raw)
+            if (scale == null) {
+                speedRecord.unforcedStepsMyrAgo.add(stepAgoEnd.toFloat())
+                return
+            }
             val keep = exp(-1.0)
             for (plate in plates) {
                 if (!plate.alive) continue
@@ -3833,6 +3867,16 @@ internal object TectonicHistory {
 
     /** How many steps a plate its forces held together waits before it is tried for a split again. */
     private const val SPLIT_RETRY_STEPS = 3
+
+    /**
+     * How many draws of [SPLIT_CANDIDATES] cuts in a row may all fail before the build leaves a plate
+     * whole. A bound on the cost of a plate that cannot be split, each draw being six cheapest paths,
+     * and not a limit that decides anything: over the sixty ensemble worlds' builds and the five
+     * standard ones, 14 of 846 draws failed, 0.017, and no world failed more than four times, so
+     * twenty failures in a row on a plate that can be split come up about once in 10^36
+     * (docs/DESIGN_LEDGER.md, CP1).
+     */
+    private const val MAX_FAILED_SPLIT_DRAWS = 20
 
     /** How many paths are tried for one split, and how many plates, largest first. */
     private const val SPLIT_CANDIDATES = 6

@@ -137,6 +137,13 @@ object WorldCodec {
     /**
      * The only version this build reads or writes.
      *
+     * 32 because a craton's relief is parted at its flexural wavelength (docs/DESIGN_LEDGER.md,
+     * CP2): `tectonics.cratonReliefStandardDeviationMetres` is gone and
+     * `tectonics.cratonElasticThicknessKm`, `tectonics.cratonHeldBandMetres` and
+     * `tectonics.cratonLongBandMetres` stand in its place, and `terrain.regionalReliefShare`'s
+     * default went from 0.16 to nothing. A format-31 file would open with this build's bands and
+     * keep its floor, and regenerate a craton neither build draws.
+     *
      * 31 because the crust's age is a mixture (docs/DESIGN_LEDGER.md, CA1): the plates gained
      * `plates.reworkedShare` and `plates.reworkedMomentMyr`, the share of each cell's record the
      * history's orogenies reworked and its moment, and `plates.crustAgeMyr` became the record's
@@ -367,7 +374,7 @@ object WorldCodec {
      * every cell-valued name took a `Cells` suffix. 3 was the container below with none of that, 2
      * the JSON text that preceded it; none of them opens.
      */
-    const val FORMAT_VERSION = 31
+    const val FORMAT_VERSION = 32
 
     private val MAGIC = byteArrayOf('C'.code.toByte(), 'G'.code.toByte(), 'W'.code.toByte(), 'D'.code.toByte())
 

@@ -38,7 +38,10 @@ import org.junit.Assert.assertTrue
  * its nine boxes cut at 400 km from the 2,000 m isobath with their submerged ground, each box about
  * its own mean and pooled by continent: the held band 80 to 162 m (median 103), the long band 39 to
  * 176 m (median 97). The base relief carried its regional floor's continent-wide tilt inside every
- * craton until CP2, and its long band read far over Earth's.
+ * craton until CP2, and its long band read far over Earth's. Both band clauses fail on CP2's worlds
+ * too: the box means are masked to the crust, so an interior's bands read the belts within half a
+ * wavelength of it, which the model's continents carry nearer their interiors than Earth's nine boxes
+ * do (docs/DESIGN_LEDGER.md and docs/TODO.md, CP2).
  *
  * On 455d43f1 the cratons carried 550 m of relief and every world's continents read 490 m or more.
  */

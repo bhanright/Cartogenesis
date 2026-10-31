@@ -36,6 +36,13 @@ class BeltWindow(
  * hillslopes shed onto the ground beside the belts stays there ([shedBesideCubicMeters]). The
  * replay cuts rock and lays none: the rounds that follow it lay the spoil of their own four million
  * years.
+ *
+ * The crust's side of the books, on the ground: [lossCubicMeters] is everything the rivers and the
+ * slopes took off by the last round, the rock the crust answers, and [reboundCubicMeters] how much
+ * the ground rose under it, the rise its planet-wide mean would have made included, so a crust
+ * answering as Airy's columns do gives back the crust's share of the mantle's density of what went.
+ * [datumRiseMeters] is that planet-wide rise, which the bend leaves to the datum: every cell of the
+ * map stands that much lower than a rebound with it would put it, the replay's sea with them.
  */
 internal class BeltReplay(
     val rounds: Int,
@@ -45,12 +52,41 @@ internal class BeltReplay(
     val exportedToSeaCubicMeters: Double,
     val exportedToLandCubicMeters: Double,
     val shedBesideCubicMeters: Double,
-    val erodedMeters: FloatArray
+    val erodedMeters: FloatArray,
+    val lossCubicMeters: Double,
+    val reboundCubicMeters: Double,
+    val datumRiseMeters: Double
 ) {
     companion object {
-        val NOTHING = BeltReplay(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, FloatArray(0))
+        val NOTHING = BeltReplay(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, FloatArray(0), 0.0, 0.0, 0.0)
     }
 }
+
+/**
+ * The state a round of the replay ends on, after the crust has answered it, as [BeltErosion.roundWatch]
+ * is handed it: the replay's own arrays, one entry per map cell, to be read and never written.
+ *
+ * [surface] is the ground and [opening] the ground the window opened on, after the belts were
+ * lowered to it, both in the height field's units. [upliftedMeters] is the rock the belts have
+ * risen by so far, [lossMeters] everything the rivers and the slopes have taken off (the rock the
+ * crust answers this round) and [reboundMeters] the ground's rise under it, its planet-wide mean
+ * [datumRiseMeters] left out; [shorelineHeight] is the sea the round's rivers reached, the
+ * window's opening sea [openingShorelineHeight] lowered by that mean. [beltCells] lists the cells
+ * the replay raises and cuts.
+ */
+internal class ReplayRound(
+    val round: Int,
+    val rounds: Int,
+    val surface: FloatArray,
+    val opening: FloatArray,
+    val upliftedMeters: FloatArray,
+    val lossMeters: FloatArray,
+    val reboundMeters: FloatArray,
+    val datumRiseMeters: Double,
+    val shorelineHeight: Float,
+    val openingShorelineHeight: Float,
+    val beltCells: IntArray
+)
 
 /**
  * The young belts' rise and wear over the exposure window, before the hydraulic rounds cut the
@@ -113,6 +149,15 @@ internal object BeltErosion {
 
     /** The latitude [staircaseWatch] counts the raised cells poleward of, degrees. */
     internal const val WATCHED_POLEWARD_DEGREES = 60.0
+
+    /**
+     * Handed, at the end of every round of the replay while a guard is listening, the state the
+     * round ends on ([ReplayRound]), so a guard can read the crust's answer round by round.
+     * Diagnostics only, and it changes nothing.
+     */
+    @Volatile
+    internal var roundWatch: ((ReplayRound) -> Unit)? = null
+
     private const val DEGREES_PER_HALF_TURN = 180.0
 
     fun replay(
@@ -263,6 +308,8 @@ internal object BeltErosion {
         val lossMeters = FloatField(cellsAcross, cellsDown)
         val reboundShare = isostasy.continentalCrustDensity / isostasy.mantleDensity
         val crustSpreadKm = CrustMap.KERNEL_SPREAD_SPACINGS * config.tectonics.historyCellKm
+        val frame = GroundFrame.of(config)
+        val watchedLoss = FloatArray(if (rebounding && roundWatch != null) cellCount else 0)
 
         var uplifted = 0.0
         var cut = 0.0
@@ -480,6 +527,12 @@ internal object BeltErosion {
                 }
             }
 
+            val watch = roundWatch
+            if (watch != null && watchedLoss.isNotEmpty()) {
+                for (cell in 0 until cellCount) {
+                    watchedLoss[cell] = upliftedMeters[cell] + reboundMeters[cell] - (surface[cell] - reference[cell]) * metersPerFieldUnit
+                }
+            }
             // The crust answering everything the rivers and the slopes have taken so far: the rock
             // lost, less the rebound already given, smoothed to the crust's resolution, rebounds by
             // the crust's share of the mantle's density.
@@ -494,8 +547,22 @@ internal object BeltErosion {
                     reboundMeters[cell] = rebound
                 }
             }
+            if (watch != null && watchedLoss.isNotEmpty()) {
+                watch(ReplayRound(round, rounds, surface, reference, upliftedMeters, watchedLoss, reboundMeters, 0.0, shoreline, shoreline, belt))
+            }
         }
-        return BeltReplay(rounds, beltCells, uplifted, cut, toSea, toLand, shed, erodedMeters)
+        var lossVolume = 0.0
+        var reboundVolume = 0.0
+        if (rebounding) {
+            for (row in 0 until cellsDown) {
+                val rowAreaM2 = cellAreaM2 * frame.cosLatitude[row]
+                for (cell in row * cellsAcross until (row + 1) * cellsAcross) {
+                    lossVolume += (upliftedMeters[cell] + reboundMeters[cell] - (surface[cell] - reference[cell]) * metersPerFieldUnit) * rowAreaM2
+                    reboundVolume += reboundMeters[cell] * rowAreaM2
+                }
+            }
+        }
+        return BeltReplay(rounds, beltCells, uplifted, cut, toSea, toLand, shed, erodedMeters, lossVolume, reboundVolume, 0.0)
     }
 
     /** Each of the eight neighbors of [cell], wrapping east-west and stopping at the poles. */

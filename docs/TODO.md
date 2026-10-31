@@ -66,6 +66,24 @@
   ratio 1.194 (the base 0.533 and 1.106). The clause stands failing; whether it reads its steps on
   the ground, matches its control's latitudes or waits for the polar draw is the owner's question.
   2026-10-31, R1 row steps.
+- **The comb census reads a reach along a row in the equator's cell width (R1 row steps, measured;
+  `CombGuardTest`).** `CombCensus` counts a reach along a row at `config.cellWidthKm` a step and a
+  channel's length on `config.groundSteps`, the equator's at every row, so poleward a reach along a
+  row reads `1 / cos(latitude)` too long and a column's partner is looked for too far across. On
+  each row's steps the courses take more steps along the rows at latitude, as they should, and the
+  census reads them as comb. On the calibration planet at 512 rows (R1's base, 89562028 as 9442cefe,
+  against the head): sustained reaches down a column and along a row 0.823 and 0.630 km per
+  1,000 km2 against 0.440 and 1.201 on seed 7, 0.268 and 0.460 against 0.111 and 0.783 on seed 42;
+  combed 0.086 and 0.023 against 0.050 and 0.093, 0.046 and 0.003 against 0.005 and 0.032, the comb
+  turned from the columns to the rows. The flanks' clause stops first on the network, which has
+  thinned past its floor on the base too (seed 42 22.05 km per 1,000 km2 on the base, 20.24 on the
+  head, against 60.51 / 1.35). The control "the comparison sees the half-height cell's comb down the
+  columns" passes on the base and fails on the head: on the 512 by 512 grid seed 7 reads 0.14 down a
+  column and 0.03 along a row and seed 42 0.02 and 0.01 (the base 0.18 and 0.02, 0.09 and 0.01),
+  likeliest because a half-height cell is near square on the ground where its row's cosine is near
+  a half, and routed on its row's steps combs the columns less (not traced further). The census on each row's own widths,
+  and a control that still shows a comb the guard must see, are a re-record's. 2026-10-31, R1 row
+  steps.
 - **A course cannot cross a pole row (later).** `FlowRouting`'s neighbors stop at rows 0 and
   `height - 1` and the fill seeds both pole rows as outlets, while the sphere (`GroundFrame.cellAt`)
   continues across. On each row's steps a step east on row 0 is 30 m at 1,024 rows, so the lowest

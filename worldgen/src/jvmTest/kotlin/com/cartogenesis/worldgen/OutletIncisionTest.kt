@@ -284,7 +284,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
     @Test
     fun `the notch lowers the lip of a basin whose margin shelves`() {
         val config = WorldGenConfig(seed = 7L, width = SHELF_GRID, height = SHELF_GRID)
-        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE, RowSteps.sheet(config.cellHeightInCellWidths, SHELF_GRID))
         val metresPerUnit = config.scale.highestLandMetres
         val isLand = BooleanArray(SHELF_GRID * SHELF_GRID) { it % SHELF_GRID >= SHELF_SEA_COLUMNS }
         val landCells = isLand.count { it }.toFloat()
@@ -318,7 +318,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
                 SHELF_GRID, SHELF_GRID, isLand, field, filled, config.seed, RowSteps.sheet(config.cellHeightInCellWidths, SHELF_GRID),
                 FlowRouting.smoothFieldLatticeColumns(config)
             )
-            val area = FlowRouting.accumulate(SHELF_GRID, SHELF_GRID, isLand, filled, flow, landCells.toInt()) { 1f }
+            val area = FlowRouting.accumulate(SHELF_GRID, SHELF_GRID, isLand, filled, flow, landCells.toInt(), RowSteps.sheet(config.cellHeightInCellWidths, SHELF_GRID)) { 1f }
             return Routed(relative.copyOf(), filled.data, flow, area.data)
         }
 

@@ -55,16 +55,20 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
         val stillWanted = currentCoroutineContext()[Job]
         return GlContext.run("Erosion") {
             val cells = width * height
-            val settled = limits.eastWest * SETTLED_SHARE_OF_LIMIT
+            if (limits.cellsDown != height) return@run null
 
             val (shareToGive, moveMaterial) = programs ?: return@run null
 
-            // Two height buffers to ping-pong between, and one for the transfer ratios.
-            val buffers = IntArray(3)
+            // Two height buffers to ping-pong between, one for the transfer ratios, and the limits
+            // table: each row's drops and settled excess, the bits the processor reads.
+            val buffers = IntArray(4)
             GL43C.glGenBuffers(buffers)
             val (readBuffer, writeBuffer, rateBuffer) = Triple(buffers[0], buffers[1], buffers[2])
+            val limitsBuffer = buffers[3]
 
             try {
+                GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, limitsBuffer)
+                GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, limits.table, GL43C.GL_STATIC_DRAW)
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, readBuffer)
                 GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, heights, GL43C.GL_DYNAMIC_COPY)
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, writeBuffer)
@@ -90,17 +94,19 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                     if (stillWanted?.isActive == false) return@run null
 
                     GL43C.glUseProgram(shareToGive)
-                    setUniforms(shareToGive, width, height, limits, rate, settled)
+                    setUniforms(shareToGive, width, height, limits, rate)
                     GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, source)
                     GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 2, rateBuffer)
+                    GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, limitsBuffer)
                     GL43C.glDispatchCompute(groupsX, groupsY, 1)
                     GL43C.glMemoryBarrier(GL43C.GL_SHADER_STORAGE_BARRIER_BIT)
 
                     GL43C.glUseProgram(moveMaterial)
-                    setUniforms(moveMaterial, width, height, limits, rate, settled)
+                    setUniforms(moveMaterial, width, height, limits, rate)
                     GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, source)
                     GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, destination)
                     GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 2, rateBuffer)
+                    GL43C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, limitsBuffer)
                     GL43C.glDispatchCompute(groupsX, groupsY, 1)
                     GL43C.glMemoryBarrier(GL43C.GL_SHADER_STORAGE_BARRIER_BIT)
 
@@ -114,8 +120,8 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                 GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, result)
                 result
             } finally {
-                // Whatever ended the run - a finished batch, a stop, or a driver fault - the three
-                // buffers go back. They are three grid-sized allocations, tens of megabytes each at
+                // Whatever ended the run - a finished batch, a stop, or a driver fault - the four
+                // buffers go back. Three are grid-sized allocations, tens of megabytes each at
                 // export sizes, and the context outlives every generation that uses it.
                 GL43C.glDeleteBuffers(buffers)
             }
@@ -127,16 +133,12 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
         width: Int,
         height: Int,
         limits: ThermalLimits,
-        rate: Float,
-        settled: Float
+        rate: Float
     ) {
         GL43C.glUniform1i(GL43C.glGetUniformLocation(program, "uWidth"), width)
         GL43C.glUniform1i(GL43C.glGetUniformLocation(program, "uHeight"), height)
-        GL43C.glUniform1f(GL43C.glGetUniformLocation(program, "uEastWest"), limits.eastWest)
         GL43C.glUniform1f(GL43C.glGetUniformLocation(program, "uNorthSouth"), limits.northSouth)
-        GL43C.glUniform1f(GL43C.glGetUniformLocation(program, "uDiagonal"), limits.diagonal)
         GL43C.glUniform1f(GL43C.glGetUniformLocation(program, "uRate"), rate)
-        GL43C.glUniform1f(GL43C.glGetUniformLocation(program, "uSettled"), settled)
     }
 
     private var programs: Pair<Int, Int>? = null
@@ -153,14 +155,6 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
 
         /** A height is a `float`, on both sides of the bus. */
         private const val BYTES_PER_FLOAT = 4
-
-        /**
-         * Below this share of the critical drop a cell is settled and hands over nothing.
-         *
-         * A thousandth: small enough that no slope anyone can see is called settled, large enough
-         * that a cell a float's rounding above the limit does not shuffle material for ever.
-         */
-        private const val SETTLED_SHARE_OF_LIMIT = 1e-3f
 
         /**
          * Takes the shared offscreen context and compiles the sweeps, or returns null with a reason
@@ -189,23 +183,30 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
 
             uniform int uWidth;
             uniform int uHeight;
-            // The steepest drop a cell may hold toward a neighbour along a row, down a column and
-            // on a diagonal: ErosionStage.thermalLimits, three figures because a row is not as tall
-            // as a column is wide.
-            uniform float uEastWest;
+            // The steepest drop a cell may hold toward a neighbor north or south, the same on
+            // every row: ErosionStage.thermalLimits.
             uniform float uNorthSouth;
-            uniform float uDiagonal;
             uniform float uRate;
-            uniform float uSettled;
+
+            // ErosionStage.thermalLimits's table, the processor's bits: the drop toward a neighbor
+            // east or west by row from 0, the diagonal between a row and the row south of it from
+            // uHeight, and the excess a cell may hold and be called settled by row from 2 * uHeight.
+            layout(std430, binding = 3) readonly buffer Limits { float limits[]; };
 
             const ivec2 NEIGHBOURS[8] = ivec2[8](
                 ivec2( 1, 0), ivec2(-1, 0), ivec2(0,  1), ivec2(0, -1),
                 ivec2( 1, 1), ivec2( 1,-1), ivec2(-1, 1), ivec2(-1,-1)
             );
 
-            float limitFor(int n) {
-                if (n >= 4) return uDiagonal;
-                return n < 2 ? uEastWest : uNorthSouth;
+            // Keyed by the edge: a diagonal reads the pair of rows' entry, so the cell that gives
+            // and the cell that receives subtract one figure.
+            float limitFor(int n, int y, int ny) {
+                if (n >= 4) return limits[uHeight + min(y, ny)];
+                return n < 2 ? limits[y] : uNorthSouth;
+            }
+
+            float settledAt(int y) {
+                return limits[2 * uHeight + y];
             }
 
             // The world is a cylinder: x wraps, y does not.
@@ -238,11 +239,11 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                     float drop = here - source[indexOf(x + NEIGHBOURS[n].x, ny)];
                     if (drop <= 0.0) continue;
                     steepest = max(steepest, drop);
-                    float limit = limitFor(n);
+                    float limit = limitFor(n, y, ny);
                     if (drop > limit) excess += drop - limit;
                 }
 
-                rates[i] = excess <= uSettled
+                rates[i] = excess <= settledAt(y)
                     ? 0.0
                     : min(uRate * excess, steepest * 0.5) / excess;
             }
@@ -268,7 +269,7 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                     int ny = y + NEIGHBOURS[n].y;
                     if (ny < 0 || ny >= uHeight) continue;
                     int j = indexOf(x + NEIGHBOURS[n].x, ny);
-                    float limit = limitFor(n);
+                    float limit = limitFor(n, y, ny);
 
                     float incoming = source[j] - here;
                     if (incoming > limit) {

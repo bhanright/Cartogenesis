@@ -301,7 +301,7 @@ internal object EarthLikeness {
         // carries, and this is the cheapest honest way to get one.
         val catchmentCells = FlowRouting.accumulate(
             cellsAcross, cellsDown, world.sea.isLand, world.rivers.filledElevation,
-            world.rivers.flowTarget, world.sea.landCellCount
+            world.rivers.flowTarget, world.sea.landCellCount, world.config.routingSteps
         ) { 1f }
 
         val downstreamOrder = FlowRouting.drainageOrder(
@@ -1055,7 +1055,7 @@ internal object EarthLikeness {
                     world.width, world.height, world.sea.isLand, world.sea.landCellCount,
                     world.rivers.filledElevation, world.rivers.flowTarget,
                     world.climate.precipitationMm,
-                    world.config.scale.squareKilometresPerCell(world.width, world.height)
+                    world.config.scale.squareKilometresPerCell(world.width, world.height), world.config.routingSteps
                 )
                 val riverConfig = world.config.rivers
                 for (cell in aridity.indices) {

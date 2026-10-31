@@ -1,5 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.RowSteps
+
 /**
  * The pockets of one closed basin, and where the water stands in each: fill, spill and merge over
  * the basin's depression hierarchy.
@@ -25,8 +27,10 @@ package com.cartogenesis.worldgen.pipeline
  * copies its hypsometry and nothing floods the grid. The balance is then a graph solve over the
  * pockets ([solve]), one pass per spill.
  *
- * The balance is `LakeWaterBalance`'s, per area: every cell is an equal area, rain and potential
- * evaporation are in millimeters a year, and a supply is millimeter-cells.
+ * The balance is `LakeWaterBalance`'s, per area: rain and potential evaporation are in millimeters
+ * a year, every cell counts the ground it stands for, its row's share of the equator's cell
+ * ([RowSteps.eastWestAt]), and a supply is millimeter-cells of the equator's ground, as the
+ * accumulation that brings a catchment's water counts it ([FlowRouting.accumulate]).
  */
 internal class LakePockets private constructor(
     /** The basin's cells, laid out so that each pocket's region is `regionStart until regionEnd`. */
@@ -213,8 +217,8 @@ internal class LakePockets private constructor(
          * [cells] are the basin's cells, [byGround] the same cells packed by [FlowRouting.encode] and
          * sorted, so equal ground falls to the lower index on every platform. [localIndex] is scratch,
          * one entry per cell of the grid, all -1 on entry and left all -1. [rainMm], [runoffMm] and
-         * [evaporationMm] are per cell of the grid. The basin must be one eight-connected piece, as
-         * the lakes' basins are.
+         * [evaporationMm] are per cell of the grid, and each cell's are weighed by its ground from
+         * [steps]. The basin must be one eight-connected piece, as the lakes' basins are.
          */
         fun build(
             cellsAcross: Int,
@@ -226,7 +230,8 @@ internal class LakePockets private constructor(
             evaporationMm: FloatArray,
             runoffMm: FloatArray,
             brim: Float,
-            localIndex: IntArray
+            localIndex: IntArray,
+            steps: RowSteps
         ): LakePockets {
             val count = cells.size
             // Local index = rank by ground.
@@ -334,12 +339,13 @@ internal class LakePockets private constructor(
 
             val layout = IntArray(count) { cellAtRank[laidOutRank[it]] }
             val groundAt = FloatArray(count) { ground[layout[it]] }
-            // A cell under water takes the whole of its rain where its ground took its runoff.
+            // A cell under water takes the whole of its rain where its ground took its runoff, and
+            // loses its evaporation, over the ground it stands for.
             val netPrefix = DoubleArray(count + 1)
             for (index in 0 until count) {
                 val cell = layout[index]
-                netPrefix[index + 1] =
-                    netPrefix[index] + (rainMm[cell] - runoffMm[cell]).toDouble() - evaporationMm[cell]
+                netPrefix[index + 1] = netPrefix[index] +
+                    ((rainMm[cell] - runoffMm[cell]).toDouble() - evaporationMm[cell]) * steps.eastWestAt(cell / cellsAcross)
             }
             val lowestSinceOwnStart = DoubleArray(count)
             for (pocket in 0 until pocketCount) {

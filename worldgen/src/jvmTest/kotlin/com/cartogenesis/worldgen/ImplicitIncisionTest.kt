@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.FloatField
@@ -342,7 +343,7 @@ class ImplicitIncisionTest {
     fun `a cell below its receiver is cut once its receiver is cut below it`() {
         val config = WorldGenConfig(seed = 1L, width = 16, height = 16)
         val scale = config.scale
-        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE, RowSteps.sheet(config.cellHeightInCellWidths, config.height))
         val cellCount = config.width * config.height
         val shoreline = scale.fieldAtAltitude(0f)
         val landRange = scale.landHalfOfField
@@ -415,7 +416,7 @@ class ImplicitIncisionTest {
     private fun drainLake(outletCourant: Double, bedMetres: Float): Drained {
         val config = WorldGenConfig(seed = 1L, width = 16, height = 16)
         val scale = config.scale
-        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE, RowSteps.sheet(config.cellHeightInCellWidths, config.height))
         val cellCount = config.width * config.height
         val shoreline = scale.fieldAtAltitude(0f)
         val landRange = scale.landHalfOfField
@@ -500,9 +501,10 @@ class ImplicitIncisionTest {
      * crest gathers `n` cells' water.
      *
      * The prediction is written here in metres from `K`, the clock, the catchment the stage
-     * defines (the configured land's area over its count of cells) and the cell's width, and
-     * owes nothing to the stage's coefficients: from the sea upward, each cell's new height is
-     * `(z + F z_r') / (1 + F)` with `F = K T sqrt(A) / L`.
+     * defines (the configured land's area over its count of cells, each cell of the row
+     * `cos(latitude)` of that on the ground) and the row's own step, and owes nothing to the
+     * stage's coefficients: from the sea upward, each cell's new height is `(z + F z_r') / (1 + F)`
+     * with `F = K T sqrt(A) / L`.
      */
     private fun planeRound(erodibilityPerYear: Float): PlaneRound {
         val cellsAcross = 128
@@ -541,8 +543,11 @@ class ImplicitIncisionTest {
         val after = runBlocking { HydraulicErosion.apply(config, ground.copy(), oceanShare) { it } }
 
         val row = config.height / 2
+        // The row's own ground: each of its cells is `cos(latitude)` of the equator's, and a step
+        // along it is that share of the equator's cell width.
+        val rowCosine = GroundFrame.cosLatitudeOfRow(row, config.height)
         val landAreaKm2 = (1.0 - oceanShare.toDouble()) * scale.worldAreaKm2
-        val cellAreaSquareMetres = landAreaKm2 / cut.landCellCount * METRES_PER_KM * METRES_PER_KM
+        val cellAreaSquareMetres = landAreaKm2 / cut.landCellCount * METRES_PER_KM * METRES_PER_KM * rowCosine
         val years = scale.yearsPerHydraulicRound
         val columns = firstLandColumn..crest
         val courant = DoubleArray(columns.count())
@@ -554,7 +559,7 @@ class ImplicitIncisionTest {
         for ((index, column) in columns.withIndex()) {
             val cell = row * cellsAcross + column
             val catchmentCells = if (column == crest) 1 else crest - column
-            courant[index] = erodibilityPerYear.toDouble() * years * sqrt(catchmentCells * cellAreaSquareMetres) / cellWidthMetres
+            courant[index] = erodibilityPerYear.toDouble() * years * sqrt(catchmentCells * cellAreaSquareMetres) / (cellWidthMetres * rowCosine)
             beforeMetres[index] = scale.altitudeAtField(before[cell]).toDouble()
             afterMetres[index] = scale.altitudeAtField(after.data[cell]).toDouble()
             // The crest's receiver is the sea to its east; every other cell's is the one to its west.
@@ -646,7 +651,7 @@ class ImplicitIncisionTest {
         val side = STEADY_SIDE
         val cellCount = side * side
         val scale = config.scale
-        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE, RowSteps.sheet(config.cellHeightInCellWidths, side))
         val landRange = scale.landHalfOfField
         val shoreline = scale.fieldAtAltitude(0f)
         val isLand = BooleanArray(cellCount) { cell ->
@@ -691,7 +696,7 @@ class ImplicitIncisionTest {
                     FlowRouting.smoothFieldLatticeColumns(config),
                     config.facetRouting, config.flatPotential
                 )
-                discharge = FlowRouting.accumulate(side, side, isLand, filled, directions, landCells) { weight[it] }.data
+                discharge = FlowRouting.accumulate(side, side, isLand, filled, directions, landCells, RowSteps.sheet(config.cellHeightInCellWidths, side)) { weight[it] }.data
                 order = FlowRouting.drainageOrder(side, side, isLand, directions, landCells)
             }
             HydraulicErosion.incise(
@@ -704,13 +709,13 @@ class ImplicitIncisionTest {
         }
 
         // Which catchments lie wholly in one zone: the cells of each zone accumulated alone.
-        val cellsUpstream = FlowRouting.accumulate(side, side, isLand, relative, directions, landCells) { 1f }.data
+        val cellsUpstream = FlowRouting.accumulateCount(side, side, isLand, directions, landCells).data
         val landAreaSquareMetres = (1.0 - EARTH_OCEAN_SHARE) * scale.worldAreaKm2 * METRES_PER_KM * METRES_PER_KM
         val cellWidthMetres = config.cellWidthKm * METRES_PER_KM
         val concavity = HashMap<String, Double>()
         val steepness = HashMap<String, Double>()
         for (zone in zones.toSet()) {
-            val inZone = FlowRouting.accumulate(side, side, isLand, relative, directions, landCells) {
+            val inZone = FlowRouting.accumulateCount(side, side, isLand, directions, landCells) {
                 if (zones[it] == zone) 1f else 0f
             }.data
             val logArea = ArrayList<Double>()
@@ -858,7 +863,7 @@ class ImplicitIncisionTest {
         val base = WorldGenConfig(seed = 3L, width = side, height = side)
         val config = base.copy(scale = base.scale.copy(yearsPerHydraulicRound = base.scale.yearsPerHydraulicRound * roundShare))
         val scale = config.scale
-        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE)
+        val rates = HydraulicErosion.Rates(config, EARTH_OCEAN_SHARE, RowSteps.sheet(config.cellHeightInCellWidths, side))
         val steps = config.groundSteps
         val stepCellWidths = if (southward) steps.northSouth.toDouble() else steps.eastWest.toDouble()
         val cellsLong = (PROFILE_CELL_WIDTHS / stepCellWidths).toInt()

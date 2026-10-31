@@ -1,30 +1,39 @@
 # To do
 
-- **The erosion's magnitudes along the receiver still read the equator's step (R2, after R1 row
-  steps).** The routers read each row's own steps (`RowSteps`), but every length and rate the
-  erosion takes along the receiver they chose reads `HydraulicErosion.Rates.groundSteps`, the
-  equator's step east on every row (`config.groundSteps`). These are the transport capacity's slope
-  (`HydraulicErosion`, the drop over `between(cell, receiver)`), the deposition headroom
-  (`headroom`), the outlet walk's length and its notch's fall (`notchFallPerCell` and the walk
-  through `outletReachCells`), the implicit incision's courant number, the outlet pass's grooves
-  (`openMouths`' own `GroundSteps`), the belts' courant (`BeltErosion`'s `steps`) and the thermal
-  limits per kind of step (`ErosionStage.thermalLimits`, with their graphics-card twin
-  `ErosionAccelerator.ThermalLimits`, and `ErosionStage.sweepsFor`'s reach). An east-west reach
-  poleward of 60 degrees is cut at `cos(latitude)` of its pace and asked to carry `cos(latitude)` of
-  its load, so east-west polar valleys come out shallower and more aggraded than meridional ones of
-  the same discharge, and the thermal limit lets an east-west slope stand up to `1 / cos` too steep.
-  Until R2 lands, these R1 figures mislead and are labeled so in its report: valley depth and relief
-  poleward of 60 degrees east-west against meridional, aggradation on east-west reaches, polar sill
-  lifetimes and lake counts, and the sediment reaching polar mouths. 2026-10-31, R1 row steps.
-- **The belt replay routes its flats over the fill's staircase (R2).** The replay
-  (`BeltErosion.replay`) floods each round with `FlowRouting.FLAT_GRADIENT_STEP` and routes on each
-  row's steps, but lays no potential over the flats its flood raises, so on a polar row a step east
-  of a few kilometers reads the staircase's rise as a steep slope and the replay's courses there run
-  along the parallels. `BeltErosion.staircaseWatch` counts the cells per round. On R1's base, over its
-  106 rounds, they were 845,062 raised (663,850 of them poleward of 60 degrees) on seed 42, 305,891
-  (97,661) on seed 7, 163,524 (0) on seed 1234, 439,729 (177,007) on seed 99 and 76,523 (27,905) on the
-  site's world, all at 1,024 rows. The fix routes the replay's flats over `FlatRouting.surfaceOf` as
-  the rounds do. 2026-10-31, R1 row steps.
+- **The thermal sweeps' count is the equator's cells of debris travel (R2 ground magnitudes,
+  later).** `ErosionStage.sweepsFor` turns `ErosionConfig.debrisTravelKm` into sweeps at the
+  equator's cell width, and material moves a cell a sweep, so east or west poleward debris travels
+  `cos(latitude)` of the 1,875 km: a wall by a pole is left steeper than its slope allows where its
+  apron is longer in the row's short cells than the sweeps reach. `ThermalAspectTest`'s polar mesa
+  needed 10,000 sweeps to settle the rows by the pole where 1,500 settle the equator's twin (at
+  1,500 the rows by the pole stood at 67 m a km). A count from the row's own step multiplies the
+  stage's dearest pass near the poles and wants the settled skip's cost measured first; the two
+  dilations of the skip make the worst case three tile rows a pole. 2026-10-31, R2 ground
+  magnitudes.
+- **The pole rows are level rings the rivers cannot cross (the pole-crossing chunk's).** On each
+  row's own steps the rows nearest a pole are tens of meters east-west on the ground: the sweeps
+  relax them to 60 m a km over 30 to 150 m steps, a one-cell catchment's `F` there is about 175 and
+  the implicit update takes 99.4% of the drop in a round, and the transport capacity is hundreds of
+  times the equator's along the row, so every load reaching them runs along the ring to its lowest
+  cell and off the edge (`RoundMass.lostOffThePoles`, inside `lostToSea`). On the ground that is the
+  law on the ground that is there; on the map it is a cap of level rows, because the routers seed
+  both pole rows as outlets and no course crosses a pole (`GroundFrame.cellAt` is not the routers'
+  yet). The belts' replay does not converge there as its step halves: on seed 42 at 256 rows the
+  cells poleward of 75 degrees put 86.0 m into the map's mean change of eroded meters a cell from
+  the step to its half and 83.6 m from the half to the quarter (R1's head 78.8 and 60.6), where every
+  band below 75 degrees halves (34.3 to 17.2 m within 30 degrees), and the flats' potential moves
+  neither figure. `BeltReplayTest`'s convergence clause, which R1's head failed by 0.1% on its
+  magnitude bar, fails on both bars (ratio 0.76 against 0.75). 2026-10-31, R2 ground magnitudes.
+- **The erosion moves height per cell, not volume on the ground (the deposits chunk's).**
+  `HydraulicErosion`'s `totalMass` and `raise`, `BeltErosion`'s `cellAreaM2` (the equator's cell on
+  every row) and `DeltaFan`'s lobe conserve height per cell, so a load lifted at 70 degrees and laid
+  at 30 is 2.5 times its volume where it lands. R2 put the rates and the discharge on the ground and
+  left the volumes; the mass budget `DepositionTest` holds is the field's unit. 2026-10-31, R2 ground
+  magnitudes.
+- **The ice's catchments count cells (the glaciation's, later).** `GlaciationStage` gathers the
+  frozen ground draining through each cell in cells of the grid and holds it to
+  `GlaciationConfig.minCatchmentKm2` and `fullCatchmentKm2` over the equator's cell area, so a polar
+  glacier's catchment is counted `1 / cos(latitude)` too large. 2026-10-31, R2 ground magnitudes.
 - **Other walks and windows still in the equator's cells (later, each with its stage).** Each counts
   a step east, a window or a kernel in the equator's columns on every row, so near a pole it is
   `1 / cos(latitude)` too long on the ground or too narrow:
@@ -38,14 +47,18 @@
   - the sea: `DrownedValleys`' width share of a cell, and `SeaChannels.seawardSteps`, which reads the
     way to the open sea on `config.groundSteps` and so favors meridians;
   - climate: `ClimateStage`'s box blurs and its wind slant;
-  - rivers: `ChannelInitiation`'s channel-head gradient, `RiverStage`'s step lengths and course
-    lengths, `BasinPartition`'s border lengths, `LittoralGrading`'s rise per ring, and
-    `SedimentFill.ForesetReach`; the belts' rebound kernel;
+  - rivers: `ChannelInitiation`'s channel-head gradient, `BasinPartition`'s border lengths,
+    `LittoralGrading`'s rise per ring, and `SedimentFill.ForesetReach`; the belts' rebound kernel
+    (`RiverStage`'s course lengths moved onto each row's steps in R2);
   - drawing: the relief shading's slope, openness and horizon, the engraving's hachures, the
     rasterizer's relief, arrows and isobaths, the graphics card's raster (`uRowScale`), and
     `RiverSelection.courseKilometres`.
   The flood's own staircase (`FLAT_GRADIENT_STEP`, a count), the Rho8 draw, the smooth field's sheet
   lattice and `SeaChannels.OpenBlock`'s pen are the sheet's by design. 2026-10-31, R1 row steps.
+  R2 left `PlateStage.arcAlongRun` and `SeaChannels.seawardSteps` here: each measures a length on
+  the ground and reads it on the sheet, and neither is a magnitude the erosion spends; the first is
+  the history's, whose fix is `GroundFrame.distanceKm` along the centerline it already builds, and
+  the second the shelves', judged by a render of a polar passage. 2026-10-31, R2 ground magnitudes.
 - **Rivers into a balanced basin hold their bearing more, near the poles (R1 row steps, traced;
   `LakeWaterBalanceTest`).** "Rivers into a balanced basin wander like any other river" reads 1.323
   against its 1.25 (R1's base 1.171): the share of a drawn river's steps that repeat the step before,
@@ -65,7 +78,10 @@
   ground. Matched to the endorheic steps' latitudes, the sea's share reads 0.564 on the head and the
   ratio 1.194 (the base 0.533 and 1.106). The clause stands failing; whether it reads its steps on
   the ground, matches its control's latitudes or waits for the polar draw is the owner's question.
-  2026-10-31, R1 row steps.
+  2026-10-31, R1 row steps. On R2's head the clause reads 1.176 and passes: with the channel heads
+  on the ground fewer polar courses are drawn, and the rivers ending in an endorheic lake take 2,292
+  steps where R1's took 4,595 (straight share 0.586 against the sea's 0.498); the polar parallels
+  are thinner, not gone (docs/DESIGN_LEDGER.md, R2 ground magnitudes). 2026-10-31, R2 ground magnitudes.
 - **The comb census reads a reach along a row in the equator's cell width (R1 row steps, measured;
   `CombGuardTest`).** `CombCensus` counts a reach along a row at `config.cellWidthKm` a step and a
   channel's length on `config.groundSteps`, the equator's at every row, so poleward a reach along a

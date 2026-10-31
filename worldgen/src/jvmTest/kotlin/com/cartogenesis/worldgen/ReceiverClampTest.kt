@@ -193,7 +193,7 @@ class ReceiverClampTest {
                 w, h, sea.isLand, sea.relativeElevation, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config)
             )
-        val area = FlowRouting.accumulate(w, h, sea.isLand, filled, flow, sea.landCellCount) { 1f }
+        val area = FlowRouting.accumulate(w, h, sea.isLand, filled, flow, sea.landCellCount, config.routingSteps) { 1f }
         val land = sea.landCellCount.toFloat()
         // The share of the world's runoff the in-round census counts as a channel, which is what
         // this case is about; the depth is `LakesConfig.minDepthMetres`. Not R1's channel-head

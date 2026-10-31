@@ -766,7 +766,7 @@ class ClimateFedErosionTest {
             config.facetRouting, config.flatPotential
         )
         val area = FlowRouting.accumulate(
-            config.width, config.height, cut.isLand, filled, directions, cut.landCellCount
+            config.width, config.height, cut.isLand, filled, directions, cut.landCellCount, config.routingSteps
         ) { cell -> weights[cell] }
         var windwardChannel = 0
         var windwardLand = 0

@@ -124,7 +124,7 @@ class LakeBodyTest : BorrowsSharedWorlds() {
             val rain = solved.runoffMm
             val reaching = FlowRouting.accumulate(
                 world.width, world.height, world.sea.isLand, world.rivers.filledElevation,
-                solved.routingAfterClosing, world.sea.landCellCount
+                solved.routingAfterClosing, world.sea.landCellCount, config.routingSteps
             ) { rain[it] }.data
             var most = 0.0
             var least = Double.MAX_VALUE

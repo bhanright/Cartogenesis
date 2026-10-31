@@ -485,9 +485,19 @@ internal object FlowRouting {
     }
 
     /**
-     * Adds each cell's own contribution to everything downstream of it.
+     * Adds each cell's own contribution, on the ground it stands for, to everything downstream of
+     * it: what a catchment sheds, counted by its area on the sphere.
      *
-     * Walked in order of height rather than by recursion, so a cell's total is final before it
+     * A cell's [weightOf] is per area of the equator's cell, and a cell on a row at latitude `phi`
+     * is `cos(phi)` of that on the ground ([RowSteps.eastWestAt], the row's step east in the
+     * equator's cell widths), so it hands on its weight times that share: a catchment's total is in
+     * equator cells of ground. Counted as cells, a catchment at 75 degrees was 3.86 times its ground
+     * and every discharge, stream power and channel head read on it took that
+     * (docs/DESIGN_LEDGER.md, R2 ground magnitudes). An equatorial cell's share is its weight to
+     * within a millionth, so whatever was calibrated there keeps its figure. On a flat sheet's
+     * steps ([RowSteps.sheet]) every share is one and the sum is [accumulateCount]'s to the bit.
+     *
+     * Walked from the sources down rather than by recursion, so a cell's total is final before it
      * passes anything on, and no stack can overflow on a long river.
      */
     fun accumulate(
@@ -497,11 +507,40 @@ internal object FlowRouting {
         filled: FloatField,
         flowTarget: IntArray,
         landCellCount: Int,
+        steps: RowSteps,
         weightOf: (Int) -> Float
+    ): FloatField {
+        require(steps.cellsDown == height) { "steps for ${steps.cellsDown} rows on a grid of $height" }
+        return carriedDown(width, height, isLand, flowTarget, landCellCount) { cell ->
+            weightOf(cell) * steps.eastWestAt(cell / width)
+        }
+    }
+
+    /**
+     * Adds each cell's [weightOf] to everything downstream of it as a cell of the grid, whatever
+     * ground it stands for: for literal counts of cells, such as how many of a fixture's cells lie
+     * above a channel. Anything that is water or an area on the planet is [accumulate]'s.
+     */
+    fun accumulateCount(
+        width: Int,
+        height: Int,
+        isLand: BooleanArray,
+        flowTarget: IntArray,
+        landCellCount: Int,
+        weightOf: (Int) -> Float = { 1f }
+    ): FloatField = carriedDown(width, height, isLand, flowTarget, landCellCount, weightOf)
+
+    private inline fun carriedDown(
+        width: Int,
+        height: Int,
+        isLand: BooleanArray,
+        flowTarget: IntArray,
+        landCellCount: Int,
+        ownContribution: (Int) -> Float
     ): FloatField {
         val accumulation = FloatField(width, height)
         for (cell in 0 until width * height) {
-            if (isLand[cell]) accumulation.data[cell] = weightOf(cell)
+            if (isLand[cell]) accumulation.data[cell] = ownContribution(cell)
         }
 
         // Sources first and mouths last, read off the network itself rather than off the filled

@@ -3,7 +3,6 @@ package com.cartogenesis.worldgen.pipeline
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundFrame
-import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -78,8 +77,10 @@ internal class BeltReplay(
  * **The same laws as the rounds.** The stream-power law at the rounds' coefficient and time step,
  * spent by Braun and Willett's implicit update over the facet routing ([FlowRouting.facetReceiver])
  * on the depression-filled surface of the rivers' channels, the ground less the relief finer than
- * a cell they run under, as the rounds route ([ChannelFrame]), the lakes' floors not cut; the
- * slopes, the ground's, relaxed toward their critical fall by the rounds' own sweeps.
+ * a cell they run under, its flats laid with the potential the rounds route over ([FlatRouting]),
+ * as the rounds route ([ChannelFrame]), the lakes' floors not cut; every step on the ground each
+ * row stands for; the slopes, the ground's, relaxed toward their critical fall by the rounds' own
+ * sweeps.
  *
  * **The rock taken off is answered as the crust is stood.** The replay stands in for the history's
  * lumped wear, which thins the crust and lets Airy's isostasy lower the ground a seventh of what
@@ -102,9 +103,10 @@ internal object BeltErosion {
     /**
      * Handed, every round of the replay while a probe or a guard is listening, the round and how
      * many belt cells its flood raised onto the fill's staircase: all of them, and those poleward
-     * of [WATCHED_POLEWARD_DEGREES]. The replay routes those cells over the staircase and not over
-     * a solved potential, so on a polar row a step east of a few kilometers reads the staircase's
-     * rise as a slope (docs/TODO.md). Diagnostics only, and it changes nothing.
+     * of [WATCHED_POLEWARD_DEGREES]. The replay routes those cells over the flats' potential, as
+     * the rounds do, where the world asks for it (`WorldGenConfig.flatPotential`); over the
+     * staircase a polar row's step east of a few kilometers read the staircase's rise as a slope
+     * (docs/DESIGN_LEDGER.md, R2 ground magnitudes). Diagnostics only, and it changes nothing.
      */
     @Volatile
     internal var staircaseWatch: ((round: Int, raised: Int, raisedPoleward: Int) -> Unit)? = null
@@ -192,7 +194,7 @@ internal object BeltErosion {
                 cellsAcross, cellsDown, isLand, field, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential
             )
-            val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount) { weights[it] }
+            val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount, config.routingSteps) { weights[it] }
             for (cell in 0 until cellCount) {
                 val receiver = directions[cell]
                 if (receiver < 0 || localOf[cell] >= 0) continue
@@ -216,10 +218,9 @@ internal object BeltErosion {
         val swept = (belt.toList() + frontier).toIntArray()
 
         val rates = HydraulicErosion.Rates(config, provisionalSeaLevel)
-        // The replay routes on each row's own steps, as the rounds do; its courant number still
-        // reads the equator's step to the receiver (docs/TODO.md, the erosion's lengths).
+        // The replay routes on each row's own steps, as the rounds do, and its courant number reads
+        // the same step to the receiver.
         val routingSteps = config.routingSteps
-        val steps = GroundSteps(config.cellHeightInCellWidths)
         val pondDepthField = HydraulicErosion.POND_DEPTH_METRES / metersPerFieldUnit
         val sweepsPerRound = (ErosionStage.sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)
         val limits = ErosionStage.thermalLimits(config)
@@ -237,6 +238,13 @@ internal object BeltErosion {
             else surface[cell]
 
         val routing = DoubleArray(cellCount) { surface[it].toDouble() }
+        // The flats' potential's inputs, over the whole grid as [FlatRouting.surfaceOf] reads them:
+        // each swept cell's channel and its flood level, and which belt cells the flood ran over.
+        // Only the swept cells are ever written or read: a raised cell's neighbors are all the belt's.
+        val flatGround = if (config.flatPotential) FloatField(cellsAcross, cellsDown) else null
+        val flatLevel = if (config.flatPotential) FloatField(cellsAcross, cellsDown) else null
+        val flooded = BooleanArray(if (config.flatPotential) cellCount else 0)
+        val latticeColumns = FlowRouting.smoothFieldLatticeColumns(config)
         val filled = FloatArray(beltCells)
         val receiver = IntArray(beltCells)
         val discharge = DoubleArray(beltCells)
@@ -313,6 +321,23 @@ internal object BeltErosion {
                 val cell = belt[local]
                 if (isLand[cell] && surface[cell] > shoreline) routing[cell] = filled[local].toDouble()
             }
+            // Across the flats the flood raised, the potential the rounds route over and not the
+            // flood's staircase ([FlatRouting]): a rise of [FlowRouting.FLAT_GRADIENT_STEP] a cell is
+            // the flood's order and no slope, and read over a polar row's step east of a few
+            // kilometers it was a steep one, so the replay's courses there ran along the rows.
+            val routedOver = if (flatGround != null && flatLevel != null) {
+                for (cell in swept) {
+                    flatGround.data[cell] = channelAt(cell)
+                    flatLevel.data[cell] = routing[cell].toFloat()
+                }
+                for (local in 0 until beltCells) {
+                    val cell = belt[local]
+                    flooded[cell] = isLand[cell] && surface[cell] > shoreline
+                }
+                FlatRouting.surfaceOf(cellsAcross, cellsDown, flooded, flatGround, flatLevel, config.seed, routingSteps, latticeColumns).heights
+            } else {
+                routing
+            }
             staircaseWatch?.let { watch ->
                 val polewardSine = sin(WATCHED_POLEWARD_DEGREES * PI / DEGREES_PER_HALF_TURN)
                 var raised = 0
@@ -331,7 +356,7 @@ internal object BeltErosion {
                 for (local in from until to) {
                     val cell = belt[local]
                     receiver[local] = if (!isLand[cell] || surface[cell] <= shoreline) -1
-                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, routingSteps, config.seed)
+                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routedOver, cell % cellsAcross, cell / cellsAcross, routingSteps, config.seed)
                 }
             }
             // The order the water runs in, every cell before the cell it drains to: counted from the
@@ -353,9 +378,11 @@ internal object BeltErosion {
                 val downLocal = localOf[down]
                 if (downLocal >= 0 && --donors[downLocal] == 0) runOrder[downstream++] = downLocal
             }
-            // Water gathered from the top down.
+            // Water gathered from the top down, each cell's own over the ground it stands for, as the
+            // inflow from beyond the belts was accumulated ([FlowRouting.accumulate]).
             for (local in 0 until beltCells) {
-                discharge[local] = weights[belt[local]] + inflow[local]
+                val cell = belt[local]
+                discharge[local] = weights[cell] * routingSteps.eastWestAt(cell / cellsAcross) + inflow[local]
                 flux[local] = 0.0
             }
             for (index in 0 until downstream) {
@@ -383,7 +410,7 @@ internal object BeltErosion {
                 }
                 if (height <= base) continue
                 val share = discharge[local] / landCells
-                val courantNumber = courant * sqrt(share) * factor[cell] / steps.between(cell, down, cellsAcross)
+                val courantNumber = courant * sqrt(share) * factor[cell] / routingSteps.between(cell, down, cellsAcross)
                 val after = (base + (height - base).toDouble() / (1.0 + courantNumber)).toFloat()
                 // The ground falls with its channel; its relief over the channel is unchanged.
                 val ground = surface[cell]
@@ -426,7 +453,7 @@ internal object BeltErosion {
                                 if (drop > limit) excess += drop - limit
                             }
                         }
-                        giveRate[local] = if (excess <= limits.eastWest * SETTLED_SHARE_OF_CRITICAL_SLOPE) 0f
+                        giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
                         else minOf(erosion.rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
                     }
                 }
@@ -485,7 +512,11 @@ internal object BeltErosion {
         }
     }
 
-    /** The same, with the critical drop toward each, as the thermal sweeps read it ([ErosionStage.thermalLimits]). */
+    /**
+     * The same, with the critical drop toward each, as the thermal sweeps read it
+     * ([ErosionStage.thermalLimits]): the row's own along it, and a diagonal's the pair of rows', so
+     * the cell that gives and the cell that receives subtract one figure.
+     */
     private inline fun forEachNeighborWithLimit(
         cellsAcross: Int,
         cellsDown: Int,
@@ -501,9 +532,9 @@ internal object BeltErosion {
             for (columnStep in -1..1) {
                 if (rowStep == 0 && columnStep == 0) continue
                 val limit = when {
-                    rowStep != 0 && columnStep != 0 -> limits.diagonal
+                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
                     rowStep != 0 -> limits.northSouth
-                    else -> limits.eastWest
+                    else -> limits.eastWestAt(row)
                 }
                 visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit)
             }
@@ -520,8 +551,7 @@ internal object BeltErosion {
     /** [HydraulicErosion]'s cover shielding, the same half. */
     private const val COVER_SHIELDING = 0.5f
 
-    /** The thermal sweeps' settled share and largest give, as [ErosionStage] holds them. */
-    private const val SETTLED_SHARE_OF_CRITICAL_SLOPE = 1e-3f
+    /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
     private const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
 
     /** Rounding only, so a window a whole number of rounds long counts all of them. */

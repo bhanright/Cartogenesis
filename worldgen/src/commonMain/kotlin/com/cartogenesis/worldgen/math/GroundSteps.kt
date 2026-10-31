@@ -21,8 +21,8 @@ import kotlin.math.sqrt
  * `phi` it is `cos(phi)` of a cell width, because the row is a parallel that much shorter than the
  * equator. The steps a world's configuration hands out ([com.cartogenesis.worldgen.model.WorldGenConfig.groundSteps])
  * are the equator's on every row; a stage that walks near a pole asks for its row's. Water is routed
- * on [RowSteps], each row's own; these are what the erosion's lengths and rates along the receiver
- * the router chose still read, with the walks listed in docs/TODO.md.
+ * on [RowSteps], each row's own, and the erosion reads its lengths and rates on them; these are
+ * what the walks still on the sheet read, listed in docs/TODO.md.
  */
 class GroundSteps(
     /** `cellHeightKm / cellWidthKm`: a half on this project's square grids. */

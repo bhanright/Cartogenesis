@@ -84,7 +84,7 @@ class TerrainSnapshotTest {
         val snapshot = TerrainSnapshot.of(4, 4, FloatArray(16))
         val stored = StoredTerrain(snapshot)
 
-        val limits = ThermalLimits(eastWest = 9f, northSouth = 4.5f, diagonal = 10f)
+        val limits = ThermalLimits(eastWest = 9f, northSouth = 4.5f, diagonal = 10f, cellsDown = 4)
         assertNotNull(stored.erode(4, 4, FloatArray(16), limits, 1, 0.25f))
         assertNull(stored.erode(8, 8, FloatArray(64), limits, 1, 0.25f))
     }

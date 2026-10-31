@@ -24,11 +24,12 @@ interface ErosionAccelerator {
      *
      * [heights] must not be modified; the result is a separate array.
      *
-     * [limits] are the steepest drops one cell may hold toward a neighbour along a row, down a
-     * column and on a diagonal, in the height field's own units, already converted from the
-     * critical slope and this grid's cells: a row is not as tall as a column is wide, so the three
-     * differ. Every physical constant arrives on the device converted: a kernel has no business
-     * knowing how wide the world is.
+     * [limits] are the steepest drops one cell may hold toward a neighbor along its row, down a
+     * column and on a diagonal, and the excess it may hold and be called settled, row by row, in
+     * the height field's own units, already converted from the critical slope and this grid's
+     * cells: a step east is the row's own on the ground, so the drops differ by row and by kind.
+     * Every physical constant arrives on the device converted: a kernel has no business knowing
+     * how wide the world is.
      *
      * Suspending, because the obvious second implementation cannot be anything else: WebGPU hands
      * back promises for its device, its queue and every read of a buffer, and Kotlin/Wasm has no
@@ -45,20 +46,78 @@ interface ErosionAccelerator {
 }
 
 /**
- * The steepest drop a cell may hold toward each kind of neighbour, in the height field's own units:
- * the critical slope times that step's length on the ground.
+ * The steepest drop a cell may hold toward each kind of neighbor, row by row, in the height field's
+ * own units: the critical slope times that step's length on the ground; and the excess a cell may
+ * hold and still be called settled.
  *
- * Three figures because a cell of this map is not square. A step along a row is a cell width, a
- * step down a column is a row's height, half of that on this project's grids, and a diagonal step
- * is the hypotenuse of the two; the same critical gradient allows a drop in proportion to each.
- * One figure for every orthogonal neighbour let north- and south-facing slopes stand at twice the
- * critical gradient.
+ * A step east or west on a row is the row's own on the ground, `cos(latitude)` of the equator's cell
+ * width; a step north or south is a row's height on every row; a diagonal joins two rows and is one
+ * length for the pair, `sqrt(northSouth^2 + cos(phi_r) cos(phi_r+1))` in cell widths, the frame's
+ * product form ([com.cartogenesis.worldgen.math.RowSteps]). Read as the equator's on every row, a
+ * cliff east of a cell at 70 degrees stood at 175 m a km on the ground against the 60 the slope
+ * allows (docs/DESIGN_LEDGER.md, R2 ground magnitudes).
+ *
+ * **Keyed by the edge, not the cell.** The cell that gives material and the cell that receives it
+ * each subtract the limit from the drop between them, and a transfer is conserved only if both
+ * subtract the same figure: [diagonalBetween] reads the pair of rows' entry from either end. Keyed
+ * by each cell's own row, a diagonal's limit differed between its ends by `cos(phi_r) /
+ * cos(phi_r+1)`, a factor of three between the two rows nearest a pole, and mass was made there.
+ *
+ * One array, [table], of three columns of [cellsDown] floats: the east-west drop by row from 0, the
+ * diagonal to the row south from [cellsDown] (the last row's entry, which has no row south, its own
+ * row's), and the settled excess by row from `2 * cellsDown`. Built once in double and rounded once
+ * to float, so a graphics card that uploads it and the processor that reads it start from the same
+ * bits, as [com.cartogenesis.worldgen.math.GroundFrame.floatTables] are for the distance kernels.
  */
 class ThermalLimits(
-    /** Toward a neighbour east or west. */
-    val eastWest: Float,
-    /** Toward a neighbour north or south. */
+    /** Toward a neighbor north or south, on every row. */
     val northSouth: Float,
-    /** Toward a diagonal neighbour. */
-    val diagonal: Float
-)
+    /** The three columns, one after another, as above. */
+    val table: FloatArray
+) {
+    init {
+        require(table.size % COLUMNS == 0 && table.isNotEmpty()) { "a table of ${table.size} is not three columns of rows" }
+    }
+
+    /** The rows from pole to pole. */
+    val cellsDown: Int = table.size / COLUMNS
+
+    /**
+     * The same three drops on every one of [cellsDown] rows, and a settled excess of a thousandth
+     * of the east-west one: a flat sheet's limits, for a fixture laid in cells and for the control
+     * that shows what the sheet's limits did.
+     */
+    constructor(eastWest: Float, northSouth: Float, diagonal: Float, cellsDown: Int) : this(
+        northSouth,
+        FloatArray(COLUMNS * cellsDown) { entry ->
+            when (entry / cellsDown) {
+                0 -> eastWest
+                1 -> diagonal
+                else -> eastWest * SETTLED_SHARE_OF_LIMIT
+            }
+        }
+    )
+
+    /** Toward a neighbor east or west of a cell on [row]. */
+    fun eastWestAt(row: Int): Float = table[row]
+
+    /** Toward a diagonal neighbor, between [row] and [otherRow], one row apart: the same from either end. */
+    fun diagonalBetween(row: Int, otherRow: Int): Float = table[cellsDown + if (row < otherRow) row else otherRow]
+
+    /** The excess over every neighbor a cell on [row] may hold and still be called settled. */
+    fun settledAt(row: Int): Float = table[2 * cellsDown + row]
+
+    companion object {
+        /** The table's columns: east-west, diagonal, settled. */
+        const val COLUMNS = 3
+
+        /**
+         * The excess a cell may hold and be called settled, as a share of its row's east-west
+         * drop. Each sweep moves a fraction of the excess, so it decays geometrically and never
+         * reaches zero: without a floor, ground that is done moving still reports itself active for
+         * ever and nothing can be skipped. A thousandth of the critical slope is about a centimeter
+         * of fall a kilometer.
+         */
+        const val SETTLED_SHARE_OF_LIMIT = 1e-3f
+    }
+}

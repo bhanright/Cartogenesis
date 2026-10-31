@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.model
 
 import com.cartogenesis.worldgen.math.GroundSteps
+import com.cartogenesis.worldgen.math.RowSteps
 import kotlin.math.pow
 import kotlinx.serialization.Serializable
 
@@ -3434,6 +3435,14 @@ data class WorldGenConfig(
      */
     val groundSteps: GroundSteps
         get() = GroundSteps.onGrid(cellHeightInCellWidths, height)
+
+    /**
+     * How long a step to each of a cell's neighbors is on this grid, row by row, in the equator's
+     * cell widths: what every router of water reads, so a fall east or west near a pole is read
+     * over the row's own step and not the equator's ([RowSteps]).
+     */
+    val routingSteps: RowSteps
+        get() = RowSteps.onGrid(cellHeightInCellWidths, height)
 
     /**
      * Re-targets the same world at a different grid size — used by HD export.

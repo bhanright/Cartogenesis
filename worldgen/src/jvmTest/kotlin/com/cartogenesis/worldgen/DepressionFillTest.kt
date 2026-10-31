@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.FlowRouting
@@ -38,7 +39,7 @@ class DepressionFillTest {
         val filled = FlowRouting.fillDepressions(SIDE, SIDE, grid.isLand, grid.elevation)
         val target = FlowRouting.flowDirections(
             SIDE, SIDE, grid.isLand, grid.elevation, filled, seed = 1L,
-            cellHeightInCellWidths = WorldGenConfig().cellHeightInCellWidths,
+            steps = RowSteps.sheet(WorldGenConfig().cellHeightInCellWidths, SIDE),
             // The 512 grid's eight-cell smooth-field period, as lattice cells across this grid.
             smoothFieldLatticeColumns = SIDE / SMOOTH_FIELD_PERIOD_CELLS
         )

@@ -2,7 +2,6 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.math.FastMarchingDistance
 import com.cartogenesis.worldgen.math.GroundFrame
-import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
@@ -1002,7 +1001,7 @@ internal object SedimentFill {
         private val seed = config.seed
 
         /** The steps the river stage's routing reads ([FlowRouting.flowDirections]), so a plain's courses are the rivers'. */
-        private val routingSteps = GroundSteps(config.cellHeightInCellWidths)
+        private val routingSteps = config.routingSteps
 
         /** A diagonal step's ground from each row to the row south of it, km: the great circle between two neighbors' centers. */
         private val diagonalSouthKm = DoubleArray(cellsDown - 1) { row -> frame.distanceKm(row * cellsAcross, (row + 1) * cellsAcross + 1) }

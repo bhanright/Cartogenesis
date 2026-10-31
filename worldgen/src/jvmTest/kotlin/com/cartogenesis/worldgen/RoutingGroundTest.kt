@@ -1,5 +1,7 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.GroundFrame
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.FlatRouting
@@ -22,6 +24,14 @@ import kotlin.test.assertTrue
  * B-D2 and the X1d row in `docs/TODO.md`). Two operators carry that ruler, and each
  * is read here on ground built so the right answer is known: the facet rule on planes at a dozen
  * bearings, and the potential across a raised flat on a flat round on the ground.
+ *
+ * Those are read on a flat sheet, each row the equator's ([RowSteps.sheet]), which is where their
+ * shares and their planes are the geometry's. On the sphere a row's step east is the cosine of its
+ * latitude, so the same two are read again on a world's own grid with each row's steps
+ * ([WorldGenConfig.routingSteps], docs/CONVENTIONS.md, rule 14): water on the sphere runs toward
+ * its low point at every latitude, and a flat round on the ground at 80 degrees lays a potential
+ * round on the ground. Each is shown failing on the sheet's steps, which is how every row was routed
+ * before (docs/DESIGN_LEDGER.md, R1 row steps).
  */
 class RoutingGroundTest {
 
@@ -53,7 +63,7 @@ class RoutingGroundTest {
                 (0.5 - PLANE_FALL_PER_CELL_WIDTH * (column * cos(fall) + row * rowScale * sin(fall))).toFloat()
             }
             val receiver = FlowRouting.flowDirections(
-                SIDE, SIDE, BooleanArray(SIDE * SIDE) { true }, plane, plane, config.seed, rowScale, RAIN_PERIOD_CELLS,
+                SIDE, SIDE, BooleanArray(SIDE * SIDE) { true }, plane, plane, config.seed, RowSteps.sheet(rowScale, SIDE), RAIN_PERIOD_CELLS,
                 byFacet = true, overPotential = false
             )
             var eastCellWidths = 0.0
@@ -126,7 +136,7 @@ class RoutingGroundTest {
                     (0.5 - PLANE_FALL_PER_CELL_WIDTH * (column * cos(fall) + row * rowScale * sin(fall))).toFloat()
                 }
                 val receiver = FlowRouting.flowDirections(
-                    SHARE_SIDE, SHARE_SIDE, BooleanArray(SHARE_SIDE * SHARE_SIDE) { true }, plane, plane, seed, rowScale,
+                    SHARE_SIDE, SHARE_SIDE, BooleanArray(SHARE_SIDE * SHARE_SIDE) { true }, plane, plane, seed, RowSteps.sheet(rowScale, SHARE_SIDE),
                     RAIN_PERIOD_CELLS
                 )
                 val (share, diagonalIsColumnwise) = facetShare(fall, rowScale)
@@ -261,7 +271,7 @@ class RoutingGroundTest {
             }
             val surface = FlatRouting.surfaceOf(
                 columns, rows, isLand, FloatField(columns, rows, ground), FloatField(columns, rows, filled),
-                config.seed, aspect, RAIN_PERIOD_CELLS
+                config.seed, RowSteps.sheet(aspect, rows), RAIN_PERIOD_CELLS
             )
             if (surface.flats != 1 || surface.flatsKept != 0) {
                 println("ROUTING flat potential on cells $aspect as tall as wide: not laid, ${surface.flats} flats, ${surface.flatsKept} kept")
@@ -329,6 +339,261 @@ class RoutingGroundTest {
             }
         }
         assertTrue(failures.isEmpty(), "the flat's Laplacian: $failures")
+    }
+
+
+    /**
+     * On the sphere, the mean step the router takes points down the ground's own slope at every
+     * latitude, on each row's own steps; on the sheet's steps it does not.
+     *
+     * The surface is `-u . u_P` for a low point `P`, the cosine of each cell's angle from it negated,
+     * whose steepest descent at every cell is the great circle toward `P`
+     * ([GroundFrame.initialBearingDegrees]). Read on [SPHERE_ROWS]' grids for a low point on the
+     * equator and one at 45 N ([SPHERE_LOW_LATITUDES_DEGREES]), every cell but those within
+     * [SPHERE_EXCLUDED_CELLS] cells' angle of `P` or of its antipode, where the surface is a bowl on
+     * the cell scale. Each routed step is put on the ground in the cell's own frame, as the great
+     * circle to its receiver sets out, and split along and across the expected bearing; a bin's
+     * mean bearing error is the angle of its summed across-component over its summed along one,
+     * which is zero for a router whose expected step lies on the descent, as the facet rule's does
+     * (see the share case). The bins are latitude bands, 0 to 30, 30 to 60, 60 to 75 and 75 to the
+     * last two rows, and within each band the expected bearing's eight octants; a bin of at least
+     * [SPHERE_LEAST_CELLS] cells is held to [SPHERE_SIGMAS] of its standard error, from the spread
+     * of the across-components over its cells, whose draws are independent, plus
+     * [SPHERE_ALLOWANCE_DEGREES], Fix 2's plane residual. The last two rows are printed and not
+     * held: no course crosses a pole row, and a descent pointing across the pole has no cell to take.
+     *
+     * The control is the same surface on the sheet's steps, every row read as the equator's, which
+     * routes a fall at 45 degrees on the ground at 75.5 at 75 degrees of latitude: it must fail.
+     */
+    @Test
+    fun `water on the sphere runs toward its low point at every latitude, and on the sheet's steps it does not`() {
+        val misses = ArrayList<String>()
+        val controlMisses = ArrayList<String>()
+        for (rows in SPHERE_ROWS) {
+            val config = WorldGenConfig.forRows(SPHERE_SEED, rows)
+            for (latitude in SPHERE_LOW_LATITUDES_DEGREES) {
+                misses += sphereMisses(config, config.routingSteps, latitude, "each row's steps")
+                controlMisses += sphereMisses(config, RowSteps.sheet(config.cellHeightInCellWidths, config.height), latitude, "the sheet's steps")
+            }
+        }
+        assertTrue(misses.isEmpty(), "on each row's steps the router misses the sphere's descent: $misses")
+        assertTrue(controlMisses.isNotEmpty(), "on the sheet's steps the router followed the sphere's descent, so the fixture cannot tell the two apart")
+    }
+
+    /** One bin of the sphere case: its cells, and its steps' summed components along and across the descent. */
+    private class SphereBin {
+        var cells = 0
+        var along = 0.0
+        var across = 0.0
+        var acrossSquares = 0.0
+    }
+
+    /** The bins [config]'s grid misses on [steps] for a low point at [lowLatitudeDegrees], one line each. */
+    private fun sphereMisses(config: WorldGenConfig, steps: RowSteps, lowLatitudeDegrees: Double, label: String): List<String> {
+        val frame = GroundFrame.of(config)
+        val width = config.width
+        val height = config.height
+        val lowRow = (0 until height).minBy { abs(Math.toDegrees(kotlin.math.asin(frame.sinLatitude[it])) - lowLatitudeDegrees) }
+        val lowCell = lowRow * width + width / 4
+        fun unit(cell: Int): Triple<Double, Double, Double> {
+            val row = frame.rowOf(cell)
+            val longitude = 2.0 * PI * (frame.columnOf(cell) + 0.5) / width
+            return Triple(frame.cosLatitude[row] * cos(longitude), frame.cosLatitude[row] * sin(longitude), frame.sinLatitude[row])
+        }
+        val low = unit(lowCell)
+        fun dotWithLow(cell: Int): Double = unit(cell).let { it.first * low.first + it.second * low.second + it.third * low.third }
+        val surface = FloatField(width, height, FloatArray(width * height) { (-dotWithLow(it)).toFloat() })
+        val receiver = FlowRouting.flowDirections(
+            width, height, BooleanArray(width * height) { true }, surface, surface, config.seed, steps,
+            FlowRouting.smoothFieldLatticeColumns(config), byFacet = true, overPotential = false
+        )
+        val excludedAngle = SPHERE_EXCLUDED_CELLS * PI / height
+        val bins = LinkedHashMap<String, SphereBin>()
+        for (cell in 0 until width * height) {
+            val target = receiver[cell]
+            if (target < 0) continue
+            val angle = kotlin.math.acos(dotWithLow(cell).coerceIn(-1.0, 1.0))
+            if (angle < excludedAngle || angle > PI - excludedAngle) continue
+            val expected = frame.initialBearingDegrees(cell, lowCell)
+            val taken = frame.initialBearingDegrees(cell, target)
+            val stepCellWidths = frame.distanceKm(cell, target) / frame.cellWidthKm
+            val off = Math.toRadians(taken - expected)
+            val row = frame.rowOf(cell)
+            val latitude = abs(Math.toDegrees(kotlin.math.asin(frame.sinLatitude[row])))
+            val band = when {
+                row < POLE_ROWS || row >= height - POLE_ROWS -> LAST_ROWS_BAND
+                latitude < 30.0 -> "0-30"
+                latitude < 60.0 -> "30-60"
+                latitude < 75.0 -> "60-75"
+                else -> "75-lastRows"
+            }
+            val octant = OCTANTS[(((expected + 360.0 + 22.5) % 360.0) / 45.0).toInt() % 8]
+            for (key in listOf(band, "$band $octant")) {
+                val bin = bins.getOrPut(key) { SphereBin() }
+                bin.cells++
+                bin.along += stepCellWidths * cos(off)
+                val across = stepCellWidths * sin(off)
+                bin.across += across
+                bin.acrossSquares += across * across
+            }
+        }
+        val missed = ArrayList<String>()
+        for ((key, bin) in bins) {
+            val meanAlong = bin.along / bin.cells
+            val meanAcross = bin.across / bin.cells
+            val errorDegrees = Math.toDegrees(atan2(meanAcross, meanAlong))
+            val spread = sqrt((bin.acrossSquares / bin.cells - meanAcross * meanAcross).coerceAtLeast(0.0))
+            val standardErrorDegrees = Math.toDegrees(spread / sqrt(bin.cells.toDouble()) / meanAlong)
+            val bound = SPHERE_SIGMAS * standardErrorDegrees + SPHERE_ALLOWANCE_DEGREES
+            val held = bin.cells >= SPHERE_LEAST_CELLS && !key.startsWith(LAST_ROWS_BAND)
+            val miss = held && abs(errorDegrees) > bound
+            if (!key.contains(' ') || miss) {
+                println(
+                    "ROUTING sphere %dx%d, low point at %.0f degrees, %s, %s: %d cells, mean step %.3f degrees off the descent, bound %.3f%s"
+                        .format(width, height, lowLatitudeDegrees, label, key, bin.cells, errorDegrees, bound,
+                            if (!held) " (not held)" else if (miss) " MISSED" else "")
+                )
+            }
+            if (miss) missed.add("%dx%d low %.0f %s: %.2f degrees off past %.2f".format(width, height, lowLatitudeDegrees, key, errorDegrees, bound))
+        }
+        return missed
+    }
+
+    /**
+     * Across a raised flat at 80 degrees of latitude, round on the ground, the potential rises as
+     * fast toward the pole and the equator as east and west from the flat's one outlet, on each
+     * row's own steps; on the sheet's steps it does not.
+     *
+     * The flat is a disc on the sphere, every cell within [POLAR_FLAT_RADIUS_DEGREES] of great
+     * circle of its outlet at 80 N on a world's own grid of [POLAR_FLAT_ROWS] rows, raised one
+     * flat-gradient step over its floor, with a rim far above it all round: five times wider in
+     * cells than it is tall, as the rows there are. At the same distance on the ground from the
+     * outlet, the mean potential in the quarters toward the poles and in the quarters east and west,
+     * by the bearing from the outlet, must agree to [POTENTIAL_TOLERANCE], the flat case's own. Each
+     * ring is the [RING_HALF_WIDTH] of a cell's longer side on the ground either way of its radius.
+     *
+     * The control is the same flat on the sheet's steps and the sheet's stencil, which make the
+     * level lines round in cells and so five times longer east-west than they are on the ground.
+     */
+    @Test
+    fun `the potential across a flat near a pole is round on the ground, and on the sheet's steps it is not`() {
+        val config = WorldGenConfig.forRows(config.seed, POLAR_FLAT_ROWS)
+        val ground = polarFlatRatios(config, config.routingSteps, "each row's steps")
+        val sheet = polarFlatRatios(config, RowSteps.sheet(config.cellHeightInCellWidths, config.height), "the sheet's steps")
+        assertTrue(ground.isNotEmpty() && ground.all { abs(it - 1.0) <= POTENTIAL_TOLERANCE },
+            "on each row's steps the flat's potential at 80 degrees is not round on the ground: north-south ${ground.map { "%.3f".format(it) }} of east-west")
+        assertTrue(sheet.any { abs(it - 1.0) > POTENTIAL_TOLERANCE },
+            "on the sheet's steps the flat's potential at 80 degrees came out round on the ground, so the case cannot tell the two apart: ${sheet.map { "%.3f".format(it) }}")
+    }
+
+    /** The north-south quarters' mean potential against the east-west ones' on each ring of the polar flat, on [steps]. */
+    private fun polarFlatRatios(config: WorldGenConfig, steps: RowSteps, label: String): List<Double> {
+        val frame = GroundFrame.of(config)
+        val width = config.width
+        val height = config.height
+        val outletRow = (0 until height).minBy { abs(Math.toDegrees(kotlin.math.asin(frame.sinLatitude[it])) - POLAR_FLAT_LATITUDE_DEGREES) }
+        val outlet = outletRow * width + width / 2
+        val radiusKm = Math.toRadians(POLAR_FLAT_RADIUS_DEGREES) * frame.radiusKm
+        val ground = FloatArray(width * height)
+        val filled = FloatArray(width * height)
+        for (cell in 0 until width * height) {
+            when {
+                cell == outlet -> { ground[cell] = OUTLET; filled[cell] = OUTLET }
+                frame.distanceKm(cell, outlet) <= radiusKm -> { ground[cell] = 0f; filled[cell] = FLAT_SURFACE }
+                else -> { ground[cell] = RIM; filled[cell] = RIM }
+            }
+        }
+        var capped = -1
+        var iterations = -1
+        FlatRouting.flatWatch = { flat -> capped = if (flat.capped) 1 else 0; iterations = flat.iterations }
+        val surface = try {
+            FlatRouting.surfaceOf(
+                width, height, BooleanArray(width * height) { true }, FloatField(width, height, ground), FloatField(width, height, filled),
+                config.seed, steps, FlowRouting.smoothFieldLatticeColumns(config)
+            )
+        } finally {
+            FlatRouting.flatWatch = null
+        }
+        println("ROUTING polar flat, %s: %d flats, %d kept, %d cells, %d steps%s".format(
+            label, surface.flats, surface.flatsKept, surface.raisedCells, iterations, if (capped == 1) ", stopped at its cap" else ""))
+        if (surface.flats != 1 || surface.flatsKept != 0) return emptyList()
+        val floor = surface.heights[outlet]
+        val halfWidthKm = RING_HALF_WIDTH * frame.cellHeightKm.coerceAtLeast(frame.eastWestStepKm[outletRow])
+        return POLAR_RING_SHARES.map { share ->
+            val ringKm = share * radiusKm
+            var eastWestSum = 0.0
+            var eastWestCells = 0
+            var northSouthSum = 0.0
+            var northSouthCells = 0
+            var polewardSum = 0.0
+            var polewardCells = 0
+            for (cell in 0 until width * height) {
+                if (filled[cell] != FLAT_SURFACE) continue
+                if (abs(frame.distanceKm(cell, outlet) - ringKm) > halfWidthKm) continue
+                val bearing = Math.toRadians(frame.initialBearingDegrees(outlet, cell))
+                val potential = surface.heights[cell] - floor
+                if (abs(sin(bearing)) > abs(cos(bearing))) { eastWestSum += potential; eastWestCells++ }
+                else {
+                    northSouthSum += potential; northSouthCells++
+                    if (cos(bearing) > 0.0) { polewardSum += potential; polewardCells++ }
+                }
+            }
+            val ratio = (northSouthSum / northSouthCells) / (eastWestSum / eastWestCells)
+            val equatorward = (northSouthSum - polewardSum) / (northSouthCells - polewardCells)
+            println("ROUTING polar flat, %s, %.0f km from its outlet: north-south quarters %.3f of the east-west ones (%d and %d cells); the poleward quarter %.3f of the equatorward one".format(
+                label, ringKm, ratio, northSouthCells, eastWestCells, (polewardSum / polewardCells) / equatorward))
+            ratio
+        }
+    }
+
+    /**
+     * The flat's Laplacian on each row's own steps weighs every edge positively and the ground alike
+     * both ways at every row of a grid, to the cosine's change over one row.
+     *
+     * Each row's coefficients are read off its edges as the flat case's clause above reads one
+     * shape's: east-west, the row's own weight times its step east squared and each diagonal's times
+     * the step east of the row it reaches; north-south, each edge's weight to the next row times a
+     * row's height squared, the two edges each way halved. Read on the application's grid and on
+     * the tests' 512 by 512, every row but the last [POLE_ROWS] at each pole, where the cosine
+     * changes by a third or more from one row to the next; the bound is the cosine's larger change
+     * from the row to either neighbor, relative to its own.
+     */
+    @Test
+    fun `the flat's weights are positive and isotropic on every row of a grid`() {
+        val failures = ArrayList<String>()
+        for (config in listOf(WorldGenConfig.forRows(7L, 1_024), WorldGenConfig(seed = 7L, width = 512, height = 512))) {
+            val steps = config.routingSteps
+            val stencil = FlatRouting.RowStencil.of(steps)
+            val rows = config.height
+            val northSouth = steps.cellHeightInCellWidths
+            var worst = 0.0
+            var worstRow = -1
+            var worstShare = 0.0
+            for (row in 0 until rows) {
+                if (stencil.eastWest[row] <= 0.0 || (row < rows - 1 && (stencil.northSouthToSouth[row] <= 0.0 || stencil.diagonalToSouth[row] <= 0.0))) {
+                    failures.add("${config.width}x$rows row $row: a weight is not positive")
+                }
+                if (row < POLE_ROWS || row >= rows - POLE_ROWS) continue
+                val here = steps.eastWestInCellWidthsAt(row)
+                val north = steps.eastWestInCellWidthsAt(row - 1)
+                val south = steps.eastWestInCellWidthsAt(row + 1)
+                val eastWestCoefficient = stencil.eastWest[row] * here * here +
+                    stencil.diagonalToSouth[row - 1] * north * north + stencil.diagonalToSouth[row] * south * south
+                val northSouthCoefficient = northSouth * northSouth *
+                    ((stencil.northSouthToSouth[row - 1] + stencil.northSouthToSouth[row]) / 2.0 + stencil.diagonalToSouth[row - 1] + stencil.diagonalToSouth[row])
+                val departure = abs(eastWestCoefficient / northSouthCoefficient - 1.0)
+                // The larger one-sided change, which at the two rows either side of the equator,
+                // where the cosine is symmetric, is the one the edges between them see.
+                val cosineChange = maxOf(abs(south - here), abs(here - north)) / here
+                if (departure > worst) { worst = departure; worstRow = row }
+                if (departure / cosineChange > worstShare) worstShare = departure / cosineChange
+                if (departure > cosineChange) {
+                    failures.add("${config.width}x$rows row $row: east-west $eastWestCoefficient against north-south $northSouthCoefficient, ${"%.5f".format(departure)} apart past the cosine's change ${"%.5f".format(cosineChange)}")
+                }
+            }
+            println("ROUTING flat stencil on each row of %dx%d: worst departure from isotropy %.6f, at row %d; worst against its bound %.3f".format(config.width, rows, worst, worstRow, worstShare))
+        }
+        assertTrue(failures.isEmpty(), "the flat's Laplacian on each row's steps: ${failures.take(12)}")
     }
 
     private companion object {
@@ -406,5 +671,43 @@ class RoutingGroundTest {
          * figures were taken. The grids here are cells and not a world, so the period is theirs.
          */
         const val RAIN_PERIOD_CELLS = 8
+
+        /** The sphere case's grids, by their rows, and its seed. */
+        val SPHERE_ROWS = listOf(128, 256)
+        const val SPHERE_SEED = 7L
+
+        /** Where the sphere case's low points lie, degrees of latitude: on the equator and at 45 N. */
+        val SPHERE_LOW_LATITUDES_DEGREES = listOf(0.0, 45.0)
+
+        /** How many cells' angle round the low point and its antipode the sphere case leaves out. */
+        const val SPHERE_EXCLUDED_CELLS = 6.0
+
+        /** The fewest cells a bin of the sphere case is held on. */
+        const val SPHERE_LEAST_CELLS = 200
+
+        /**
+         * Standard errors a bin's mean bearing may stand off the descent: four, which the largest of
+         * the hundred and some bins the case holds passes about one time in a hundred by chance.
+         */
+        const val SPHERE_SIGMAS = 4.0
+
+        /**
+         * And a fixed allowance, degrees: 0.2, the plane residual Fix 2 measured on the sheet, which
+         * the facet's far edge leaning off square by the cosine's change over one row stays within.
+         */
+        const val SPHERE_ALLOWANCE_DEGREES = 0.2
+
+        /** The rows at each pole no course crosses, read apart. */
+        const val POLE_ROWS = 2
+        const val LAST_ROWS_BAND = "lastTwoRows"
+
+        /** The expected bearing's octants, clockwise from north. */
+        val OCTANTS = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+        /** The polar flat: its grid's rows, its outlet's latitude, its radius on the sphere, and the rings it is read on as shares of that radius. */
+        const val POLAR_FLAT_ROWS = 1_024
+        const val POLAR_FLAT_LATITUDE_DEGREES = 80.0
+        const val POLAR_FLAT_RADIUS_DEGREES = 3.0
+        val POLAR_RING_SHARES = listOf(0.2, 0.4, 0.6, 0.8)
     }
 }

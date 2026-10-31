@@ -131,7 +131,7 @@ class WaterlineBasinTest : BorrowsSharedWorlds() {
         val filled = FlowRouting.fillDepressions(w, h, sea.isLand, sea.relativeElevation)
         val flow =
             FlowRouting.flowDirections(
-                w, h, sea.isLand, sea.relativeElevation, filled, config.seed, config.cellHeightInCellWidths,
+                w, h, sea.isLand, sea.relativeElevation, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config),
                 config.facetRouting, config.flatPotential
             )

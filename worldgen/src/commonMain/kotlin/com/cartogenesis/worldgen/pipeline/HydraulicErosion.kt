@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.standAside
 import com.cartogenesis.worldgen.math.GroundSteps
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.ErosionConfig
 import com.cartogenesis.worldgen.model.FloatField
@@ -943,7 +944,7 @@ internal object HydraulicErosion {
             )
             val directions = FlowRouting.flowDirections(
                 cellsAcross, cellsDown, sea.isLand, sea.relativeElevation, filled,
-                config.seed, config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(config),
+                config.seed, config.routingSteps, FlowRouting.smoothFieldLatticeColumns(config),
                 config.facetRouting, config.flatPotential
             )
             // Discharge and not catchment: each cell hands on what falls on it, so what arrives
@@ -1441,7 +1442,7 @@ internal object HydraulicErosion {
                     val spoilFlow =
                         FlowRouting.flowDirections(
                             cellsAcross, cellsDown, after.isLand, spoilGround, spoilFilled,
-                            config.seed, config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(config),
+                            config.seed, config.routingSteps, FlowRouting.smoothFieldLatticeColumns(config),
                             config.facetRouting,
                             config.flatPotential
                         )
@@ -1483,7 +1484,7 @@ internal object HydraulicErosion {
             if (closing && erosion.deltaLobe && spoil != null) {
                 val opened = openMouths(
                     cellsAcross, cellsDown, working, provisionalSeaLevel, config.scale, spoil,
-                    rates.pondDepth, config.seed, config.cellHeightInCellWidths,
+                    rates.pondDepth, config.seed, config.cellHeightInCellWidths, config.routingSteps,
                     FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
                     config.flatPotential,
                     rainfallMm, weightSums, channelFrame
@@ -1846,6 +1847,8 @@ internal object HydraulicErosion {
         pondDepth: Float,
         seed: Long,
         cellHeightInCellWidths: Double,
+        /** Each row's steps on the ground, which the pass routes by ([WorldGenConfig.routingSteps]). */
+        routingSteps: RowSteps,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
         overPotential: Boolean,
@@ -1877,7 +1880,7 @@ internal object HydraulicErosion {
         val filled =
             FlowRouting.fillDepressions(cellsAcross, cellsDown, isLand, sea.relativeElevation)
         val flow = FlowRouting.flowDirections(
-            cellsAcross, cellsDown, isLand, sea.relativeElevation, filled, seed, cellHeightInCellWidths,
+            cellsAcross, cellsDown, isLand, sea.relativeElevation, filled, seed, routingSteps,
             smoothFieldLatticeColumns,
             byFacet, overPotential
         )

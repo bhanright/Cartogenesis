@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
@@ -749,7 +750,7 @@ class CoastalSpacingAuditTest {
         })
         val receiver = FlowRouting.flowDirections(
             cellsAcross, cellsDown, BooleanArray(cellsAcross * cellsDown) { true }, plane, plane,
-            AUTHORS_SEED, probe.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(probe),
+            AUTHORS_SEED, RowSteps.sheet(probe.cellHeightInCellWidths, cellsDown), FlowRouting.smoothFieldLatticeColumns(probe),
             byFacet = true, overPotential = false
         )
         // Away from the seam, where the plane is not periodic and the wrap would drain west.

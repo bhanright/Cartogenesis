@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.noise.GroundLattice
@@ -130,12 +131,17 @@ internal object FlowRouting {
      * takes. That direction points somewhere between the facet's two neighbours, at some share of
      * the way from the cardinal to the diagonal.
      *
-     * The facets are the ground's, not a square's. This map's cells are [cellHeightInCellWidths] as
-     * tall as they are wide, so a facet's leg out to a cardinal neighbour and its leg on to the
-     * diagonal are a cell width and a row's height, one way round or the other, and each slope is
-     * taken over its own leg; the facet's far edge then subtends its own angle, and the share is
-     * where along that edge the descent crosses it. Taken over a square's legs, a plane falling at
-     * 45 degrees on the ground routed at 14 (docs/DESIGN_LEDGER.md, Fix 2).
+     * The facets are the ground's, not a square's, and each row's own ([RowSteps]). A facet's leg out
+     * to a cardinal neighbour and its leg on to the diagonal are a row's step east and a row's height,
+     * one way round or the other, and each slope is taken over its own leg; the facet's far edge then
+     * subtends its own angle, and the share is where along that edge the descent crosses it. The step
+     * east is the cosine of the latitude of the row it lies on: the cell's own for a facet out to its
+     * east or west neighbour, and the neighbour's row for a facet out to its north or south one, whose
+     * far edge runs along that row. Taken over a square's legs, a plane falling at 45 degrees on the
+     * ground routed at 14 (docs/DESIGN_LEDGER.md, Fix 2); taken over the equator's step east on every
+     * row, it routed at 75.5 at 75 degrees of latitude, and the polar rivers ran down the meridians
+     * (docs/DESIGN_LEDGER.md, R1 row steps). The far edge of an east or west facet leans off square by the cosine's change over one
+     * row, at most 0.18 degrees on 1,024 rows, where the right triangle's share is still read.
      *
      * The whole flow then goes to *one* of the two, drawn at that share — Fairfield and Leymarie's
      * Rho8 (1991, *Water Resources Research* 27(5), 709-717), which was written for this defect.
@@ -173,6 +179,8 @@ internal object FlowRouting {
      * @param overPotential false to route the fill's flats over its own staircase rather than over
      *   the potential [FlatRouting] lays, the control the ruled-run census over raised ground is
      *   measured against. See [com.cartogenesis.worldgen.model.WorldGenConfig.flatPotential].
+     * @param steps each row's steps on the ground ([com.cartogenesis.worldgen.model.WorldGenConfig.routingSteps]),
+     *   or a flat sheet's ([RowSteps.sheet]) for a plane laid in cells.
      * @param smoothFieldLatticeColumns [smoothFieldLatticeColumns] of the world's grid: the period the
      *   flats' rain varies over in [FlatRouting].
      */
@@ -183,24 +191,24 @@ internal object FlowRouting {
         elevation: FloatField,
         filled: FloatField,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        steps: RowSteps,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean = true,
         overPotential: Boolean = true
     ): IntArray {
+        require(steps.cellsDown == height) { "steps for ${steps.cellsDown} rows on a grid of $height" }
         val receiver = IntArray(width * height) { -1 }
         // The filled field, except across the flats the fill raised, where it is the potential
         // [FlatRouting] lays: see there for why a staircase cannot be routed across without a ruler.
         val routingSurface =
             if (overPotential) {
                 FlatRouting.surfaceOf(
-                    width, height, isLand, elevation, filled, seed, cellHeightInCellWidths, smoothFieldLatticeColumns
+                    width, height, isLand, elevation, filled, seed, steps, smoothFieldLatticeColumns
                 ).heights
             } else {
                 DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else elevation.data[it]).toDouble() }
             }
         val trueGround = elevation.data
-        val steps = GroundSteps(cellHeightInCellWidths)
         for (row in 0 until height) {
             for (column in 0 until width) {
                 val cell = row * width + column
@@ -226,7 +234,7 @@ internal object FlowRouting {
         routingSurface: DoubleArray,
         column: Int,
         row: Int,
-        steps: GroundSteps,
+        steps: RowSteps,
         seed: Long
     ): Int {
         val here = routingSurface[row * width + column]
@@ -242,11 +250,11 @@ internal object FlowRouting {
                 neighbourAt(width, height, column + cardinalColumnStep, row + cardinalRowStep)
             if (cardinal < 0) continue
             val cardinalDrop = here - routingSurface[cardinal]
-            // The facet's two legs on the ground: out to the cardinal, and on from it to
-            // the diagonal, square to the first.
-            val toTheCardinal = steps.of(cardinalColumnStep, cardinalRowStep).toDouble()
+            // The facet's two legs on the ground: out to the cardinal, and on from it to the
+            // diagonal, square to the first, along the cardinal's row where that is a row.
+            val toTheCardinal = steps.of(row, cardinalColumnStep, cardinalRowStep).toDouble()
             val onToTheDiagonal =
-                (if (cardinalColumnStep == 0) steps.eastWest else steps.northSouth).toDouble()
+                (if (cardinalColumnStep == 0) steps.eastWestAt(row + cardinalRowStep) else steps.northSouth).toDouble()
 
             for (turn in -1..1 step 2) {
                 val diagonalColumnStep =
@@ -257,7 +265,7 @@ internal object FlowRouting {
                 )
                 if (diagonal < 0) continue
                 val diagonalFall = here - routingSurface[diagonal]
-                val diagonalSlope = diagonalFall / steps.diagonal
+                val diagonalSlope = diagonalFall / steps.diagonalToward(row, diagonalRowStep)
                 // Tarboton's two components: the fall to the cardinal over the first leg,
                 // and the further fall from the cardinal on to the diagonal over the second.
                 val outwardFall = diagonalFall - cardinalDrop
@@ -325,7 +333,7 @@ internal object FlowRouting {
         routingSurface: DoubleArray,
         column: Int,
         row: Int,
-        steps: GroundSteps
+        steps: RowSteps
     ): Int {
         var steepest = -1
         var steepestDrop = 0.0
@@ -772,8 +780,32 @@ internal object FlowRouting {
     }
 
     /**
-     * [forEachNeighbour], handing each neighbour's distance on the ground in cell widths with it:
-     * [steps]' length for a step along a row, down a column or on a diagonal.
+     * [forEachNeighbour], handing each neighbour's distance on the ground in the equator's cell
+     * widths with it: [steps]' length on [row] for a step along it, down a column or on a diagonal.
+     */
+    inline fun forEachNeighbourWithDistance(
+        width: Int,
+        height: Int,
+        column: Int,
+        row: Int,
+        steps: RowSteps,
+        action: (index: Int, distance: Float) -> Unit
+    ) {
+        for (rowStep in -1..1) {
+            val neighbourRow = row + rowStep
+            if (neighbourRow < 0 || neighbourRow >= height) continue
+            for (columnStep in -1..1) {
+                if (columnStep == 0 && rowStep == 0) continue
+                var neighbourColumn = (column + columnStep) % width
+                if (neighbourColumn < 0) neighbourColumn += width
+                action(neighbourRow * width + neighbourColumn, steps.of(row, columnStep, rowStep))
+            }
+        }
+    }
+
+    /**
+     * [forEachNeighbourWithDistance] on [GroundSteps], the equator's step east on every row: for the
+     * walks that still measure on the sheet ([SeaChannels]'s way to the open sea; docs/TODO.md).
      */
     inline fun forEachNeighbourWithDistance(
         width: Int,

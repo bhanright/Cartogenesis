@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -149,7 +150,7 @@ internal object DrownedValleys {
 
         val arriving =
             catchmentArrivingByCell(
-                cut, cellCount, config.seed, config.cellHeightInCellWidths,
+                cut, cellCount, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
                 config.flatPotential
             )
@@ -401,7 +402,7 @@ internal object DrownedValleys {
         cut: SeaLevelResult,
         cellCount: Int,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        steps: RowSteps,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
         overPotential: Boolean
@@ -412,7 +413,7 @@ internal object DrownedValleys {
             cellsAcross, cellsDown, cut.isLand, cut.relativeElevation
         )
         val directions = FlowRouting.flowDirections(
-            cellsAcross, cellsDown, cut.isLand, cut.relativeElevation, filled, seed, cellHeightInCellWidths,
+            cellsAcross, cellsDown, cut.isLand, cut.relativeElevation, filled, seed, steps,
             smoothFieldLatticeColumns,
             byFacet, overPotential
         )

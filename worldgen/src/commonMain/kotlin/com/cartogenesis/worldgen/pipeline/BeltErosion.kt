@@ -189,7 +189,7 @@ internal object BeltErosion {
             val field = FloatField(cellsAcross, cellsDown, opening.relativeElevation.data)
             val filled = FlowRouting.fillDepressions(cellsAcross, cellsDown, isLand, field)
             val directions = FlowRouting.flowDirections(
-                cellsAcross, cellsDown, isLand, field, filled, config.seed, config.cellHeightInCellWidths,
+                cellsAcross, cellsDown, isLand, field, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential
             )
             val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount) { weights[it] }
@@ -216,6 +216,9 @@ internal object BeltErosion {
         val swept = (belt.toList() + frontier).toIntArray()
 
         val rates = HydraulicErosion.Rates(config, provisionalSeaLevel)
+        // The replay routes on each row's own steps, as the rounds do; its courant number still
+        // reads the equator's step to the receiver (docs/TODO.md, the erosion's lengths).
+        val routingSteps = config.routingSteps
         val steps = GroundSteps(config.cellHeightInCellWidths)
         val pondDepthField = HydraulicErosion.POND_DEPTH_METRES / metersPerFieldUnit
         val sweepsPerRound = (ErosionStage.sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)
@@ -328,7 +331,7 @@ internal object BeltErosion {
                 for (local in from until to) {
                     val cell = belt[local]
                     receiver[local] = if (!isLand[cell] || surface[cell] <= shoreline) -1
-                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, steps, config.seed)
+                    else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, routingSteps, config.seed)
                 }
             }
             // The order the water runs in, every cell before the cell it drains to: counted from the

@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.FlowRouting
@@ -164,7 +165,7 @@ class CombGuardTest : BorrowsSharedWorlds() {
             val filled = FlowRouting.fillDepressions(config.width, config.height, isLand, field)
             val target = FlowRouting.flowDirections(
                 config.width, config.height, isLand, field, filled, config.seed,
-                config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(config)
+                RowSteps.sheet(config.cellHeightInCellWidths, config.height), FlowRouting.smoothFieldLatticeColumns(config)
             )
             val census = CombCensus.of(
                 config, isLand, isLand, target, metres, SUSTAINED_KM, NEAREST_KM, FURTHEST_KM, RIDGE_METRES

@@ -1,6 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
-import com.cartogenesis.worldgen.math.GroundSteps
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.LakesConfig
@@ -144,7 +144,8 @@ internal object LakeWaterBalance {
      * rather than of the ground, and a wavefront on flat ground is a scan — which is how a basin
      * floor ends up with several parallel rivers running dead straight across it. So the parent is
      * chosen at pop time instead, by steepest descent over the real ground among the neighbours
-     * already settled, distance-weighted so a diagonal has to be half again as deep to win. Ties
+     * already settled, distance-weighted on the ground by each row's own steps, so a diagonal has to be
+     * deeper by its length to win and a step east near a pole is as short as the row is. Ties
      * fall to the lower cell index, and on ground flat enough for a tie the [jitter] has already
      * decided, so the index almost never gets a say.
      *
@@ -162,8 +163,8 @@ internal object LakeWaterBalance {
      *   array serves every basin without being cleared between them.
      * @param pathKey scratch, one float per cell: the highest ground on the route to that cell.
      * @param seed the world's seed, so the [jitter] is this world's and not every world's.
-     * @param cellHeightInCellWidths how tall a row is against a column's width, so the descent is
-     *   steepest on the ground and not on a square of cells.
+     * @param steps each row's steps on the ground ([com.cartogenesis.worldgen.model.WorldGenConfig.routingSteps]),
+     *   so the descent is steepest on the ground and not on a square of cells.
      * @param smoothFieldLatticeColumns [FlowRouting.smoothFieldLatticeColumns] of the world's grid, the
      *   period the [jitter] varies over.
      * @param flowTarget modified in place.
@@ -180,10 +181,9 @@ internal object LakeWaterBalance {
         mark: Int,
         pathKey: FloatArray,
         seed: Long,
-        cellHeightInCellWidths: Double,
+        steps: RowSteps,
         smoothFieldLatticeColumns: Int
     ) {
-        val steps = GroundSteps(cellHeightInCellWidths)
         fun surfaceAt(cell: Int): Float =
             ground.data[cell] + jitter(width, smoothFieldLatticeColumns, cell % width, cell / width, seed)
 

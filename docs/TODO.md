@@ -1,5 +1,32 @@
 # To do
 
+- **The flexure's caps lose a twentieth to a tenth of a load on the pole row alone (the flexure's,
+  later).** `PlateOnTheSphere.gatherCap` reads a node's load as the ground-weighed mean of the cells
+  round it, each read at its center, and row 0's centers stand half a row from the pole where its
+  ground runs from the pole to a whole row out: a load on row 0 alone comes back 0.945 of its Airy
+  volume on the ground at 256 rows, 0.910 at 512 and 0.897 at 1,024, where a load on rows 0 to 2
+  comes back within 0.6% at every grid and `FlexureOnTheSphereTest`'s discs, three rows and more
+  across, within their hundredth (`BeltReboundTest`, recorded). A gather that integrates each cell's
+  ground under the tent rather than sampling its center would keep it, and the card's gather
+  (`GpuIsostasy`) with it. 2026-10-31, BR1.
+- **The belts' replay spreads its spoil over the planet instead of laying it at its outlets (the
+  deposits chunk's).** The replay cuts rock and lays none, so its loss is one-signed and the
+  flexure's centering takes the loss's planet-wide mean out of the bend: on seed 42 at 256 rows every
+  cell of the map ends the window 728 m lower than an uncentered bend would put it
+  (`BeltReplay.datumRiseMeters`), the replay's sea lowered with it so no coast moves for it, and the
+  sea stage finds its level by the water's volume after. Earth lays a belt's rock in its forelands
+  and fans, beside the belt. Handing the replay's spoil to the plate where it leaves the belts, as
+  the rounds hand theirs in transit (`HydraulicErosion`), makes the mean near nothing and the
+  foreland basin from the window's own sediment. 2026-10-31, BR1.
+- **A rising belt is no load on the plate (S2's design question).** The belts rise compensated, the
+  plate stage's Airy column, as the rounds' uplift does, so the thrust wedge's mass never bends the
+  plate and the replay's fore-trough is its unloading's alone: on seed 42 at 1,024 rows the land 100
+  to 200 km out from the young belts ends 46 m lower than before BR1, where the wedge and its spoil
+  are the load of Earth's foreland basins. 2026-10-31, BR1.
+- **One elastic thickness under every foreland.** `IsostasyConfig.elasticThicknessKm` is 30 km under
+  every belt, where its own KDoc gives Watts's 20 to 40 km for mature continents and 70 to 90 for
+  the Indian shield under the Ganges foreland. Since BR1 the belts' replay answers its loss through
+  the same plate. 2026-10-31, BR1.
 - **The thermal sweeps' count is the equator's cells of debris travel (R2 ground magnitudes,
   later).** `ErosionStage.sweepsFor` turns `ErosionConfig.debrisTravelKm` into sweeps at the
   equator's cell width, and material moves a cell a sweep, so east or west poleward debris travels
@@ -18,18 +45,27 @@
   cell and off the edge (`RoundMass.lostOffThePoles`, inside `lostToSea`). On the ground that is the
   law on the ground that is there; on the map it is a cap of level rows, because the routers seed
   both pole rows as outlets and no course crosses a pole (`GroundFrame.cellAt` is not the routers'
-  yet). The belts' replay does not converge there as its step halves: on seed 42 at 256 rows the
+  yet). The belts' replay converges slowest there as its step halves: on seed 42 at 256 rows the
   cells poleward of 75 degrees put 86.0 m into the map's mean change of eroded meters a cell from
   the step to its half and 83.6 m from the half to the quarter (R1's head 78.8 and 60.6), where every
   band below 75 degrees halves (34.3 to 17.2 m within 30 degrees), and the flats' potential moves
   neither figure. `BeltReplayTest`'s convergence clause, which R1's head failed by 0.1% on its
   magnitude bar, fails on both bars (ratio 0.76 against 0.75). 2026-10-31, R2 ground magnitudes.
+  BR1 reads the clause on the ground and in four bands of latitude, and answers the replay's loss by
+  the plate's flexure every round in place of a kernel laid in cells every ten: poleward of 75
+  degrees, on its own ground, the change falls from 457 to 378 m on d60c01d8 (ratio 0.83, 0.159 of
+  the band's mean at a quarter step) and from 369 to 258 m on BR1 (0.70, 0.110), every band below
+  halving or near it (0.50 to 0.62); the band's share is recorded against the clause's 0.10. At an
+  eighth of a step it falls again, to 144 m (0.56, 0.058); at 512 rows it reads 0.79 and 0.167 (BR1's
+  probe). The kernel was not the polar cause, as the design's toy model had it: the change is
+  spread over the rows from 79 to 87 degrees, not the pole rows alone.
 - **The erosion moves height per cell, not volume on the ground (the deposits chunk's).**
-  `HydraulicErosion`'s `totalMass` and `raise`, `BeltErosion`'s `cellAreaM2` (the equator's cell on
-  every row) and `DeltaFan`'s lobe conserve height per cell, so a load lifted at 70 degrees and laid
-  at 30 is 2.5 times its volume where it lands. R2 put the rates and the discharge on the ground and
-  left the volumes; the mass budget `DepositionTest` holds is the field's unit. 2026-10-31, R2 ground
-  magnitudes.
+  `HydraulicErosion`'s `totalMass` and `raise` and `DeltaFan`'s lobe conserve height per cell, so a
+  load lifted at 70 degrees and laid at 30 is 2.5 times its volume where it lands. R2 put the rates
+  and the discharge on the ground and left the volumes; the mass budget `DepositionTest` holds is the
+  field's unit. 2026-10-31, R2 ground magnitudes. The belts' replay books its volumes on the ground
+  since BR1 (each row's own cell area); its slopes' sweeps, the rounds' own, still move height per
+  cell between rows.
 - **The ice's catchments count cells (the glaciation's, later).** `GlaciationStage` gathers the
   frozen ground draining through each cell in cells of the grid and holds it to
   `GlaciationConfig.minCatchmentKm2` and `fullCatchmentKm2` over the equator's cell area, so a polar
@@ -48,8 +84,8 @@
     way to the open sea on `config.groundSteps` and so favors meridians;
   - climate: `ClimateStage`'s box blurs and its wind slant;
   - rivers: `ChannelInitiation`'s channel-head gradient, `BasinPartition`'s border lengths,
-    `LittoralGrading`'s rise per ring, and `SedimentFill.ForesetReach`; the belts' rebound kernel
-    (`RiverStage`'s course lengths moved onto each row's steps in R2);
+    `LittoralGrading`'s rise per ring, and `SedimentFill.ForesetReach` (`RiverStage`'s course
+    lengths moved onto each row's steps in R2, and the belts' rebound kernel went with BR1);
   - drawing: the relief shading's slope, openness and horizon, the engraving's hachures, the
     rasterizer's relief, arrows and isobaths, the graphics card's raster (`uRowScale`), and
     `RiverSelection.courseKilometres`.
@@ -1407,15 +1443,22 @@
   instrument needs the range front on each flank and the outlets of the basins that reach the main
   divide crossing it. The chained lakes inside ranges the design saw are counted in the TH1-2 report,
   not guarded. 2026-10-24, TH1-2.
-- **The belts' replay has no card path (TH1-2).** It costs 2 to 3 s a world at 512 rows and about
-  12 s at 1,024 (`BeltErosion`); its rivers' flood and order are sequential, and its slopes' sweeps
-  are the rounds' and would go to the card's sweep (`ErosionAccelerator.erode`) with a mask of the
-  belts, which the card's sweep does not take yet. 2026-10-24, TH1-2.
-- **The replay at its own step cuts a quarter less than at a finer one (TH1-2, measured).** On seed
+- **The belts' replay has no card path but its crust's (TH1-2; BR1).** It costs 2 to 3 s a world at
+  512 rows and about 12 s at 1,024 (`BeltErosion`); its rivers' flood and order are sequential, and
+  its slopes' sweeps are the rounds' and would go to the card's sweep (`ErosionAccelerator.erode`)
+  with a mask of the belts, which the card's sweep does not take yet. 2026-10-24, TH1-2. Since BR1 the
+  replay's crust bends the plate every round, and the flexure's gather and assembly go to the card
+  through `IsostasyAccelerator` when the world asks for it, as the rounds' do; the transforms stay on
+  the processor, and the loss and the rebound's update are two passes over the map on the processor
+  a round; the crust adds 10 to 11 s a world at 1,024 rows.
+- **The replay at its own step cuts less than at a finer one (TH1-2, measured; BR1).** On seed
   42 at 256 rows its rivers cut 370, 431 and 465 million km3 at its step, its half and its quarter
   (`BeltReplayTest`): first-order convergence, the change halving from 76 m to 42 m a cell, so the
   converged cut is about 500 million and the shipped step's a quarter under it. A higher-order step,
-  or a finer one on the young belts only, would close it. 2026-10-24, TH1-2.
+  or a finer one on the young belts only, would close it. 2026-10-24, TH1-2. Since BR1, counted on
+  the ground and with the crust answering every round, 433, 465 and 483 million km3 (d60c01d8's
+  sheet counted 670, 816 and 928): the change falls from 32 to 18 million, so the converged cut is
+  about 506 million and the shipped step's 14% under it.
 - **The Mountain height dial is retired (TH1-2).** It set the stamped Andean belts' height
   (`tectonics.andeanHeight`), and those belts no longer exist: the belts are the history's crust.
   An old link's `mountains=` is set aside with the usual notice. A physical replacement, if one is

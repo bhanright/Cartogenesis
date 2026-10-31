@@ -126,6 +126,16 @@ internal object PlainApron {
      * by the apron of its own receiver. At 0.25 that is every channel draining less than about
      * 22,000 km², `(k / 0.25)^(1 / θ)` with [FlintsLaw]'s k and θ; those are tributaries on a trunk's
      * floodplain, and their water still runs down the apron to the trunk.
+     *
+     * **The plains' guards depend on it.** On seed 42 and the site's world the courses-follow-the-tree
+     * guard and the channel-low-line guard (`FilledPlainRiversTest`) pass at 0.25 and at 0.5 m/km and
+     * fail at 0.1, the low end of Earth's range: the tree ratio 2.12 against its 1.5, the low line
+     * 0.62 against its 0.8, and the relief over the trunks 7 m against its 10 to 30. Below about 0.2,
+     * between the samples at 0.1 and 0.25 and not measured finer, the apron is too flat to hold a
+     * tributary on its own branch against capture by the apron of its receiver, and the plain's
+     * courses leave the floor's tree. So the grade decides whether the plains pass, close to a
+     * limiter, on the upper half of Earth's range only. It stays at 0.25, Earth's figure, and is not
+     * moved on what the guards show.
      */
     const val OVERBANK_GRADE_METRES_PER_KM = 0.25
 }

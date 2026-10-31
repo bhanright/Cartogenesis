@@ -194,6 +194,15 @@
   river courses, 12.6 cells' radius and 124 degrees about (301, 964), 79.6 S, which goes when the
   plains' courses take each row's steps (a trace, not committed): the same class. Not recorded.
   2026-10-30, TH1-3e4d.
+  **TH1-3e4d's fix round: traced to the river stage's router, and held as a known failure.** With
+  the plains' own courses routed on each row's steps the pooled rate read 0.928, still failing; with
+  the river stage's router (`RiverStage.computeFlowDirections` into `FlowRouting.flowDirections`)
+  given each row's steps instead it read 0.640, its polar bands 0.761 and 0.709, the longest run
+  387.2 km and the bands within 60 degrees unchanged. Only tributaries' runs moved (726 to 337); the
+  trunks' 191 to 194 did not. `FilledPlainCourseTest` now holds the interior within 60 degrees (its
+  rate against 05e2daab's 0.6662 and its longest run against 394.1 km) and records the pooled rate as
+  a known failure of the routing chunk's (0.983 against 0.8420 on the fix round's worlds), each
+  clause run whatever the others find. 2026-10-30, TH1-3e4d.
 - **A narrow channel on seed 99 stays deep: its sag's shore is long and deep, and the sag is built
   out from all of it (TH1-3d A, traced at TH1-3e3; the law changed at TH1-3e4, the channel not).** The
   channel stands one or two cells wide at rows 469 to 501, columns 1,036 to 1,046 at 1,024 rows, 210 to
@@ -684,6 +693,15 @@
   passes; seed 7 0.043%, the site's world 0.478%). Without the frame, with the burial alone, 159 of 374
   plains with a trunk had their rim band lower than the trunk on the median, against 62 with it.
   2026-10-30, TH1-3e4d.
+  **TH1-3e4d's fix round: the shore.** The laying buried the bedrock's relief capped at the
+  shoreline; the routing buried the whole relief and capped it after, so a coastal plain was routed
+  under relief its bedrock never held, up to 166 m below the level it was graded to (25,511 filled
+  cells on the five worlds), and fill a lower sea left as land was lowered by its ground's whole
+  relief (11,588 cells). The routing now buries the bedrock's relief over the shore; the two agree
+  to within the cut's own move of the shoreline from the laying's (at most 1.45 m). The plains whose
+  rim band stands below their trunk fell from 62 of 488 to 11 of 488 on the worlds as built, and the
+  plains' ground in pits the routing digs from 0.139% to 0.021%, none where the fill covers the
+  crests (`FilledPlainInversionTest`, `FilledPlainRoutingPitTest`). 2026-10-30, TH1-3e4d.
 - **The buried relief's hypsometry is an assumed shape (TH1-3e4d).** A cell's area below each height
   is taken as the one-parameter power law that holds the measured integral of 0.43
   (`UnresolvedRelief.HYPSOMETRY_POWER`); the GMRT boxes the integral was measured on would give the

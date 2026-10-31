@@ -1106,7 +1106,11 @@ and the Po. A plain is graded on its channels and laid in that frame: its thin e
 channels, as an alluvial plain onlaps its valleys' floors, and under a fill that covers the crests
 its channel is its ground. Lowered by the whole of its bedrock's relief, a plain graded a few
 centimeters a kilometer lay over that relief from cell to cell, and most of its lakes were pits of
-the routing (`FilledPlainRoutingPitTest`, `FilledPlainLakeTest`).
+the routing (`FilledPlainRoutingPitTest`, `FilledPlainLakeTest`). What the fill buries is the relief
+its bedrock holds over the shore: a channel runs no lower than the sea it leaves for, so a coastal
+cell's bedrock holds no more relief than it stands over the sea, and the fill is laid over that.
+Buried whole and capped after, a coastal plain was routed under relief its bedrock never held, and
+its rim stood below its trunk (`FilledPlainInversionTest`).
 
 **Water the ocean cannot reach stands at its own level, whatever its size.** From H5 to TH1-1c the
 enclosure rule above stopped at the largest lake Earth has, 0.073% of the surface, and a larger

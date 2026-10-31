@@ -232,8 +232,12 @@ object SeaLevelStage {
     fun apply(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): SeaLevelResult =
         layAndCut(erosion, plates, config).sea
 
-    /** [apply], keeping what the sediment's laying did, for the guards. */
-    internal class Laid(val sea: SeaLevelResult, val fill: SedimentFill.Result, val provisionalShorelineHeight: Float)
+    /**
+     * [apply], keeping what the sediment's laying did, for the guards: the sea it ends with, the
+     * laying that stands, the shoreline the planet's water held before any sediment was laid, and the
+     * shoreline the laying that stands was laid against, in the height field's units.
+     */
+    internal class Laid(val sea: SeaLevelResult, val fill: SedimentFill.Result, val provisionalShorelineHeight: Float, val laidAgainstShorelineHeight: Float)
 
     internal fun layAndCut(erosion: ErosionResult, plates: PlateResult, config: WorldGenConfig): Laid {
         val provisional = oceanHoldingTheWater(erosion.height, config)
@@ -268,7 +272,7 @@ object SeaLevelStage {
             fill = SedimentFill.apply(config, erosion, plates, level, seaAt(erosion.height, level, config))
         }
         val cut = apply(fill.height, config)
-        return Laid(cut.copy(fillThicknessMetres = fillKept(cut, fill, config)), fill, provisional.shorelineHeight)
+        return Laid(cut.copy(fillThicknessMetres = fillKept(cut, fill, config)), fill, provisional.shorelineHeight, level)
     }
 
     /**

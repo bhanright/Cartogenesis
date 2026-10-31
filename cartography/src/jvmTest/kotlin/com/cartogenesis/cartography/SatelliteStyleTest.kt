@@ -177,6 +177,10 @@ class SatelliteStyleTest {
          */
         const val REACH_AREA_TOLERANCE = 0.01
 
+        /** The half-widths, in cells, and latitudes the clip at a whole cell's strength is reported at. */
+        val CLIPPED_HALVES_OF_CELL = listOf(0.5, 0.75, 0.9, 1.0)
+        val CLIPPED_LATITUDES = listOf(0, 60)
+
         /** How far a channel cell's raw share may stand from its law's: a float's rounding over a few steps. */
         const val CORRIDOR_LAW_TOLERANCE = 1e-5
 
@@ -599,7 +603,15 @@ class SatelliteStyleTest {
             println("SATELLITE corridor area, %d N %s: drawn over the law %.4f (per cell %.4f, square root %.4f)".format(
                 law[index].latitudeDegrees, law[index].bearing, law[index].drawnOverLaw, perCell[index].drawnOverLaw, squareRoot[index].drawnOverLaw))
         }
+        val pole = CorridorLaw.throughThePole(WORLD, SatelliteGround.CorridorStrength.AREA)
+        val polePerCell = CorridorLaw.throughThePole(WORLD, SatelliteGround.CorridorStrength.AREA_PER_CELL)
+        println("SATELLITE corridor area, along a meridian over the pole: drawn over the law %.4f (per cell %.4f)".format(pole, polePerCell))
+        // Reported: the clip at a whole cell's strength, by bearing and half-width, where a corridor nears its floor.
+        for (half in CLIPPED_HALVES_OF_CELL) for (reach in CorridorLaw.straightReaches(WORLD, SatelliteGround.CorridorStrength.AREA, CLIPPED_LATITUDES, half)) {
+            println("SATELLITE corridor area, half-width %.2f cell, %d N %s: drawn over the law %.4f".format(half, reach.latitudeDegrees, reach.bearing, reach.drawnOverLaw))
+        }
         assertTrue(offTheLaw(law).isEmpty(), "reaches off the law's area: " + offTheLaw(law).joinToString { "${it.latitudeDegrees} N ${it.bearing} %.4f".format(it.drawnOverLaw) })
+        assertTrue(abs(pole - 1.0) <= REACH_AREA_TOLERANCE, "the reach over the pole draws %.4f of the law".format(pole))
         assertTrue(offTheLaw(perCell).isNotEmpty(), "the clause passed the law's share without the reach's length")
         assertTrue(offTheLaw(squareRoot).size == squareRoot.size, "the clause passed the square root's strength on some reach")
     }

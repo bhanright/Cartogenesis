@@ -2148,6 +2148,15 @@ internal object SatelliteGround {
      * channel cell and its two neighbors, the expectation of a cell's overlap with a corridor whose
      * place in its channel cell is unknown: the routing puts every channel at a cell's center and
      * the river runs somewhere in the cell.
+     *
+     * The strength stops at a whole cell, and a corridor as wide as its floor is drawn by its own
+     * overlap as it always was, so near the floor a reach whose factor is over 1 draws less than the
+     * law: at a half-width of 0.9 of a cell 0.85 of it on the equator's diagonals (0.92 along a row
+     * and 0.97 on a diagonal at 60 degrees), and at a whole cell, where the overlap alone draws it,
+     * 0.77 on the equator's diagonals, 0.83 along a row and 0.88 on a diagonal at 60. Only rivers
+     * past about 500 cubic km a year on the application's grid are that wide. Carrying the excess to
+     * the neighbors would widen the overlap of every corridor past its floor, the drawing kept to the
+     * bit there, so it is left and stated (docs/TODO.md, LT1e-1).
      */
     private fun corridors(
         world: WorldMap,
@@ -2259,7 +2268,8 @@ internal object SatelliteGround {
      * [reachLengthFactorsOf] measures: [REACH_ALONG_A_ROW], [REACH_ALONG_A_COLUMN],
      * [REACH_DOWN_A_DIAGONAL] (a row south and a column east, or a row north and a column west) or
      * [REACH_UP_A_DIAGONAL]; -1 where the channel drains to no neighbor, its water leaving the
-     * grid, crossing a pole or leaving a lake by a far outlet.
+     * grid or leaving a lake by a far outlet. A step across a pole, from the first or last row to the
+     * same row half a turn round ([GroundFrame.northOf]), is a step along the meridian, a column's.
      */
     internal fun reachBearingOf(channel: Int, receiver: Int, frame: GroundFrame): Int {
         if (receiver < 0) return -1
@@ -2268,7 +2278,11 @@ internal object SatelliteGround {
         var columnStep = receiver % cellsAcross - channel % cellsAcross
         if (columnStep > frame.halfTurnColumns) columnStep -= cellsAcross
         if (columnStep < -frame.halfTurnColumns) columnStep += cellsAcross
+        val row = channel / cellsAcross
+        val acrossAPole = rowStep == 0 && (columnStep == frame.halfTurnColumns || columnStep == -frame.halfTurnColumns) &&
+            (row == 0 || row == frame.cellsDown - 1)
         return when {
+            acrossAPole -> REACH_ALONG_A_COLUMN
             rowStep < -1 || rowStep > 1 || columnStep < -1 || columnStep > 1 || (rowStep == 0 && columnStep == 0) -> -1
             rowStep == 0 -> REACH_ALONG_A_ROW
             columnStep == 0 -> REACH_ALONG_A_COLUMN
@@ -2334,17 +2348,22 @@ internal object SatelliteGround {
             for (bearing in 0 until REACH_BEARINGS) {
                 val columnStep = REACH_COLUMN_STEPS[bearing]
                 val rowStep = REACH_ROW_STEPS[bearing]
-                // A reach is a line through the row, so at the grid's edge the step back is the same line's.
-                val onTheGrid = if (row + rowStep in 0 until cellsDown) 1 else -1
-                val stepKm = frame.arcKm(frame.haversineBetween(0, row, onTheGrid * columnStep, row + onTheGrid * rowStep))
+                // The reach runs on over a pole as the routing's steps do ([GroundFrame.cellAt]), so
+                // on the polar rows, where the kernel reads whole rows, its channels across the pole
+                // are counted as the kernel counts them.
+                fun channelAt(step: Int): Int = frame.cellAt(0, row, step * columnStep, step * rowStep)
+                val next = channelAt(1)
+                val stepKm = frame.arcKm(frame.haversineBetween(0, row, frame.columnOf(next), frame.rowOf(next)))
                 // The channels k steps along the reach from this row's, and the cells of one step:
                 // a column across the rows for a reach along a row, and this row's cells for every
                 // other, since each of their steps moves the reach a row.
                 val channelSteps = if (rowStep == 0) reachColumns else reachRows
+                // A row's cells counted once each, however far the reach runs round it.
+                val acrossTheRow = min(reachColumns + reachRows, frame.halfTurnColumns)
                 val cellsOfAStep = if (rowStep == 0) {
                     (max(0, row - reachRows)..min(cellsDown - 1, row + reachRows)).map { 0 to it }
                 } else {
-                    (-(reachColumns + reachRows)..(reachColumns + reachRows)).map { it to row }
+                    (-acrossTheRow..acrossTheRow).filter { it > -frame.halfTurnColumns }.map { it to row }
                 }
                 var areaPerStep = 0.0
                 for ((column, cellRow) in cellsOfAStep) {
@@ -2352,9 +2371,9 @@ internal object SatelliteGround {
                     val half = cellKm * floorCells * HALF
                     var largest = 0.0
                     for (step in -channelSteps..channelSteps) {
-                        val channelRow = row + step * rowStep
-                        if (channelRow < 0 || channelRow >= cellsDown) continue
-                        val distance = frame.arcKm(frame.haversineBetween(column, cellRow, step * columnStep, channelRow))
+                        val channel = channelAt(step)
+                        if (channel < 0) continue
+                        val distance = frame.arcKm(frame.haversineBetween(column, cellRow, frame.columnOf(channel), frame.rowOf(channel)))
                         val overlapKm = min(distance + cellKm * HALF, half) - max(distance - cellKm * HALF, -half)
                         if (overlapKm > 0.0) largest = max(largest, min(overlapKm / cellKm, 1.0))
                     }

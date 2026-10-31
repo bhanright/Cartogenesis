@@ -202,13 +202,13 @@ internal object CorridorLaw {
     }
 
     /** One straight reach's drawn area over the law's. */
-    class Reach(val latitudeDegrees: Int, val bearing: String, val drawnOverLaw: Double)
+    class Reach(val latitudeDegrees: Int, val bearing: String, val halfOfCell: Double, val drawnOverLaw: Double)
 
     /** The latitudes the straight reaches are laid at, in degrees north. */
-    val REACH_LATITUDES = listOf(0, 30, 45, 60, 70)
+    val REACH_LATITUDES = listOf(0, 30, 45, 60, 70, 80, 85)
 
     /** A straight reach's half-width as a share of its cell's size: well under the floor, so the floor binds and nothing reaches the whole cell. */
-    private const val REACH_HALF_OF_CELL = 0.25
+    const val REACH_HALF_OF_CELL = 0.25
 
     /** How many channel cells a straight reach runs, and how many of its steps the area is measured over, in the middle. */
     private const val REACH_STEPS = 61
@@ -221,24 +221,30 @@ internal object CorridorLaw {
      * corridor lays over the middle [MEASURED_STEPS] steps (each cell's share times its ground)
      * over the law's, the corridor's width times the reach's length there.
      */
-    fun straightReaches(config: WorldGenConfig, strengthLaw: SatelliteGround.CorridorStrength): List<Reach> {
+    fun straightReaches(
+        config: WorldGenConfig,
+        strengthLaw: SatelliteGround.CorridorStrength,
+        latitudes: List<Int> = REACH_LATITUDES,
+        halfOfCell: Double = REACH_HALF_OF_CELL
+    ): List<Reach> {
         val grid = config.atResolution(2_048, 1_024)
         val frame = GroundFrame.of(grid)
         val across = frame.cellsAcross
         val down = frame.cellsDown
         val bearings = listOf("along a row" to (1 to 0), "along a column" to (0 to 1), "down a diagonal" to (1 to 1), "up a diagonal" to (1 to -1))
         val readings = ArrayList<Reach>()
-        for (latitude in REACH_LATITUDES) {
+        for (latitude in latitudes) {
             val middleRow = ((90.0 - latitude) / 180.0 * down - 0.5).toInt().coerceIn(0, down - 1)
             for ((name, step) in bearings) {
                 val (columnStep, rowStep) = step
                 val middleColumn = across / 4
-                val halfKm = (REACH_HALF_OF_CELL * cellKm(frame, middleRow)).toFloat()
+                val halfKm = (halfOfCell * cellKm(frame, middleRow)).toFloat()
                 val land = BooleanArray(frame.cellCount)
                 val halfWidthKm = FloatArray(frame.cellCount)
                 val flowTarget = IntArray(frame.cellCount) { -1 }
+                // Placed as the routing steps, over a pole if the reach runs that far.
                 val channels = (-(REACH_STEPS / 2)..(REACH_STEPS / 2)).map { k ->
-                    (middleRow + k * rowStep) * across + ((middleColumn + k * columnStep) % across + across) % across
+                    frame.cellAt(middleColumn, middleRow, k * columnStep, k * rowStep)
                 }
                 for ((index, channel) in channels.withIndex()) {
                     halfWidthKm[channel] = halfKm
@@ -276,9 +282,56 @@ internal object CorridorLaw {
                     val stepKm = (frame.distanceKm(previous, channel) + frame.distanceKm(channel, next)) / 2
                     lawSquareKm += 2.0 * halfKm * stepKm
                 }
-                readings.add(Reach(latitude, name, drawnSquareKm / lawSquareKm))
+                readings.add(Reach(latitude, name, halfOfCell, drawnSquareKm / lawSquareKm))
             }
         }
         return readings
+    }
+
+    /** How many rows the reach through the pole runs either side of it, and how many it is measured over. */
+    private const val POLAR_REACH_ROWS = 30
+    private const val POLAR_MEASURED_ROWS = 10
+
+    /** How far from the reach through the pole the land is laid, in km: past any floor's overlap on its rows. */
+    private const val POLAR_LAND_KM = 30.0
+
+    /**
+     * A reach along a meridian over the north pole, [POLAR_REACH_ROWS] rows down either side, its
+     * crossing the routing's step from the first row to the same row half a turn round, drawn by
+     * [SatelliteGround.corridorsOn] as [strengthLaw] draws it on the application's grid: the area
+     * it lays on the [POLAR_MEASURED_ROWS] rows nearest the pole over the law's there. Its
+     * half-width is [halfOfCell] of the first row's cell, so the floor binds on every row.
+     */
+    fun throughThePole(config: WorldGenConfig, strengthLaw: SatelliteGround.CorridorStrength, halfOfCell: Double = REACH_HALF_OF_CELL): Double {
+        val frame = GroundFrame.of(config.atResolution(2_048, 1_024))
+        val across = frame.cellsAcross
+        val down = frame.cellsDown
+        val column = across / 4
+        val channels = (0..2 * POLAR_REACH_ROWS + 1).map { k -> frame.cellAt(column, POLAR_REACH_ROWS, 0, -k) }
+        val halfKm = (halfOfCell * cellKm(frame, 0)).toFloat()
+        val halfWidthKm = FloatArray(frame.cellCount)
+        val flowTarget = IntArray(frame.cellCount) { -1 }
+        for ((index, channel) in channels.withIndex()) {
+            halfWidthKm[channel] = halfKm
+            if (index + 1 < channels.size) flowTarget[channel] = channels[index + 1]
+        }
+        val land = BooleanArray(frame.cellCount)
+        for (row in 0..POLAR_REACH_ROWS + 12) for (c in 0 until across) {
+            val cell = row * across + c
+            land[cell] = channels.any { frame.distanceKm(cell, it) <= POLAR_LAND_KM }
+        }
+        val share = SatelliteGround.corridorsOn(land, flowTarget, halfWidthKm, FloatField(across, down), frame, null, strengthLaw, FLOOR_CELLS)
+        var drawnSquareKm = 0.0
+        for (cell in land.indices) {
+            val row = cell / across
+            if (land[cell] && row < POLAR_MEASURED_ROWS) drawnSquareKm += share[cell] * frame.eastWestStepKm[row] * frame.cellHeightKm
+        }
+        var lawSquareKm = 0.0
+        for (index in 1 until channels.size - 1) {
+            if (frame.rowOf(channels[index]) >= POLAR_MEASURED_ROWS) continue
+            val stepKm = (frame.distanceKm(channels[index - 1], channels[index]) + frame.distanceKm(channels[index], channels[index + 1])) / 2
+            lawSquareKm += 2.0 * halfKm * stepKm
+        }
+        return drawnSquareKm / lawSquareKm
     }
 }

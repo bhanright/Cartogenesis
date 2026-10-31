@@ -129,6 +129,13 @@
   levels (a tenth and a twentieth of the light) on all six worlds; on the square-root corridors it
   is caught on all six, so the control is drawn there. A finer level would let the census hold the
   law's color at its area, if the owner wants it. 2026-10-31, LT1e-1.
+- **Corridors near a cell wide draw under the law on some bearings (LT1e-1, measured).** The area
+  law's strength stops at a whole cell and a corridor at or past its floor is drawn by its own
+  overlap, as before the law, so near the floor the diagonals and the polar rows' reaches draw less
+  than their area: at a half-width of 0.9 of a cell 0.85 on the equator's diagonals, 0.92 along a
+  row and 0.97 on a diagonal at 60 degrees; at a whole cell 0.77, 0.83 and 0.88 (`SatelliteStyleTest`
+  prints the table). Rivers past about 500 km3 a year at 1,024 rows. A fix carries the excess into
+  the overlap of every corridor past its floor, which the area law kept to the bit. 2026-10-31, LT1e-1.
 - **The reach factor reads the step to the receiver only (LT1e-1).** A channel's length in its
   cell is half the step in and half the step out; the factor reads the step out, so a reach that
   turns from a diagonal to an axis draws its turning cell at the out-step's area. Exact on straight

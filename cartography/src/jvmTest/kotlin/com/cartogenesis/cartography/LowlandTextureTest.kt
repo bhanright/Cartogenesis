@@ -651,11 +651,12 @@ class LowlandTextureTest {
      * ([SatelliteLayers.riparianLawOnASteppedDrought]), its corridors drawn with the square root's
      * strength, is caught on at least one world.
      *
-     * The control is drawn on the corridors as they were before the area law because at the law's
-     * area the stepped law is too faint for the census's levels: its color layers read clean or too
-     * small on all six worlds, where on the wider corridors they are caught on all six. So at the
-     * area law the census holds the law's color only where it reaches a twentieth of the light; that
-     * reading is printed beside the control (docs/DESIGN_LEDGER.md, LT1e-1).
+     * The control cannot be shown on the corridors as drawn. At the area law the riparian term is
+     * below the census's reach: the same stepped drought on the shipped corridors reads clean or too
+     * small on all six worlds, so a row-ruled defect in the shipped riparian color would pass this
+     * test. The asserted control, drawn on the square-root corridors where it is caught on all six,
+     * tests the instrument, not the shipped field; the shipped reading is printed beside it and never
+     * judged (docs/DESIGN_LEDGER.md and docs/TODO.md, LT1e-1).
      */
     @Test
     fun `the riparian law carries none of the grid's geometry`() {

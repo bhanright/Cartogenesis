@@ -110,7 +110,10 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.cartography.LowlandTextureTest",
         "com.cartogenesis.cartography.RasterMarkWidthTest",
         "com.cartogenesis.cartography.ReliefShadingTest.the exaggeration is the steepest that pins no face of the cone, and keeps the maps' contrast",
-        "com.cartogenesis.cartography.RiverSelectionTest.one pane draws the same density from a 512 world and a 1024 world"
+        "com.cartogenesis.cartography.RiverSelectionTest.one pane draws the same density from a 512 world and a 1024 world",
+        // R1: the coast, lakes and rivers of the geometry audit's seven worlds at 1,024 rows, and the
+        // polar river courses of two of them, read with the census's judge.
+        "com.cartogenesis.cartography.geometry.RoutingCensusTest"
     )
 )
 val deepClasses = deepClassesByStage.values.flatten()

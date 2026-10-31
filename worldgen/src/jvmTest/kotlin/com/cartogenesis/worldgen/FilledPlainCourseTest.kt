@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.SedimentFill
 import java.util.Locale
@@ -38,18 +39,19 @@ import org.junit.Assert.assertTrue
  * removes the interior's chords, and the rate over every class cannot judge it; that rate, the
  * fingers' and the edges' are printed (docs/DESIGN_LEDGER.md, TH1-3e4d).
  *
- * Three clauses on the interior, each run whatever the others find, so that one failing hides none:
+ * The clauses on the interior, each run whatever the others find, so that one failing hides none:
  * - **Within 60 degrees of the equator**, its rate and its longest run, against 05e2daab's: held.
- * - **Pooled over every latitude**, its rate against 05e2daab's: a known failure, the routing
- *   chunk's (docs/TODO.md). It fails on the polar bands alone, and they are the river stage's sheet
- *   router's, which routes every row on the equator's step east: traced on the five worlds at
- *   TH1-3e4d's head, the pooled rate read 0.9754 (60 to 75 degrees 1.854, 75 to 90 degrees 1.682),
- *   0.9281 with the plains' own courses routed on each row's steps, and 0.6396 with the river
- *   stage's router given each row's steps instead, its polar bands 0.761 and 0.709, its longest run
- *   387.2 km and its bands within 60 degrees unchanged. Every run that moved was a tributary's
- *   (726 to 337, 498 of the 726 poleward of 60 degrees); the trunks' 191 to 194 runs stayed. The
- *   polar runs are listed with their places.
+ * - **Pooled over every latitude**, its rate against 05e2daab's, and its longest run anywhere
+ *   against the bar held within 60 degrees: held.
+ * - **From 60 to 75 degrees and poleward of 75**, its rate against 05e2daab's own in each band:
+ *   held. These were the river stage's router's, which routed every row on the equator's step east,
+ *   so a fall east or west read up to twenty times too gentle near the poles and the polar runs ran
+ *   down the meridians; routed on each row's own steps they are a river's again
+ *   (docs/DESIGN_LEDGER.md, R1 row steps). The polar runs are listed with their places.
  * - **In grid steps**, the plains' rate against the land's elsewhere: a known failure since TH1-3b.
+ *
+ * Beside them the holds are printed, not asserted: the rate within 30 degrees and from 30 to 60,
+ * and the trunks' runs, each against R1's base within two of its between-world errors.
  */
 class FilledPlainCourseTest {
 
@@ -67,6 +69,7 @@ class FilledPlainCourseTest {
         var plainCourse = 0
         var elsewhereGridRuns = 0
         var elsewhereCourse = 0
+        val perWorld = ArrayList<Pair<String, PlainCourseClasses>>()
         for ((name, config) in FilledPlains.worlds(ROWS)) {
             val world = SharedWorlds.world(config)
             val frame = GroundFrame.of(config)
@@ -99,7 +102,9 @@ class FilledPlainCourseTest {
             elsewhereCourse += offCells
             val worldClasses = PlainCourseClasses.of(name, world, FilledPlains.drawn(world))
             println("PLAIN COURSE CLASSES %s at %d rows: %s".format(Locale.ROOT, name, ROWS, worldClasses))
+            println("PLAIN COURSE BANDS %s at %d rows: %s".format(Locale.ROOT, name, ROWS, bandsOf(worldClasses)))
             classes.add(worldClasses)
+            perWorld.add(name to worldClasses)
         }
         val plainRate = PER_THOUSAND * plainRuns / plainKm.coerceAtLeast(1.0)
         val elsewhereRate = PER_THOUSAND * elsewhereRuns / elsewhereKm.coerceAtLeast(1.0)
@@ -137,20 +142,35 @@ class FilledPlainCourseTest {
                     Locale.ROOT, HELD_LATITUDE_DEGREES, longestInterior, LONGEST_INTERIOR_RUN_KM)
             )
         }
-        // Recorded, not armed: the pooled rate fails on the polar bands, the river stage's sheet
-        // router's, and the routing chunk owns it (docs/TODO.md).
+        // Pooled over every latitude, and by the two polar bands: the interior's rate against
+        // 05e2daab's, and its longest run anywhere against the bar held within 60 degrees. The polar
+        // runs were the river stage's router's, which routed every row on the equator's step east
+        // (docs/DESIGN_LEDGER.md, R1 row steps).
         val interiorRate = classes.rate(PlainCourseClasses.INTERIOR)
-        complaints.addAll(failureOf {
-            KnownFailures.expect("TH1-3e4d: the plains' interiors run straighter pooled over every latitude, the sheet router's polar runs (the routing chunk)", POOLED_INTERIOR_SIGNATURE) {
-                if (interiorRate > MOST_INTERIOR_RUNS_PER_THOUSAND_KM) {
-                    throw RecordedViolation(
-                        "the rivers through the filled plains' interiors run in ruled lines %.4f times a thousand km of course over every latitude, past %.4f".format(
-                            Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM),
-                        "%.3f against %.4f".format(Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM)
-                    )
-                }
+        println("PLAIN COURSE INTERIOR pooled: %.4f a thousand km (05e2daab %.4f); by band %s".format(
+            Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM, bandsOf(classes)))
+        if (interiorRate > MOST_INTERIOR_RUNS_PER_THOUSAND_KM) {
+            complaints.add(
+                "the rivers through the filled plains' interiors run in ruled lines %.4f times a thousand km of course over every latitude, past %.4f".format(
+                    Locale.ROOT, interiorRate, MOST_INTERIOR_RUNS_PER_THOUSAND_KM)
+            )
+        }
+        for ((band, bar) in POLAR_BAND_BARS) {
+            val rate = classes.rateInBand(PlainCourseClasses.INTERIOR, band)
+            if (rate > bar) {
+                complaints.add(
+                    "the rivers through the filled plains' interiors %s run in ruled lines %.4f times a thousand km of course, past 05e2daab's %.4f".format(
+                        Locale.ROOT, bandName(band), rate, bar)
+                )
             }
-        })
+        }
+        val longestAnywhere = classes.longest(PlainCourseClasses.INTERIOR)
+        if (longestAnywhere > LONGEST_INTERIOR_RUN_KM) {
+            complaints.add(
+                "a river through a filled plain's interior runs ruled for %.2f km, past %.2f".format(Locale.ROOT, longestAnywhere, LONGEST_INTERIOR_RUN_KM)
+            )
+        }
+        reportHolds(classes, perWorld)
         // Recorded, not armed, in the grid steps it was recorded in: the plains carry more ruled runs
         // than the land elsewhere, the plain's surface graded along a tree the priority flood draws
         // one grid step at a time (docs/TODO.md).
@@ -166,6 +186,53 @@ class FilledPlainCourseTest {
             }
         })
         assertTrue(complaints.joinToString("; "), complaints.isEmpty())
+    }
+
+    /** Each band's interior rate, runs and course, as the report prints them. */
+    private fun bandsOf(classes: PlainCourseClasses): String = (0 until PlainCourseClasses.BANDS).joinToString("; ") { band ->
+        "%s %.4f (%d runs over %.0f km)".format(Locale.ROOT, bandName(band), classes.rateInBand(PlainCourseClasses.INTERIOR, band),
+            classes.runsInBand(PlainCourseClasses.INTERIOR, band), classes.courseKmInBand(PlainCourseClasses.INTERIOR, band))
+    }
+
+    private fun bandName(band: Int): String = "%.0f to %.0f degrees".format(
+        Locale.ROOT, PlainCourseClasses.BAND_EDGES_DEGREES[band], PlainCourseClasses.BAND_EDGES_DEGREES[band + 1])
+
+    /**
+     * The holds, printed and not asserted (docs/DESIGN_LEDGER.md, R1 row steps): the interior's rate within 30
+     * degrees and from 30 to 60, and its trunks' runs and ground, each against the figure R1's base
+     * read, within two of the base's between-world standard errors. Runs within one world share its
+     * plains and its rivers, so they are not independent events and a Poisson error from their count
+     * would be too narrow; the error is the five worlds' spread instead, over the square root of five
+     * for a rate (a mean of the worlds') and times it for a count (their sum). A hold passes on the
+     * base by construction; one that moves past its band is a change to trace and report, not a
+     * regression this test decides.
+     */
+    private fun reportHolds(classes: PlainCourseClasses, perWorld: List<Pair<String, PlainCourseClasses>>) {
+        val interior = PlainCourseClasses.INTERIOR
+        fun hold(what: String, pooled: Double, perWorldFigures: List<Double>, summed: Boolean, base: Double, baseError: Double) {
+            val error = betweenWorldErrorOf(perWorldFigures, summed)
+            val within = kotlin.math.abs(pooled - base) <= HOLD_ERRORS * baseError
+            println("PLAIN COURSE HOLD %s: %.4f pooled (per world %s, between-world error %.4f) against the base's %.4f, within %.1f of its %.4f: %s".format(
+                Locale.ROOT, what, pooled, perWorldFigures.joinToString("/") { "%.4f".format(Locale.ROOT, it) }, error, base, HOLD_ERRORS, baseError,
+                if (within) "held" else "MOVED PAST THE HOLD, to trace"))
+        }
+        for (band in 0..1) {
+            hold("interior " + bandName(band), classes.rateInBand(interior, band), perWorld.map { it.second.rateInBand(interior, band) }, false,
+                BASE_LOW_LATITUDE_RATES[band], BASE_LOW_LATITUDE_ERRORS[band])
+        }
+        hold("trunk runs", classes.trunkRuns(interior).toDouble(), perWorld.map { it.second.trunkRuns(interior).toDouble() }, true, BASE_TRUNK_RUNS, BASE_TRUNK_RUNS_ERROR)
+        hold("trunk km", classes.trunkKm(interior), perWorld.map { it.second.trunkKm(interior) }, true, BASE_TRUNK_KM, BASE_TRUNK_KM_ERROR)
+    }
+
+    /**
+     * The standard error of a figure pooled over [figures], one a world, from their sample spread:
+     * of their mean, or of their sum where [summed].
+     */
+    private fun betweenWorldErrorOf(figures: List<Double>, summed: Boolean): Double {
+        if (figures.size < 2) return 0.0
+        val mean = figures.average()
+        val variance = figures.sumOf { (it - mean) * (it - mean) } / (figures.size - 1)
+        return if (summed) kotlin.math.sqrt(variance * figures.size) else kotlin.math.sqrt(variance / figures.size)
     }
 
     /** What [clause] failed with, as one complaint, or none where it passed. */
@@ -194,8 +261,6 @@ class FilledPlainCourseTest {
         /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course, as TH1-3e4d's worlds read them. */
         const val COURSE_SIGNATURE = "11.76 against 6.33"
 
-        /** The pooled interior's failure, recorded: its rate, and its bar ([MOST_INTERIOR_RUNS_PER_THOUSAND_KM]). */
-        const val POOLED_INTERIOR_SIGNATURE = "0.983 against 0.8420"
 
         /** The application's grid, where the ruled course on seed 42's plain was seen. */
         const val ROWS = 1_024
@@ -228,6 +293,32 @@ class FilledPlainCourseTest {
         const val LONGEST_INTERIOR_RUN_KM = 394.1
 
         /**
+         * The interior's ruled runs a thousand km of its own course from 60 to 75 degrees and poleward
+         * of 75, before the plains were graded on the ground: 05e2daab's own bands, 1.546 and 1.237,
+         * what the bands may not exceed now the rivers are routed on each row's own steps
+         * (docs/DESIGN_LEDGER.md, R1 row steps). On the sheet's router they read 1.854 and 1.682.
+         */
+        val POLAR_BAND_BARS = listOf(2 to 1.546, 3 to 1.237)
+
+        /** How many of the base's between-world standard errors a hold may move. */
+        const val HOLD_ERRORS = 2.0
+
+        /**
+         * The holds' figures on R1's base, 89562028, every router on the equator's step east, and their
+         * between-world standard errors, read by this test there: the interior's rate within 30 degrees
+         * (297 runs over 449,629 km) and from 30 to 60 (124 over 213,160), each world's rate's spread
+         * over the root of five; and its trunks' runs and their ground in km, summed over the five,
+         * whose error is the spread times the root of five, wide because the site's world carries 81
+         * of the 193.
+         */
+        val BASE_LOW_LATITUDE_RATES = doubleArrayOf(0.6605, 0.5817)
+        val BASE_LOW_LATITUDE_ERRORS = doubleArrayOf(0.0496, 0.0676)
+        const val BASE_TRUNK_RUNS = 193.0
+        const val BASE_TRUNK_RUNS_ERROR = 53.16
+        const val BASE_TRUNK_KM = 33_309.3
+        const val BASE_TRUNK_KM_ERROR = 8_833.8
+
+        /**
          * The interior's ruled runs a thousand kilometers of its own course within [HELD_LATITUDE_DEGREES]
          * of the equator, a run in its first cell's latitude and a step in its first cell's, before the
          * plains were graded on the ground: measured on 05e2daab with [PlainCourseClasses]' classes,
@@ -236,9 +327,9 @@ class FilledPlainCourseTest {
         const val MOST_HELD_INTERIOR_RUNS_PER_THOUSAND_KM = 0.6662
 
         /**
-         * The latitudes the interior's rate and its longest run are held within, degrees: 60. Poleward
-         * of them the runs are meridians the river stage routes on the equator's step east
-         * (docs/TODO.md), listed and not held.
+         * The latitudes the interior's rate and its longest run were first held within, degrees: 60,
+         * where 05e2daab's bars were measured. Poleward of them each band has its own bar
+         * ([POLAR_BAND_BARS]), and the polar runs are listed.
          */
         const val HELD_LATITUDE_DEGREES = 60.0
 
@@ -316,10 +407,16 @@ internal class PlainCourseClasses {
     /** Each class's course within [POLAR_DEGREES] of the equator, km, a step by the cell it leaves. */
     private val courseKmWithinPolar = DoubleArray(CLASSES)
 
-    /** One counted run: its world, first cell, bearing, ground, class, and its first cell's latitude. */
-    class Run(val world: String, val cellsAcross: Int, val start: Int, val east: Int, val south: Int, val km: Double, val kind: Int, val latitudeDegrees: Double) {
-        override fun toString(): String = "%s: %.0f km from (%d,%d) at %.1f degrees, bearing (%d,%d), %s".format(
-            Locale.ROOT, world, km, start % cellsAcross, start / cellsAcross, latitudeDegrees, east, south, NAMES[kind])
+    /** Each class's course in each band of [BAND_EDGES_DEGREES], km, a step by the latitude of the cell it leaves. */
+    private val courseKmByBand = Array(CLASSES) { DoubleArray(BANDS) }
+
+    /**
+     * One counted run: its world, first cell, bearing, ground, class, its first cell's latitude, and
+     * whether the river stage's routing drains [TRUNK_KM2] or more to its first cell (a trunk's run).
+     */
+    class Run(val world: String, val cellsAcross: Int, val start: Int, val east: Int, val south: Int, val km: Double, val kind: Int, val latitudeDegrees: Double, val trunk: Boolean = false) {
+        override fun toString(): String = "%s: %.0f km from (%d,%d) at %.1f degrees, bearing (%d,%d), %s%s".format(
+            Locale.ROOT, world, km, start % cellsAcross, start / cellsAcross, latitudeDegrees, east, south, NAMES[kind], if (trunk) ", a trunk's" else "")
     }
 
     fun add(other: PlainCourseClasses) {
@@ -328,9 +425,32 @@ internal class PlainCourseClasses {
             courseKm[kind] += other.courseKm[kind]
             longestKm[kind] = maxOf(longestKm[kind], other.longestKm[kind])
             courseKmWithinPolar[kind] += other.courseKmWithinPolar[kind]
+            for (band in 0 until BANDS) courseKmByBand[kind][band] += other.courseKmByBand[kind][band]
         }
         listed.addAll(other.listed)
     }
+
+    /**
+     * [kind]'s runs a thousand km of its own course in band [band] of [BAND_EDGES_DEGREES], a run by
+     * its first cell's latitude and a step by the latitude of the cell it leaves.
+     */
+    fun rateInBand(kind: Int, band: Int): Double =
+        PER_THOUSAND_KM * runsInBand(kind, band) / courseKmByBand[kind][band].coerceAtLeast(1.0)
+
+    /** [kind]'s runs whose first cell lies in band [band]. */
+    fun runsInBand(kind: Int, band: Int): Int = listed.count { it.kind == kind && bandOf(it.latitudeDegrees) == band }
+
+    /** [kind]'s course in band [band], km. */
+    fun courseKmInBand(kind: Int, band: Int): Double = courseKmByBand[kind][band]
+
+    /** [kind]'s longest run at any latitude, km. */
+    fun longest(kind: Int): Double = longestKm[kind]
+
+    /** [kind]'s runs that are a trunk's ([Run.trunk]). */
+    fun trunkRuns(kind: Int): Int = listed.count { it.kind == kind && it.trunk }
+
+    /** The ground of [kind]'s runs that are a trunk's, km. */
+    fun trunkKm(kind: Int): Double = listed.filter { it.kind == kind && it.trunk }.sumOf { it.km }
 
     /** [kind]'s runs a thousand km of its own course. */
     fun rate(kind: Int): Double = PER_THOUSAND_KM * runs[kind] / courseKm[kind].coerceAtLeast(1.0)
@@ -370,6 +490,29 @@ internal class PlainCourseClasses {
         private const val POLAR_DEGREES = 60.0
         private const val OFF_THE_COMPASS = 99
 
+        /**
+         * The latitude bands the interior is read by, degrees from the equator: within 30, where a
+         * row's step east is within 13% of a step north; 30 to 60; 60 to 75; and poleward of 75,
+         * where it is a quarter of the equator's and less. The polar trace's bands
+         * (docs/DESIGN_LEDGER.md, R1 row steps).
+         */
+        val BAND_EDGES_DEGREES = doubleArrayOf(0.0, 30.0, 60.0, 75.0, 90.0)
+        const val BANDS = 4
+
+        /** The band of [BAND_EDGES_DEGREES] a latitude of [degrees] lies in, in either hemisphere. */
+        fun bandOf(degrees: Double): Int {
+            val away = abs(degrees)
+            var band = 0
+            while (band < BANDS - 1 && away >= BAND_EDGES_DEGREES[band + 1]) band++
+            return band
+        }
+
+        /**
+         * The ground drained to a run's first cell along the river stage's routing that makes it a
+         * trunk's run, km^2: a hundred thousand, a large river's catchment, the polar trace's split.
+         */
+        const val TRUNK_KM2 = 1e5
+
         /** [world]'s drawn courses on [drawn]'s plains, classed. */
         fun of(name: String, world: WorldMap, drawn: FilledPlains.Drawn): PlainCourseClasses {
             val frame = GroundFrame.of(world.config)
@@ -392,6 +535,7 @@ internal class PlainCourseClasses {
             }
             val course = BooleanArray(frame.cellCount)
             world.rivers.rivers.forEach { river -> river.cells.forEach { if (world.sea.isLand[it] && !world.rivers.lakes.isLake(it)) course[it] = true } }
+            val drainedKm2 = drainedKm2Of(world, frame)
             val classes = PlainCourseClasses()
             world.rivers.rivers.forEach { river ->
                 var km = 0.0
@@ -408,7 +552,7 @@ internal class PlainCourseClasses {
                     classes.runs[kind]++
                     classes.longestKm[kind] = maxOf(classes.longestKm[kind], km)
                     val latitude = Math.toDegrees(kotlin.math.asin(frame.sinLatitude[frame.rowOf(start)]))
-                    classes.listed.add(Run(name, cellsAcross, start, lastEast, lastSouth, km, kind, latitude))
+                    classes.listed.add(Run(name, cellsAcross, start, lastEast, lastSouth, km, kind, latitude, drainedKm2[start] >= TRUNK_KM2))
                 }
                 for (step in 0 until river.cells.size - 1) {
                     val from = river.cells[step]
@@ -424,9 +568,11 @@ internal class PlainCourseClasses {
                     }
                     val stepKm = RuledLines.groundOfStep(frame, from, to)
                     classes.courseKm[kindOf[from]] += stepKm
-                    if (abs(Math.toDegrees(kotlin.math.asin(frame.sinLatitude[frame.rowOf(from)]))) < POLAR_DEGREES) {
+                    val fromLatitude = Math.toDegrees(kotlin.math.asin(frame.sinLatitude[frame.rowOf(from)]))
+                    if (abs(fromLatitude) < POLAR_DEGREES) {
                         classes.courseKmWithinPolar[kindOf[from]] += stepKm
                     }
+                    classes.courseKmByBand[kindOf[from]][bandOf(fromLatitude)] += stepKm
                     var east = to % cellsAcross - from % cellsAcross
                     if (east > cellsAcross / 2) east -= cellsAcross
                     if (east < -cellsAcross / 2) east += cellsAcross
@@ -448,6 +594,19 @@ internal class PlainCourseClasses {
                 close()
             }
             return classes
+        }
+
+        /** The ground each land cell drains along the river stage's routing, its own with it, km^2. */
+        private fun drainedKm2Of(world: WorldMap, frame: GroundFrame): DoubleArray {
+            val land = world.sea.isLand
+            val target = world.rivers.flowTarget
+            val cellKm2 = frame.cellWidthKm * frame.cellHeightKm
+            val drained = DoubleArray(frame.cellCount) { if (land[it]) cellKm2 * frame.cosLatitude[frame.rowOf(it)] else 0.0 }
+            for (cell in FlowRouting.drainageOrder(frame.cellsAcross, frame.cellsDown, land, target, land.count { it })) {
+                val down = target[cell]
+                if (down >= 0 && land[down]) drained[down] += drained[cell]
+            }
+            return drained
         }
     }
 }

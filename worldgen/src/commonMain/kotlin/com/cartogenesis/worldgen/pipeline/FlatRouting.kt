@@ -42,7 +42,45 @@ internal object FlatRouting {
      * and a solve cut short by [MOST_ITERATIONS_FLOOR] might — keeps the staircase, and
      * [Surface.flatsKept] counts how many did.
      */
-    class Surface(val heights: DoubleArray, val flats: Int, val flatsKept: Int, val raisedCells: Int)
+    class Surface(
+        /** The routing surface, one entry per cell. */
+        val heights: DoubleArray,
+        /** The flats the fill raised, each one connected set of raised cells. */
+        val flats: Int,
+        /** How many of [flats] kept the fill's staircase. */
+        val flatsKept: Int,
+        /** The raised cells over every flat. */
+        val raisedCells: Int,
+        /**
+         * How many of [flats] the solve left with its residual above [RESIDUAL_TOLERANCE], stopped
+         * by its step cap or by the recurrence breaking down. Such a potential is still laid where it
+         * can be, as a converged one is, and is counted here because the laying cannot tell it apart.
+         */
+        val flatsCapped: Int,
+        /** The worst of the flats' residuals at the solve's exit, relative to the rain put in: 0 with no flat. */
+        val worstRelativeResidual: Double
+    )
+
+    /**
+     * One flat's solve, handed to [flatWatch]: the row its members' median lies on, how many members
+     * it has, the conjugate-gradient steps taken, whether it stopped short of [RESIDUAL_TOLERANCE],
+     * its residual at exit relative to the rain put in, and whether its potential was laid.
+     */
+    class SolvedFlat(
+        val medianRow: Int,
+        val members: Int,
+        val iterations: Int,
+        val capped: Boolean,
+        val relativeResidual: Double,
+        val laid: Boolean
+    )
+
+    /**
+     * Handed every flat [surfaceOf] solves, while a probe or a guard is listening: the per-flat twin
+     * of [surfaceWatch], for reading the flats by latitude. Diagnostics only, and it changes nothing.
+     */
+    @Volatile
+    internal var flatWatch: ((SolvedFlat) -> Unit)? = null
 
     /**
      * Handed every [Surface] [surfaceOf] lays, while a guard is listening.
@@ -79,6 +117,8 @@ internal object FlatRouting {
         var flats = 0
         var flatsKept = 0
         var raisedCells = 0
+        var flatsCapped = 0
+        var worstRelativeResidual = 0.0
 
         for (start in 0 until cellCount) {
             if (!raised[start] || localIndex[start] >= 0) continue
@@ -113,17 +153,21 @@ internal object FlatRouting {
             // itself — had it been, it would be in this flat and lower still.
             val entryLevel = lowestLevel.toDouble()
             val entryHeight = highestEntryOf(width, height, members, memberCount, localIndex, surface, entryLevel)
-            val potential = solvePotential(
+            val solved = solvePotential(
                 width, height, members, memberCount, localIndex, surface, entryLevel, seed, cellHeightInCellWidths,
                 smoothFieldLatticeColumns
             )
+            val potential = solved.potential
+            if (solved.capped) flatsCapped++
+            if (solved.relativeResidual > worstRelativeResidual) worstRelativeResidual = solved.relativeResidual
 
-            if (potential != null &&
+            val laid = potential != null &&
                 layInBand(width, height, members, memberCount, surface, potential, entryHeight, entryLevel)
-            ) {
-                // laid
-            } else {
-                flatsKept++
+            if (!laid) flatsKept++
+            flatWatch?.let { watch ->
+                val rows = IntArray(memberCount) { members[it] / width }
+                rows.sort()
+                watch(SolvedFlat(rows[memberCount / 2], memberCount, solved.iterations, solved.capped, solved.relativeResidual, laid))
             }
             // The local index is per flat; clear it so the next flat's neighbours are not mistaken
             // for this one's. Raised cells of this flat stay marked as visited through `raised`.
@@ -132,10 +176,17 @@ internal object FlatRouting {
                 localIndex[members[member]] = LAID
             }
         }
-        val laid = Surface(surface, flats, flatsKept, raisedCells)
-        surfaceWatch?.invoke(laid)
-        return laid
+        val laidSurface = Surface(surface, flats, flatsKept, raisedCells, flatsCapped, worstRelativeResidual)
+        surfaceWatch?.invoke(laidSurface)
+        return laidSurface
     }
+
+    /**
+     * What [solvePotential] returns: the potential, or null where the solve left a member at or
+     * below nothing; the steps it took; whether it stopped with its residual above
+     * [RESIDUAL_TOLERANCE]; and that residual relative to the rain put in.
+     */
+    private class Solved(val potential: DoubleArray?, val iterations: Int, val capped: Boolean, val relativeResidual: Double)
 
     /** Marks a raised cell whose flat has been handled, so the component walk does not revisit it. */
     private const val LAID = Int.MAX_VALUE
@@ -208,8 +259,8 @@ internal object FlatRouting {
      * to the tolerance; see [ColumnRuns]. On cells taller than they are wide the stiff direction is
      * along the row instead, and the column runs precondition less; the answer is the same.
      *
-     * Returns null where the solve produced a non-positive value, which a converged solve cannot
-     * (the discrete maximum principle puts every member strictly above the average of its
+     * The potential is null where the solve produced a non-positive value, which a converged solve
+     * cannot (the discrete maximum principle puts every member strictly above the average of its
      * neighbours and so strictly above the entry) and which therefore means it was cut short.
      */
     private fun solvePotential(
@@ -223,7 +274,7 @@ internal object FlatRouting {
         seed: Long,
         cellHeightInCellWidths: Double,
         smoothFieldLatticeColumns: Int
-    ): DoubleArray? {
+    ): Solved {
         val stencil = stencil(cellHeightInCellWidths)
         val diagonal = stencil.diagonal
         val northSouth = stencil.northSouth
@@ -304,6 +355,7 @@ internal object FlatRouting {
             residualNorm += residual[member] * residual[member]
             residualAgainstPreconditioned += residual[member] * preconditioned[member]
         }
+        val rainNorm = residualNorm
         val stopAt = residualNorm * RESIDUAL_TOLERANCE * RESIDUAL_TOLERANCE
         val mostIterations = MOST_ITERATIONS_FLOOR + (MOST_ITERATIONS_PER_ROOT_CELL * sqrt(memberCount.toDouble())).toInt()
 
@@ -332,8 +384,10 @@ internal object FlatRouting {
             iteration++
         }
 
-        for (member in 0 until memberCount) if (!(x[member] > 0.0)) return null
-        return x
+        val capped = residualNorm > stopAt
+        val relativeResidual = if (rainNorm > 0.0) sqrt(residualNorm / rainNorm) else 0.0
+        for (member in 0 until memberCount) if (!(x[member] > 0.0)) return Solved(null, iteration, capped, relativeResidual)
+        return Solved(x, iteration, capped, relativeResidual)
     }
 
     /**

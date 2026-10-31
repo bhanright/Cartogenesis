@@ -8,6 +8,7 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.NarrowSea
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.RiverSelection
+import com.cartogenesis.cartography.SatelliteGround
 import com.cartogenesis.cartography.Shoreline
 import com.cartogenesis.worldgen.DepositionLayers
 import com.cartogenesis.worldgen.LayerCapture
@@ -105,6 +106,10 @@ internal enum class LineClass(val label: String) {
  *    the political, biome, peoples and plates views.
  *  - **crust edge**: where `PlateResult.continentalShare` passes a half, the continent's edge the
  *    history draws apart from the plates' (TH1-1), which the shelf and the sea floor's step follow.
+ *  - **iron stain as drawn**: the Satellite style's weathered ground, the land cells whose red and
+ *    pinkish buff ([SatelliteGround.of]'s two stain bytes) together reach a third of the most the
+ *    two can take ([IRON_STAIN_SHARE_OF_MOST]): the patches the crust's age and its reworking
+ *    color (CA1).
  *  - **isotherms** (annual mean, every [ISOTHERM_STEP_C]), **isohyets** (annual, on land, at
  *    [ISOHYET_LEVELS_MM]) and the **sea temperature anomaly**'s level lines: the temperature,
  *    rainfall and currents views, which draw those fields as ramps.
@@ -126,6 +131,15 @@ internal object MapLayers {
 
     /** Where the crust is continent: more than half its mixture, as the history's guards read it. */
     const val CRUST_EDGE_SHARE = 0.5f
+
+    /**
+     * Where the ground reads as stained: its red and pinkish buff together at a third of the most
+     * they can take ([SatelliteGround.IRON_STAIN_MOST] and [SatelliteGround.BLUSH_MOST] on the
+     * driest, sandiest, oldest ground). A third is the mask's level as CA1 reads a patch
+     * (docs/DESIGN_LEDGER.md, CA1); what the census measures is the shape of the patch's edge,
+     * which any level of the same two bytes takes from the same fields.
+     */
+    const val IRON_STAIN_SHARE_OF_MOST = 1f / 3f
 
     /** The pane the drawn layers are generalised for, as `RiverSelectionTest` takes it. */
     const val PANE_PIXELS_ACROSS = 900f
@@ -190,6 +204,7 @@ internal object MapLayers {
         // TH1-1): where the continental share crosses a half, the edge the Satellite style's shelf
         // and the isostasy's step follow.
         mask("crust edge", BooleanArray(cells) { world.plates.continentalShare.data[it] >= CRUST_EDGE_SHARE })
+        mask("iron stain as drawn", ironStain(world))
 
         layers.add(Layer("isotherms", levelLines(world.climate.temperature.data,
             (-6..6).map { it * ISOTHERM_STEP_C }.toFloatArray(), frame, null), smoothField = true, followsLatitude = true))
@@ -230,6 +245,25 @@ internal object MapLayers {
         }
         return Layer(name, outlines, tracedTwice = true, smoothField = smooth, followsLatitude = zonal)
     }
+
+    /**
+     * The land cells the Satellite style draws stained: the red byte (composition's first) and the
+     * pinkish buff's (terrain's third) together at [IRON_STAIN_SHARE_OF_MOST] of the most they take.
+     */
+    fun ironStain(world: WorldMap): BooleanArray {
+        val surface = SatelliteGround.of(world)
+        val land = world.sea.isLand
+        val mostBytes = (SatelliteGround.IRON_STAIN_MOST + SatelliteGround.BLUSH_MOST) * BYTE_MOST
+        return BooleanArray(land.size) { cell ->
+            land[cell] && (byteOf(surface.composition[cell], 0) + byteOf(surface.terrain[cell], 2)) >= IRON_STAIN_SHARE_OF_MOST * mostBytes
+        }
+    }
+
+    /** The byte [index] of a packed word, 0 to [BYTE_MOST]. */
+    fun byteOf(packed: Int, index: Int): Int = (packed ushr (index * 8)) and 0xFF
+
+    /** The most a packed byte holds. */
+    const val BYTE_MOST = 255
 
     private fun terrainContours(world: WorldMap, frame: GridFrame): List<Outline> {
         val metres = world.config.scale.highestLandMetres

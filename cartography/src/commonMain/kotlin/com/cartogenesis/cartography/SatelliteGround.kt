@@ -1183,7 +1183,7 @@ internal object SatelliteGround {
      * The most of the pinkish buff the ground takes. Seven tenths: the pink stage is a tint on
      * the sand and soil, not a surface of its own.
      */
-    private const val BLUSH_MOST = 0.7f
+    internal const val BLUSH_MOST = 0.7f
 
     /**
      * The share of the red the bare ground between the sands takes on the oldest crust: a
@@ -1308,7 +1308,7 @@ internal object SatelliteGround {
      * ergs (the Simpson, the Murzuq, Arabia's Ad Dahna) read orange-red in the composites, not the
      * full red of the oxide itself.
      */
-    private const val IRON_STAIN_MOST = 0.6f
+    internal const val IRON_STAIN_MOST = 0.6f
 
     /** How far a craton's red fades out across its edge, in kilometers. */
     private const val IRON_STAIN_SOFTENING_KM = 30.0

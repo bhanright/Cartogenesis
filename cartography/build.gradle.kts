@@ -113,7 +113,9 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.cartography.RiverSelectionTest.one pane draws the same density from a 512 world and a 1024 world",
         // R1: the coast, lakes and rivers of the geometry audit's seven worlds at 1,024 rows, and the
         // polar river courses of two of them, read with the census's judge.
-        "com.cartogenesis.cartography.geometry.RoutingCensusTest"
+        "com.cartogenesis.cartography.geometry.RoutingCensusTest",
+        // CA1: the night trace's count of the stain's straight runs on its eight worlds at 1,024 rows, printed.
+        "com.cartogenesis.cartography.geometry.IronStainRunsTest"
     )
 )
 val deepClasses = deepClassesByStage.values.flatten()

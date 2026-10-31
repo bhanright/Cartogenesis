@@ -128,7 +128,7 @@ internal object ScaleFree {
         // [CHANNEL_SUPPORT_KM2] for why that and not the drawn courses.
         val catchmentCells = FlowRouting.accumulate(
             cellsAcross, cellsDown, isLand, world.rivers.filledElevation,
-            world.rivers.flowTarget, world.sea.landCellCount
+            world.rivers.flowTarget, world.sea.landCellCount, world.config.routingSteps
         ) { 1f }
         val supportCells = CHANNEL_SUPPORT_KM2 / cellAreaKm2
         val diagonalKm = sqrt(cellWidthKm * cellWidthKm + cellHeightKm * cellHeightKm)

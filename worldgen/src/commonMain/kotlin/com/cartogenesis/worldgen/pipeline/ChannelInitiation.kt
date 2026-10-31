@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.RiverConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -147,10 +148,12 @@ object ChannelInitiation {
      * proportion to the runoff it sheds.
      *
      * The generator's own accumulation over the generator's own D8 tree, with a weight of
-     * [runoffShareOfEarthMean] times the ground one cell stands for. Where the runoff is Earth's
-     * mean this is the plain catchment area; where it is a fifth of that the catchment counts for a
-     * fifth of its ground, which is the climate term in [isChannelHead]'s left-hand side rather
-     * than in its threshold.
+     * [runoffShareOfEarthMean] times the ground one cell stands for: the equator's cell's
+     * [squareKilometresPerCell] times its row's share of it, which [FlowRouting.accumulate] takes
+     * from [steps]. Where the runoff is Earth's mean this is the plain catchment area; where it is
+     * a fifth of that the catchment counts for a fifth of its ground, which is the climate term in
+     * [isChannelHead]'s left-hand side rather than in its threshold. Counted at the equator's cell
+     * on every row, a head near a pole formed on `cos(latitude)` of the ground the threshold asks.
      *
      * Not `RiverResult.flowAccumulation`, which is the same walk over the same runoff on a 0..1
      * scale: that field is a relative quantity the width and the erosion read against their own
@@ -164,11 +167,12 @@ object ChannelInitiation {
         filled: FloatField,
         flowTarget: IntArray,
         precipitationMm: FloatField,
-        squareKilometresPerCell: Double
+        squareKilometresPerCell: Double,
+        steps: RowSteps
     ): FloatField {
         val cellAreaKm2 = squareKilometresPerCell.toFloat()
         return FlowRouting.accumulate(
-            cellsAcross, cellsDown, isLand, filled, flowTarget, landCellCount
+            cellsAcross, cellsDown, isLand, filled, flowTarget, landCellCount, steps
         ) { cell -> runoffShareOfEarthMean(precipitationMm.data[cell]) * cellAreaKm2 }
     }
 
@@ -225,7 +229,7 @@ object ChannelInitiation {
 
         val areaKm2 = runoffWeightedAreaKm2(
             cellsAcross, cellsDown, isLand, landCellCount, filled, flowTarget,
-            climate.precipitationMm, config.squareKilometresPerCell
+            climate.precipitationMm, config.squareKilometresPerCell, config.routingSteps
         )
         val gradient = gradientToReceiver(config, isLand, ground, flowTarget)
         val vegetationDensity = climate.vegetationDensity

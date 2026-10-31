@@ -418,7 +418,7 @@ internal object DrownedValleys {
             byFacet, overPotential
         )
         val catchment = FlowRouting.accumulate(
-            cellsAcross, cellsDown, cut.isLand, filled, directions, cut.landCellCount
+            cellsAcross, cellsDown, cut.isLand, filled, directions, cut.landCellCount, steps
         ) { 1f }
         val arriving = FloatArray(cellCount)
         for (cell in 0 until cellCount) {

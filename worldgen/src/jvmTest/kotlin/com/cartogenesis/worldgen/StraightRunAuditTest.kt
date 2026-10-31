@@ -272,7 +272,7 @@ class StraightRunAuditTest {
         val filled = world.rivers.filledElevation
         val catchmentCells = FlowRouting.accumulate(
             cellsAcross, cellsDown, world.sea.isLand, filled, world.rivers.flowTarget,
-            world.sea.landCellCount
+            world.sea.landCellCount, world.config.routingSteps
         ) { 1f }.data
         // Sources first and mouths last: a topological order of the flow forest, which
         // `FlowRouting.heightOrder` has not been since F30b laid a potential over each filled flat,

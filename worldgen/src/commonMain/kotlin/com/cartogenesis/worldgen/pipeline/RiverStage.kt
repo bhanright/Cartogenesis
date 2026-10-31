@@ -3,7 +3,6 @@ package com.cartogenesis.worldgen.pipeline
 import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
-import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -197,7 +196,7 @@ object RiverStage {
     ): RiverResult {
         val routed = routeAndSizeLakes(config, sea, climate, solved = null)
         val flow = accumulateFlow(
-            config.width, config.height, sea, climate, routed.filled, routed.flowTarget
+            config.width, config.height, sea, climate, routed.filled, routed.flowTarget, config.routingSteps
         )
         val isChannel = ChannelInitiation.channelMask(
             config, sea.isLand, sea.landCellCount, sea.relativeElevation, routed.filled,
@@ -239,7 +238,7 @@ object RiverStage {
         } else null
         val catchmentRunoffMm = shedding?.let { water ->
             FlowRouting.accumulate(
-                cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount
+                cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount, config.routingSteps
             ) { cell -> water.runoffMm[cell] }
         }
         solved?.runoffMm = shedding?.runoffMm ?: FloatArray(0)
@@ -307,7 +306,7 @@ object RiverStage {
         val routing = flowTarget.copyOf()
         val shedding = LakeWaterBalance.shedding(sea.isLand, climate, config.lakes.evaporationScale)
         val catchmentRunoffMm = FlowRouting.accumulate(
-            config.width, config.height, sea.isLand, filled, routing, sea.landCellCount
+            config.width, config.height, sea.isLand, filled, routing, sea.landCellCount, config.routingSteps
         ) { cell -> shedding.runoffMm[cell] }
         val solved = SolvedBasins()
         solved.runoffMm = shedding.runoffMm
@@ -361,6 +360,10 @@ object RiverStage {
         val cellsDown = config.height
         val cellCount = cellsAcross * cellsDown
         val lakesConfig = config.lakes
+        // Each row's cells weighed by the ground they stand for, as the accumulations weigh them:
+        // a pocket's own runoff, its rain and its evaporation are summed on the ground with the
+        // water arriving from its catchment, so both sides of its balance are one unit.
+        val rowSteps = config.routingSteps
         // The two thresholds a lake has to clear, converted out of the world's own scale once: a
         // depth in metres as a share of the land's relief, and an area in square kilometres as a
         // count of cells of this grid.
@@ -496,7 +499,7 @@ object RiverStage {
             byGround.sort()
             LakePockets.build(
                 cellsAcross, cellsDown, cells, byGround, ground.data, climate.precipitationMm.data,
-                evaporationMm, runoffMm, spillElevation[basin], localIndex
+                evaporationMm, runoffMm, spillElevation[basin], localIndex, rowSteps
             ).also { pocketsCache[basin] = it }
         }
 
@@ -528,7 +531,7 @@ object RiverStage {
             val supply = DoubleArray(pockets.pocketCount)
             for (index in pockets.layout.indices) {
                 val cell = pockets.layout[index]
-                var arrivingMm = runoffMm[cell].toDouble()
+                var arrivingMm = runoffMm[cell].toDouble() * rowSteps.eastWestAt(cell / cellsAcross)
                 FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
                     val from = inBasin[neighbor]
                     if (from == basin || !sea.isLand[neighbor] || routingBeforeClosing[neighbor] != cell) return@forEachNeighbour
@@ -635,7 +638,7 @@ object RiverStage {
                 if (basin >= 0 && absorbing(basin)) routing[cell] = -1
             }
             return FlowRouting.accumulate(
-                cellsAcross, cellsDown, sea.isLand, filled, routing, sea.landCellCount
+                cellsAcross, cellsDown, sea.isLand, filled, routing, sea.landCellCount, config.routingSteps
             ) { cell -> runoffMm[cell] }.data
         }
 
@@ -899,9 +902,10 @@ object RiverStage {
         sea: SeaLevelResult,
         climate: ClimateResult,
         filled: FloatField,
-        flowTarget: IntArray
+        flowTarget: IntArray,
+        steps: RowSteps
     ): FloatField = FlowRouting.accumulate(
-        cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount
+        cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount, steps
     ) { cell -> Runoff.annualRunoffMm(climate, cell) }
 
     /**
@@ -935,25 +939,14 @@ object RiverStage {
         return found
     }
 
-    /** The ground one D8 step covers, in kilometres, on a grid whose cells are not square. */
-    private fun stepKilometres(
-        from: Int,
-        to: Int,
-        cellsAcross: Int,
-        cellWidthKm: Float,
-        cellHeightKm: Float,
-        diagonalKm: Float
-    ): Float {
-        var columnStep = (to % cellsAcross) - (from % cellsAcross)
-        if (columnStep > cellsAcross / 2) columnStep -= cellsAcross
-        if (columnStep < -cellsAcross / 2) columnStep += cellsAcross
-        val rowStep = (to / cellsAcross) - (from / cellsAcross)
-        return when {
-            columnStep != 0 && rowStep != 0 -> diagonalKm
-            columnStep != 0 -> cellWidthKm
-            else -> cellHeightKm
-        }
-    }
+    /**
+     * The ground one D8 step covers, in kilometers: the row's own step east or west, a row's height
+     * north or south, and the pair of rows' diagonal ([RowSteps.between]), times the equator's cell
+     * width. Counted as the equator's step on every row, a course running east near a pole was
+     * `1 / cos(latitude)` too long, and drawn where it was shorter than the drawing asks.
+     */
+    private fun stepKilometres(from: Int, to: Int, cellsAcross: Int, steps: RowSteps, cellWidthKm: Float): Float =
+        steps.between(from, to, cellsAcross) * cellWidthKm
 
     /**
      * Draws the channels, and stops each one at open water.
@@ -1024,7 +1017,7 @@ object RiverStage {
         val accumulation = flow
         val cellWidthKm = config.cellWidthKm.toFloat()
         val cellHeightKm = config.cellHeightKm.toFloat()
-        val diagonalKm = sqrt(cellWidthKm * cellWidthKm + cellHeightKm * cellHeightKm)
+        val steps = config.routingSteps
 
         // The water a course ends at: the sea the map draws as sea, or a lake's own surface. A
         // strip of lake one cell wide is not open water and is a reach of the river, for the reason
@@ -1044,7 +1037,7 @@ object RiverStage {
         }
 
         val courseBelowKm = kilometresToTheWater(
-            cellCount, cellsAcross, isChannel, flowTarget, cellWidthKm, cellHeightKm, diagonalKm
+            cellCount, cellsAcross, isChannel, flowTarget, steps, cellWidthKm, cellHeightKm
         )
 
         // Headwaters, the farthest from the water first, so a river claims its own longest
@@ -1095,9 +1088,7 @@ object RiverStage {
 
             var courseKm = 0f
             for (step in 0 until path.size - 1) {
-                courseKm += stepKilometres(
-                    path[step], path[step + 1], cellsAcross, cellWidthKm, cellHeightKm, diagonalKm
-                )
+                courseKm += stepKilometres(path[step], path[step + 1], cellsAcross, steps, cellWidthKm)
             }
             val tooShortToDraw = courseKm < riverConfig.shortestDrawnCourseKm && !drainsALake(
                 cellsAcross, cellsDown, source, flowTarget, lakes
@@ -1159,9 +1150,9 @@ object RiverStage {
         cellsAcross: Int,
         isChannel: BooleanArray,
         flowTarget: IntArray,
+        steps: RowSteps,
         cellWidthKm: Float,
-        cellHeightKm: Float,
-        diagonalKm: Float
+        cellHeightKm: Float
     ): FloatArray {
         val below = FloatArray(cellCount)
         val walked = ArrayList<Int>()
@@ -1180,9 +1171,7 @@ object RiverStage {
                 kilometres += if (next < 0) {
                     cellHeightKm
                 } else {
-                    stepKilometres(
-                        here, next, cellsAcross, cellWidthKm, cellHeightKm, diagonalKm
-                    )
+                    stepKilometres(here, next, cellsAcross, steps, cellWidthKm)
                 }
                 below[here] = kilometres
             }

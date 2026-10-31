@@ -1,7 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.standAside
-import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.ErosionConfig
@@ -24,6 +23,8 @@ internal data class RoundMass(
     val incised: Double,
     val deposited: Double,
     val lostToSea: Double,
+    /** Of [lostToSea], what the rivers carried off the polar edge, from a pole row's cells with no receiver. */
+    val lostOffThePoles: Double = 0.0,
     val fieldDrop: Double,
     /**
      * Metres of rock the tectonic uplift added this round, summed over the map, and the metres of
@@ -205,7 +206,22 @@ internal object HydraulicErosion {
      * range: each is a length in kilometres, a depth in metres or a rate in years, and what the
      * grid does to it is arithmetic.
      */
-    internal class Rates(config: WorldGenConfig, oceanShareOfSurface: Float) {
+    internal class Rates(
+        config: WorldGenConfig,
+        oceanShareOfSurface: Float,
+        /**
+         * How long a step to each neighbor is on the ground, row by row, in the equator's cell
+         * widths: [WorldGenConfig.routingSteps], or a flat sheet's ([RowSteps.sheet]) for a
+         * fixture laid in cells. Every slope this stage takes to a neighbor divides by one of
+         * these, and every channel length it adds up is a sum of them: a step east or west is the
+         * row's own, `cos(latitude)` of the equator's cell width, a step down a column a row's
+         * height, and a diagonal the pair of rows' great circle, the steps the water was routed by.
+         * The unit stays the equator's cell width, so a slope there is what the coefficients below
+         * were calibrated on; read as the equator's on every row, a polar east-west reach was cut
+         * and carried at `cos` of its pace (docs/DESIGN_LEDGER.md, R2 ground magnitudes).
+         */
+        val rowSteps: RowSteps = config.routingSteps
+    ) {
 
         private val scale = config.scale
         private val erosion = config.erosion
@@ -307,14 +323,6 @@ internal object HydraulicErosion {
 
         /** [ErosionConfig.outletReachKm] as a whole number of cells of this grid. */
         val outletReachCells: Int = config.wholeCellsFor(erosion.outletReachKm)
-
-        /**
-         * How long a step to each neighbour is on the ground, in cell widths: every slope this
-         * stage takes to a neighbour divides by one of these, and every channel length it adds up
-         * is a sum of them. The unit stays the cell width, so a slope along a row is what the
-         * coefficients above were calibrated on; a step down a column is a row's height of it.
-         */
-        val groundSteps: GroundSteps = config.groundSteps
     }
 
     /**
@@ -645,8 +653,8 @@ internal object HydraulicErosion {
         val cellsAcross = config.width
         val cellsDown = config.height
         var working = height.copy()
-        // The delta's catchment in cells of mean-watered land, which is the unit the accumulation
-        // below counts in: its weights average one over the land.
+        // The delta's catchment in the equator's cells of mean-watered ground, which is the unit
+        // the accumulation below counts in: its weights average one over the land.
         val deltaMinCells = (erosion.deltaMinCatchmentKm2 / config.squareKilometresPerCell).toFloat()
         val drawnRiverCells = drawnRiverCellsOn(config.scale, cellsAcross, cellsDown)
 
@@ -947,11 +955,14 @@ internal object HydraulicErosion {
                 config.seed, config.routingSteps, FlowRouting.smoothFieldLatticeColumns(config),
                 config.facetRouting, config.flatPotential
             )
-            // Discharge and not catchment: each cell hands on what falls on it, so what arrives
-            // at a channel is `Q = P * A` and the accumulation is a rainfall-weighted cell count
-            // whose land mean is one. The two read the same everywhere it rains evenly.
+            // Discharge and not catchment: each cell hands on what falls on it, over the ground it
+            // stands for, so what arrives at a channel is `Q = P * A` with `A` on the ground: a
+            // rainfall-weighted count of the equator's cells of ground, whose weights are one on the
+            // land's mean. The two read the same everywhere it rains evenly. The share a cell's water
+            // is of the land's stays its discharge over the land's count of cells, so an equatorial
+            // cell's is what it was and a polar one's `cos(latitude)` of it ([FlowRouting.accumulate]).
             val area = FlowRouting.accumulate(
-                cellsAcross, cellsDown, sea.isLand, filled, directions, sea.landCellCount
+                cellsAcross, cellsDown, sea.isLand, filled, directions, sea.landCellCount, config.routingSteps
             ) { cell -> runoff[cell] }
             val order = FlowRouting.drainageOrder(cellsAcross, cellsDown, sea.isLand, directions, sea.landCellCount)
 
@@ -1005,6 +1016,7 @@ internal object HydraulicErosion {
             var incised = 0.0
             var deposited = 0.0
             var lost = 0.0
+            var lostOffThePoles = 0.0
 
             // The lips of the basins the fill just raised, cut down before the water is routed
             // over them.
@@ -1098,6 +1110,7 @@ internal object HydraulicErosion {
                 if (receiver < 0) {
                     // Water runs off the polar edge, and whatever it carries goes with it.
                     lost += carried
+                    lostOffThePoles += carried
                     continue
                 }
 
@@ -1123,7 +1136,7 @@ internal object HydraulicErosion {
                 // `GpuErosionTest` found it, at five cells in a million.
                 val ponded = ground[cell] - relative[cell] > rates.pondDepth
                 run {
-                    val distance = rates.groundSteps.between(cell, receiver, cellsAcross)
+                    val distance = rates.rowSteps.between(cell, receiver, cellsAcross)
                     val slope = if (drop > 0f) drop / distance * cellsAcross else 0f
                     val capacity =
                         (erosion.transportCapacity * sqrt(area.data[cell] / landCells) * slope).toDouble()
@@ -1184,7 +1197,7 @@ internal object HydraulicErosion {
                         // `room` comes back in the relative units [settled] is kept in; the load
                         // and the field are heights, so it is converted here and nowhere else.
                         val room =
-                            headroom(cellsAcross, cellsDown, cell, drop, directions, settled, grade, rates.groundSteps) *
+                            headroom(cellsAcross, cellsDown, cell, drop, directions, settled, grade, rates.rowSteps) *
                                 landRange
                         val give = minOf(carried - capacity, room.toDouble()) * erosion.depositionRate
                         if (give > 0.0) {
@@ -1453,7 +1466,7 @@ internal object HydraulicErosion {
                     normaliseOverLand(rainfallMm, after.isLand, after.landCellCount, spoilRunoff)
                     weightSums?.let { reportRoutedWeight(it, "breach $round", spoilRunoff, after.isLand) }
                     val spoilArea = FlowRouting.accumulate(
-                        cellsAcross, cellsDown, after.isLand, spoilFilled, spoilFlow, after.landCellCount
+                        cellsAcross, cellsDown, after.isLand, spoilFilled, spoilFlow, after.landCellCount, config.routingSteps
                     ) { cell -> spoilRunoff[cell] }
                     val cut = breach(
                         erosion, rates, cellsAcross,
@@ -1484,7 +1497,7 @@ internal object HydraulicErosion {
             if (closing && erosion.deltaLobe && spoil != null) {
                 val opened = openMouths(
                     cellsAcross, cellsDown, working, provisionalSeaLevel, config.scale, spoil,
-                    rates.pondDepth, config.seed, config.cellHeightInCellWidths, config.routingSteps,
+                    rates.pondDepth, config.seed, config.routingSteps,
                     FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
                     config.flatPotential,
                     rainfallMm, weightSums, channelFrame
@@ -1517,6 +1530,7 @@ internal object HydraulicErosion {
                         incised = incised,
                         deposited = deposited,
                         lostToSea = lost,
+                        lostOffThePoles = lostOffThePoles,
                         // Measured off the finished field, spoil and relaxation included. The
                         // thermal sweeps only move material between neighbours, so they do not
                         // change the total and the comparison stays a comparison with what left.
@@ -1846,8 +1860,7 @@ internal object HydraulicErosion {
         spoil: FloatArray,
         pondDepth: Float,
         seed: Long,
-        cellHeightInCellWidths: Double,
-        /** Each row's steps on the ground, which the pass routes by ([WorldGenConfig.routingSteps]). */
+        /** Each row's steps on the ground, which the pass routes by and spends each groove's fall over ([WorldGenConfig.routingSteps]). */
         routingSteps: RowSteps,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
@@ -1872,9 +1885,8 @@ internal object HydraulicErosion {
         // `deltaFreeboard` here let the fiddled-knobs case move the terrain. It caught that too.
         val step = pondDepth * landRange
         // A gradient on the ground, so a groove of a given length on the ground is the same groove
-        // however fine the grid that cuts it and whichever way it runs.
+        // however fine the grid that cuts it, whichever way it runs and at whatever latitude.
         val fallPerCellWidth = step * DISTRIBUTARY_FALL_PER_KM * scale.cellWidthKm(cellsAcross).toFloat()
-        val steps = GroundSteps(cellHeightInCellWidths)
         val floor = sea.shorelineHeight + step * LOBE_RIM
 
         val filled =
@@ -1891,7 +1903,7 @@ internal object HydraulicErosion {
         normaliseOverLand(rainfallMm, isLand, sea.landCellCount, runoff)
         weightSums?.let { reportRoutedWeight(it, "outlet", runoff, isLand) }
         val area = FlowRouting.accumulate(
-            cellsAcross, cellsDown, isLand, filled, flow, sea.landCellCount
+            cellsAcross, cellsDown, isLand, filled, flow, sea.landCellCount, routingSteps
         ) { cell -> runoff[cell] }
         val landCells = sea.landCellCount.toFloat()
 
@@ -1921,7 +1933,7 @@ internal object HydraulicErosion {
             val receiver = flow[cell]
             if (receiver < 0) continue
             val below = if (isLand[receiver]) surfaceOf[receiver] else sea.shorelineHeight
-            val fall = (fallPerCellWidth * steps.between(cell, receiver, cellsAcross))
+            val fall = (fallPerCellWidth * routingSteps.between(cell, receiver, cellsAcross))
                 .coerceAtLeast(MIN_DISTRIBUTARY_FALL)
             val want = minOf(surfaceOf[cell], below + fall).coerceAtLeast(floor)
             if (surfaceOf[cell] > want) {
@@ -2006,20 +2018,21 @@ internal object HydraulicErosion {
             // taken from it drains nothing in the twelve rounds a world gets, which is the
             // measurement that decided this shape.
             // The channel's length on the ground, in cell widths: each cell on it counts the step it
-            // drains through, so a notch running down a column is as long as the ground it crosses
-            // and not twice that. How many cells it is, apart, is what the fill's staircase is
-            // counted in.
-            val steps = rates.groundSteps
+            // drains through, the row's own east or west, so a notch running down a column, or east
+            // near a pole, is as long as the ground it crosses. A step off the polar edge is a row's
+            // height, the way the water leaves. How many cells it is, apart, is what the fill's
+            // staircase is counted in.
+            val steps = rates.rowSteps
             var fall = 0f
             var lengthCellWidths = 0f
             var cellsWalked = 0
-            var lastStep = steps.eastWest
+            var lastStep = steps.northSouth
             var cell = spill
             while (cell >= 0 && isLand[cell] && lengthCellWidths < rates.outletReachCells) {
                 fall = level - relative[cell]
                 if (fall > level - floor) break
                 val next = directions[cell]
-                lastStep = if (next >= 0) steps.between(cell, next, cellsAcross) else steps.eastWest
+                lastStep = if (next >= 0) steps.between(cell, next, cellsAcross) else steps.northSouth
                 lengthCellWidths += lastStep
                 cellsWalked++
                 cell = next
@@ -2093,7 +2106,7 @@ internal object HydraulicErosion {
                     cells++
                 }
                 val next = directions[cell]
-                fromLipCellWidths += if (next >= 0) steps.between(cell, next, cellsAcross) else steps.eastWest
+                fromLipCellWidths += if (next >= 0) steps.between(cell, next, cellsAcross) else steps.northSouth
                 cell = next
             }
 
@@ -2109,7 +2122,7 @@ internal object HydraulicErosion {
                 var marginWidths = 0f
                 while (walker >= 0 && walker != spill && isLand[walker] && marginWidths <= rates.outletReachCells) {
                     val next = directions[walker]
-                    marginWidths += if (next >= 0) steps.between(walker, next, cellsAcross) else steps.eastWest
+                    marginWidths += if (next >= 0) steps.between(walker, next, cellsAcross) else steps.northSouth
                     marginCells++
                     walker = next
                 }
@@ -2386,7 +2399,7 @@ internal object HydraulicErosion {
                 waterSurface[cell] = minOf(filledLevel, downstream)
             }
             val height = surfaceOf[cell]
-            val stepCellWidths = rates.groundSteps.between(cell, receiver, cellsAcross)
+            val stepCellWidths = rates.rowSteps.between(cell, receiver, cellsAcross)
             val courantNumber =
                 rates.courantCoefficient * sqrt(discharge[cell] / landCells) * erodibility[cell] / stepCellWidths
             val gradesTo = baseAfter
@@ -2448,7 +2461,7 @@ internal object HydraulicErosion {
         directions: IntArray,
         settled: FloatArray,
         grade: Float,
-        steps: GroundSteps
+        steps: RowSteps
     ): Float {
         var room = Float.MAX_VALUE
         var fed = false

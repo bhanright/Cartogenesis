@@ -741,7 +741,7 @@ class DeltaOutlineTest {
                 w, h, sea.isLand, sea.relativeElevation, filled, run.seed,
                 run.config.routingSteps, FlowRouting.smoothFieldLatticeColumns(run.config)
             )
-        val area = FlowRouting.accumulate(w, h, sea.isLand, filled, flow, sea.landCellCount) { 1f }
+        val area = FlowRouting.accumulate(w, h, sea.isLand, filled, flow, sea.landCellCount, run.config.routingSteps) { 1f }
         val land = sea.landCellCount.toFloat()
 
         val component = IntArray(w * h) { -1 }

@@ -69,7 +69,7 @@ class ChannelInitiationCostTest {
             fun run(): Int {
                 val areaKm2 = ChannelInitiation.runoffWeightedAreaKm2(
                     side, side, isLand, cellCount, filled, flowTarget, rainfall,
-                    squareKilometresPerCell
+                    squareKilometresPerCell, RowSteps.sheet(config.cellHeightInCellWidths, side)
                 )
                 val gradient =
                     ChannelInitiation.gradientToReceiver(config, isLand, filled, flowTarget)

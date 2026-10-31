@@ -16,9 +16,11 @@ import kotlin.math.sqrt
  * the ground at 75 degrees of latitude ran at 75.5, and the polar rivers ran down the meridians
  * (docs/DESIGN_LEDGER.md, R1 row steps).
  *
- * [GroundSteps] are the equator's on every row and stay what the erosion's magnitudes read: how
- * far a channel runs to its receiver, its capacity's slope and its incision's step. Those are a
- * magnitude along the bearing this chooses, and move on their own (docs/TODO.md).
+ * The erosion's magnitudes along the bearing this chooses read the same steps: how far a channel
+ * runs to its receiver, its capacity's slope, its incision's step, the thermal limits and the
+ * catchment's ground ([com.cartogenesis.worldgen.pipeline.FlowRouting.accumulate]), so a polar
+ * east-west reach is cut and carried at the pace of a meridional one (docs/DESIGN_LEDGER.md, R2
+ * ground magnitudes). [between] reads one length for one edge from either end.
  */
 class RowSteps private constructor(
     /** The rows from pole to pole. */

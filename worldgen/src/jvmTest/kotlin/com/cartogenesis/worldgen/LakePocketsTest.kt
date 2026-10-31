@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.math.RowSteps
 import com.cartogenesis.worldgen.pipeline.FlowRouting
 import com.cartogenesis.worldgen.pipeline.LakePockets
 import kotlin.test.Test
@@ -42,7 +43,7 @@ class LakePocketsTest {
             byGround.sort()
             return LakePockets.build(
                 cellsAcross, cellsDown, cells, byGround, ground, rain, evaporation, runoff, brim,
-                IntArray(cellsAcross * cellsDown) { -1 }
+                IntArray(cellsAcross * cellsDown) { -1 }, RowSteps.sheet(1.0, cellsDown)
             )
         }
 

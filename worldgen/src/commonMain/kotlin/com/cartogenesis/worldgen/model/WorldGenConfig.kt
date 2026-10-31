@@ -3438,8 +3438,9 @@ data class WorldGenConfig(
 
     /**
      * How long a step to each of a cell's neighbors is on this grid, row by row, in the equator's
-     * cell widths: what every router of water reads, so a fall east or west near a pole is read
-     * over the row's own step and not the equator's ([RowSteps]).
+     * cell widths: what every router of water and every magnitude the erosion spends along its
+     * course reads, so a fall east or west near a pole is read over the row's own step and not
+     * the equator's ([RowSteps]).
      */
     val routingSteps: RowSteps
         get() = RowSteps.onGrid(cellHeightInCellWidths, height)

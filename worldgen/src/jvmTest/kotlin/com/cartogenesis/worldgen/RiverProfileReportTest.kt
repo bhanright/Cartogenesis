@@ -102,7 +102,7 @@ class RiverProfileReportTest : BorrowsSharedWorlds() {
         val filled = world.rivers.filledElevation
         // A river's profile is its channel's: the surface the river stage routed over.
         val relative = ChannelFrame.routingSea(config, world.sea, world.plates).relativeElevation.data
-        val cellsUpstream = FlowRouting.accumulate(width, config.height, isLand, filled, world.rivers.flowTarget, landCells) { 1f }.data
+        val cellsUpstream = FlowRouting.accumulate(width, config.height, isLand, filled, world.rivers.flowTarget, landCells, config.routingSteps) { 1f }.data
         val cellAreaKm2 = config.cellWidthKm * config.cellHeightKm
         val cellWidthMetres = config.cellWidthKm * 1_000.0
         val pond = scale.reliefShareOfMetres(POND_METRES)

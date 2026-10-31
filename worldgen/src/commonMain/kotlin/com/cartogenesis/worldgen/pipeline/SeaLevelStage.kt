@@ -698,7 +698,7 @@ object SeaLevelStage {
                 }
             }
             val catchmentArea = FlowRouting.accumulate(
-                cellsAcross, cellsDown, isLand, filled, flowDirections, current.landCellCount
+                cellsAcross, cellsDown, isLand, filled, flowDirections, current.landCellCount, config.routingSteps
             ) { 1f }
             val spillways = FlowRouting.spillways(
                 cellsAcross, cellsDown, isLand, relativeElevation.data, filled.data,

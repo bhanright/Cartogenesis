@@ -3,7 +3,6 @@ package com.cartogenesis.worldgen.pipeline
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundFrame
-import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -192,7 +191,7 @@ internal object BeltErosion {
                 cellsAcross, cellsDown, isLand, field, filled, config.seed, config.routingSteps,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential
             )
-            val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount) { weights[it] }
+            val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount, config.routingSteps) { weights[it] }
             for (cell in 0 until cellCount) {
                 val receiver = directions[cell]
                 if (receiver < 0 || localOf[cell] >= 0) continue
@@ -216,10 +215,9 @@ internal object BeltErosion {
         val swept = (belt.toList() + frontier).toIntArray()
 
         val rates = HydraulicErosion.Rates(config, provisionalSeaLevel)
-        // The replay routes on each row's own steps, as the rounds do; its courant number still
-        // reads the equator's step to the receiver (docs/TODO.md, the erosion's lengths).
+        // The replay routes on each row's own steps, as the rounds do, and its courant number reads
+        // the same step to the receiver.
         val routingSteps = config.routingSteps
-        val steps = GroundSteps(config.cellHeightInCellWidths)
         val pondDepthField = HydraulicErosion.POND_DEPTH_METRES / metersPerFieldUnit
         val sweepsPerRound = (ErosionStage.sweepsFor(config) / erosion.hydraulicRounds.coerceAtLeast(1)).coerceAtLeast(1)
         val limits = ErosionStage.thermalLimits(config)
@@ -353,9 +351,11 @@ internal object BeltErosion {
                 val downLocal = localOf[down]
                 if (downLocal >= 0 && --donors[downLocal] == 0) runOrder[downstream++] = downLocal
             }
-            // Water gathered from the top down.
+            // Water gathered from the top down, each cell's own over the ground it stands for, as the
+            // inflow from beyond the belts was accumulated ([FlowRouting.accumulate]).
             for (local in 0 until beltCells) {
-                discharge[local] = weights[belt[local]] + inflow[local]
+                val cell = belt[local]
+                discharge[local] = weights[cell] * routingSteps.eastWestAt(cell / cellsAcross) + inflow[local]
                 flux[local] = 0.0
             }
             for (index in 0 until downstream) {
@@ -383,7 +383,7 @@ internal object BeltErosion {
                 }
                 if (height <= base) continue
                 val share = discharge[local] / landCells
-                val courantNumber = courant * sqrt(share) * factor[cell] / steps.between(cell, down, cellsAcross)
+                val courantNumber = courant * sqrt(share) * factor[cell] / routingSteps.between(cell, down, cellsAcross)
                 val after = (base + (height - base).toDouble() / (1.0 + courantNumber)).toFloat()
                 // The ground falls with its channel; its relief over the channel is unchanged.
                 val ground = surface[cell]

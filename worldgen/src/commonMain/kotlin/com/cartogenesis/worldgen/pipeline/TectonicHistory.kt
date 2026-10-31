@@ -133,6 +133,12 @@ internal class PlateSpeedRecord {
     val subductingEdgeShare = ArrayList<Float>()
     val rmsSpeedMmPerYear = ArrayList<Float>()
 
+    /**
+     * When, Myr before the present, a step after the first found no plate its forces move, so
+     * every rotation stood as it was: a world with nothing to start it, which Earth never is.
+     */
+    val unforcedStepsMyrAgo = ArrayList<Float>()
+
     val size: Int get() = myrAgo.size
 
     fun add(ago: Double, area: Double, continental: Double, subducting: Double, speed: Double) {
@@ -140,6 +146,41 @@ internal class PlateSpeedRecord {
         subductingEdgeShare.add(subducting.toFloat()); rmsSpeedMmPerYear.add(speed.toFloat())
     }
 }
+
+/**
+ * The history as it stands at the end of one of its steps, for an observer that follows a world
+ * through its cycle rather than reading only its present (the guards on the breakup's pace and the
+ * probes behind them). Every per-point array is one entry per [FibonacciSphere] point, read from the
+ * crust sample that owns the point then; every per-plate array is indexed by plate id, dead plates
+ * included. A copy: the observer may keep it, and nothing it does reaches the history.
+ */
+internal class HistoryStep(
+    val sphere: FibonacciSphere,
+    /** When the step ends, Myr before the present. */
+    val agoEndMyr: Double,
+    /** Whether the supercontinent's breakup has begun by this step. */
+    val brokenUp: Boolean,
+    /** The plate owning each point, -1 where none does. */
+    val plateOf: IntArray,
+    val continental: BooleanArray,
+    val thicknessKm: FloatArray,
+    /** When the crust at each point was made, Myr before the present. */
+    val formedMyrAgo: FloatArray,
+    /** When the crust at each point was stretched, stood in a back-arc, or was last deformed, Myr before the present; NaN where never. */
+    val riftMyrAgo: FloatArray,
+    val backArcMyrAgo: FloatArray,
+    val orogenyMyrAgo: FloatArray,
+    /** [BoundaryClass] ordinal of a boundary point, -1 elsewhere, and the plate across it, -1 elsewhere. */
+    val boundaryClass: IntArray,
+    val boundaryOtherPlate: IntArray,
+    /** Per plate id: alive, still part of the assembled supercontinent, and its rotation, radians per Myr. */
+    val plateAlive: BooleanArray,
+    val plateAssembled: BooleanArray,
+    val plateRotations: Array<DoubleArray>,
+    /** How many plates have split and how many collisions have welded a piece on, from the start. */
+    val splits: Int,
+    val sutures: Int
+)
 
 /**
  * The crust made by a history rather than by whole plates: Part A of the tectonic-history design
@@ -179,11 +220,18 @@ internal object TectonicHistory {
     /**
      * The history of [config]'s world. [latticeOrientation] turns the lattice it runs on (see
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
-     * [latticeTurnOf] its seed.
+     * [latticeTurnOf] its seed. [stepObserver], where given, is handed a copy of the history at
+     * the end of every step ([HistoryStep]); it reads and never steers, so a history run with one
+     * is the history run without.
      */
-    fun run(config: WorldGenConfig, trace: ((String) -> Unit)? = null, latticeOrientation: DoubleArray? = null): CrustHistory {
+    fun run(
+        config: WorldGenConfig,
+        trace: ((String) -> Unit)? = null,
+        latticeOrientation: DoubleArray? = null,
+        stepObserver: ((HistoryStep) -> Unit)? = null
+    ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
-        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed))
+        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver)
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         simulation.build()
@@ -198,7 +246,8 @@ internal object TectonicHistory {
     private class Simulation(
         private val config: WorldGenConfig,
         private val trace: ((String) -> Unit)?,
-        latticeOrientation: DoubleArray?
+        latticeOrientation: DoubleArray?,
+        private val stepObserver: ((HistoryStep) -> Unit)?
     ) {
         private val tectonics = config.tectonics
         private val isostasy = config.isostasy
@@ -327,14 +376,8 @@ internal object TectonicHistory {
             // share of the planet's plates, as Pangea was carried on several, and the ocean round it
             // cut into the rest, each split along its weakest path.
             val supercontinentPlates = max(2, (targetPlates * continentalShare).roundToInt())
-            while (plates.count { it.alive && it.assembled } < supercontinentPlates) {
-                val largest = largestPlate { plates[it].assembled } ?: break
-                if (!splitAlongWeakestPath(largest)) break
-            }
-            while (livePlateCount() < targetPlates) {
-                val largest = largestPlate { !plates[it].assembled } ?: break
-                if (!splitAlongWeakestPath(largest)) break
-            }
+            splitLargestUntil({ plates.count { it.alive && it.assembled } >= supercontinentPlates }) { largestPlate { plates[it].assembled } }
+            splitLargestUntil({ livePlateCount() >= targetPlates }) { largestPlate { !plates[it].assembled } }
             trace?.invoke("build splits ms ${buildMark.elapsedNow().inWholeMilliseconds}")
             initialOceanAges()
             initialMotions()
@@ -342,6 +385,28 @@ internal object TectonicHistory {
 
             budget.startingAreaKm2 = continentalAreaKm2()
             budget.startingVolumeKm3 = continentalVolumeKm3()
+        }
+
+        /**
+         * Splits the plate [largest] names along its weakest path until [done], each try drawing its
+         * candidate cuts afresh from the seeded stream; a draw whose every cut fails (a half under
+         * [MIN_SPLIT_SHARE], or the cut's ends too near each other) is drawn again, and the plate is
+         * left as it stands after [MAX_FAILED_SPLIT_DRAWS] such draws in a row. A single failed draw
+         * once ended the partition, and on one world left the whole ocean one plate round the
+         * supercontinent, which nothing then moved (docs/DESIGN_LEDGER.md, CP1).
+         */
+        private fun splitLargestUntil(done: () -> Boolean, largest: () -> Int?) {
+            var failedInARow = 0
+            while (!done()) {
+                val plate = largest() ?: return
+                if (splitAlongWeakestPath(plate)) {
+                    failedInARow = 0
+                    continue
+                }
+                failedInARow++
+                trace?.invoke("  build split draw failed plate=$plate in a row=$failedInARow")
+                if (failedInARow >= MAX_FAILED_SPLIT_DRAWS) return
+            }
         }
 
         private fun slabNoiseAt(x: Double, y: Double, z: Double): Double =
@@ -676,9 +741,20 @@ internal object TectonicHistory {
         }
 
         /**
-         * The plates' motions at the start: the ocean's plates moving toward the supercontinent at a
-         * median plate's speed, which is the ring of subduction an assembled supercontinent stands in;
-         * the supercontinent itself still, until its trenches' pull is booked after the first step.
+         * The plates' motions at the start, an initial condition and not a force: the mantle's flow
+         * under an assembled supercontinent is of degree one, one hemisphere of downwelling under
+         * the assembly and one of upwelling (Zhong, Zhang, Li and Roberts 2007, as
+         * [assembleBlocks] cites them), so every ocean plate is set turning toward the
+         * supercontinent's center at a median plate's speed, which is the ring of subduction an
+         * assembled supercontinent stands in. The supercontinent itself stands still until its
+         * trenches' pull is booked after the first step. A plate whose centroid lies on the axis
+         * through that center has no velocity toward it to be given; it waits for the forces its
+         * boundaries book once its neighbors move. A world whose every ocean plate were so centered,
+         * as one whose ocean were left a single plate, would never start. The build's retried
+         * partition makes that improbable, not impossible: a plate is left whole only after
+         * [MAX_FAILED_SPLIT_DRAWS], twenty, failed draws in a row, where 14 of 846 draws failed over
+         * the worlds measured; and a world that freezes all the same fails
+         * `ContinentalConfigurationEnsembleTest`'s plates-move clause.
          */
         private fun initialMotions() {
             val center = supercontinentCenter
@@ -733,6 +809,7 @@ internal object TectonicHistory {
                 weldLockedCollisions(collisions)
                 compact()
                 lap(6)
+                stepObserver?.invoke(stepView(agoEnd))
                 trace?.invoke(
                     "step $step ago=$agoEnd live=${plates.count { it.alive }} samples=${samples.count} " +
                         "continentKm2=${continentalAreaKm2().roundToInt()} collisions=${collisions.size} splits=$splitCount sutures=$sutureCount" +
@@ -884,7 +961,11 @@ internal object TectonicHistory {
                 val together = assembledBalance.solve()
                 for (plate in plates) if (plate.alive && plate.assembled) raw[plate.id] = together
             }
-            val scale = speedScale(raw) ?: return
+            val scale = speedScale(raw)
+            if (scale == null) {
+                speedRecord.unforcedStepsMyrAgo.add(stepAgoEnd.toFloat())
+                return
+            }
             val keep = exp(-1.0)
             for (plate in plates) {
                 if (!plate.alive) continue
@@ -2534,6 +2615,30 @@ internal object TectonicHistory {
             }
         }
 
+        /** A copy of the history as the step ending [agoEnd] leaves it, for [stepObserver]. */
+        private fun stepView(agoEnd: Double): HistoryStep {
+            fun field(read: (Int) -> Float) = FloatArray(cellCount) { cell -> ownerSample[cell].let { if (it < 0) Float.NaN else read(it) } }
+            return HistoryStep(
+                sphere = sphere,
+                agoEndMyr = agoEnd,
+                brokenUp = brokenUp,
+                plateOf = owner.copyOf(),
+                continental = BooleanArray(cellCount) { cell -> ownerSample[cell].let { it >= 0 && samples.continental[it] } },
+                thicknessKm = field { samples.thicknessKm(it) },
+                formedMyrAgo = field { samples.formedMyrAgo[it] },
+                riftMyrAgo = field { samples.riftMyrAgo[it] },
+                backArcMyrAgo = field { samples.backArcMyrAgo[it] },
+                orogenyMyrAgo = field { samples.orogenyMyrAgo[it] },
+                boundaryClass = boundaryClass.copyOf(),
+                boundaryOtherPlate = boundaryOther.copyOf(),
+                plateAlive = BooleanArray(plates.size) { plates[it].alive },
+                plateAssembled = BooleanArray(plates.size) { plates[it].assembled },
+                plateRotations = Array(plates.size) { doubleArrayOf(plates[it].omegaX, plates[it].omegaY, plates[it].omegaZ) },
+                splits = splitCount,
+                sutures = sutureCount
+            )
+        }
+
         /** The plate sharing the longest boundary with [plate], or null if it touches none. */
         private fun neighborPlate(plate: Int): Int? {
             val shared = IntArray(plates.size)
@@ -3765,6 +3870,16 @@ internal object TectonicHistory {
 
     /** How many steps a plate its forces held together waits before it is tried for a split again. */
     private const val SPLIT_RETRY_STEPS = 3
+
+    /**
+     * How many draws of [SPLIT_CANDIDATES] cuts in a row may all fail before the build leaves a plate
+     * whole. A bound on the cost of a plate that cannot be split, each draw being six cheapest paths,
+     * and not a limit that decides anything: over the sixty ensemble worlds' builds and the five
+     * standard ones, 14 of 846 draws failed, 0.017, and no world failed more than four times, so
+     * twenty failures in a row on a plate that can be split come up about once in 10^36
+     * (docs/DESIGN_LEDGER.md, CP1).
+     */
+    private const val MAX_FAILED_SPLIT_DRAWS = 20
 
     /** How many paths are tried for one split, and how many plates, largest first. */
     private const val SPLIT_CANDIDATES = 6

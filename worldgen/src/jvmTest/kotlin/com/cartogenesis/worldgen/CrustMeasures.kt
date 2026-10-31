@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
 import com.cartogenesis.worldgen.pipeline.PlateResult
@@ -38,6 +39,53 @@ internal object CrustMeasures {
 
     private fun areaWeights(config: WorldGenConfig): DoubleArray =
         DoubleArray(config.height) { cos(latitudeDegrees(config, it) * PI / 180.0) }
+
+    /**
+     * The share of the drowned continental crust, [crust] less [land], lying farther than
+     * [interiorKm] on the ground from the crust's edge (`InlandWater.distanceKm`), each cell weighed
+     * by its area on the sphere; NaN where no crust is drowned. Earth's drowned crust is mostly its
+     * margins: see [EARTH_INTERIOR_DROWNED_SHARE].
+     */
+    fun interiorDrownedShare(config: WorldGenConfig, crust: BooleanArray, land: BooleanArray, interiorKm: Double = INTERIOR_DROWNING_KM): Double {
+        val edgeKm = InlandWater.distanceKm(config, BooleanArray(crust.size) { !crust[it] })
+        val weights = areaWeights(config)
+        var drowned = 0.0
+        var interior = 0.0
+        for (cell in crust.indices) {
+            if (!crust[cell] || land[cell]) continue
+            val weight = weights[cell / config.width]
+            drowned += weight
+            if (edgeKm[cell] > interiorKm) interior += weight
+        }
+        return if (drowned > 0.0) interior / drowned else Double.NaN
+    }
+
+    /**
+     * The crust read by elevation, as Earth's is: every cell standing above the level
+     * [EARTH_CRUST_EDGE_DEPTH_METERS] below the shoreline that cuts [land] from the sea, the
+     * shoreline being the lowest land cell's height in [height]'s raw field.
+     */
+    fun crustByElevation(config: WorldGenConfig, height: FloatField, land: BooleanArray): BooleanArray {
+        var shorelineField = Float.MAX_VALUE
+        for (cell in land.indices) if (land[cell]) shorelineField = minOf(shorelineField, height.data[cell])
+        val edgeField = config.scale.fieldAtAltitude(config.scale.altitudeAtField(shorelineField) - EARTH_CRUST_EDGE_DEPTH_METERS)
+        return BooleanArray(land.size) { height.data[it] >= edgeField }
+    }
+
+    /** How far inside the crust's edge drowned crust counts as interior: Earth keeps 0.70 of its drowned crust within it (TH1-1c). */
+    const val INTERIOR_DROWNING_KM = 300.0
+
+    /** The isobath Earth's continental crust is read to, meters below the shoreline: `CrustMeasures`' D3 edge. */
+    const val EARTH_CRUST_EDGE_DEPTH_METERS = 2_000f
+
+    /**
+     * Earth's share of its drowned crust lying more than [INTERIOR_DROWNING_KM] inside the crust's
+     * edge, by [interiorDrownedShare] on ETOPO5 averaged onto 512 rows, the land at Earth's 29% of
+     * the area by elevation (the cut falls at -1 m) and the crust above the 2,000 m isobath below
+     * that cut: 0.2913, and 0.2912 with the crust above -2,000 m itself. TH1-1c read the same file
+     * as 0.70 within 300 km (docs/DESIGN_LEDGER.md, CP1).
+     */
+    const val EARTH_INTERIOR_DROWNED_SHARE = 0.291
 
     /** Landmasses, 8-connected and wrapping east-west, by their area on the sphere. */
     class Landmasses(

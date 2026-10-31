@@ -1510,6 +1510,47 @@
   0.50 and 0.56 (Earth 0.54), Korcak's K 0.40 and 0.42 (Earth 0.51). Some assembled supercontinents
   close round an interior sea (seeds 1, 9, 23): their blocks dock wherever they reach the assembly's
   edge inside one hemisphere, and the ring they make encloses ocean floor. 2026-10-21, TH1-1b.
+  CP1 followed each world through its history and pooled the sixty: 21 intermediate on 89562028
+  against the once-in-a-thousand bar of 23, the miss two-sided, assembled 24 and dispersed 15 against
+  the hypothesis's 15 and 9; 18 once the build's retried partition rebuilt three worlds dispersed
+  (16, 1001 and 1004, the last the frozen world), recorded (`ContinentalConfigurationEnsembleTest`,
+  assembled 24, dispersed 18). The breakup is not
+  fast: three or four releases inside 20 Myr, the last pair holding 30 to 86 Myr, later continental
+  cuts 28 to 182 Myr on, a rift span of 152 Myr over long-broken worlds (docs/DESIGN_LEDGER.md,
+  CP1). 2026-10-31.
+- **The interior platforms drown under the shape noise (CP1, measured).** The plate stage drowns
+  continental crust far inside its edge that the crust's own Airy columns hold above the cut, and
+  parts the ensemble's landmasses there: of the drowned crust, 0.09 to 0.61 lies more than 300 km
+  inside the edge on stop 1's seven worst seeds, and 0.46 on the median of the sixty (0.50 with the
+  crust read by elevation; 50 and 51 of the 60 above Earth), against Earth's 0.291 (ETOPO5 at 512
+  rows, the land at 29% of the area, the crust above 2,000 m below the cut;
+  `CrustMeasures.interiorDrownedShare`).
+  Decomposed cell by cell, the shape noise is the most negative part of the stage's height on 94.6
+  to 99.6% of those cells, -305 to -805 m on their mean; the texture, the stamped-belt subtraction
+  and the pelagic rise are nothing there, and the blurred heat and the basin fill lift them. The
+  cells stand 9 to 32 m over the Airy cut, which falls at the standard column's freeboard (374 m)
+  because Earth's 29% of land runs out inside continents covering 41% of the sphere; any
+  negative noise drowns them. The fix belongs to the plate stage: the interior's long-wavelength
+  relief held to the shields' measured spread, or the platform's freeboard against Earth's interiors,
+  which stand higher than their rims. Printed by the ensemble, no bar. 2026-10-31.
+- **The history has no rift phase (CP1, measured).** A release's first gap is ocean floor in the
+  release's own step: `fillGaps` lays it before `classifyBoundaries` has stretched a margin, so the
+  stretch pool is empty, and new floor lies between two continents in the draw's own step on every
+  broken world (0.3 to 4.8 Myr after the drawn date). Earth's rift phase at the model's own opening
+  rates, the margin's extension `riftedMarginWidthKm × (1 - 1/BETA_AT_BREAK)` (225 km) over the
+  first rift's opening, is 2.3 to 17.4 Myr, 7.6 on the mean; the land stands assembled 33 to 49 Myr
+  after the draw on the history's lattice, so a rift phase would explain a fifth of that lag, the rest
+  being the releases' sequence and pieces rejoining. Built, it needs stretched crust laid before
+  floor and a rifting state apart from the breakup's date, `present()` exporting the first floor's
+  date or NaN and never a future one (the ensemble's hemisphere bins and `TectonicHistoryTest`'s
+  speed sample read it). 2026-10-31.
+- **A still margin does not start subducting under its own weight (CP1, not built).** Li and Gurnis
+  (*A simple force balance model of subduction initiation*, GJI 232, 2023) find the hinge's bending
+  resistance and the isostatic force that would drive spontaneous bending both near 2 × 10^12 N/m,
+  friction and basal shear adding to the resistance, age not deciding it, and no spontaneous
+  initiation in their non-linear models; initiation is induced. So slab pull is not booked on old
+  floor at a still margin; the frozen world's cause was the build's partition, now retried
+  (`TectonicHistory.MAX_FAILED_SPLIT_DRAWS`). 2026-10-31.
 - **The land's hemisphere over the cycle (TH1-1, measured; TH1-1b, the crowding closed).** The
   share of all land in each world's most land-rich hemisphere (`CrustMeasures.landHemisphereShare`,
   4,000 centers) reads a median of 0.82 over the sixty ensemble seeds at 512 rows (10th to 90th

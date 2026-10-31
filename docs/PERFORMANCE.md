@@ -193,9 +193,9 @@ no card path, which is why a whole 1024 world is 46.7 s with acceleration agains
 
 Both accelerated paths agree with the processor to about seven parts in a million. They are not
 bit-identical: graphics hardware fuses multiplies and adds in whatever order it likes, and "has not
-differed yet" is not a guarantee that it never will. So a world generated with acceleration stores
-its terrain in the save (`TerrainSnapshot`) rather than relying on regeneration; a world generated
-on the processor stores nothing extra, because for it the seed really is enough. The browser path
+differed yet" is not a guarantee that it never will. So a save carries every stage of the world
+rather than relying on regeneration, which is what pins an accelerated world down; for a world
+generated on the processor the seed alone would be enough. The browser path
 can be checked on any machine by loading the web build with `?selftest` in the URL.
 
 ## The ocean's circulation and its heat

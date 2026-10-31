@@ -1,5 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.model.WorldGenConfig
+
 /**
  * Somewhere other than the CPU to run the erosion sweeps.
  *
@@ -43,6 +45,19 @@ interface ErosionAccelerator {
         passes: Int,
         rate: Float
     ): FloatArray?
+
+    /**
+     * The whole erosion stage as an earlier run of the world [config] describes produced it, or
+     * null, the default, for an accelerator that holds no such record or holds one of another grid,
+     * seed or settings, in which case the stage runs and offers [erode] its sweeps.
+     *
+     * The stage's answer and not one of its steps. The deliveries and the provisional sea come out
+     * of the hydraulic rounds, so a record handed back as a thermal batch has the rounds run again
+     * on the finished ground: the height comes back to the bit and everything the rounds delivered
+     * does not (docs/DESIGN_LEDGER.md, SN1). A record replaces the rounds, and with them every
+     * observer of them; nothing is swept.
+     */
+    suspend fun recordedStage(config: WorldGenConfig): ErosionResult? = null
 }
 
 /**

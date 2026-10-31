@@ -292,6 +292,10 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         // TH1-3e4b: the plains' rivers graded by their catchments, gathered to one mouth and
         // joining, on the standard four and the site's world at 1,024 rows.
         "com.cartogenesis.worldgen.FilledPlainRiversTest",
+        // TH1-3e4d: the rivers' routing surface over the filled plains, its pits and its bare land, on
+        // the standard four and the site's world at 1,024 rows.
+        "com.cartogenesis.worldgen.FilledPlainRoutingPitTest",
+        "com.cartogenesis.worldgen.RoutingSurfaceOffTheFillTest",
         "com.cartogenesis.worldgen.UnderfilledSagTest",
         "com.cartogenesis.worldgen.IceOutletBodyTest",
         "com.cartogenesis.worldgen.IceSheetTest.the ice flows out from its dome and its scour follows",

@@ -749,9 +749,12 @@ internal object TectonicHistory {
          * assembled supercontinent stands in. The supercontinent itself stands still until its
          * trenches' pull is booked after the first step. A plate whose centroid lies on the axis
          * through that center has no velocity toward it to be given; it waits for the forces its
-         * boundaries book once its neighbors move. Only a world whose ocean were one such plate
-         * would never start, which is why the build retries its partition of the ocean until it has
-         * its plates ([MAX_FAILED_SPLIT_DRAWS]).
+         * boundaries book once its neighbors move. A world whose every ocean plate were so centered,
+         * as one whose ocean were left a single plate, would never start. The build's retried
+         * partition makes that improbable, not impossible: a plate is left whole only after
+         * [MAX_FAILED_SPLIT_DRAWS], twenty, failed draws in a row, where 14 of 846 draws failed over
+         * the worlds measured; and a world that freezes all the same fails
+         * `ContinentalConfigurationEnsembleTest`'s plates-move clause.
          */
         private fun initialMotions() {
             val center = supercontinentCenter

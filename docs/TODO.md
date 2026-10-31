@@ -46,22 +46,26 @@
     `RiverSelection.courseKilometres`.
   The flood's own staircase (`FLAT_GRADIENT_STEP`, a count), the Rho8 draw, the smooth field's sheet
   lattice and `SeaChannels.OpenBlock`'s pen are the sheet's by design. 2026-10-31, R1 row steps.
-- **Near 80 degrees an eastward fall draws as lines along the rows (R1 row steps, seen in renders).**
-  On each row's steps a cell's diagonal near a pole lies almost due north or south (80 degrees off
-  east at 80 degrees of latitude), so a descent within a few degrees of east takes the step east nearly
-  every time and a river falling gently east draws as a line along a row; on a planar margin, as a block
-  of parallel lines (seed 59758's plain at 79.6 S, where the sheet's router drew an arc). The census
-  reads no new record on the river layers. A draw that reads the bearing finer than the eight
-  neighbors, or a grid whose cells stay near square on the ground, is the owner's question.
+- **Rivers into a balanced basin hold their bearing more, near the poles (R1 row steps, traced;
+  `LakeWaterBalanceTest`).** "Rivers into a balanced basin wander like any other river" reads 1.323
+  against its 1.25 (R1's base 1.171): the share of a drawn river's steps that repeat the step before,
+  on rivers ending in an endorheic lake or playa, over the same share on rivers ending in the sea, on
+  seed 1 at 512 rows, seed 718106 at 1,024 and seeds 42 and 1234 at 512. The jitter
+  `LakeWaterBalance.routeIntoWater` routes a closed floor over is not the cause: re-running the river
+  stage on the head's worlds with the jitter's slope read over the sheet's steps reads 1.322, with no
+  jitter 1.323, with a jitter laid on the ground (a value noise read at each cell's point on the
+  sphere) 1.317, and with the whole re-routing on the sheet's steps 1.304. With the river stage's own
+  router (`FlowRouting.flowDirections`) on the sheet's steps and everything else as built it reads
+  1.157. The rivers into balanced basins are polar: 4,145 of the clause's 4,595 steps lie poleward
+  of 60 degrees (the base 3,060 of 3,456), against 31,916 of the sea's 166,929, and there their share
+  rose from 0.600 to 0.691 (the sea's from 0.538 to 0.572; below 60 degrees 0.505 to 0.518 against
+  the sea's 0.495). It is the entry beside the sheet mask's edge, "Near 80 degrees an eastward fall
+  draws as lines along the rows", read in grid steps: a course on each row's steps near a pole takes
+  many short steps along a row between its diagonals, a straight bearing in steps that curves on the
+  ground. Matched to the endorheic steps' latitudes, the sea's share reads 0.564 on the head and the
+  ratio 1.194 (the base 0.533 and 1.106). The clause stands failing; whether it reads its steps on
+  the ground, matches its control's latitudes or waits for the polar draw is the owner's question.
   2026-10-31, R1 row steps.
-- **Rivers into a balanced basin hold their bearing more (R1 row steps, `LakeWaterBalanceTest`).**
-  `LakeWaterBalance.routeIntoWater` routes a basin's floor by steepest descent over the ground plus a
-  smooth jitter (`FlowRouting.smoothSeededField`) whose lattice is laid in cells, isotropic on the
-  sheet. Read over each row's own step east, the jitter's east-west slopes grow by `1 / cos(latitude)`,
-  which favors steps along the rows: the share of steps repeating the step before rose from 0.589 to
-  0.674 on the basins' rivers (0.503 to 0.510 on the sea's), the ratio 1.171 to 1.323 against the
-  clause's 1.25, on every world it reads. A jitter laid on the ground, which the flats' rain relief
-  reads too, is the likely fix; not traced further. 2026-10-31, R1 row steps.
 - **A course cannot cross a pole row (later).** `FlowRouting`'s neighbors stop at rows 0 and
   `height - 1` and the fill seeds both pole rows as outlets, while the sphere (`GroundFrame.cellAt`)
   continues across. On each row's steps a step east on row 0 is 30 m at 1,024 rows, so the lowest
@@ -880,6 +884,22 @@
   0.866 of their steps land on the floor's trunks (0.34 to 0.56), the shortfall 3,439 steps from apron
   cells, 1,127 confluences and 5,334 captures of 74,027 (`FilledPlainRiversTest`). The polar bands'
   interior runs are the router's (the entry above). 2026-10-30, TH1-3e4d.
+  **R1 row steps: a run past the bar, the apron's.** `FilledPlainCourseTest`'s longest interior run
+  is 416.59 km against its 394.1: 23 steps due east from (1497, 385) at 22.2 N on seed 1234 at 1,024
+  rows. Relaid from the world's own erosion and plates, the plain's first grading carries a floor
+  channel down column 1520 from row 381 to 385 and on south-east, and the apron west of it, reached
+  by the march's side updates and not along the tree, falls due east toward it on every row from 383
+  to 387: the first grading's courses there run east in parallel, 16 steps from (1504, 385), 290 km.
+  The second grading lays its channels along those courses, and the drawn river rides them. The
+  same apron stands on R1's base floor (16 steps from (1504, 385) in its first grading, a 20-step
+  run, 362 km, from (1500, 385) in its second), where the river from the range turned south at
+  (1497, 385) and no drawn course took it. R1's re-eroded floor sends that river into it. Routed on
+  the sheet's steps the head's first courses break once more (15 steps, against 16): on each row's
+  steps a course's run along a row is as long on the ground as at the equator, where the sheet's
+  shortened it by `cos^2(latitude)`, 0.86 at 22 degrees. The ruled course is the march's straight
+  characteristic beside a straight channel, the plains' grading's, and the bar is 05e2daab's,
+  measured on the sheet's steps. Not fixed in R1.
+  2026-10-31, R1 row steps.
 - **The overbank's grade decides whether the plains keep their channels (TH1-3e4d, measured).** Run
   at 0.1, 0.25 and 0.5 m/km on seed 42 and the site's world, Earth's range: at 0.1 the courses' trunks
   rule 2.12 times a km as often as the floor's tree and 0.62 of their steps land on its trunks, both
@@ -1128,6 +1148,24 @@
   seed 718106 against 36.2 allowed and 45 on seed 7 against 42.4. It is the crease the geometry census
   records on the sheet's ground (seed 7: 44 cells at (917, 9) near the north pole), read by the mask's
   own instrument; the two were not matched cell for cell. Rule 13. 2026-10-26, TH1-2c.
+- **Near 80 degrees an eastward fall draws as lines along the rows (R1 row steps, seen in renders;
+  left as it is, beside the sheet mask's edge).** On each row's steps a cell's diagonal near a pole
+  lies almost due north or south (80 degrees off east at 80 degrees of latitude), so a descent within a
+  few degrees of east takes the step east nearly every time and a river falling gently east draws as a
+  line along a row; on a planar margin, as a block of parallel lines. Seed 59758 at 1,024 rows, its
+  plain at 79.6 S, where the sheet's router drew an arc (`pair-s59758-arc-courses` in R1's renders):
+  the drawn courses hold one bearing along a row for seven steps or more 155 times poleward of 75
+  degrees and 167 times from 60 to 75 (R1's base, 89562028 as 9442cefe: 67 and 85; down a meridian
+  1 and 8 against 10 and 47). In a window of 81 columns by 41 rows about the plain (columns 261 to
+  341, rows 944 to 984), 53 such runs of 7 to 16 steps, most in two blocks, one running east from
+  columns 261 to 272 (rows 958 to 982) and one running west from columns 327 to 341 (rows 947 to
+  984), 17.8 to 60.6 km each on the ground (the base: 8 runs there, 17.4 to 44.8 km). Every one is
+  under the 137 km a ruled run needs on the ground (`RuledLines.RULED_RUN_KM`), so none is counted
+  as ruled there; they show on the drawn courses and not on the drawn map. The longest run along a
+  row on the ground is 116.2 km poleward of 75 degrees (the base 116.7) and 156.6 km from 60 to 75
+  (the base 135.5). The draw reads the bearing among eight neighbors only; a draw that reads
+  it finer, or a grid whose cells stay near square on the ground, is the owner's question.
+  2026-10-31, R1 row steps.
 - **The history's continents run straighter than Earth's at a tenth of the map (TH1-1, recorded;
   TH1-1b, measured again).** D3's straight-run instrument (windows a tenth of the map wide whose
   halves turn under 10 degrees, `CrustMeasures.straightShare`) reads the crust's edge at 0.30 pooled

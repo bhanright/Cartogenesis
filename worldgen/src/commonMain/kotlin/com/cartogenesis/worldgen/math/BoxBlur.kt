@@ -139,6 +139,51 @@ object BoxBlur {
         }
     }
 
+    /**
+     * One pass of a box whose window is a length on the ground rather than a count of cells:
+     * [halfWindowKm] each way from the cell, north and south in rows of [cellHeightKm] and east and
+     * west in the row's own cells, which are [cellWidthKm] at the equator and that times the cosine
+     * of the latitude on any other row. Each row's half-window across is rounded to whole cells, at
+     * least one and at most half the row less one; down, it is one count for the whole map. The map
+     * wraps east-west and clamps at the poles, as [apply] does, and the sums are the same running
+     * doubles.
+     *
+     * For a field whose features are a length on the ground wherever they lie: [apply] with one
+     * radius across smooths a row near a pole over more of the ground than the equator's, and a
+     * pole-ward band comes out smoother east-west than north-south.
+     */
+    fun applyOnTheGround(field: FloatField, halfWindowKm: Double, cellWidthKm: Double, cellHeightKm: Double) {
+        val cellsAcross = field.width
+        val cellsDown = field.height
+        val scratch = FloatArray(field.data.size)
+        val longestRadius = (cellsAcross / 2 - 1).coerceAtLeast(1)
+        for (row in 0 until cellsDown) {
+            val rowCellKm = cellWidthKm * GroundFrame.cosLatitudeOfRow(row, cellsDown)
+            val radius = kotlin.math.round(halfWindowKm / rowCellKm).coerceIn(1.0, longestRadius.toDouble()).toInt()
+            horizontalRow(field, row, radius, scratch)
+        }
+        scratch.copyInto(field.data, 0, 0, field.data.size)
+        val radiusDown = kotlin.math.round(halfWindowKm / cellHeightKm).toInt()
+        if (radiusDown > 0) vertical(field, radiusDown, scratch)
+    }
+
+    /** [horizontal] on one row, its average written to [scratch]. */
+    private fun horizontalRow(field: FloatField, row: Int, radius: Int, scratch: FloatArray) {
+        val cellsAcross = field.width
+        val data = field.data
+        val inverseWindowCells = 1.0 / (2 * radius + 1)
+        val rowStart = row * cellsAcross
+        var sum = 0.0
+        for (offset in -radius..radius) {
+            sum += data[rowStart + wrap(offset, cellsAcross)]
+        }
+        for (column in 0 until cellsAcross) {
+            scratch[rowStart + column] = (sum * inverseWindowCells).toFloat()
+            sum -= data[rowStart + wrap(column - radius, cellsAcross)]
+            sum += data[rowStart + wrap(column + radius + 1, cellsAcross)]
+        }
+    }
+
     private fun horizontal(field: FloatField, radius: Int, scratch: FloatArray) {
         val cellsAcross = field.width
         val cellsDown = field.height

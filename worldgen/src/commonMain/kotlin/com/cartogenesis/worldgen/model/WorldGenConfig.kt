@@ -368,46 +368,28 @@ data class TerrainConfig(
     val reliefCornerKm: Double = 400.0,
     /**
      * How much of the map-scale relief survives the filter above, as a share of what it would have
-     * carried unfiltered.
+     * carried unfiltered: a floor on [reliefCornerKm]'s response.
      *
-     * A floor on [reliefCornerKm]'s response, and it exists because a continent needs a *little*
-     * regional slope even after the crust has taken over the broad shape. Drainage is organised by
-     * the ground's longest wavelengths: what makes the Mississippi, the Ob and the Parana is a
-     * continental interior that tilts one way for two thousand kilometres, and a surface with no
-     * component at that scale grows a great many short rivers instead of a few long ones. Measured,
-     * a hard first-order high pass took the weighted mean bifurcation ratio from 4.63 to 5.82,
-     * outside Horton's 3 to 5, by halving the count of third- and fourth-order streams: the
-     * catchments stopped merging.
-     *
-     * A sixth, and the floor is small because the unfiltered amplitude at that scale is enormous:
-     * integration makes it grow as the wavelength, so the map's own width carries fifteen times
-     * what the corner does, and a sixth of that is two and a half times the corner's own amplitude.
-     *
-     * S2's second pass took a tenth and measured that as where the bifurcation ratio stopped
-     * falling. It is not enough, and what the ratio could not see the eye could: with a tenth the
-     * ground between the belts has no slope worth the name, so the water ponds where it falls and
-     * the sea-level cut lands on a platform flat enough to drown into an archipelago. Rendered at
-     * 2048, 718106's southern half was a maze of inlets and islands and both worlds were pocked
-     * with small lakes.
-     *
-     * Measured over 0.08, 0.12, 0.16 and 0.20 on the five standard worlds at 512, 0.16 is where
-     * the drainage is Earth's and the coast is still a coast. The lake share of land falls from
-     * 3.55% at a tenth to 1.73% against Earth's 1.48% at this cell area; the drainage density
-     * rises from 0.0023 to 0.0029 km/km2 against the 0.0026 the tree before S2 measured, where
-     * the bar is a fifth either way and 0.0031 is the ceiling; the drawn rivers go from 160 to
-     * 164 against that tree's 156; and the coastline's box dimension reads 1.129, 1.124, 1.134,
-     * 1.172 and 1.186 on the five seeds, every one of them inside Mandelbrot's band. Above a
-     * sixth the coastline goes — a map-scale tilt moves the shoreline bodily — and at 0.20 two of
-     * the five seeds fall under the floor while the density overshoots at 0.0031; below it the
-     * lakes come back, 2.3% at 0.12 and 2.9% at 0.08.
-     *
-     * A continental interior swell of Bond's own amplitude and wavelength, windowed onto the crust,
-     * was built and measured as the physically better answer and removed again: over 400, 800 and
-     * 1,200 m it moved the bifurcation ratio by less than the seeds differ from each other. The
-     * long slopes drainage needs turn out to be the ones that run the whole way across a map, not
-     * the ones that fit inside a continent.
+     * Nothing, since CP2. The floor was a drainage term, set at a sixth on the 12,000 km planet at
+     * S2 because a hard first-order high pass took the weighted mean bifurcation ratio there from
+     * 4.63 to 5.82, out of Horton's 3 to 5, and with a tenth the ground between the belts ponded and
+     * drowned into archipelagos; a continental swell of Bond's amplitude inside the crust did not
+     * move the ratio, and only slopes running the whole way across that map did. But integration
+     * makes the floor's amplitude grow as the wavelength without bound, and on an Earth-sized planet
+     * a slope the width of the old map is a tilt that fits inside a continent: the floor put most of
+     * a craton's relief into tilts thousands of kilometers long whose low halves drowned as
+     * embayments no fill could reach. The slope drainage asks for is now the crust's own, its
+     * thickness ramp from the margin in (since TH1-1) and its plains graded by their rivers (since
+     * TH1-3e4d). Measured on the standard four at 512 rows with the floor off and the craton's relief
+     * as it was, the drainage guards held: the bifurcation ratio 5.46 pooled against 5.55 with it,
+     * the lakes 0.65% of the land against 0.53% (Earth's 1.11% at that cell area), the drainage
+     * density within a tenth in every band, and the coast's box dimension 0.804 against 0.817, both
+     * outside Mandelbrot's band already. So the base relief keeps no floor, and a continent's
+     * long-wavelength relief is the craton's own long band, held to Earth's shields'
+     * ([TectonicsConfig.cratonLongBandMetres]). Kept as a setting for the controls that draw the
+     * relief as it was (docs/DESIGN_LEDGER.md, S2 and CP2).
      */
-    val regionalReliefShare: Double = 0.16
+    val regionalReliefShare: Double = 0.0
 )
 
 @Serializable
@@ -526,7 +508,8 @@ data class TectonicsConfig(
      * standard deviation of the ground the belts and the isostatic levels are laid on, in metres.
      *
      * The margin's rather than the whole continent's since S2's fourth pass: the interior carries
-     * [cratonReliefStandardDeviationMetres] instead and the two are joined by [cratonReachKm].
+     * [cratonHeldBandMetres] and [cratonLongBandMetres] instead and the two are joined by
+     * [cratonReachKm].
      *
      * A standard deviation and not a peak-to-peak range since S2's second pass, because the field
      * these scale is no longer a smooth ramp with two ends. [TerrainConfig.reliefCornerKm] filters
@@ -555,8 +538,8 @@ data class TectonicsConfig(
      * It is also what makes the continents drown, and *where* they drown. A platform with 700 m of
      * spread on it everywhere puts a fifth of itself under water wherever the noise happens to dip,
      * interior included, which is the flooded continent the author named in S2's third pass; with
-     * the spread falling to [cratonReliefStandardDeviationMetres] inland more of it drowns at the
-     * rim, which is where Earth's does. How much drowns is where the planet's water stands
+     * the spread falling to the craton's two bands inland more of it drowns at the rim, which is
+     * where Earth's does. How much drowns is where the planet's water stands
      * ([WorldGenConfig.oceanWaterInEarthOceans]).
      *
      * Checked against Earth at H1: the Earth-sized planet's platform — the crust's land under 2 km
@@ -576,49 +559,12 @@ data class TectonicsConfig(
     val marginReliefStandardDeviationMetres: Float = 700f,
     val oceanicReliefStandardDeviationMetres: Float = 250f,
     /**
-     * How much relief the base noise carries on cratonic crust — the middle of a continent, far
-     * enough in from its own edge that the crust is at full thickness.
-     *
-     * The counterpart of [marginReliefStandardDeviationMetres], and the reason it is a separate
-     * figure is that the two are not the same on Earth. A margin carries four provinces inside a
-     * few hundred kilometres — the shelf, the coastal plain, the piedmont and the marginal upwarp
-     * — which is why the spread of Earth's continental crust *as a whole* is the margin's figure
-     * rather than an average of the two. A craton carries one: the Canadian Shield runs 100 to
-     * 500 m over three thousand kilometres, the West Siberian Plain stays under 200 m over two
-     * thousand, the Russian Platform 100 to 300 and the West African craton 200 to 400.
-     *
-     * 386 m, the spread of Earth's own shields and platforms read as this figure is spent: the
-     * standard deviation of the land's elevation over nine of them pooled (the Canadian,
-     * Fennoscandian, West African, Yilgarn-Pilbara, Guiana-Amazonian, Dharwar and Kalahari-Congo
-     * shields, the Russian Platform and the West Siberian Plain), on ETOPO5 averaged onto 512 rows,
-     * 22 million km². Pooled because the figure is: it is the deviation of a stationary field laid
-     * over every craton at once, every wavelength from the texture's corner to the map's in it, and
-     * Earth's own shields differ from one another as much as within themselves, the Kalahari's
-     * plateau standing a kilometer above the West Siberian Plain. It carries the epeirogenic swells
-     * with it, which this model has no other mechanism for, the Brazilian and East African highlands
-     * at 1,000 to 1,700 m.
-     *
-     * It was 550 m from S2 to TH1-3, set above the shields' spread to carry those swells and the
-     * ice the highlands hold. Measured like for like, that put the history's craton interiors 1.3
-     * to 1.6 times Earth's pooled spread (487 to 622 m against 386), while inside boxes the size of
-     * Earth's shields they already read as Earth's (medians 135 to 200 m against 161). TH1-1c set the
-     * first reading beside the second and found three times Earth's; the decision to make the shields
-     * as flat as Earth's is kept, on the reading that compares the same thing
-     * (docs/DESIGN_LEDGER.md, TH1-1c and TH1-3).
-     *
-     * Spent through [cratonReachKm], so the two are the ends of one profile and there is no step
-     * anywhere. It is what puts the drowning at the rim: a stationary field with the whole
-     * continent's spread on it drowns the interior wherever the noise happens to dip, which is
-     * what S2's third pass drew and what the author named as flooded continents. Earth's drowned
-     * continental crust is its shelves.
-     */
-    val cratonReliefStandardDeviationMetres: Float = 386f,
-    /**
      * How far in from the edge of its own crust a continent becomes cratonic, in kilometres.
      *
-     * The reach of the profile that carries [cratonReliefStandardDeviationMetres]: relief falls
-     * as `1 - exp(-distance / this)`, so a cell this far in has made about two thirds of the
-     * journey and one twice as far in nearly all of it. The crust's thickness is no longer drawn on
+     * The reach of the profile that carries the craton's relief, [cratonHeldBandMetres] and
+     * [cratonLongBandMetres], from the margin's: the craton's share falls as
+     * `1 - exp(-distance / this)`, so a cell this far in has made about two thirds of the journey
+     * and one twice as far in nearly all of it. The crust's thickness is no longer drawn on
      * this profile but read off the tectonic history (docs/DESIGN_LEDGER.md, TH1-1).
      *
      * Four hundred kilometres, the middle of the band Watts (*Isostasy and Flexure of the
@@ -663,6 +609,18 @@ data class TectonicsConfig(
      * standard deviation in meters: the band a stiff plate holds up on its own strength, the
      * shields' hills, arches and basins.
      *
+     * A craton carries less relief than a margin, which carries four provinces inside a few hundred
+     * kilometers (the shelf, the coastal plain, the piedmont and the marginal upwarp): the Canadian
+     * Shield runs 100 to 500 m over three thousand kilometers, the West Siberian Plain stays under
+     * 200 m over two thousand, the Russian Platform 100 to 300 and the West African craton 200 to 400.
+     * And it carries it in another place in the spectrum. Until CP2 the craton carried the whole base
+     * relief at one deviation, Earth's shields' land pooled over every wavelength, 386 m; but the base
+     * relief's broadest wavelengths are the regional floor's tilt ([TerrainConfig.regionalReliefShare]),
+     * so that one figure put most of the craton's relief into continent-wide tilts whose low halves
+     * drowned as embayments, and the shields' own band at half Earth's (docs/DESIGN_LEDGER.md, TH1-3
+     * and CP2). A stationary field with a continent's spread on it drowns the interior wherever it dips;
+     * Earth's drowned continental crust is its shelves.
+     *
      * 103 m, Earth's. **An amplitude read off Earth, not a prediction**: flexure says at what scale
      * a plate stops holding relief up, not how much relief erosion leaves standing below that
      * scale, and no law gives a shield's relief amplitude. So the figure is Earth's shields'
@@ -692,9 +650,10 @@ data class TectonicsConfig(
      * continent's basins fill, and the ground the stage draws is the one after it; a field of
      * dynamic topography with its own fill would have to come back to this figure.
      *
-     * The base relief's broadest wavelengths are a regional tilt ([TerrainConfig.regionalReliefShare])
-     * that grows with the wavelength without bound; standardized on its own and held to this, the
-     * band keeps its shape and loses the size the floor gave it inside a continent.
+     * The band is the base relief's own beyond the wavelength, standardized and held to this; since
+     * the base relief lost its regional floor ([TerrainConfig.regionalReliefShare]), whose tilt grew
+     * with the wavelength without bound, it is the only relief that long a continent's interior
+     * carries.
      */
     val cratonLongBandMetres: Float = 97f,
     /**

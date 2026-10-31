@@ -436,7 +436,16 @@ object PlateStage {
      */
     fun generate(config: WorldGenConfig, terrain: TerrainResult): PlateResult {
         val history = TectonicHistory.run(config)
-        return generate(config, terrain, history, CrustMap.read(config, history), { null }) { null }
+        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, cratonReliefSeam = null)
+    }
+
+    /**
+     * The same with the craton's relief as it was once drawn ([CratonReliefSeam]), for the guards'
+     * controls alone.
+     */
+    internal fun generate(config: WorldGenConfig, terrain: TerrainResult, cratonReliefSeam: CratonReliefSeam): PlateResult {
+        val history = TectonicHistory.run(config)
+        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, cratonReliefSeam)
     }
 
     /**
@@ -453,8 +462,11 @@ object PlateStage {
         val onTheCardAsked = crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU
         return generate(
             config, terrain, history, onTheCard ?: CrustMap.read(config, history),
-            { inputs -> if (onTheCardAsked) crustAccelerator.beltFields(inputs) else null }
-        ) { inputs -> if (onTheCardAsked) crustAccelerator.seafloorSediment(inputs) else null }
+            { inputs -> if (onTheCardAsked) crustAccelerator.beltFields(inputs) else null },
+            { inputs -> if (onTheCardAsked) crustAccelerator.seafloorSediment(inputs) else null },
+            { inputs -> if (onTheCardAsked) crustAccelerator.cratonRelief(inputs) else null },
+            cratonReliefSeam = null
+        )
     }
 
     /** The belts' map pass's inputs on [config]'s world, as the stage builds them: the fixture a device's pass is held to ([BeltFieldsParity]). */
@@ -464,14 +476,15 @@ object PlateStage {
         generate(config, TerrainStage.generate(config), history, CrustMap.read(config, history), { inputs ->
             captured = inputs
             null
-        }) { null }
+        }, { null }, { null }, cratonReliefSeam = null)
         return captured!!
     }
 
     /**
-     * The stage itself, the belts' map pass ([BeltFields]) offered to [readBeltFields] first and the
-     * pelagic sediment's ([SeafloorSediment]) to [readSeafloorSediment], either of which may decline
-     * its pass, in which case the processor's runs.
+     * The stage itself, the belts' map pass ([BeltFields]) offered to [readBeltFields] first, the
+     * pelagic sediment's ([SeafloorSediment]) to [readSeafloorSediment] and the crust's base relief
+     * ([CratonRelief]) to [readCratonRelief], any of which may decline its pass, in which case the
+     * processor's runs. [cratonReliefSeam] is the guards' alone.
      */
     private inline fun generate(
         config: WorldGenConfig,
@@ -479,7 +492,9 @@ object PlateStage {
         history: CrustHistory,
         crust: CrustOnMap,
         readBeltFields: (BeltFieldInputs) -> BeltFieldOutputs?,
-        readSeafloorSediment: (SeafloorSedimentInputs) -> FloatArray?
+        readSeafloorSediment: (SeafloorSedimentInputs) -> FloatArray?,
+        readCratonRelief: (CratonReliefInputs) -> FloatArray?,
+        cratonReliefSeam: CratonReliefSeam?
     ): PlateResult {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -535,7 +550,9 @@ object PlateStage {
         val isostatic = config.isostasy.enabled
         val beltReliefMetres = tectonics.beltReliefMetres
         val marginReliefMetres = tectonics.marginReliefStandardDeviationMetres
-        val cratonReliefMetres = tectonics.cratonReliefStandardDeviationMetres
+        // The craton's one figure, which only the guards' seam and a world without isostasy read:
+        // without isostasy no cell is cratonic, so any figure gives the margin's relief everywhere.
+        val oneFigureCratonMetres = cratonReliefSeam?.oneFigureMetres ?: marginReliefMetres
         val oceanicReliefMetres = tectonics.oceanicReliefStandardDeviationMetres
         val orogenReliefMetres = tectonics.orogenReliefStandardDeviationMetres
         val height = FloatField(cellsAcross, cellsDown)
@@ -624,6 +641,15 @@ object PlateStage {
             for (cell in textureNoise.indices) textureNoise[cell] /= textureSpread
         }
 
+        // The shape parted at the craton's flexural wavelength, each band at Earth's shields' spread
+        // inside a craton and the margin's single field at its edge (see [CratonRelief]). Without
+        // isostasy there is no craton to part it in, and the guards' seam draws the one figure.
+        val baseReliefMetres =
+            if (isostatic && cratonReliefSeam == null) {
+                val inputs = CratonRelief.inputs(config, shapeNoise.data, interiorShare, continentalShare.data, stampedShare)
+                readCratonRelief(inputs) ?: CratonRelief.readOnProcessor(inputs)
+            } else null
+
         // Everything but the texture — the crust's datum, the shape of the base relief on it, and
         // the belts. Position-derived, so every cell writes only its own index and the row bands
         // may be filled in any order.
@@ -656,11 +682,10 @@ object PlateStage {
                     // arc: rougher than the plain round it in every direction. The continent's own
                     // belts carry their relief as ridges along strike instead ([BeltFields]).
                     val orogenShare = stampedShare[cell]
-                    // Flat in the middle of a continent and loud at its rim: see
-                    // `TectonicsConfig.cratonReliefStandardDeviationMetres`.
+                    // The one figure's relief, where the shape is not parted: see [baseReliefMetres].
                     val crustReliefMetres =
                         marginReliefMetres +
-                            interiorShare[cell] * (cratonReliefMetres - marginReliefMetres)
+                            interiorShare[cell] * (oneFigureCratonMetres - marginReliefMetres)
                     val reliefMetres =
                         if (isostatic) {
                             oceanicReliefMetres +
@@ -681,7 +706,7 @@ object PlateStage {
                     // level the crust floats at.
                     beltMetres[cell] = (uplift.data[cell] + detail) * beltReliefMetres +
                         beltFields.ridgeMeters[cell] + beltFields.provinceMeters[cell]
-                    shapeMetres[cell] = shapeNoise.data[cell] * reliefMetres + beltMetres[cell]
+                    shapeMetres[cell] = (if (baseReliefMetres != null) baseReliefMetres[cell] else shapeNoise.data[cell] * reliefMetres) + beltMetres[cell]
                 }
             }
         }

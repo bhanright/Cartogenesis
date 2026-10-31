@@ -78,10 +78,9 @@ internal object EarthLikeness {
      * head and Horton's.
      *
      * What it still refuses is everything the clause is for. A comb of parallel channels that never
-     * join reads infinity; a single unbranched trunk reads nothing; and the ratio this generator
-     * would have carried without the regional relief that
-     * `TerrainConfig.regionalReliefShare` puts back — 5.82, with its third- and fourth-order
-     * streams halved — is outside it.
+     * join reads infinity; a single unbranched trunk reads nothing; and the ratio the 12,000 km
+     * planet carried without the regional relief `TerrainConfig.regionalReliefShare` once put back
+     * — 5.82, with its third- and fourth-order streams halved — is outside it.
      */
     const val BIFURCATION_RATIO_SUPPORT_ALLOWANCE = 0.4
 

@@ -4,6 +4,7 @@ import com.cartogenesis.worldgen.noise.SphereNoise
 import com.cartogenesis.worldgen.pipeline.BeltFieldInputs
 import com.cartogenesis.worldgen.pipeline.BeltFieldOutputs
 import com.cartogenesis.worldgen.pipeline.BeltFieldsHash
+import com.cartogenesis.worldgen.pipeline.CratonReliefInputs
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapInputs
 import com.cartogenesis.worldgen.pipeline.CrustMapOutputs
@@ -32,6 +33,10 @@ import kotlin.math.ln
  * The pelagic sediment's lift of the ocean floor (`SeafloorSediment.readOnProcessor`, TH1-3) is the
  * third, a closed form a cell: Straume's cover on the cell's floor, compacted and floated on the
  * mantle (`SeafloorSedimentParity`, `GpuSeafloorSedimentTest`).
+ *
+ * The crust's base relief (`CratonRelief.readOnProcessor`, CP2) is the fourth, a closed form a cell
+ * too: the shape at the margin's deviation and its two bands about the craton's flexural wavelength
+ * at the craton's, joined by the craton's profile (`CratonReliefParity`, `GpuCratonReliefTest`).
  */
 class GpuCrustMap private constructor(override val name: String) : CrustMapAccelerator {
 
@@ -42,6 +47,7 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
     private var program = 0
     private var beltProgram = 0
     private var seafloorProgram = 0
+    private var cratonProgram = 0
 
     override suspend fun read(inputs: CrustMapInputs): CrustMapOutputs? {
         val columns = inputs.mapColumns
@@ -276,6 +282,57 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
         }
     }
 
+    override suspend fun cratonRelief(inputs: CratonReliefInputs): FloatArray? {
+        val columns = inputs.mapColumns
+        val rows = inputs.mapRows
+        if (columns <= 0 || rows <= 0) return null
+        val cells = columns * rows
+        // A cell's six numbers side by side, as the shader reads them.
+        val packed = FloatArray(cells * CRATON_IN_FLOATS)
+        for (cell in 0 until cells) {
+            val at = cell * CRATON_IN_FLOATS
+            packed[at] = inputs.shapeNoise[cell]
+            packed[at + 1] = inputs.heldNoise[cell]
+            packed[at + 2] = inputs.longNoise[cell]
+            packed[at + 3] = inputs.interiorShare[cell]
+            packed[at + 4] = inputs.continentalShare[cell]
+            packed[at + 5] = inputs.orogenShare[cell]
+        }
+        return GlContext.run("Laying the crust's base relief") {
+            if (cratonProgram == 0) return@run null
+            val buffers = IntArray(CRATON_BUFFERS)
+            GL43C.glGenBuffers(buffers)
+            try {
+                upload(buffers[CRATON_IN_BINDING], CRATON_IN_BINDING, packed)
+                upload(buffers[CRATON_OUT_BINDING], CRATON_OUT_BINDING, FloatArray(cells))
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
+                GL43C.glUseProgram(cratonProgram)
+                fun int(name: String, value: Int) = GL43C.glUniform1i(GL43C.glGetUniformLocation(cratonProgram, name), value)
+                fun float(name: String, value: Float) = GL43C.glUniform1f(GL43C.glGetUniformLocation(cratonProgram, name), value)
+                int("uColumns", columns)
+                int("uRows", rows)
+                float("uMargin", inputs.marginReliefMetres)
+                float("uHeldBand", inputs.heldBandMetres)
+                float("uLongBand", inputs.longBandMetres)
+                float("uOceanic", inputs.oceanicReliefMetres)
+                float("uOrogen", inputs.orogenReliefMetres)
+                GL43C.glDispatchCompute(
+                    (columns + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
+                    (rows + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
+                    1
+                )
+                GL43C.glMemoryBarrier(GL43C.GL_BUFFER_UPDATE_BARRIER_BIT)
+                val out = FloatArray(cells)
+                GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffers[CRATON_OUT_BINDING])
+                GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, out)
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
+                out
+            } finally {
+                GL43C.glDeleteBuffers(buffers)
+            }
+        }
+    }
+
     private fun upload(buffer: Int, binding: Int, data: FloatArray) {
         GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, buffer)
         GL43C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER, data, GL43C.GL_DYNAMIC_COPY)
@@ -329,6 +386,12 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
         private const val SEAFLOOR_OUT_BINDING = 1
         private const val SEAFLOOR_BUFFERS = 2
 
+        /** The crust's base relief: a cell's six numbers in (the shape, its held and long bands, the interior, crust and stamped shares), the relief out. */
+        private const val CRATON_IN_BINDING = 0
+        private const val CRATON_OUT_BINDING = 1
+        private const val CRATON_BUFFERS = 2
+        private const val CRATON_IN_FLOATS = 6
+
         /** The votes a cell keeps, the shader's fixed array; inputs asking for more are declined. */
         private const val MAX_PLATES_NEAR = 8
 
@@ -347,7 +410,8 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
                 crust.program = GlContext.compileCompute(SOURCE)
                 crust.beltProgram = GlContext.compileCompute(BELT_SOURCE)
                 crust.seafloorProgram = GlContext.compileCompute(SEAFLOOR_SOURCE)
-                crust.program != 0 && crust.beltProgram != 0 && crust.seafloorProgram != 0
+                crust.cratonProgram = GlContext.compileCompute(CRATON_SOURCE)
+                crust.program != 0 && crust.beltProgram != 0 && crust.seafloorProgram != 0 && crust.cratonProgram != 0
             }
             if (compiled != true) return Result(null, "the crust's map pass would not compile")
             return Result(crust, null)
@@ -772,6 +836,43 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
                 float porosity = uSurfacePorosity * averaged;
                 float bulk = (1.0 - porosity) * uGrainDensity + porosity * uWaterDensity;
                 rises[cell] = thickness * (uMantleDensity - bulk) / (uMantleDensity - uWaterDensity);
+            }
+        """.trimIndent()
+
+        /**
+         * `CratonRelief.reliefMetres`, a cell an invocation, in the same order of operations: the
+         * crust's term, the ocean floor's, the cell's share between them and a stamped belt's.
+         */
+        private val CRATON_SOURCE = """
+            #version 430
+            layout(local_size_x = $WORK_GROUP_SIDE, local_size_y = $WORK_GROUP_SIDE) in;
+
+            layout(std430, binding = $CRATON_IN_BINDING) readonly buffer Cells { float cells[]; };
+            layout(std430, binding = $CRATON_OUT_BINDING) writeonly buffer Relief { float relief[]; };
+
+            uniform int uColumns;
+            uniform int uRows;
+            uniform float uMargin;
+            uniform float uHeldBand;
+            uniform float uLongBand;
+            uniform float uOceanic;
+            uniform float uOrogen;
+
+            void main() {
+                int column = int(gl_GlobalInvocationID.x);
+                int row = int(gl_GlobalInvocationID.y);
+                if (column >= uColumns || row >= uRows) return;
+                int cell = row * uColumns + column;
+                int at = cell * $CRATON_IN_FLOATS;
+                float shape = cells[at];
+                float held = cells[at + 1];
+                float longBand = cells[at + 2];
+                float interior = cells[at + 3];
+                float share = cells[at + 4];
+                float orogen = cells[at + 5];
+                float crustMetres = (1.0 - interior) * uMargin * shape + interior * (held * uHeldBand + longBand * uLongBand);
+                float oceanMetres = uOceanic * shape;
+                relief[cell] = oceanMetres + share * (crustMetres - oceanMetres) + orogen * uOrogen * shape;
             }
         """.trimIndent()
 

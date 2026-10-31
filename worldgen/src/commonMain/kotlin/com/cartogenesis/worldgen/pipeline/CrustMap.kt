@@ -92,6 +92,13 @@ interface CrustMapAccelerator {
      * (docs/DESIGN_LEDGER.md, TH1-3).
      */
     suspend fun seafloorSediment(inputs: SeafloorSedimentInputs): FloatArray? = null
+
+    /**
+     * The crust's base relief ([CratonRelief.readOnProcessor]) of [inputs] on the device, meters a
+     * cell, or null if this accelerator cannot do the job, in which case the caller runs the
+     * processor's. The plate stage's fourth per-cell pass, on the same seam (docs/DESIGN_LEDGER.md, CP2).
+     */
+    suspend fun cratonRelief(inputs: CratonReliefInputs): FloatArray? = null
 }
 
 /**

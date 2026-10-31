@@ -1,12 +1,14 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.CratonReliefSeam
 import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.OrogenyKind
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
+import com.cartogenesis.worldgen.pipeline.TerrainStage
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -82,6 +84,28 @@ class ShieldReliefTest {
                 .format(Locale.ROOT, long.size, median, EARTH_LONG_LEAST_METRES, EARTH_LONG_MOST_METRES, outside)
         )
         assertTrue("the craton interiors' long band spreads $median m at the median", median in EARTH_LONG_LEAST_METRES..EARTH_LONG_MOST_METRES)
+    }
+
+    /**
+     * The control: the craton as it was drawn before CP2 ([CratonReliefSeam]), the base relief with
+     * its regional floor and its shape at one deviation over every wavelength inside a craton, puts
+     * the long band over Earth's, so the clause above can tell the two apart.
+     */
+    @Test
+    fun `the long band's clause fails on the craton's one figure`() {
+        val long = SharedWorlds.STANDARD_SEEDS.flatMap { seed ->
+            val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS).let {
+                it.copy(terrain = it.terrain.copy(regionalReliefShare = CratonReliefSeam.HEAD_REGIONAL_RELIEF_SHARE))
+            }
+            val plates = PlateStage.generate(config, TerrainStage.generate(config), CratonReliefSeam())
+            continentsOf(config, plates, label = "one figure seed $seed")
+        }.map { it.spread.long }
+        val median = ShieldBands.median(long)
+        println(
+            "SHIELDS BY BAND the craton's one figure: the long band's median spread %.0f m over %d continents (Earth's continents %.0f to %.0f m)"
+                .format(Locale.ROOT, median, long.size, EARTH_LONG_LEAST_METRES, EARTH_LONG_MOST_METRES)
+        )
+        assertTrue("the one-figure craton's long band reads $median m, inside Earth's range", median !in EARTH_LONG_LEAST_METRES..EARTH_LONG_MOST_METRES)
     }
 
     /** A continent's craton interiors: their mean, their spreads by band, and the same bands read at the other scales. */

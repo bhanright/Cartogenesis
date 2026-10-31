@@ -299,8 +299,8 @@ class GroundTextureTest : BorrowsSharedWorlds() {
                     standard(seed).let {
                         it.copy(
                             tectonics = it.tectonics.copy(
-                                cratonReliefStandardDeviationMetres =
-                                    it.tectonics.marginReliefStandardDeviationMetres
+                                cratonHeldBandMetres = it.tectonics.marginReliefStandardDeviationMetres,
+                                cratonLongBandMetres = it.tectonics.marginReliefStandardDeviationMetres
                             )
                         )
                     }

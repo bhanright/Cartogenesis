@@ -95,15 +95,11 @@ class ContinentalConfigurationEnsembleTest {
         // The signature is the count and its tail, so a world lost from the band, or regained, is a
         // different failure and fails the clause until it is recorded again; a fixed phrase would
         // take any count at or under the bar.
-        KnownFailures.expect(SHORTFALL_FINDING, "18 of 60, tail 2.49e-06") {
-            if (tail < GROSS_EXCESS_PROBABILITY) {
-                throw RecordedViolation(
-                    "the sixty worlds read intermediate %d times against the hypothesis's %.2f, a count this low %.2e (fails under %.3f)"
-                        .format(Locale.ROOT, count, target, tail, GROSS_EXCESS_PROBABILITY),
-                    "%d of %d, tail %.2e".format(Locale.ROOT, count, readings.size, tail)
-                )
-            }
-        }
+        assertTrue(
+            "the sixty worlds read intermediate %d times against the hypothesis's %.2f, a count this low %.2e (fails under %.3f); %d of %d, tail %.2e"
+                .format(Locale.ROOT, count, target, tail, GROSS_EXCESS_PROBABILITY, count, readings.size, tail),
+            tail >= GROSS_EXCESS_PROBABILITY
+        )
     }
 
     /**

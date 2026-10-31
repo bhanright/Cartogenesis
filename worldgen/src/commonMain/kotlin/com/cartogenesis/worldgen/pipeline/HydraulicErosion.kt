@@ -807,10 +807,8 @@ internal object HydraulicErosion {
         var mouthId = 0
 
         // Lays the accumulated spoil on the rock. Called once, on the way out, and always before
-        // the last relaxation -- partly so a fresh delta gets the same slope-limiting every other
-        // landform gets, and partly because the accelerator seam replaces that call wholesale when
-        // a stored terrain is being replayed. Anything added after it would be added to a world
-        // that had just been overwritten by the snapshot, and `TerrainSnapshotTest` says so.
+        // the last relaxation, so a fresh delta gets the same slope-limiting every other landform
+        // gets.
         fun settle() {
             if (!carryingSediment) return
             for (cell in sediment.indices) working.data[cell] += sediment[cell]
@@ -1425,14 +1423,10 @@ internal object HydraulicErosion {
             // spoil built. A river does not let its own floodplain dam it, and this is where it
             // says so.
             //
-            // Before the last relaxation, and it has to be. The accelerator seam replaces that call
-            // wholesale when a stored terrain is being replayed — the snapshot *is* the answer, and
-            // anything cut after it would be cut into a field that had just been overwritten by the
-            // snapshot and would then be cut again every time the save was opened.
-            // `TerrainSnapshotTest` says so, and said so: with this block after the relaxation a
-            // reopened save differed from the world it was taken from at the first cell it looked
-            // at. What it costs is that the sweeps run over the fresh notch and partly fill it back
-            // in, which is the same thing they do to every other channel cut in the same round.
+            // Before the last relaxation, so the sweeps run over the fresh notch and partly fill it
+            // back in, which is the same thing they do to every other channel cut in the same round.
+            // A stored stage no longer replays through that relaxation, so nothing else pins the
+            // order; it stays because moving it would move every world (docs/DESIGN_LEDGER.md, SN1).
             //
             // What this takes leaves the model: there is no walk left to carry it downstream, so it
             // is accounted as material the outflow took away. The round's own field measurement is

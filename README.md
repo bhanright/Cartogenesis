@@ -238,9 +238,8 @@ profile and flow and the export raster on the graphics device, through OpenGL co
 accelerator seams; the panel says what it found through the `Platform` seam. Drawing the map
 runs on the graphics device unconditionally, outside this toggle, because rasterizing pixels makes
 no promise about reproducing a world from its seed. The accelerated erosion agrees with the
-processor to about seven parts in a million but is not bit-identical, so a world generated with
-acceleration stores its terrain in the save (`TerrainSnapshot`) rather than relying on
-regeneration.
+processor to about seven parts in a million but is not bit-identical, so a save carries every
+stage of the world rather than relying on regeneration.
 
 Measured timings, and the reasons behind the erosion cost, are in
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md), with the machine and date beside each table.

@@ -1,5 +1,49 @@
 # To do
 
+- **The sutures' hairpins at a lone coastal point (CA1b, measured; the owner's call).** CA1b
+  carries the domains off the coast by a flood seeded at every supercontinent point at cost
+  nothing, so each coastal point owns the sea beside it unless a nearer shore of another label
+  takes it. Where a craton's land domain thins to one coastal point (its land crossings close to
+  it, the cratons' law giving it a sliver), the shores' law gives that point the sea half a
+  spacing and more out, and the line runs out from the land crossings to the coastal edge's
+  crossing and back: a hairpin about 75 km long whose tip reads its distance to a point over
+  almost a whole turn (`SutureFieldTest`'s bends: the sector read to a vertex beyond 120 degrees
+  at 0, 0, 0, 2 and 1 coastal vertices on 7, 42, 1234, 99 and 718106, the sharpest 175.9 and 172.4
+  degrees; quartiles of every vertex 0.1 to 0.2, 1.8 to 1.9 and 6.2 to 7.3 degrees). The cratons'
+  and the shores' laws place the coastal crossing by different costs; one law on both sides of the
+  coast (the land's final costs carried on offshore) was set aside because another domain's front
+  then wraps the coast half a spacing out, on the lattice's staircase. One interior bend of 132
+  degrees (seed 42) is the land law's own, and the open-ended sutures' land had sharper.
+  2026-10-31, CA1b.
+- **The collision's shadow is cut along a bisector (CA1b, measured; the owner's call).** Only a pair
+  that touched on land marks, thickens or ages anything, so land nearer a strait's line than a
+  marking line reads no suture; the marked region's edge there is the bisector between the two, a
+  straight ray from their junction, and the share and the thickening step across it. 2, 19, 24, 9
+  and 10 supercontinent points a world (0.0002 to 0.0020 of the marked), 5 to 97 km of thickening
+  withheld summed (`SutureFieldTest`'s shadow; widest on seed 1234's channel at 62 to 66 S, 87 E).
+  The alternative, reading the marking arcs alone, ends each such line free with a cap on the third
+  shore. 2026-10-31, CA1b.
+- **Lines born in straits (CA1b, measured).** 3, 9, 6, 3 and 3 coastal crossings a world lie
+  farther than a neighbor's reach from any land crossing of their family, and 0.8% to 3.0% of the
+  arcs within 300 km of land part a pair that touches nowhere on land; they mark nothing. Whether a
+  strait between two shores of the same supercontinent should ever weld is no law the history has.
+  2026-10-31, CA1b.
+- **A belt's taper toward a suture's termination (CA1b, considered, not built).** A collision dies
+  out along its strike toward where it ends; the belt's thickening could taper with the distance
+  along the line to its end. It would need a length along the line and a taper length with no law
+  to set it, and with every line closed there is no end on land to taper toward. 2026-10-31, CA1b.
+- **`FibonacciSphereTest` is cited and does not exist (CA1b, flagged).** `FibonacciSphere.nearest`
+  and `NEAREST_SEARCH_SPACINGS` rest on the lattice's covering radius being under one spacing,
+  "`FibonacciSphereTest` measures it", and no such test is in the tree. CA1b's exact reading does
+  not lean on it (it files arcs by their triangle's corner). 2026-10-31, CA1b.
+- **Seed 7's history loses more continent than the bar allows (CA1b, measured; the owner's call).**
+  `TectonicHistoryTest`'s net area on seed 7 reads -0.1861 against the bar 0.1386 (957b41a6's
+  -0.1290, CA1's -0.129 and -0.145 before it). CA1b moves the assembly's marks and thickening at a
+  few dozen coastal points and reads every point's suture exactly, and the history, which splits its
+  plates along the weak zones, takes another course from there: seed 7 splits 4 times and welds 3
+  against 7 and 5 with its sutures stopped at the coast. The five worlds moved both ways (42 +0.0064 against -0.0524, 1234
+  -0.0335 against +0.0076, 99 +0.0021 against -0.0089, 718106 unmoved, its supercontinent never
+  breaking); seed 7 sits near the bar and crosses it. 2026-10-31, CA1b.
 - **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs
   both).** A record handed through `ErosionAccelerator.recordedStage` replaces the hydraulic
   rounds, so `onRound`, `incisionWatch`, `onReplay`, `weightSums` and the deposition log behind

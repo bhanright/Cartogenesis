@@ -96,9 +96,9 @@
   round.
 - **The history's collision zones run twice Earth's length (TH1 queue; CA1b, measured).** Seed 7's
   collision zones integrate to 2.65e6 km Myr over its 200 Myr, a mean of about 13,000 km of
-  collision at once, and 957b41a6's to 2.0e6, about 10,000 km, against Earth's some 6,000 km of
-  crust-suturing zones today (Scholl and von Huene 2009, whose figure is a presumption about the
-  past's length). How long a world's collision zones run, and so how much continent they shorten,
+  collision at once, and 957b41a6's to 2.0e6, about 10,000 km, against the some 6,000 km Earth's
+  crust-suturing zones are presumed to have averaged over the past, half the length under way since
+  the early Tertiary (Scholl and von Huene 2009). How long a world's collision zones run, and so how much continent they shorten,
   is the history's: how many continents meet, how fast, and how long before they weld and stop.
   A chunk of its own, to read against Earth's over the last 200 Myr. 2026-11-07, CA1b.
 - **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs

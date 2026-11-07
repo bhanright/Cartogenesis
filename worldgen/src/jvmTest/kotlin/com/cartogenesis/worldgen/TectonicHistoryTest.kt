@@ -31,38 +31,128 @@ class TectonicHistoryTest {
 
     /**
      * The crust's area and volume at the end are what they were at the start plus everything the
-     * budget booked as made and less everything it booked as lost, and the net is no more than
-     * stretching could make.
+     * budget booked as made and less everything it booked as lost; the net gain is no more than
+     * stretching could make, and the gross loss no more than Earth's own over the span.
      *
      * The closing is an independent count: the end is the samples counted, the closing is the start
-     * plus the budget's terms, and every place crust is made or lost books itself. The net bar is
-     * twice what Earth's own rifted margins added: Bradley's 105,000 km of passive margin today,
-     * each adding `W (1 - 1/1.853)` of stretched crust per kilometer of its length
-     * ([TectonicHistory.STRETCHED_WIDTH_PER_UNSTRETCHED], Watts's 300 km), over Earth's continental
-     * crust, 0.41 of the sphere: 6.9%. Earth is midway through its dispersal; a world dispersed
-     * twice as far, or assembled as tightly as it is dispersed, moves twice that.
+     * plus the budget's terms, and every place crust is made or lost books itself.
+     *
+     * The gain side reads the net: twice what Earth's own rifted margins added, Bradley's 105,000 km
+     * of passive margin today, each adding `W (1 - 1/1.853)` of stretched crust per kilometer of its
+     * length ([TectonicHistory.STRETCHED_WIDTH_PER_UNSTRETCHED], Watts's 300 km), over Earth's
+     * continental crust, 0.41 of the sphere: 6.9%. Earth is midway through its dispersal; a world
+     * dispersed twice as far, or assembled as tightly as it is dispersed, moves twice that.
+     *
+     * The loss side reads the gross loss, every area the books lost (shortened under another
+     * continent, given up at margins, worn away at forearcs and in collision zones), against Earth's
+     * over the history's span, the two ways Earth loses continental area added:
+     * - its ocean-margin subduction zones recycle 2.5 km³ a year, about 60% of it by subduction
+     *   erosion (Scholl and von Huene, *Implications of estimated magmatic additions and recycling
+     *   losses at the subduction zones of accretionary (non-collisional) and collisional (suturing)
+     *   orogens*, Geol. Soc. London Spec. Publ. 318, 2009, doi:10.1144/SP318.4), an area at the
+     *   continental crust's thickness;
+     * - a collision consumes its two continents' area, shortened into thickness or carried into the
+     *   mantle: India's crust in the collision from 3.1 to 0.83 million km² and Asia's (Tibet and
+     *   Indochina, their boundary at the Bangong suture) from 13.3 to 8.6 million km² over the 45 Myr
+     *   since its onset (Replumaz, Negredo, Guillot, van der Beek and Villaseñor, *Crustal mass budget
+     *   and recycling during the India/Asia collision*, Tectonophysics 492, 2010, Tables 1 and 3),
+     *   taken as Earth's rate over the span, India against Asia being the largest collision running.
+     * On 200 Myr and 41 km that is 5.8% and 14.8%, 20.6% in all. The crust that collision zones
+     * recycle into the mantle (Scholl and von Huene's crust-suturing zones, 115 km³ per Myr per km
+     * over some 6,000 km, 0.7 km³ a year) is not added again: it lies inside the area Replumaz et al.
+     * count consumed, which holds the half of India's crust that went down. An upper plate's crust
+     * shortened behind its arc has no figure here; Earth's loss is the larger by it.
      */
     @Test
     fun `the crust's area and volume budgets close`() {
+        val failing = ArrayList<String>()
         for (seed in SEEDS) {
             val history = historyOf(seed)
             val budget = history.budget
             val areaGap = abs(budget.closingAreaKm2 - budget.endingAreaKm2) / budget.startingAreaKm2
             val volumeGap = abs(budget.closingVolumeKm3 - budget.endingVolumeKm3) / budget.startingVolumeKm3
             val net = budget.endingAreaKm2 / budget.startingAreaKm2 - 1.0
+            val grossGain = (budget.arcAreaMadeKm2 + budget.stretchedAreaMadeKm2 + budget.escapedAreaMadeKm2) / budget.startingAreaKm2
+            val grossLoss = (budget.shortenedAreaKm2 + budget.shortenedAtMarginsAreaKm2 + budget.erodedForearcAreaKm2 + budget.erodedInCollisionZonesAreaKm2) /
+                budget.startingAreaKm2
             val config = configOf(seed)
-            val gainPerKm = config.tectonics.riftedMarginWidthKm * (1.0 - 1.0 / TectonicHistory.STRETCHED_WIDTH_PER_UNSTRETCHED)
-            val earthGain = EARTH_PASSIVE_MARGIN_KM * gainPerKm / (EARTH_CONTINENTAL_CRUST_SHARE * EARTH_SURFACE_KM2)
-            val netBar = NET_BAR_IN_EARTH_GAINS * earthGain
+            val netBar = netGainBar(config)
+            val lossBar = earthGrossLossShare(config)
             println(
-                "HISTORY BUDGET seed %d: area %.4g -> %.4g km2 (net %+.4f, bar %.4f), closing gap %.2e; volume %.4g -> %.4g km3, closing gap %.2e"
-                    .format(Locale.ROOT, seed, budget.startingAreaKm2, budget.endingAreaKm2, net, netBar, areaGap,
-                        budget.startingVolumeKm3, budget.endingVolumeKm3, volumeGap)
+                ("HISTORY BUDGET seed %d: area %.4g -> %.4g km2 (net %+.4f, the gain side's bar %.4f; gross gain %.4f, gross loss %.4f, the loss side's bar %.4f), " +
+                    "closing gap %.2e; volume %.4g -> %.4g km3, closing gap %.2e; lost: shortened %.4g, given up at margins %.4g, worn away at forearcs %.4g and in collision zones %.4g km2")
+                    .format(Locale.ROOT, seed, budget.startingAreaKm2, budget.endingAreaKm2, net, netBar, grossGain, grossLoss, lossBar, areaGap,
+                        budget.startingVolumeKm3, budget.endingVolumeKm3, volumeGap, budget.shortenedAreaKm2, budget.shortenedAtMarginsAreaKm2,
+                        budget.erodedForearcAreaKm2, budget.erodedInCollisionZonesAreaKm2)
             )
-            assertTrue("seed $seed: the area budget does not close, gap $areaGap of the start", areaGap <= CLOSING_TOLERANCE)
-            assertTrue("seed $seed: the volume budget does not close, gap $volumeGap of the start", volumeGap <= CLOSING_TOLERANCE)
-            assertTrue("seed $seed: the crust's area moved by $net, more than $netBar", abs(net) <= netBar)
+            if (areaGap > CLOSING_TOLERANCE) failing.add("seed $seed: the area budget does not close, gap $areaGap of the start")
+            if (volumeGap > CLOSING_TOLERANCE) failing.add("seed $seed: the volume budget does not close, gap $volumeGap of the start")
+            if (net > netBar) failing.add("seed $seed: the crust's area grew by $net, more than $netBar")
+            if (grossLoss > lossBar) failing.add("seed $seed: the crust lost $grossLoss of its area, more than Earth's $lossBar")
         }
+        assertTrue("the crust's budgets: $failing", failing.isEmpty())
+    }
+
+    /**
+     * No craton's crust is worn away behind a trench read as an island arc's (docs/DESIGN_LEDGER.md,
+     * CA1b; docs/TODO.md). A trench is classed by the one sample of its upper plate at the trench
+     * point, and the forearc's subduction erosion reaches every sample of that plate within the arc's
+     * offset; where the sample is ocean floor the trench is an island arc's, and arc crust grown into
+     * continent or a microcontinent worn back there is lawful, as at Tonga and the Marianas. A
+     * craton's crust is not an island arc's forearc: where it is worn away behind such a trench, a
+     * continental margin with a strip of its own ocean floor in front was read as an island arc. The
+     * clause fails today on the five worlds and is kept running under its finding, its signature every
+     * sample so worn away, each with the step it went at, the place it stood to a hundredth of a
+     * degree, its craton and block and its area ([HistoryReach.tracedHistory], read from the
+     * simulation's own steps and held to the budget's count
+     * [com.cartogenesis.worldgen.pipeline.CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2]), in
+     * step order, so a loss that moves, heals, appears or is exchanged for another of the same area
+     * re-arms it; the classification is the owner's item.
+     */
+    @Test
+    fun `no craton's crust is worn away behind a trench read as an island arc`() {
+        val found = ArrayList<String>()
+        for (seed in SEEDS) {
+            val worn = tracedOf(seed).wornAway
+            println("HISTORY ISLAND ARCS seed %d: a craton's crust worn away behind a trench read as an island arc's, %d samples, %.0f km2: %s"
+                .format(Locale.ROOT, seed, worn.size, worn.sumOf { it.areaKm2 }, worn.map { it.described() }))
+            for (each in worn) found.add("seed %d %s".format(Locale.ROOT, seed, each.described()))
+        }
+        KnownFailures.expect(ISLAND_ARC_FINDING, ISLAND_ARC_SIGNATURE) {
+            if (found.isNotEmpty()) throw RecordedViolation("a craton's crust is worn away behind trenches read as island arcs': ${found.size} samples", found.joinToString("; "))
+        }
+    }
+
+    /**
+     * The island-arc signature re-arms on a loss that moves, heals or appears, and the signature it
+     * had once, each world's total area, does not. Over seed 7's worn-away samples, as the history
+     * wears them: one moved to another place, one healed while another of the same area is lost
+     * elsewhere, one added, and one healed. The totals are blind to the first two and see the other
+     * two; the signature of the samples tells all four from the original.
+     */
+    @Test
+    fun `the island-arc signature re-arms on a removal that moves, heals or appears`() {
+        val worn = tracedOf(SEEDS.first()).wornAway
+        assertTrue("seed ${SEEDS.first()} wears no craton's crust away behind an island arc, so there is nothing to move", worn.isNotEmpty())
+        val first = worn.first()
+        val elsewhere = HistoryReach.WornAway(first.agoMyr, first.latitudeDegrees + RELOCATION_DEGREES, first.longitudeDegrees, first.craton, first.block, first.areaKm2)
+        val moved = listOf(elsewhere) + worn.drop(1)
+        val exchanged = worn.drop(1) + elsewhere
+        val added = worn + elsewhere
+        val healed = worn.drop(1)
+        fun totals(list: List<HistoryReach.WornAway>) = "seed %d %.0f km2".format(Locale.ROOT, SEEDS.first(), list.sumOf { it.areaKm2 })
+        fun signature(list: List<HistoryReach.WornAway>) = list.joinToString("; ") { it.described() }
+        println(
+            "HISTORY ISLAND ARCS controls: the totals read %s for the original, %s moved, %s exchanged (one healed, one lost elsewhere), %s added, %s healed"
+                .format(Locale.ROOT, totals(worn), totals(moved), totals(exchanged), totals(added), totals(healed))
+        )
+        assertTrue("the area totals tell a moved removal from the original, so the control does not show them blind", totals(moved) == totals(worn))
+        assertTrue("the area totals tell an exchanged removal from the original, so the control does not show them blind", totals(exchanged) == totals(worn))
+        assertTrue("the area totals do not tell an added or a healed removal from the original, which they could", totals(added) != totals(worn) && totals(healed) != totals(worn))
+        assertTrue("the signature of the samples does not tell a moved removal from the original", signature(moved) != signature(worn))
+        assertTrue("the signature of the samples does not tell an exchanged removal from the original", signature(exchanged) != signature(worn))
+        assertTrue("the signature of the samples does not tell an added removal from the original", signature(added) != signature(worn))
+        assertTrue("the signature of the samples does not tell a healed removal from the original", signature(healed) != signature(worn))
     }
 
     /** The same seed, run twice, makes the same history to the bit. */
@@ -609,6 +699,38 @@ class TectonicHistoryTest {
         const val HOT_SHARE_BAR = 1.5 * EARTH_HOT_SHARE_OF_CONTINENTS
         const val HOT_SHARE_FINDING = "TH1-1c: the history's back-arcs heat more of the continents than Earth's do"
 
+        /**
+         * The island arcs' finding, and its signature: every craton sample worn away behind them, by
+         * seed, the step it went at, the place it stood to a hundredth of a degree, its craton and block
+         * and its area (the budget's, 6,400 km2 a sample: 51,200, 0, 12,800, 19,200 and 12,800 km2 a world).
+         */
+        const val ISLAND_ARC_FINDING = "CA1b: a craton's crust worn away behind a trench read as an island arc"
+        const val ISLAND_ARC_SIGNATURE =
+            "seed 7 110.0 Myr ago (3.27, 122.99) craton 14 block 2 6400 km2; " +
+                "seed 7 100.0 Myr ago (-15.06, 127.59) craton 26 block 2 6400 km2; " +
+                "seed 7 100.0 Myr ago (-85.95, -116.94) craton 33 block 1 6400 km2; " +
+                "seed 7 100.0 Myr ago (-85.38, -111.50) craton 33 block 1 6400 km2; " +
+                "seed 7 100.0 Myr ago (-84.79, -107.23) craton 33 block 1 6400 km2; " +
+                "seed 7 80.0 Myr ago (-27.97, 153.67) craton 7 block 0 6400 km2; " +
+                "seed 7 55.0 Myr ago (-59.13, -9.05) craton 17 block 1 6400 km2; " +
+                "seed 7 25.0 Myr ago (2.12, 27.65) craton 31 block 5 6400 km2; " +
+                "seed 1234 45.0 Myr ago (16.61, 110.75) craton 2 block 4 6400 km2; " +
+                "seed 1234 25.0 Myr ago (13.58, 126.56) craton 2 block 4 6400 km2; " +
+                "seed 99 30.0 Myr ago (51.34, 149.80) craton 22 block 2 6400 km2; " +
+                "seed 99 30.0 Myr ago (-1.90, 132.95) craton 24 block 1 6400 km2; " +
+                "seed 99 25.0 Myr ago (-0.56, 133.58) craton 24 block 1 6400 km2; " +
+                "seed 718106 15.0 Myr ago (-17.31, -137.02) craton 20 block 0 6400 km2; " +
+                "seed 718106 0.0 Myr ago (-16.77, -135.93) craton 20 block 0 6400 km2"
+
+        /** How far the island-arc signature's control moves a worn-away sample, degrees of latitude: a lattice step's worth and more (80 km is 0.72 degrees). */
+        const val RELOCATION_DEGREES = 1.0
+
+        private val traced = HashMap<Long, HistoryReach.Traced>()
+
+        /** [seed]'s history run again step by step, to read which craton samples its forearcs wear away behind island arcs. */
+        @Synchronized
+        fun tracedOf(seed: Long): HistoryReach.Traced = traced.getOrPut(seed) { HistoryReach.tracedHistory(configOf(seed), null, historyOf(seed)) }
+
         private val histories = HashMap<Long, CrustHistory>()
 
         fun configOf(seed: Long): WorldGenConfig = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS)
@@ -630,8 +752,41 @@ class TectonicHistoryTest {
         const val EARTH_CONTINENTAL_CRUST_SHARE = 0.41
         const val EARTH_SURFACE_KM2 = 510.1e6
 
-        /** The net bar in Earth's own gains from its rifted margins: see the clause. */
+        /** The net bar in Earth's own gains from its rifted margins: see the budget clause. */
         const val NET_BAR_IN_EARTH_GAINS = 2.0
+
+        /** The budget clause's gain side: twice Earth's rifted margins' gain, a share of the starting continent. */
+        fun netGainBar(config: WorldGenConfig): Double {
+            val gainPerKm = config.tectonics.riftedMarginWidthKm * (1.0 - 1.0 / TectonicHistory.STRETCHED_WIDTH_PER_UNSTRETCHED)
+            return NET_BAR_IN_EARTH_GAINS * EARTH_PASSIVE_MARGIN_KM * gainPerKm / (EARTH_CONTINENTAL_CRUST_SHARE * EARTH_SURFACE_KM2)
+        }
+
+        /**
+         * The budget clause's loss side: Earth's gross loss of continental area over the history's span,
+         * a share of its continental crust's area, its ocean margins' recycling at the crust's thickness
+         * and its collisions' consumption added (see the clause).
+         */
+        fun earthGrossLossShare(config: WorldGenConfig): Double {
+            val spanMyr = config.tectonics.historyLengthMyr
+            val continentKm2 = EARTH_CONTINENTAL_CRUST_SHARE * EARTH_SURFACE_KM2
+            val recycledKm2 = EARTH_OCEAN_MARGIN_RECYCLING_KM3_PER_YEAR * YEARS_PER_MYR * spanMyr / config.isostasy.continentalCrustThicknessKm
+            val consumedKm2PerMyr = (INDIA_COLLIDING_AREA_KM2 - INDIA_COLLIDED_AREA_KM2 + ASIA_COLLIDING_AREA_KM2 - ASIA_COLLIDED_AREA_KM2) / INDIA_ASIA_COLLISION_MYR
+            return (recycledKm2 + consumedKm2PerMyr * spanMyr) / continentKm2
+        }
+
+        /** Scholl and von Huene 2009: what Earth's ocean-margin subduction zones recycle, km³ a year. */
+        const val EARTH_OCEAN_MARGIN_RECYCLING_KM3_PER_YEAR = 2.5
+        const val YEARS_PER_MYR = 1e6
+
+        /**
+         * Replumaz et al. 2010, Tables 1 and 3: the area of India's and of Asia's crust in the collision
+         * at its onset, 45 Myr ago, and now, km² (Asia's Tibet and Indochina, parted at the Bangong suture).
+         */
+        const val INDIA_COLLIDING_AREA_KM2 = 3.1e6
+        const val INDIA_COLLIDED_AREA_KM2 = 0.83e6
+        const val ASIA_COLLIDING_AREA_KM2 = 13.3e6
+        const val ASIA_COLLIDED_AREA_KM2 = 6.4e6 + 2.2e6
+        const val INDIA_ASIA_COLLISION_MYR = 45.0
 
         const val FEWEST_PLATES = 12
 

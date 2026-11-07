@@ -211,8 +211,8 @@ internal class CrustParticles(initialCapacity: Int) {
  * what it ended with, as areas in km² and volumes in km³.
  *
  * The area is booked by sample, so it closes exactly: [closingAreaKm2] is what the books say and
- * the present samples are counted separately; `CrustBudgetTest` holds the two equal. The volume
- * closes to the rounding of single-precision thicknesses summed in double.
+ * the present samples are counted separately; `TectonicHistoryTest`'s budget clause holds the two
+ * equal. The volume closes to the rounding of single-precision thicknesses summed in double.
  */
 class CrustBudget {
     var startingAreaKm2 = 0.0
@@ -233,8 +233,23 @@ class CrustBudget {
      */
     var shortenedAtMarginsAreaKm2 = 0.0
 
-    /** Forearc crust worn thinner than a continent can be by subduction erosion. */
+    /** Forearc crust worn thinner than a continent can be by subduction erosion at a trench. */
     var erodedForearcAreaKm2 = 0.0
+
+    /**
+     * Crust worn thinner than a continent can be by the lower crust a collision zone loses to the
+     * mantle: the same wear as a forearc's, booked apart so that each loss reads against its own rate.
+     */
+    var erodedInCollisionZonesAreaKm2 = 0.0
+
+    /**
+     * Of [erodedForearcAreaKm2], a craton's crust worn away at a trench read as an island arc's, the
+     * upper plate's sample at the trench point being ocean floor. The trench is classed by that one
+     * sample while the wear reaches every sample of its plate within the island arc's offset, so a
+     * continental margin with a strip of its own ocean floor in front is worn as an island arc's
+     * forearc (docs/TODO.md). Not a term of the closing sum, which [erodedForearcAreaKm2] holds whole.
+     */
+    var cratonCrustWornBehindIslandArcsAreaKm2 = 0.0
 
     /** Ocean floor that thick crust flowing sideways off a continent built up into continent. */
     var escapedAreaMadeKm2 = 0.0
@@ -252,7 +267,7 @@ class CrustBudget {
     /** The area the books end with: the start, plus what was made, less what was lost. */
     val closingAreaKm2: Double
         get() = startingAreaKm2 + arcAreaMadeKm2 + stretchedAreaMadeKm2 + escapedAreaMadeKm2 - shortenedAreaKm2 -
-            shortenedAtMarginsAreaKm2 - erodedForearcAreaKm2
+            shortenedAtMarginsAreaKm2 - erodedForearcAreaKm2 - erodedInCollisionZonesAreaKm2
 
     /**
      * The volume the books end with. Collision moves volume from the sample that went under to the

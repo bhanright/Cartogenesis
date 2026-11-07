@@ -197,6 +197,43 @@ internal class HistoryStep(
 )
 
 /**
+ * The assembly as the build leaves it, handed to the guards once ([TectonicHistory.run]'s
+ * `buildObserver`): the sutures the belt is read from and every input that placed them. The arrays
+ * the build goes on to read are copies, so an observer reads and never steers.
+ */
+internal class AssemblyView(
+    val sphere: FibonacciSphere,
+    /** Whether each point is the supercontinent's. */
+    val supercontinent: BooleanArray,
+    /** Each point's block, -1 off the supercontinent, and how far a block's reach at a point stands past the cover's threshold, radians. */
+    val blockOf: IntArray,
+    val blockMargin: (cell: Int, block: Int) -> Double,
+    /**
+     * The cratons' domains over the supercontinent ([CratonFlood]), and the shores' off it, which
+     * carry every land label out over the sea; null where the sutures were built with open ends.
+     */
+    val cratons: CratonFlood,
+    val shore: CratonFlood?,
+    val cratonCount: Int,
+    val labelCount: Int,
+    /** Every point's full label, its craton plus its block times [cratonCount], -1 where it has none. */
+    val label: IntArray,
+    val sutures: SutureField,
+    /** How the build read the sutures, and which arcs it took for collisions ([SutureReading], [SutureMarking]). */
+    val reading: SutureReading,
+    val marking: SutureMarking,
+    /**
+     * Each point's nearest arc the [reading] lets it read and its distance, km, as the build read
+     * them, before any point is withheld; -1 and [Double.MAX_VALUE] where none.
+     */
+    val nearestArc: IntArray,
+    val nearestArcKm: DoubleArray,
+    /** What the build reads: each supercontinent point's distance from its suture, km, and the suture's pair key; [Double.MAX_VALUE] and -1 where it reads none. */
+    val sutureDistanceKm: DoubleArray,
+    val suturePair: IntArray
+)
+
+/**
  * The assembly's belt as it was once drawn, for the guards and their renders alone: each clause
  * that holds the crust's record to owe nothing to the lattice is shown failing on the operators it
  * replaced (docs/DESIGN_LEDGER.md, CA1). No world is made with any of them.
@@ -207,12 +244,22 @@ internal class HistoryStep(
  * them. Neither moves the history: its excess, its marks' kinds and so its plates are the line's,
  * so a world drawn with the seam is the same world with its record as it once was. [excessCutKm],
  * where given, cuts the belt's excess at that distance from its suture, as the build once did, and
- * so moves the history from its first step.
+ * so moves the history from its first step. [openEnds] builds the sutures as they once stopped at
+ * the coast, with no shores' flood ([SutureField.openEnds]), which is that world as it once was.
+ * [sutureReading] and [sutureMarking], where given, read the sutures another way than the build
+ * does, or take other arcs for collisions ([SutureReading], [SutureMarking]); [shoreLeavesUnreachedLand]
+ * leaves a supercontinent point no craton reaches unlabeled ([SutureField.shoreOf]). Each moves the
+ * history from its first step, and the three together are the sutures as they were first carried
+ * off the coast.
  */
 internal class AssemblySeam(
     val stampedReachKm: Double? = null,
     val latticeCellSources: Boolean = false,
-    val excessCutKm: Double? = null
+    val excessCutKm: Double? = null,
+    val openEnds: Boolean = false,
+    val sutureReading: SutureReading? = null,
+    val sutureMarking: SutureMarking? = null,
+    val shoreLeavesUnreachedLand: Boolean = false
 )
 
 /**
@@ -261,18 +308,21 @@ internal object TectonicHistory {
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
      * [latticeTurnOf] its seed. [stepObserver], where given, is handed a copy of the history at
      * the end of every step ([HistoryStep]); it reads and never steers, so a history run with one
-     * is the history run without. [assemblySeam] is the guards' alone: the assembly's sutures as
-     * they were once drawn, the controls their clauses must catch ([AssemblySeam]).
+     * is the history run without. [buildObserver] is handed the assembly once, as the build has
+     * placed its sutures ([AssemblyView]), and reads it the same way. [assemblySeam] is the guards'
+     * alone: the assembly's sutures as they were once drawn, the controls their clauses must catch
+     * ([AssemblySeam]).
      */
     fun run(
         config: WorldGenConfig,
         trace: ((String) -> Unit)? = null,
         latticeOrientation: DoubleArray? = null,
         stepObserver: ((HistoryStep) -> Unit)? = null,
+        buildObserver: ((AssemblyView) -> Unit)? = null,
         assemblySeam: AssemblySeam? = null
     ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
-        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver, assemblySeam)
+        val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed), stepObserver, buildObserver, assemblySeam)
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         simulation.build()
@@ -289,6 +339,7 @@ internal object TectonicHistory {
         private val trace: ((String) -> Unit)?,
         latticeOrientation: DoubleArray?,
         private val stepObserver: ((HistoryStep) -> Unit)?,
+        private val buildObserver: ((AssemblyView) -> Unit)?,
         private val assemblySeam: AssemblySeam?
     ) {
         private val tectonics = config.tectonics
@@ -371,14 +422,37 @@ internal object TectonicHistory {
             val superCells = supercontinent.cells
             val cratons = cratonDomains(superCells)
             val cratonCount = cratonCount()
+            // The domains carried off the coast, so that every suture closes or meets another and
+            // none ends where the land does.
+            val shore = if (assemblySeam?.openEnds == true) null
+            else SutureField.shoreOf(sphere, superCells, cratons, cratonCount, blockOf, entersUnreachedLand = assemblySeam?.shoreLeavesUnreachedLand != true)
+            // A supercontinent point no craton reaches, an island the cratons' flood cannot enter,
+            // belongs to the shore nearest it, as the sea round it does: its craton, its age and its
+            // terrane are that shore's.
             val cratonOf = IntArray(cellCount) { cell ->
                 val craton = cratons.label[cell]
-                if (craton >= 0 && blockOf[cell] >= 0) craton + blockOf[cell] * cratonCount else craton
+                when {
+                    craton >= 0 && blockOf[cell] >= 0 -> craton + blockOf[cell] * cratonCount
+                    craton < 0 && superCells[cell] && shore != null -> shore.label[cell]
+                    else -> craton
+                }
             }
             val labelCount = (cratonOf.maxOrNull() ?: 0) + 1
             val sutureAgeMyr = sutureAges()
-            val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin)
-            val (sutureDistanceKm, suturePair) = sutures.distances(sphere, superCells)
+            val sutures = SutureField.of(sphere, superCells, cratons, cratonCount, labelCount, blockOf, supercontinent.blockMargin, shore)
+            val labelOf = IntArray(cellCount) { if (superCells[it] || shore == null) cratonOf[it] else shore.label[it] }
+            val reading = assemblySeam?.sutureReading ?: sutures.buildReading
+            val marking = assemblySeam?.sutureMarking ?: SutureMarking.CRATON_PAIRS
+            val measured = sutures.measure(sphere, superCells, labelOf, reading, marking)
+            val sutureDistanceKm = measured.distanceKm
+            val suturePair = measured.pair
+            buildObserver?.invoke(
+                AssemblyView(
+                    sphere, superCells.copyOf(), blockOf.copyOf(), supercontinent.blockMargin, cratons, shore, cratonCount, labelCount,
+                    labelOf.copyOf(), sutures, reading, marking, measured.nearestArc.copyOf(), measured.nearestArcKm.copyOf(),
+                    sutureDistanceKm.copyOf(), suturePair.copyOf()
+                )
+            )
             // The guards' controls draw the record from the lattice's cells; the crust's dynamics
             // read the line between them whatever the record says.
             val (recordDistanceKm, recordPair) = if (assemblySeam?.latticeCellSources == true)
@@ -433,7 +507,7 @@ internal object TectonicHistory {
                         momentMyr = if (inside) stampAge else 0.0
                         orogeny = if (inside) stampAge.toFloat() else Float.NaN
                     }
-                    val formed = (CRATON_OLDEST_MYR - CRATON_AGE_SPREAD_MYR * hash01(config.seed xor CRATON_AGE_SALT, craton.toLong())).toFloat()
+                    val formed = cratonFormedMyrAgo(config.seed, craton)
                     val sample = samples.add(sphere.x[cell], sphere.y[cell], sphere.z[cell], 0, true, continentalKm, excess,
                         formed, orogeny, kind, craton, Float.NaN)
                     samples.reworkedShare[sample] = share.toFloat()
@@ -1784,8 +1858,8 @@ internal object TectonicHistory {
             val wornKm3 = TRENCH_RECYCLING_KM3_PER_KM_MYR * lengthKm * stepMyr
             spreadFromSources(trenches, tectonics.arcOffsetKm, { distanceKm, source, _ ->
                 if (distanceKm > offsetOf(source)) 0.0 else exp(-distanceKm / (offsetOf(source) / 2))
-            }) { sample, _, share ->
-                wear(sample, (wornKm3 * share / sampleAreaKm2).toFloat(), forearc = true)
+            }) { sample, source, share ->
+                wear(sample, (wornKm3 * share / sampleAreaKm2).toFloat(), forearc = true, behindIslandArc = !continentalTrench[source])
             }
         }
 
@@ -2132,8 +2206,12 @@ internal object TectonicHistory {
             }
         }
 
-        /** Takes [km] of thickness off a sample, the orogen's excess first, and books it. */
-        private fun wear(sample: Int, km: Float, forearc: Boolean) {
+        /**
+         * Takes [km] of thickness off a sample, the orogen's excess first, and books it: at a trench's
+         * forearc where [forearc], in a collision zone otherwise; [behindIslandArc] where the trench was
+         * read as an island arc's.
+         */
+        private fun wear(sample: Int, km: Float, forearc: Boolean, behindIslandArc: Boolean = false) {
             if (km <= 0f || removed[sample]) return
             if (!samples.continental[sample]) {
                 // An arc's crust worn back toward ordinary floor; not continental crust, not on the books.
@@ -2150,7 +2228,8 @@ internal object TectonicHistory {
                 // Worn thinner than ocean floor: no longer a continent's crust. What is left goes too.
                 val leftKm3 = samples.thicknessKm(sample).toDouble() * sampleAreaKm2
                 if (forearc) budget.recycledAtTrenchesKm3 += leftKm3 else budget.recycledAtCollisionsKm3 += leftKm3
-                budget.erodedForearcAreaKm2 += sampleAreaKm2
+                if (forearc) budget.erodedForearcAreaKm2 += sampleAreaKm2 else budget.erodedInCollisionZonesAreaKm2 += sampleAreaKm2
+                if (behindIslandArc && samples.terrane[sample] in 0 until MICROCONTINENT_TERRANE_BASE) budget.cratonCrustWornBehindIslandArcsAreaKm2 += sampleAreaKm2
                 removed[sample] = true
             }
         }
@@ -3544,6 +3623,14 @@ internal object TectonicHistory {
 
     /** Keeps the lattice's turn apart from every other stream the seed feeds. */
     private const val LATTICE_TURN_SALT = 0x5A7715E5L
+
+    /**
+     * When the supercontinent crust of the full label [label] formed in the world of [seed], Myr
+     * before the present: a draw between [CRATON_OLDEST_MYR] and that less [CRATON_AGE_SPREAD_MYR],
+     * one per label, so every point of a craton's block shares its age.
+     */
+    internal fun cratonFormedMyrAgo(seed: Long, label: Int): Float =
+        (CRATON_OLDEST_MYR - CRATON_AGE_SPREAD_MYR * hash01(seed xor CRATON_AGE_SALT, label.toLong())).toFloat()
 
     /** A uniform draw in 0..1 from a seed and an index, by splitmix64's finalizer: no shared stream. */
     private fun hash01(seed: Long, index: Long): Double {

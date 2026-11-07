@@ -1,7 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
-import com.cartogenesis.worldgen.math.BoxBlur
-import com.cartogenesis.worldgen.model.FloatField
+import com.cartogenesis.worldgen.math.GroundDiscMean
+import com.cartogenesis.worldgen.math.GroundDiscMeanInputs
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.sqrt
 
@@ -51,15 +51,25 @@ class CratonReliefInputs internal constructor(
  * A cell an invocation with nothing shared between them, so the plate stage offers the pass to the
  * crust's card ([CrustMapAccelerator.cratonRelief]) as it does the belts' and the sediment's. The
  * processor's [readOnProcessor] is the reference, and a device is held to it by [CratonReliefParity].
- * The two blurs that part the bands run on the processor before it, as every box blur here does.
+ * The bands are parted before it by a disc mean on the ground ([GroundDiscMean]), a window and not a
+ * cell's own arithmetic, which the stage offers on the same seam (`CrustMapAccelerator.groundDiscMean`)
+ * and the processor runs today.
  */
 internal object CratonRelief {
 
     /**
-     * The inputs on [config]'s map: [shapeNoise] parted into its held and long bands by one box
-     * mean on the ground half the craton's flexural wavelength each way ([BoxBlur.applyOnTheGround]),
-     * each band divided by its own deviation over the map so the figures it is given are the
-     * deviations it carries, as the texture's is.
+     * The long band's pass on [config]'s map: [shapeNoise] and the disc that parts it, half the
+     * craton's flexural wavelength on the ground ([GroundDiscMean]), flattened for the device the
+     * plate stage offers it to (`CrustMapAccelerator.groundDiscMean`).
+     */
+    fun longBandInputs(config: WorldGenConfig, shapeNoise: FloatArray): GroundDiscMeanInputs =
+        GroundDiscMeanInputs(
+            config.width, config.height, config.cellWidthKm, config.cellHeightKm,
+            PlateStage.cratonFlexuralWavelengthKm(config) / 2.0, shapeNoise
+        )
+
+    /**
+     * The inputs on [config]'s map, the long band read on the processor ([longBandInputs]).
      */
     fun inputs(
         config: WorldGenConfig,
@@ -67,17 +77,31 @@ internal object CratonRelief {
         interiorShare: FloatArray,
         continentalShare: FloatArray,
         orogenShare: FloatArray
+    ): CratonReliefInputs =
+        inputs(config, shapeNoise, longBandInputs(config, shapeNoise).readOnProcessor(), interiorShare, continentalShare, orogenShare)
+
+    /**
+     * The inputs on [config]'s map: [shapeNoise] parted into its held and long bands, [longBand] the
+     * shape's disc mean on the ground half the craton's flexural wavelength round each cell
+     * ([longBandInputs]), each band divided by its own deviation over the map so the figures it is
+     * given are the deviations it carries, as the texture's is.
+     */
+    fun inputs(
+        config: WorldGenConfig,
+        shapeNoise: FloatArray,
+        longBand: FloatArray,
+        interiorShare: FloatArray,
+        continentalShare: FloatArray,
+        orogenShare: FloatArray
     ): CratonReliefInputs {
         val tectonics = config.tectonics
-        val long = FloatField(config.width, config.height, shapeNoise.copyOf())
-        BoxBlur.applyOnTheGround(long, PlateStage.cratonFlexuralWavelengthKm(config) / 2.0, config.cellWidthKm, config.cellHeightKm)
-        val held = FloatArray(shapeNoise.size) { shapeNoise[it] - long.data[it] }
+        val held = FloatArray(shapeNoise.size) { shapeNoise[it] - longBand[it] }
         return CratonReliefInputs(
             mapColumns = config.width,
             mapRows = config.height,
             shapeNoise = shapeNoise,
             heldNoise = toUnitDeviation(held),
-            longNoise = toUnitDeviation(long.data),
+            longNoise = toUnitDeviation(longBand.copyOf()),
             interiorShare = interiorShare,
             continentalShare = continentalShare,
             orogenShare = orogenShare,

@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.math.GroundDiscMeanInputs
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.noise.SphereNoise
 import kotlin.math.PI
@@ -99,6 +100,16 @@ interface CrustMapAccelerator {
      * processor's. The plate stage's fourth per-cell pass, on the same seam (docs/DESIGN_LEDGER.md, CP2).
      */
     suspend fun cratonRelief(inputs: CratonReliefInputs): FloatArray? = null
+
+    /**
+     * The disc mean on the ground that parts the craton's base relief into its bands
+     * ([GroundDiscMeanInputs.readOnProcessor], `CratonRelief.longBandInputs`) on the device, a cell
+     * of the field's long band, or null if this accelerator cannot do the job, in which case the
+     * caller runs the processor's. Offered on the same seam as the stage's per-cell passes; no device
+     * takes it yet, and one that does is held to the processor's answer as they are
+     * (docs/DESIGN_LEDGER.md, CP2; docs/TODO.md).
+     */
+    suspend fun groundDiscMean(inputs: GroundDiscMeanInputs): FloatArray? = null
 }
 
 /**

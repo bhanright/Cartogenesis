@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen.pipeline
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.BoxBlur
 import com.cartogenesis.worldgen.math.GaussianBlur
+import com.cartogenesis.worldgen.math.GroundDiscMeanInputs
 import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
@@ -436,7 +437,7 @@ object PlateStage {
      */
     fun generate(config: WorldGenConfig, terrain: TerrainResult): PlateResult {
         val history = TectonicHistory.run(config)
-        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, cratonReliefSeam = null)
+        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, { null }, cratonReliefSeam = null)
     }
 
     /**
@@ -445,7 +446,7 @@ object PlateStage {
      */
     internal fun generate(config: WorldGenConfig, terrain: TerrainResult, cratonReliefSeam: CratonReliefSeam): PlateResult {
         val history = TectonicHistory.run(config)
-        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, cratonReliefSeam)
+        return generate(config, terrain, history, CrustMap.read(config, history), { null }, { null }, { null }, { null }, cratonReliefSeam)
     }
 
     /**
@@ -465,6 +466,7 @@ object PlateStage {
             { inputs -> if (onTheCardAsked) crustAccelerator.beltFields(inputs) else null },
             { inputs -> if (onTheCardAsked) crustAccelerator.seafloorSediment(inputs) else null },
             { inputs -> if (onTheCardAsked) crustAccelerator.cratonRelief(inputs) else null },
+            { inputs -> if (onTheCardAsked) crustAccelerator.groundDiscMean(inputs) else null },
             cratonReliefSeam = null
         )
     }
@@ -476,15 +478,16 @@ object PlateStage {
         generate(config, TerrainStage.generate(config), history, CrustMap.read(config, history), { inputs ->
             captured = inputs
             null
-        }, { null }, { null }, cratonReliefSeam = null)
+        }, { null }, { null }, { null }, cratonReliefSeam = null)
         return captured!!
     }
 
     /**
      * The stage itself, the belts' map pass ([BeltFields]) offered to [readBeltFields] first, the
      * pelagic sediment's ([SeafloorSediment]) to [readSeafloorSediment] and the crust's base relief
-     * ([CratonRelief]) to [readCratonRelief], any of which may decline its pass, in which case the
-     * processor's runs. [cratonReliefSeam] is the guards' alone.
+     * ([CratonRelief]) to [readCratonRelief], and the disc mean on the ground that parts that relief's
+     * bands ([CratonRelief.longBandInputs]) to [readGroundDiscMean], any of which may decline its pass,
+     * in which case the processor's runs. [cratonReliefSeam] is the guards' alone.
      */
     private inline fun generate(
         config: WorldGenConfig,
@@ -494,6 +497,7 @@ object PlateStage {
         readBeltFields: (BeltFieldInputs) -> BeltFieldOutputs?,
         readSeafloorSediment: (SeafloorSedimentInputs) -> FloatArray?,
         readCratonRelief: (CratonReliefInputs) -> FloatArray?,
+        readGroundDiscMean: (GroundDiscMeanInputs) -> FloatArray?,
         cratonReliefSeam: CratonReliefSeam?
     ): PlateResult {
         val cellsAcross = config.width
@@ -641,12 +645,15 @@ object PlateStage {
             for (cell in textureNoise.indices) textureNoise[cell] /= textureSpread
         }
 
-        // The shape parted at the craton's flexural wavelength, each band at Earth's shields' spread
-        // inside a craton and the margin's single field at its edge (see [CratonRelief]). Without
-        // isostasy there is no craton to part it in, and the guards' seam draws the one figure.
+        // The shape parted at the craton's flexural wavelength by a disc on the ground half the
+        // wavelength round each cell, each band at Earth's shields' spread inside a craton and the
+        // margin's single field at its edge (see [CratonRelief]). Without isostasy there is no craton
+        // to part it in, and the guards' seam draws the one figure.
         val baseReliefMetres =
             if (isostatic && cratonReliefSeam == null) {
-                val inputs = CratonRelief.inputs(config, shapeNoise.data, interiorShare, continentalShare.data, stampedShare)
+                val longBandInputs = CratonRelief.longBandInputs(config, shapeNoise.data)
+                val longBand = readGroundDiscMean(longBandInputs) ?: longBandInputs.readOnProcessor()
+                val inputs = CratonRelief.inputs(config, shapeNoise.data, longBand, interiorShare, continentalShare.data, stampedShare)
                 readCratonRelief(inputs) ?: CratonRelief.readOnProcessor(inputs)
             } else null
 

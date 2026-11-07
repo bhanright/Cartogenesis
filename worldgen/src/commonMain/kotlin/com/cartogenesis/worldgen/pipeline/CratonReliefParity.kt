@@ -30,25 +30,37 @@ class CratonReliefParity private constructor(private val inputs: CratonReliefInp
     /** The device's answer on the fixture, or null where it declined. */
     suspend fun askDevice(device: CrustMapAccelerator): FloatArray? = device.cratonRelief(inputs)
 
-    /** How far a device's answer sits from the processor's: the worst gap over the terms' sizes, and the cells past the bar. */
-    class Gap(val worstRelative: Double, val bar: Double, val cellsPastBar: Int, val cells: Int) {
+    /**
+     * How far a device's answer sits from the processor's: the worst gap over the terms' sizes among
+     * the cells whose gap is a number, the cells past the bar, and how many cells' gaps are not finite.
+     */
+    class Gap(val worstRelative: Double, val bar: Double, val cellsPastBar: Int, val cells: Int, val nonFiniteCells: Int) {
         val withinBars: Boolean get() = cellsPastBar == 0
     }
 
+    /**
+     * [device] against the reference, cell by cell. A cell is past the bar wherever its gap is not at
+     * or under it, which counts a gap that is not a number as well as one too large: `gap > bar` is
+     * false for NaN, and a device answering NaN on a cell of positive size is a broken pass. The worst
+     * gap is read over the finite gaps, so one NaN or infinity does not hide the rest, and the
+     * non-finite ones are counted beside it.
+     */
     fun compare(device: FloatArray): Gap {
         var worst = 0.0
         var past = 0
+        var nonFinite = 0
         for (cell in reference.indices) {
             val magnitude = CratonRelief.magnitudeMetres(cell, inputs)
             if (magnitude <= 0.0) {
                 if (device[cell] != 0f) past++
+                if (!device[cell].isFinite()) nonFinite++
                 continue
             }
             val gap = abs((device[cell] - reference[cell]).toDouble()) / magnitude
-            worst = max(worst, gap)
-            if (gap > RELATIVE_BAR) past++
+            if (gap.isFinite()) worst = max(worst, gap) else nonFinite++
+            if (!(gap <= RELATIVE_BAR)) past++
         }
-        return Gap(worst, RELATIVE_BAR, past, reference.size)
+        return Gap(worst, RELATIVE_BAR, past, reference.size, nonFinite)
     }
 
     companion object {

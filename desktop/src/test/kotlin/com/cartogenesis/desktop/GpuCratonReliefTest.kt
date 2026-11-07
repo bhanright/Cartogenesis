@@ -25,8 +25,8 @@ class GpuCratonReliefTest {
         assumeTrue(onTheCard != null, "the device declined the job")
         val gap = fixture.compare(onTheCard!!)
         println(
-            "CP2 CRATON RELIEF PARITY %dx%d cells: at worst %.2e of the terms' sizes apart (bar %.2e); %d cells past it"
-                .format(fixture.cellsAcross, fixture.cellsDown, gap.worstRelative, gap.bar, gap.cellsPastBar)
+            "CP2 CRATON RELIEF PARITY %dx%d cells: at worst %.2e of the terms' sizes apart (bar %.2e); %d cells past it, %d not finite"
+                .format(fixture.cellsAcross, fixture.cellsDown, gap.worstRelative, gap.bar, gap.cellsPastBar, gap.nonFiniteCells)
         )
         assertTrue(gap.cells > 0, "the fixture has no cells to compare")
         assertTrue(gap.withinBars, "the card's relief is past the bar on ${gap.cellsPastBar} cells, at worst ${gap.worstRelative} of the terms' sizes")

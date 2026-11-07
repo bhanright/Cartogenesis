@@ -141,6 +141,49 @@ internal class GreatCircleArcs private constructor(
 }
 
 /**
+ * Whether the arc numbered `arc` may be read at the lattice point `point`: the one test a flood and
+ * an exact reading of arcs put to every arc before measuring it ([FibonacciSphere.distanceFlood],
+ * [SutureField.measure]). An interface of its own, so neither int is boxed.
+ */
+internal fun interface ArcAcceptance {
+    fun accepts(point: Int, arc: Int): Boolean
+}
+
+/**
+ * How a supercontinent point reads the sutures ([SutureField.measure]).
+ *
+ * [CRATONS_OF_THE_PAIR] is the build's: a point reads the nearest marking arc that parts its own
+ * craton from another ([SutureMarking]), and no other. A suture is the boundary of the two domains it
+ * parts, so the land of a third craton across a strait never reads it at any distance; the strait is
+ * a boundary of the domains too, and the reading has no edge on land.
+ *
+ * The others are the guards' controls (docs/DESIGN_LEDGER.md, CA1b): [NEAREST_OF_ALL] reads the
+ * nearest of every arc and withholds the point where that arc does not mark, so the marked region's
+ * edge is the bisector between a collision's line and a strait's; [MARKING_ALONE] reads the nearest
+ * marking arc whatever the point's craton, so the land across a strait reads a collision's end in
+ * circles; [FLOOD_ALONE] withholds as [NEAREST_OF_ALL] does and keeps the flood's own reading, with no
+ * exact one after it, as the sutures were read when they stopped at the coast.
+ */
+internal enum class SutureReading { CRATONS_OF_THE_PAIR, NEAREST_OF_ALL, MARKING_ALONE, FLOOD_ALONE }
+
+/**
+ * Which arcs are collisions, the ones that mark, thicken and age the land ([SutureField.marks]).
+ *
+ * [CRATON_PAIRS] is the build's. An arc that parts two cratons marks where those two cratons touched
+ * on land, whatever block either of its labels carries: the collision of two cratons is one event,
+ * and a block docked across its line changes which of one craton's crust faces the other, not
+ * whether the two welded there. On land the labels already change at such a block's line and both
+ * halves touch, so both mark; this carries the same off the coast. An arc that parts two blocks of
+ * one craton marks where its own two labels touched on land.
+ *
+ * [FULL_KEYS] marks an arc only where its own two full labels touched on land, as the sutures were
+ * first carried off the coast: a collision's line that runs on offshore as the line of the same two
+ * cratons under another block stops marking there, and its end reads in a half-disc. The guards'
+ * control alone.
+ */
+internal enum class SutureMarking { CRATON_PAIRS, FULL_KEYS }
+
+/**
  * The cratons' domains: each point's nearest seed along a path whose every step between neighbors
  * costs its length times the mean of [roughness] at its two ends, a Dijkstra flood across the
  * lattice's neighbors that enters only the [allowed] points. Seeds start at cost nothing, the heap
@@ -263,8 +306,12 @@ internal class CratonFlood(
  * heard at its edge's ends. An arc whose two ends part different pairs carries each pair over its own
  * half. Each arc is first heard at its triangle's corners.
  *
- * Only a pair that touched on land is a collision: an arc of any other pair, two shores facing across
- * a strait, keeps the partition closed and is read as no suture at all ([measure]).
+ * Only a collision marks, thickens or ages anything ([marks], [SutureMarking]): an arc whose two
+ * cratons touched on land, or, parting two blocks of one craton, whose own two labels did. An arc of
+ * any other pair, two shores facing across a strait, keeps the partition closed and marks nothing. A
+ * point reads only the collisions of its own craton ([SutureReading.CRATONS_OF_THE_PAIR]), so a
+ * strait bounds the reading as it bounds the domains, and a collision's line that ends where a
+ * strait's begins is read on its own two cratons' ground alone ([measure]).
  *
  * Built without the shores' flood, the sutures stop at the coast as they once did ([openEnds]): a
  * triangle with a corner off the supercontinent holds one crossing and makes it a place of its own,
@@ -279,6 +326,11 @@ internal class SutureField private constructor(
      * an edge between two supercontinent points, or a crossing there carried the pair.
      */
     val touchesOnLand: BooleanArray,
+    /**
+     * Per arc, whether it is a collision under the build's law ([SutureMarking.CRATON_PAIRS]): its
+     * own pair touched on land, or it parts two cratons that faced each other across a land edge.
+     */
+    val marks: BooleanArray,
     /** The crossings the arcs were joined from, for the guards ([SutureCrossings]). */
     val crossings: SutureCrossings,
     /**
@@ -288,38 +340,82 @@ internal class SutureField private constructor(
      */
     val endKinds: ByteArray,
     /** Whether the sutures stop at the coast, as they were once built: the guards' control alone. */
-    val openEnds: Boolean
+    val openEnds: Boolean,
+    /** How many full labels there are, and how many cratons: a label's craton is the label modulo [cratonCount]. */
+    val labelCount: Int,
+    val cratonCount: Int
 ) {
+    /** The reading the build makes of these sutures: the flood's where they stop at the coast, the cratons' own otherwise. */
+    val buildReading: SutureReading get() = if (openEnds) SutureReading.FLOOD_ALONE else SutureReading.CRATONS_OF_THE_PAIR
+
+    /** Per arc, whether it is a collision under [marking]. */
+    fun marksUnder(marking: SutureMarking): BooleanArray = if (marking == SutureMarking.CRATON_PAIRS) marks else touchesOnLand
+
+    private val collisionEndsByCratonPairs by lazy { collisionEndsOf(marks) }
+    private val collisionEndsByFullKeys by lazy { collisionEndsOf(touchesOnLand) }
+
+    /**
+     * Per arc end, two to an arc, start first: whether a collision ends there under [marking], an end
+     * of a nondegenerate marking arc that no other marking arc continues ([continuedEnds]). Read by
+     * the guards; the reading itself never consults it.
+     */
+    fun endsACollision(marking: SutureMarking = SutureMarking.CRATON_PAIRS): BooleanArray =
+        if (marking == SutureMarking.CRATON_PAIRS) collisionEndsByCratonPairs else collisionEndsByFullKeys
+
+    private fun collisionEndsOf(marking: BooleanArray): BooleanArray {
+        val continued = continuedEnds(arcs, marking)
+        return BooleanArray(2 * arcs.count) { end -> marking[end / 2] && !arcs.isOnePlace(end / 2) && !continued[end] }
+    }
 
     /**
      * Every [reported] point's distance from the nearest suture, km, and that suture's pair key, -1
      * and [Double.MAX_VALUE] where none reaches ([measure]).
      */
-    fun distances(sphere: FibonacciSphere, reported: BooleanArray, reachKm: Double = Double.MAX_VALUE): Pair<DoubleArray, IntArray> =
-        measure(sphere, reported, reachKm).let { it.distanceKm to it.pair }
+    fun distances(
+        sphere: FibonacciSphere,
+        reported: BooleanArray,
+        labelOf: IntArray? = null,
+        reading: SutureReading = buildReading,
+        marking: SutureMarking = SutureMarking.CRATON_PAIRS,
+        reachKm: Double = Double.MAX_VALUE
+    ): Pair<DoubleArray, IntArray> = measure(sphere, reported, labelOf, reading, marking, reachKm).let { it.distanceKm to it.pair }
 
     /**
-     * Every [reported] point's distance from its nearest suture, km, and that suture's pair key,
-     * with each point's nearest arc and its distance beside them, before any point is withheld
-     * ([SutureDistances]).
+     * Every [reported] point's distance from the suture it reads, km, and that suture's pair key,
+     * with each point's nearest arc the [reading] lets it read and that arc's distance beside them,
+     * before any point is withheld ([SutureDistances]). [labelOf] is every point's full label, its
+     * craton plus its block times [cratonCount], -1 where it has none, read off the supercontinent
+     * too, since the flood carries an arc across the sea; [SutureReading.CRATONS_OF_THE_PAIR] needs
+     * it. [marking] says which arcs are collisions ([SutureMarking]).
      *
      * The flood crosses the whole sphere, so an arc whose triangle lies wholly off the
      * supercontinent is heard on the land across a bay from it, and land the supercontinent's own
      * outline cuts off from the rest hears the arcs between; each reported point's nearest arc is
-     * then read exactly ([readExactly]). A point whose nearest arc parts a pair that never touched on
-     * land reads no suture, as a point beyond every suture's reach does: the partition stays closed,
-     * and no collision is invented where two shores face each other across the sea. With [openEnds]
-     * the flood is held to the [reported] points and its reading is kept, as it once was.
+     * then read exactly ([readExactly]). Both put the reading's one test to an arc before measuring
+     * it, so the flood's bound is a distance to an arc the point may read and the exact search finds
+     * the least of those. A point no collision of its own craton reaches reads no suture, as a point
+     * beyond every suture's reach does. With [openEnds] the flood is held to the [reported] points.
      */
-    fun measure(sphere: FibonacciSphere, reported: BooleanArray, reachKm: Double = Double.MAX_VALUE): SutureDistances {
+    fun measure(
+        sphere: FibonacciSphere,
+        reported: BooleanArray,
+        labelOf: IntArray? = null,
+        reading: SutureReading = buildReading,
+        marking: SutureMarking = SutureMarking.CRATON_PAIRS,
+        reachKm: Double = Double.MAX_VALUE
+    ): SutureDistances {
         if (arcs.count == 0) {
             val none = DoubleArray(sphere.cellCount) { Double.MAX_VALUE }
             val noArc = IntArray(sphere.cellCount) { -1 }
             return SutureDistances(none, noArc.copyOf(), none.copyOf(), noArc)
         }
-        val (distanceKm, arc) = sphere.distanceFlood(arcs, if (openEnds) reported else null, reachKm)
-        if (!openEnds) readExactly(sphere, reported, reachKm, distanceKm, arc)
-        fun reads(point: Int) = reported[point] && arc[point] >= 0 && touchesOnLand[arc[point]]
+        val collisions = marksUnder(marking)
+        val accepts = acceptanceOf(reading, labelOf, marking)
+        val (distanceKm, arc) = sphere.distanceFlood(arcs, if (openEnds) reported else null, reachKm, accepts)
+        if (reading != SutureReading.FLOOD_ALONE) readExactly(sphere, reported, reachKm, distanceKm, arc, accepts)
+        // The readings that weigh every arc withhold a point whose nearest is no collision.
+        val withholds = reading == SutureReading.NEAREST_OF_ALL || reading == SutureReading.FLOOD_ALONE
+        fun reads(point: Int) = reported[point] && arc[point] >= 0 && (!withholds || collisions[arc[point]])
         return SutureDistances(
             DoubleArray(sphere.cellCount) { if (reads(it)) distanceKm[it] else Double.MAX_VALUE },
             IntArray(sphere.cellCount) { if (reads(it)) pairKey[arc[it]] else -1 },
@@ -329,24 +425,50 @@ internal class SutureField private constructor(
     }
 
     /**
-     * Each [reported] point's nearest arc read exactly, in place of the flood's [distanceKm] and
-     * [arc]: the least `angleTo * radiusKm` over every arc, ties to the lower arc, the flood's own
-     * rule put to all arcs. The flood hears an arc only where it won next to a point, so where the
-     * lines' many short arcs pinch one another's nearest points thinner than the lattice's step it
-     * gives a point a neighbor of its nearest arc, a few meters to kilometers farther, or a tie to
-     * whichever arc reached it first: on the guards' worlds a third of the supercontinent's points,
-     * and near as many where every point's arc is offered two and three steps out
-     * (docs/DESIGN_LEDGER.md, CA1b).
-     *
-     * The flood's reading bounds the search. Each arc is filed under the first lattice point it is
-     * heard at, a corner of its triangle or an end of its edge; its start lies on an edge of that
-     * triangle, so within two neighbor reaches ([FibonacciSphere.NEIGHBOR_REACH_SPACINGS]) of the
-     * point it is filed under, and an arc nearer a point than the bound has its start within the
-     * bound and its own length of the point. So every arc that could be nearer, or tie, is filed
-     * under a lattice point within the bound, the longest arc's length and two reaches, and all of
-     * those are read.
+     * The test [reading] puts to an arc at a point under [marking], null where every arc is weighed.
+     * A label's craton is the label modulo [cratonCount]; an arc's two cratons are those of the two
+     * labels its pair key parts.
      */
-    private fun readExactly(sphere: FibonacciSphere, reported: BooleanArray, reachKm: Double, distanceKm: DoubleArray, arc: IntArray) {
+    fun acceptanceOf(reading: SutureReading, labelOf: IntArray?, marking: SutureMarking = SutureMarking.CRATON_PAIRS): ArcAcceptance? {
+        val collisions = marksUnder(marking)
+        return when (reading) {
+            SutureReading.NEAREST_OF_ALL, SutureReading.FLOOD_ALONE -> null
+            SutureReading.MARKING_ALONE -> ArcAcceptance { _, arc -> collisions[arc] }
+            SutureReading.CRATONS_OF_THE_PAIR -> {
+                val labels = requireNotNull(labelOf) { "the cratons' own reading needs every point's label" }
+                val lowCraton = IntArray(arcs.count) { (pairKey[it] / labelCount) % cratonCount }
+                val highCraton = IntArray(arcs.count) { (pairKey[it] % labelCount) % cratonCount }
+                ArcAcceptance { point, arc ->
+                    val label = labels[point]
+                    if (label < 0 || !collisions[arc]) false
+                    else (label % cratonCount).let { it == lowCraton[arc] || it == highCraton[arc] }
+                }
+            }
+        }
+    }
+
+    /**
+     * Each [reported] point's nearest arc read exactly, in place of the flood's [distanceKm] and
+     * [arc]: the least `angleTo * radiusKm` over every arc [accepts] lets the point read (every arc,
+     * where it is null), ties to the lower arc, the flood's own rule put to all arcs. The flood hears
+     * an arc only where it won next to a point, so where the lines' many short arcs pinch one
+     * another's nearest points thinner than the lattice's step it gives a point a neighbor of its
+     * nearest arc, a few meters to kilometers farther, or a tie to whichever arc reached it first:
+     * on the guards' worlds a third of the supercontinent's points, and near as many where every
+     * point's arc is offered two and three steps out (docs/DESIGN_LEDGER.md, CA1b).
+     *
+     * The flood's reading bounds the search: it put the same test to every arc it measured, so its
+     * distance is to an arc the point may read, and where it reached nothing the search runs to
+     * [reachKm]. Each arc is filed under the first lattice point it is heard at, a corner of its
+     * triangle or an end of its edge; its start lies on an edge of that triangle, so within two
+     * neighbor reaches ([FibonacciSphere.NEIGHBOR_REACH_SPACINGS]) of the point it is filed under, and
+     * an arc nearer a point than the bound has its start within the bound and its own length of the
+     * point. So every arc that could be nearer, or tie, is filed under a lattice point within the
+     * bound, the longest arc's length and two reaches, and all of those are read.
+     */
+    private fun readExactly(
+        sphere: FibonacciSphere, reported: BooleanArray, reachKm: Double, distanceKm: DoubleArray, arc: IntArray, accepts: ArcAcceptance?
+    ) {
         val filedStart = IntArray(sphere.cellCount + 1)
         for (each in 0 until arcs.count) filedStart[arcs.seedPoints[arcs.seedStart[each]] + 1]++
         for (cell in 0 until sphere.cellCount) filedStart[cell + 1] += filedStart[cell]
@@ -372,6 +494,7 @@ internal class SutureField private constructor(
                 sphere.forEachWithin(px, py, pz, searchRadians) { cell, _ ->
                     for (index in filedStart[cell] until filedStart[cell + 1]) {
                         val candidate = filed[index]
+                        if (accepts != null && !accepts.accepts(point, candidate)) continue
                         val km = arcs.angleTo(candidate, px, py, pz) * radiusKm
                         if (km > reachKm) continue
                         if (km < bestKm || (km == bestKm && (bestArc < 0 || candidate < bestArc))) {
@@ -403,23 +526,37 @@ internal class SutureField private constructor(
         /**
          * What the exact reading adds to an angle for the rounding of the angles it bounds by,
          * radians: a nanoradian, six millimeters on Earth, far above the rounding of an angle
-         * between unit vectors and far below any distance that decides a nearest arc.
+         * between unit vectors and far below any distance that decides a nearest arc. The guards
+         * allow it too where they hold a reading's change across an edge to the edge's length.
          */
-        private const val ROUNDING_RADIANS = 1e-9
+        const val ROUNDING_RADIANS = 1e-9
 
         /**
          * The domains carried off the supercontinent, the [allowed] points: a second flood of the
          * cratons' own metric seeded at every supercontinent point a craton reaches, at cost
          * nothing and carrying its full label (its craton plus its block, [blockOf] where given,
-         * times [cratonCount]), that enters only the points off the supercontinent, so no land
-         * label or cost moves. Every point off it ends labeled by the shore it is nearest in that
-         * metric, holes inside the continent as the open sea; its [CratonFlood.cost] there is the
-         * distance from that shore, and nothing on land.
+         * times [cratonCount]), that enters the points off the supercontinent and the supercontinent
+         * points no craton reaches, so no label or cost the cratons gave moves. Every point off it
+         * ends labeled by the shore it is nearest in that metric, holes inside the continent as the
+         * open sea; its [CratonFlood.cost] there is the distance from that shore, and nothing on land.
+         *
+         * A supercontinent point no craton reaches is an island of it the cratons' flood cannot enter;
+         * it belongs to the nearest shore as the sea round it does, the passive margin's basement to
+         * the craton behind it. [entersUnreachedLand] false leaves it unlabeled, as the shores were
+         * first carried: the guards' control alone.
          */
-        fun shoreOf(sphere: FibonacciSphere, allowed: BooleanArray, cratons: CratonFlood, cratonCount: Int, blockOf: IntArray?): CratonFlood {
+        fun shoreOf(
+            sphere: FibonacciSphere,
+            allowed: BooleanArray,
+            cratons: CratonFlood,
+            cratonCount: Int,
+            blockOf: IntArray?,
+            entersUnreachedLand: Boolean = true
+        ): CratonFlood {
             val seeds = (0 until sphere.cellCount).filter { allowed[it] && cratons.label[it] >= 0 }
             val labels = IntArray(seeds.size) { cratons.label[seeds[it]] + blockOfCell(blockOf, seeds[it]) * cratonCount }
-            return CratonFlood(sphere, BooleanArray(sphere.cellCount) { !allowed[it] }, cratons.roughness, seeds.toIntArray(), labels)
+            val enters = BooleanArray(sphere.cellCount) { !allowed[it] || (entersUnreachedLand && cratons.label[it] < 0) }
+            return CratonFlood(sphere, enters, cratons.roughness, seeds.toIntArray(), labels)
         }
 
         /** A point's block where [blockOf] names one, 0 where it does not or is not given. */
@@ -454,6 +591,14 @@ internal class SutureField private constructor(
             val crossingOn = Array(FAMILIES) { HashMap<Long, Int>() }
             // The pairs that touch on land: every land edge's facing labels and every land crossing's key.
             val landPairs = HashSet<Int>()
+            // The pairs of cratons that touch on land, `low * cratonCount + high`: every land edge's two
+            // cratons where they differ and every land crossing of the cratons' family's.
+            val landCratonPairs = HashSet<Int>()
+            fun cratonPairOf(key: Int): Int {
+                val low = (key / labelCount) % cratonCount
+                val high = (key % labelCount) % cratonCount
+                return if (low == high) -1 else min(low, high) * cratonCount + max(low, high)
+            }
             // One crossing, a crossing of every family [familyMask] names.
             fun placeCrossing(familyMask: Int, i: Int, j: Int, share: Double, key: Int) {
                 val edge = (i.toLong() shl 32) or j.toLong()
@@ -466,6 +611,7 @@ internal class SutureField private constructor(
             fun place(family: Int, i: Int, j: Int, share: Double, key: Int) {
                 placeCrossing(1 shl family, i, j, share, key)
                 landPairs.add(key)
+                if (family == CRATON_FAMILY) landCratonPairs.add(cratonPairOf(key))
             }
             for (i in 0 until sphere.cellCount) {
                 if (shore == null && !onLand(i)) continue
@@ -492,6 +638,7 @@ internal class SutureField private constructor(
                         if (marginI == marginJ) HALFWAY else marginI / (marginI - marginJ)
                     }
                     if (cratonI != cratonJ || blockI != blockJ) landPairs.add(keyOf(labelOf(cratonI, blockI), labelOf(cratonJ, blockJ)))
+                    if (cratonI != cratonJ) landCratonPairs.add(min(cratonI, cratonJ) * cratonCount + max(cratonI, cratonJ))
                     when {
                         cratonShare.isNaN() && blockShare.isNaN() -> {}
                         blockShare.isNaN() ->
@@ -565,9 +712,13 @@ internal class SutureField private constructor(
                 DoubleArray(3 * positions.size) { positions[it / 3][it % 3] },
                 edgeEnds.toLongArray(), keys.toIntArray(), familyMasks.toIntArray()
             )
+            val touches = BooleanArray(arcKeys.size) { arcKeys[it] in landPairs }
+            // An arc of the cratons' family parts two cratons and one of the blocks' family parts two
+            // blocks of one craton, on land and off it alike, so the craton pair names the family.
+            val marks = BooleanArray(arcKeys.size) { touches[it] || cratonPairOf(arcKeys[it]).let { pair -> pair >= 0 && pair in landCratonPairs } }
             return SutureField(
-                builder.build(), arcKeys.toIntArray(), BooleanArray(arcKeys.size) { arcKeys[it] in landPairs }, record, endKinds.toByteArray(),
-                openEnds = shore == null
+                builder.build(), arcKeys.toIntArray(), touches, marks, record, endKinds.toByteArray(),
+                openEnds = shore == null, labelCount = labelCount, cratonCount = cratonCount
             )
         }
 
@@ -619,11 +770,61 @@ internal class SutureField private constructor(
                     break
                 }
             }
+            // Each label its own craton: the cells are read as the open-ended sutures were, every arc weighed.
             return SutureField(
-                builder.build(), keys.toIntArray(), BooleanArray(keys.size) { true }, SutureCrossings.NONE, ByteArray(2 * keys.size) { END_AT_CROSSING },
-                openEnds = true
+                builder.build(), keys.toIntArray(), BooleanArray(keys.size) { true }, BooleanArray(keys.size) { true }, SutureCrossings.NONE,
+                ByteArray(2 * keys.size) { END_AT_CROSSING }, openEnds = true, labelCount = labelCount, cratonCount = labelCount
             )
         }
+
+        /**
+         * Per arc end, two to an arc, start first: whether another arc that [counts] continues the
+         * line there, a nondegenerate arc other than the end's own and not its duplicate (the two
+         * families' coincident arcs off the coast) with an end within
+         * [GreatCircleArcs.SHORTEST_ARC_RADIANS] of it, the class's own one-place test. Ends a line
+         * shares are the same crossing's place copied, so they match exactly; the tolerance is the
+         * class's and no new number. Ends are bucketed on a cube of [ENDS_PER_BUCKET_TOLERANCES]
+         * tolerances a side, so the 27 buckets about an end hold every end within the tolerance.
+         */
+        private fun continuedEnds(arcs: GreatCircleArcs, counts: BooleanArray): BooleanArray {
+            val tolerance = GreatCircleArcs.SHORTEST_ARC_RADIANS
+            val bucketSide = ENDS_PER_BUCKET_TOLERANCES * tolerance
+            val places = Array(2 * arcs.count) { arcs.endOf(it / 2, it % 2) }
+            fun cellOf(coordinate: Double) = kotlin.math.floor(coordinate / bucketSide).toLong()
+            fun bucketOf(x: Long, y: Long, z: Long) = ((x + BUCKET_OFFSET) shl 42) or ((y + BUCKET_OFFSET) shl 21) or (z + BUCKET_OFFSET)
+            val buckets = HashMap<Long, MutableList<Int>>()
+            for (end in places.indices) {
+                val arc = end / 2
+                if (!counts[arc] || arcs.isOnePlace(arc)) continue
+                val place = places[end]
+                buckets.getOrPut(bucketOf(cellOf(place[0]), cellOf(place[1]), cellOf(place[2]))) { ArrayList() }.add(end)
+            }
+            fun matches(first: DoubleArray, second: DoubleArray) =
+                GreatCircleArcs.angleBetween(first[0], first[1], first[2], second[0], second[1], second[2]) < tolerance
+            val continued = BooleanArray(places.size)
+            for (end in places.indices) {
+                val arc = end / 2
+                if (arcs.isOnePlace(arc)) continue
+                val place = places[end]
+                val far = places[end xor 1]
+                val cx = cellOf(place[0]); val cy = cellOf(place[1]); val cz = cellOf(place[2])
+                search@ for (dx in -1L..1L) for (dy in -1L..1L) for (dz in -1L..1L) {
+                    for (other in buckets[bucketOf(cx + dx, cy + dy, cz + dz)] ?: continue) {
+                        val otherArc = other / 2
+                        if (otherArc == arc || !matches(place, places[other])) continue
+                        // A duplicate shares both ends, either way round, and continues nothing.
+                        if (matches(far, places[other xor 1])) continue
+                        continued[end] = true
+                        break@search
+                    }
+                }
+            }
+            return continued
+        }
+
+        /** The side of [continuedEnds]' buckets in tolerances, and the offset that keeps a bucket's coordinates positive. */
+        private const val ENDS_PER_BUCKET_TOLERANCES = 4.0
+        private const val BUCKET_OFFSET = 1L shl 20
 
         /** A triangle's three edges as its corners' places, lower first: (0, 1), (0, 2), (1, 2). */
         private val TRIANGLE_EDGES = listOf(0 to 1, 0 to 2, 1 to 2)
@@ -657,7 +858,8 @@ internal class SutureCrossings(val positions: DoubleArray, val edges: LongArray,
 /**
  * What [SutureField.measure] reads: every reported point's distance from its suture, km, and the
  * suture's pair key, [Double.MAX_VALUE] and -1 where it reads none; and every point's nearest arc
- * and its distance, km, before any point is withheld (read exactly on the reported points, the
- * flood's elsewhere), -1 and [Double.MAX_VALUE] where the flood never reached.
+ * its reading lets it read and that arc's distance, km, before any point is withheld (read exactly
+ * on the reported points, the flood's elsewhere), -1 and [Double.MAX_VALUE] where the flood never
+ * reached.
  */
 internal class SutureDistances(val distanceKm: DoubleArray, val pair: IntArray, val nearestArcKm: DoubleArray, val nearestArc: IntArray)

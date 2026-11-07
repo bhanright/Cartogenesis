@@ -1,11 +1,14 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.pipeline.ArcAcceptance
 import com.cartogenesis.worldgen.pipeline.AssemblyView
 import com.cartogenesis.worldgen.pipeline.FibonacciSphere
 import com.cartogenesis.worldgen.pipeline.GreatCircleArcs
 import com.cartogenesis.worldgen.pipeline.SutureField
+import com.cartogenesis.worldgen.pipeline.SutureMarking
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -217,15 +220,18 @@ internal object SutureGeometry {
 
     /**
      * Every supercontinent point's nearest arc read exhaustively: the least of
-     * `angleTo(arc, point) * radiusKm` over every arc, ties to the lower arc, which is the flood's
-     * own rule ([FibonacciSphere.distanceFlood]) put to all arcs at once; and whether every arc
-     * tied nearest measures the point to one of its ends; for the supercontinent's points, or the
-     * [points] given, -1 and [Double.MAX_VALUE] elsewhere.
+     * `angleTo(arc, point) * radiusKm` over every arc [accepts] lets the point read (every arc,
+     * where it is null), ties to the lower arc, which is the flood's own rule
+     * ([FibonacciSphere.distanceFlood]) put to all arcs at once; and whether every arc tied nearest
+     * measures the point to one of its ends; for the supercontinent's points, or the [points] given,
+     * -1 and [Double.MAX_VALUE] elsewhere.
      *
      * An arc is passed over only where it cannot be nearer: its start lies farther from the point
      * than the running least, its own length and a nanoradian together, so by the triangle
-     * inequality the arc lies beyond the least however it runs. The running least starts at the
-     * flood's own reading, an arc's computed distance and so never below the true least.
+     * inequality the arc lies beyond the least however it runs. The running least starts at
+     * [startFrom], the build's own reading: where that is an acceptable arc's computed distance it
+     * is never below the true least, and where it is not, the arcs passed over leave the oracle
+     * another arc or none, either way not the build's, so a wrong start is caught and never hidden.
      */
     class Nearest(val nearestArc: IntArray, val nearestKm: DoubleArray, val toAnEnd: BooleanArray)
 
@@ -233,7 +239,8 @@ internal object SutureGeometry {
         view: AssemblyView,
         arcs: GreatCircleArcs = view.sutures.arcs,
         startFrom: DoubleArray? = view.nearestArcKm,
-        points: List<Int> = (0 until view.sphere.cellCount).filter { view.supercontinent[it] }
+        points: List<Int> = (0 until view.sphere.cellCount).filter { view.supercontinent[it] },
+        accepts: ArcAcceptance? = null
     ): Nearest {
         val sphere = view.sphere
         val count = arcs.count
@@ -257,6 +264,7 @@ internal object SutureGeometry {
             var boundRadians = (startFrom?.get(point) ?: Double.MAX_VALUE) / sphere.radiusKm
             var boundCosine = cos(boundRadians.coerceAtMost(PI)); var boundSine = sin(boundRadians.coerceAtMost(PI))
             for (arc in 0 until count) {
+                if (accepts != null && !accepts.accepts(point, arc)) continue
                 // Passed over where its start lies beyond the bound and its length: the angle is read by
                 // its cosine, cos(bound + length), only where that angle is large enough for the cosine to
                 // resolve it far inside the margin.
@@ -319,8 +327,11 @@ internal object SutureGeometry {
     /** The collision's own thickening at [distanceKm] from its suture, km: the build's law. */
     fun thickeningKm(distanceKm: Double): Double = TectonicHistory.TIBET_EXCESS_KM * exp(-distanceKm / TectonicHistory.BELT_EFOLD_KM)
 
-    /** A vertex where two or more lines meet: its place, the sector its distance reads to it alone, degrees, and whether it straddles the coast. */
-    class Vertex(val x: Double, val y: Double, val z: Double, val exposedDegrees: Double, val lines: Int, val coastal: Boolean)
+    /**
+     * A vertex where two or more lines meet: its place, the sector its distance reads to it alone,
+     * degrees, whether it straddles the coast, and the arcs of the lines that meet there.
+     */
+    class Vertex(val x: Double, val y: Double, val z: Double, val exposedDegrees: Double, val lines: Int, val coastal: Boolean, val lineArcs: List<Int>)
 
     /**
      * Every vertex within reach of land, and the sector about it whose points read their distance
@@ -369,10 +380,135 @@ internal object SutureGeometry {
                     val next = if (index + 1 < bearings.size) bearings[index + 1] else bearings[0] + 2 * PI
                     widest = maxOf(widest, next - bearings[index])
                 }
-                found.add(Vertex(vx, vy, vz, Math.toDegrees((widest - PI).coerceAtLeast(0.0)), bearings.size, on && off))
+                found.add(Vertex(vx, vy, vz, Math.toDegrees((widest - PI).coerceAtLeast(0.0)), bearings.size, on && off, listOf(arc) + sharing))
             }
         }
         return found
+    }
+
+    /**
+     * Which families each arc's line is of, one bit each, the cratons' first: the families of the
+     * crossing it starts at, every arc starting at a crossing's own place copied to the bit.
+     */
+    fun familyMasks(view: AssemblyView): (Int) -> Int {
+        val crossings = view.sutures.crossings
+        val masks = HashMap<List<Long>, Int>()
+        for (index in 0 until crossings.count) masks.merge(List(3) { crossings.positions[3 * index + it].toRawBits() }, crossings.familyMasks[index], Int::or)
+        val arcs = view.sutures.arcs
+        return { arc -> arcs.endOf(arc, 0).let { start -> masks[List(3) { start[it].toRawBits() }] ?: 0 } }
+    }
+
+    /**
+     * An end where a collision's line ends ([SutureField.endsACollision]): its place; the lines that
+     * leave it and their bearings counterclockwise off the collision's own, degrees; on each side of
+     * the collision's line the sector of that side's wedge beyond the line's normal plane, degrees,
+     * counterclockwise and clockwise, where a point of the side reads its distance to the end itself;
+     * and whether a line leaves straight on, on the collision's own great circle beyond the end
+     * within the arcs' own tolerance, as a split middle's two halves do.
+     */
+    class CollisionEnd(
+        val end: Int, val x: Double, val y: Double, val z: Double, val lines: Int,
+        val otherBearingsDegrees: List<Double>, val sectorCcwDegrees: Double, val sectorCwDegrees: Double,
+        val straightOn: Boolean, val straightOnArcs: List<Int>
+    )
+
+    /** Every collision's end under [marking] within [REACH_KM] of land, each line's once ([Lines]). */
+    fun collisionEnds(view: AssemblyView, marking: SutureMarking, lines: Lines = Lines(view)): List<CollisionEnd> {
+        val arcs = lines.arcs
+        val ends = lines.ends
+        val ending = view.sutures.endsACollision(marking)
+        val found = ArrayList<CollisionEnd>()
+        for (arc in 0 until arcs.count) {
+            if (!lines.isLine(arc)) continue
+            for (which in 0..1) {
+                val end = 2 * arc + which
+                if (!ending[end]) continue
+                val vx = ends.x(end); val vy = ends.y(end); val vz = ends.z(end)
+                if (!withinReachOfLand(view, vx, vy, vz)) continue
+                val frame = TangentFrame(vx, vy, vz)
+                fun farOf(line: Int): Int {
+                    val atStart = GreatCircleArcs.angleBetween(vx, vy, vz, ends.x(2 * line), ends.y(2 * line), ends.z(2 * line)) < TOLERANCE
+                    return if (atStart) 2 * line + 1 else 2 * line
+                }
+                fun bearingOf(line: Int) = farOf(line).let { far -> frame.bearingOf(ends.x(far), ends.y(far), ends.z(far)) }
+                val own = bearingOf(arc)
+                val sharing = lines.linesSharing(end)
+                val others = sharing.map { (bearingOf(it) - own).mod(2 * PI) }
+                // The next line about the end either way round, a whole turn where there is none.
+                val ccw = others.minOrNull() ?: (2 * PI)
+                val cw = others.maxOrNull()?.let { 2 * PI - it } ?: (2 * PI)
+                fun beyondNormal(wedge: Double) = Math.toDegrees((min(wedge, 1.5 * PI) - 0.5 * PI).coerceAtLeast(0.0))
+                // Straight on: the line's far end on the collision's own great circle, on the far side of the end.
+                val normal = arcNormal(arcs, arc)
+                val ownFar = farOf(arc)
+                val straight = sharing.filter { line ->
+                    val far = farOf(line)
+                    val offCircle = asin(abs(ends.x(far) * normal[0] + ends.y(far) * normal[1] + ends.z(far) * normal[2]).coerceAtMost(1.0))
+                    val beyond = (ends.x(far) - vx) * (ends.x(ownFar) - vx) + (ends.y(far) - vy) * (ends.y(ownFar) - vy) + (ends.z(far) - vz) * (ends.z(ownFar) - vz) < 0.0
+                    offCircle < TOLERANCE && beyond
+                }
+                found.add(CollisionEnd(end, vx, vy, vz, sharing.size + 1, others.map { Math.toDegrees(it) }, beyondNormal(ccw), beyondNormal(cw), straight.isNotEmpty(), straight))
+            }
+        }
+        return found
+    }
+
+    /** [arc]'s unit normal, its start crossed with its end; the arc must not be one place. */
+    fun arcNormal(arcs: GreatCircleArcs, arc: Int): DoubleArray {
+        val a = arcs.endOf(arc, 0)
+        val b = arcs.endOf(arc, 1)
+        val nx = a[1] * b[2] - a[2] * b[1]; val ny = a[2] * b[0] - a[0] * b[2]; val nz = a[0] * b[1] - a[1] * b[0]
+        val length = sqrt(nx * nx + ny * ny + nz * nz)
+        return doubleArrayOf(nx / length, ny / length, nz / length)
+    }
+
+    /** The end of [arc] the unit vector given reads its distance to, `2 * arc + which`, or null where its foot lies on the arc. */
+    fun endRead(arcs: GreatCircleArcs, arc: Int, px: Double, py: Double, pz: Double): Int? {
+        if (!arcs.measuresToAnEnd(arc, px, py, pz)) return null
+        val start = arcs.endOf(arc, 0)
+        val end = arcs.endOf(arc, 1)
+        val toStart = GreatCircleArcs.angleBetween(px, py, pz, start[0], start[1], start[2])
+        val toEnd = GreatCircleArcs.angleBetween(px, py, pz, end[0], end[1], end[2])
+        return 2 * arc + if (toStart <= toEnd) 0 else 1
+    }
+
+    /** The two cratons the pair [key] parts, by its two labels modulo the craton count. */
+    fun cratonsOf(view: AssemblyView, key: Int): Pair<Int, Int> =
+        (key / view.labelCount) % view.cratonCount to (key % view.labelCount) % view.cratonCount
+
+    /** Whether the point [cell]'s craton is one of the two the pair of [arc] parts. */
+    fun cratonOfPair(view: AssemblyView, cell: Int, arc: Int): Boolean {
+        val label = view.label[cell]
+        if (label < 0) return false
+        val (low, high) = cratonsOf(view, view.sutures.pairKey[arc])
+        val craton = label % view.cratonCount
+        return craton == low || craton == high
+    }
+
+    /** A frame in the plane tangent at a unit vector, for bearings about it. */
+    class TangentFrame(private val vx: Double, private val vy: Double, private val vz: Double) {
+        private val ex: Double; private val ey: Double; private val ez: Double
+        private val nx: Double; private val ny: Double; private val nz: Double
+
+        init {
+            var x = -vy; var y = vx; var z = 0.0
+            var length = sqrt(x * x + y * y + z * z)
+            if (length < POLE_GUARD) { x = 1.0; y = 0.0; z = 0.0; length = 1.0 }
+            ex = x / length; ey = y / length; ez = z / length
+            nx = vy * ez - vz * ey; ny = vz * ex - vx * ez; nz = vx * ey - vy * ex
+        }
+
+        /** The bearing of the unit vector given about the frame's place, radians. */
+        fun bearingOf(x: Double, y: Double, z: Double): Double {
+            val dot = x * vx + y * vy + z * vz
+            val tx = x - dot * vx; val ty = y - dot * vy; val tz = z - dot * vz
+            return atan2(tx * nx + ty * ny + tz * nz, tx * ex + ty * ey + tz * ez)
+        }
+
+        private companion object {
+            /** Within this of the pole the east direction is taken along x, where the meridians meet. */
+            const val POLE_GUARD = 1e-6
+        }
     }
 
     /**

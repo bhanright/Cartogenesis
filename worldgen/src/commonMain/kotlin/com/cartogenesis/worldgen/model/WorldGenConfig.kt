@@ -625,12 +625,16 @@ data class TectonicsConfig(
      * a plate stops holding relief up, not how much relief erosion leaves standing below that
      * scale, and no law gives a shield's relief amplitude. So the figure is Earth's shields'
      * measured spread in this band, read before any generated world was, and never moved by one.
-     * The reading: ETOPO5 averaged onto 512 rows, TH1-1c's nine shield and platform boxes, the
-     * ground beyond 400 km from the 2,000 m isobath (submerged ground included, as Hudson Bay is),
-     * each box about its own mean and the boxes pooled by continent; the bands parted by box means
-     * 200 km and 1,046 km across on the ground, masked to the crust (`ShieldBands` in the tests, the
-     * instrument `ShieldReliefTest` reads the worlds with). The six continents read 80 (Asia) to
-     * 162 m (Africa), the median 103 (docs/DESIGN_LEDGER.md, CP2).
+     * The reading this figure was taken from, before the build: ETOPO5 averaged onto 512 rows,
+     * TH1-1c's nine shield and platform boxes, the ground beyond 400 km from the 2,000 m isobath
+     * (submerged ground included, as Hudson Bay is), each box about its own mean and the boxes
+     * pooled by continent; the bands parted by box means 200 km and 1,046 km across on the ground,
+     * masked to the whole crust. The six continents read 80 (Asia) to 162 m (Africa), the median
+     * 103. That mask let an interior's bands read the belts beside it, so the guards now read Earth
+     * and the worlds alike in windows of the boxes' own extents, parted by disc means masked to each
+     * window (`ShieldBands` and `ShieldReliefTest` in the tests), by which Earth's six continents
+     * read 43 (Asia) to 128 m (Africa), the median 94. This figure stays as it was read, the
+     * generation's input and not the guard's bar (docs/DESIGN_LEDGER.md, CP2).
      *
      * Crossfaded with the margin's [marginReliefStandardDeviationMetres] by the same profile the
      * craton's figure always was ([cratonReachKm]), so nothing draws a ring.
@@ -642,10 +646,12 @@ data class TectonicsConfig(
      * plate's own strength, the mantle's dynamic topography and the structure under the shield,
      * after its sags have filled.
      *
-     * 97 m, Earth's, by the reading and the instrument [cratonHeldBandMetres] states: Earth's six
+     * 97 m, Earth's, by the reading the build took [cratonHeldBandMetres]'s from: Earth's six
      * continents' shields read 39 (Europe) to 176 m (Africa) beyond 1,046 km within one shield, the
      * median 97. The same kind of figure as that one: Earth's measured amplitude, frozen before any
-     * world was read. Hoggard, White and Al-Attar (Nature Geoscience 9, 2016) measure the oceans'
+     * world was read. By the guards' windows (see there), which read the long band only in a box
+     * that holds one whole disc of the wavelength, Earth's seven such boxes pool to 138 m, its
+     * continents spreading 66 m about that; the figure here stays as it was read. Hoggard, White and Al-Attar (Nature Geoscience 9, 2016) measure the oceans'
      * residual depth near a kilometer at about 1,000 km, but that is the amplitude before a
      * continent's basins fill, and the ground the stage draws is the one after it; a field of
      * dynamic topography with its own fill would have to come back to this figure.

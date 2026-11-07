@@ -1,5 +1,44 @@
 # To do
 
+- **The margins' sediment fills a deep gulf as one round shelf lobe (CP2's fix round, traced, not
+  fixed).** On the site's world (718106, the site's settings) the gulf between the two northern
+  landmasses, 4,000 to 5,900 m deep in the plate stage and the erosion stage, is laid by
+  `SedimentFill` (`SeaLevelStage.layAndCut`) as one platform at the shelf's depth, 131 to 132 m,
+  over some 4,000 km at both 512 and 1,024 rows, and the platform's seaward front is a near-circle on
+  the ground (from the render at 512 rows: center column 493.6, row 80, radius 15.6 cells). The
+  glaciation stage moves its water by at most 61 m and stands no ice on it; with the ice off the lobe
+  is the same. The geometry census does not see it: its arc detector finds no arc there at 512 or at 1,024
+  rows on either tree (the rim's best circle is out by 0.9 to 1.4 cells against the detector's
+  quarter cell), so no guard of its shape is committed. The lobe's fix waits for the owner's word. 2026-11-07, CP2.
+- **Seed 9's seaways are the history's young rifts, uncovered by the floor's removal (CP2's fix
+  round, traced, for the rift and fill chunks).** The seaways across seed 9's northern landmass lie on
+  the crust's rift mask (rifted 5 Myr ago, the crust thinned to 11 to 34 km, its Airy datum 0.3 to
+  3.0 km under the cut's and its stretched heat 0.4 to 1.8 km). The trough is water on the head's
+  stage and on CP2's alike; what changed is the ground beside it: the regional floor stood that
+  country 500 to 1,000 m higher (the base relief 455 to 1,078 m along the transect with the floor,
+  75 to 390 m without), and its shoulders were land. The stage's land in one piece reads 0.907 with
+  the floor (the head) and 0.901 with the floor and CP2's split, 0.696 on CP2 and 0.615 with the one
+  figure and no floor: the floor, not the split. Whether a young rift should stand open as a seaway
+  this long, and whether the fill should close it, is the rift and fill chunks'. 2026-11-07, CP2.
+- **The craton's bands and the texture are scaled by deviations that weigh every cell alike (the
+  ground windows' chunk).** `CratonRelief.toUnitDeviation` and `PlateStage`'s `deviationOf` divide
+  a band by its deviation over the map's cells, each cell counted alike; on the ground a deviation
+  is area-weighted, each cell by the cosine of its latitude (docs/CONVENTIONS.md, rule 14), so the
+  polar rows' slivers count as the equator's cells. Left as it is in CP2's fix round, which moved
+  only the long band's window. 2026-11-07, CP2.
+- **The disc mean has a seam and no card (CP2's fix round, offered).** `GroundDiscMean`, the disc on
+  the ground that parts the craton's relief, is offered to the crust's card through
+  `CrustMapAccelerator.groundDiscMean` as the plate stage's per-cell passes are, and no device takes
+  it: it is a window, not a cell's own arithmetic, and the processor's pass costs `K` rows a cell
+  (55 at 1,024 rows). A card twin, held to the processor's answer by a parity fixture as the others
+  are, is the ground windows' chunk's to build with the other windows it moves onto the disc.
+  2026-11-07, CP2.
+- **The margin's 700 m and the ocean floor's 250 m were read with the floor in the spectrum (CP2's
+  fix round, open).** Both deviations were set when the base relief
+  carried its regional floor; with the floor gone (CP2) they stand on a narrower band, and the land's
+  mean fell with it (`HypsometryTest`, recorded). The lawful answer is to re-read both on Earth in the
+  band they now carry, by `ShieldBands`' windows and disc means: Earth's margins within 400 km of the
+  2,000 m isobath for the 700 m, and the ocean floor for the 250 m. The margin's field carries no bias over the ring (its mean there within 9 m of nothing on the standard four), so this is a question of the band and not of the rims' height. Not built. 2026-11-07, CP2.
 - **The continents' rims stand too high to take the drowned crust (CP2, measured).** With the
   craton's relief Earth's in both bands and no regional floor, the sixty worlds' interiors still
   hold more of the drowned crust than Earth's (median 0.466 by composition and 0.495 by elevation,
@@ -14,30 +53,45 @@
   traced. The brief named the plate stage's fill of open sags as the next chunk if the drowning
   held with Earth-like relief; the levels say the fill would answer the interiors' sags but not the
   rims. 2026-10-31, CP2.
-- **The frozen band instrument reads the belts beside a craton (CP2, measured).** `ShieldReliefTest`'s
-  held and long bands are box means masked to the crust, so an interior cell's long band averages
-  every belt within half the flexural wavelength, 523 km. On the standard four the Airy datum alone
-  reads 216 to 449 m in each band over interiors whose own datum spreads 3 to 194 m, the two bands
-  nearly opposite; the model's continents' interiors (most 17 to 52 million km2) lie within reach of
-  more belts than Earth's nine boxes (1 to 5 million km2), which were drawn inside the shields.
-  Both clauses fail on CA1's head and on CP2 (held 264 and 266 m, long 444 and 292, against
-  Earth's 80 to 162 and 39 to 176). The same blur masked to the interior set itself reads Earth's
-  held band 39 to 127 m and long 7 to 171 by continent, CP2's 84 and 92 on the median, the head's 83
-  and 264. Which reading the clauses hold is the owner's: the instrument was fixed before the
-  numbers and is unchanged. 2026-10-31, CP2.
+- **The shields' long band can hardly be read in the model's interiors (CP2's fix round, measured;
+  the owner's).** `ShieldReliefTest` reads Earth and the worlds alike in windows of TH1-1c's nine
+  boxes' ground extents, placed wholly inside the craton interiors and parted by disc means masked to
+  each window (`ShieldBands`), since a mean masked to the whole crust read the belts beside an
+  interior into its bands. The standard four's interiors, 2.5 to 52 million km2 each, hold windows
+  of only the three smallest extents (Dharwar's 42 placements, Yilgarn-Pilbara's 8 and
+  Fennoscandia's 1): every larger window meets a cell of back-arc heat, rift, orogeny or the 400 km
+  edge. Of those only Fennoscandia's holds one whole disc of the flexural wavelength, so the long
+  band's pooled figure is one window's, and it reads under Earth's band on every tree: 66 m on
+  CA1's head, 58 on CP2, 56 with the one figure alone and 37 with the floor alone, against Earth's
+  pooled 138 m and its continents' spread of 66 about it, which Earth's larger boxes dominate. Read
+  size for size, the head's windows carry 1.3 to 3.6 times Earth's long band in the same extents
+  (Dharwar's 57 against 22 m, Yilgarn-Pilbara's 104 against 29, Fennoscandia's 66 against 51) and
+  CP2's 1.1 to 2.1 times (35, 61 and 58). The held band holds on every tree (the median 80, 87, 126
+  and 51 m against Earth's continents' 43 to 128) and so does the whole spectrum. Whether the long
+  band is compared size for size, placed in a looser interior set, or set aside is the owner's;
+  nothing in the instrument was moved. 2026-11-07, CP2.
 - **The land stands lower since CP2 (measured).** The craton's swells went with its sags: the land's
   mean 640 to 595 m against Earth's 840 +- 224, the 500 m to 1 km band 0.174 to 0.143 of the land
   against 0.196 +- 0.029, under 500 m 0.591 to 0.636 (`HypsometryTest`, the standard four at 512
   rows, two clauses failing). The one figure carried the epeirogenic swells, the Brazilian and
   East African highlands at 1,000 to 1,700 m, which nothing else in the model makes; a field of
   dynamic topography with its own fill, held to the long band's 97 m inside a craton after the
-  fill, is the place for them. 2026-10-31, CP2.
-- **The plate stage's shallow interior water grew (CP2, measured).** `InlandSeaTest`'s clause on the
-  stage's present at the 29% cut against Earth's 0.0377 today fails on 5 of its seven worlds on
-  CA1's head and 6 on CP2: seeds 8 and 22 and the site's world 0.064 to 0.096, then 0.143 to 0.186.
-  A flatter craton puts more of its interior within 200 m of a cut that falls on it. The finished
-  worlds' shallow interior water is 0.0004 to 0.0051 on both, the sediment filling the sags.
-  2026-10-31, CP2.
+  fill, is the place for them. 2026-10-31, CP2. Attributed in the fix round, on the standard four in
+  the four settings the floor and the split make: as settings' effects, the floor held the mean up
+  by 28 m and the band by 0.017, CP2's split took 17 m and 0.013 off them, and the two interact by
+  12 m and 0.006; place by place, the fall from the head to CP2 (45 m) is 36 m in the crust beyond
+  300 km of its edge and 9 m on the ring within it. Recorded in `HypsometryTest` as `CP2: the land's
+  mean altitude fell with the base relief's long waves`; the margin's and the ocean floor's figures,
+  read with the floor in the spectrum, are the entry above. 2026-11-07.
+- **The plate stage's shallow interior water grew (CP2, measured; attributed in its fix round).**
+  `InlandSeaTest`'s clause on the stage's present at the 29% cut against Earth's 0.0377 today fails
+  on 5 of its seven worlds on CA1's head and 6 on CP2: seeds 8 and 22 and the site's world 0.064 to
+  0.096, then 0.143 to 0.186. The floor's removal, not CP2's split and not the rifts: the one figure
+  with the floor off reads as CP2 does (seed 8 0.187 against CP2's 0.186, 22 0.176 against 0.175,
+  the site's 0.140 against 0.143), and the rifted crust holds 0.0002 to 0.0024 of the crust of it on
+  any of the three, the rest unrifted platform within 200 m of the cut, two fifths of it within 50 m
+  (`InlandSeaTest`'s control case; docs/DESIGN_LEDGER.md, CP2). The finished worlds' shallow interior
+  water is 0.0004 to 0.0051 on both, the sediment filling the sags. 2026-10-31, CP2.
 - **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs
   both).** A record handed through `ErosionAccelerator.recordedStage` replaces the hydraulic
   rounds, so `onRound`, `incisionWatch`, `onReplay`, `weightSums` and the deposition log behind

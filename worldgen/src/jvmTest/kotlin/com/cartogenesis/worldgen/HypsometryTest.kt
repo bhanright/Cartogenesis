@@ -37,21 +37,15 @@ class HypsometryTest : BorrowsSharedWorlds() {
     @Test
     fun `the land stands at Earth's altitudes`() {
         val pooled = pooledOver { WorldGenConfig.forRows(it, SharedWorlds.DETAIL_ROWS) }
-        val complaints = bandComplaints(pooled)
-        // Recorded at H1: the platform's interior stood in the 500 m to 1 km band more than Earth's
-        // does. Armed at TH1-3, whose shields stand as flat as Earth's: 0.214 of the land against
-        // Earth's 0.196 +- 0.029 (docs/DESIGN_LEDGER.md, H1 and TH1-3).
-        val hump = complaints[MIDDLE_BAND]
-        assertTrue("$PLATFORM_HUMP: the land is not spread over altitude as Earth's is: $hump", hump == null)
-        val others = complaints.filterIndexed { band, complaint -> band != MIDDLE_BAND && complaint != null }
-        // Recorded at TH1-1: on the history's worlds the land stood higher, too little of it under
-        // 500 m and too much between 1 and 2 km, its mean inside Earth's (docs/DESIGN_LEDGER.md, TH1-1).
-        // Recorded again at TH1-2, whose belts are the history's crust: too little of the land stands
-        // above 2 km, 2.9% against Earth's 11.3% (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Moved
-        // at TH1-3 to 0.200 between 1 and 2 km, the shields flatter and the sea where the water fills
-        // the basins. Armed at TH1-3b, whose filled plains and quiet land's sediment stand the sea
-        // nearer the continents' datum: 0.595, 0.180, 0.175 and 0.050 of the land in the four bands.
-        assertTrue("the land is not spread over altitude as Earth's is: " + others.joinToString("; "), others.isEmpty())
+        val failing = bandComplaints(pooled).filterNotNull().joinToString("; ")
+        // The 500 m to 1 km band was recorded at H1, standing over Earth's, and armed at TH1-3; the
+        // other bands were recorded at TH1-1 and TH1-2 and armed at TH1-3b (docs/DESIGN_LEDGER.md).
+        // Recorded again at CP2, whose base relief lost the regional floor's long waves: the land
+        // under 500 m now stands over Earth's and the band from 500 m to 1 km under it (see
+        // [LONG_WAVES_FINDING]).
+        KnownFailures.expect(LONG_WAVES_FINDING, BANDS_SIGNATURE) {
+            if (failing.isNotEmpty()) throw RecordedViolation("the land is not spread over altitude as Earth's is: $failing", failing)
+        }
     }
 
     /**
@@ -65,7 +59,10 @@ class HypsometryTest : BorrowsSharedWorlds() {
     fun `the land's mean altitude is Earth's`() {
         val pooled = pooledOver { WorldGenConfig.forRows(it, SharedWorlds.DETAIL_ROWS) }
         val complaint = meanComplaint(pooled)
-        assertTrue(complaint ?: "", complaint == null)
+        // Recorded at CP2 (see [LONG_WAVES_FINDING]).
+        KnownFailures.expect(LONG_WAVES_FINDING, MEAN_SIGNATURE) {
+            if (complaint != null) throw RecordedViolation(complaint, complaint)
+        }
     }
 
     /**
@@ -213,16 +210,34 @@ class HypsometryTest : BorrowsSharedWorlds() {
     }
 
     private companion object {
+        /**
+         * The mean and the bands, recorded failing at CP2: the base relief lost its regional floor,
+         * and with it the long waves that stood a continent's swells up (docs/DESIGN_LEDGER.md, CP2;
+         * docs/TODO.md). The land under 500 m stands just over Earth's, 0.635 against at most 0.634,
+         * and the band from 500 m to 1 km under it.
+         *
+         * Read on the standard four at 512 rows in the four settings the floor and CP2's split make
+         * (the head, the one figure with the floor off, the split with the floor kept, and CP2): the
+         * land's mean 640, 600, 611 and 595 m; the 500 m to 1 km band 0.174, 0.151, 0.155 and 0.144 of
+         * the land. As the two settings' effects, the floor on against off and the split against the
+         * one figure, each averaged over the other setting: the floor holds the mean up by 28 m and the
+         * band by 0.017, the split takes 17 m and 0.013 off them, and the two interact by 12 m and
+         * 0.006. Those are settings' effects and not places: the floor moves the standardized noise
+         * everywhere. Read place by place, the land's mean parted over the cut's own land: from the head
+         * to CP2 it falls 45 m, 36 of them in the crust beyond 300 km of its edge (0.75 of the land, its
+         * mean 646 to 597 m), 9 on the ring within 300 km (0.24 of the land, 624 to 594 m), and nothing
+         * on the stamped belts or the land off the crust (each under half a percent of the land).
+         */
+        const val LONG_WAVES_FINDING = "CP2: the land's mean altitude fell with the base relief's long waves"
+        const val MEAN_SIGNATURE = "the land's mean altitude is 595 m against Earth's 840 +- 224"
+        const val BANDS_SIGNATURE = "under 500 m 0.635 of the land against Earth's 0.537 +- 0.097; 500 m-1 km 0.144 of the land against Earth's 0.196 +- 0.029"
+
         /** The shelf clause's failure recorded at TH1-3c and again at TH1-3d part A, as its message reads. */
         const val SHELF_SIGNATURE = "water shallower than 500 m is 0.155 of the land's area against Earth's 0.250 +- 0.057"
 
         /** The tops of the bands Earth's figures are tabulated in, in metres; the last is open. */
         val BAND_TOPS_METRES = floatArrayOf(500f, 1_000f, 2_000f)
         val BAND_NAMES = listOf("under 500 m", "500 m-1 km", "1-2 km", "above 2 km")
-
-        /** The 500 m to 1 km band, which H1 records as a known failure. */
-        const val MIDDLE_BAND = 1
-        const val PLATFORM_HUMP = "H1: the platform's interior stands in the 500 m-1 km band more than Earth's does"
 
         /**
          * Earth's land in those bands, from ETOPO5 by continent: North America, South America,

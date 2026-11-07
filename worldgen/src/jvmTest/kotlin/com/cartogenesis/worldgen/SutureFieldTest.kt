@@ -5,6 +5,7 @@ import com.cartogenesis.worldgen.pipeline.ArcAcceptance
 import com.cartogenesis.worldgen.pipeline.AssemblySeam
 import com.cartogenesis.worldgen.pipeline.AssemblyView
 import com.cartogenesis.worldgen.pipeline.CratonFlood
+import com.cartogenesis.worldgen.pipeline.CrustHistory
 import com.cartogenesis.worldgen.pipeline.FibonacciSphere
 import com.cartogenesis.worldgen.pipeline.GreatCircleArcs
 import com.cartogenesis.worldgen.pipeline.SutureDistances
@@ -276,27 +277,34 @@ class SutureFieldTest {
      * reading over the same acceptable arcs, the least `angleTo * radiusKm` with ties to the lower
      * arc, the flood's own rule put to all of them ([SutureGeometry.exhaustiveNearest]). The two are
      * the same expression of the same inputs, so nothing is tolerated: the arc is the same, and the
-     * distance to the bit. The eligible points, those with an acceptable arc within the mark's reach,
-     * are counted and must be there on every world, so the clause cannot pass on a reading that reads
-     * nothing.
+     * distance to the bit. What the build goes on to read is held to the same oracle: each point's
+     * suture pair is the pair key of the oracle's arc and its suture distance the oracle's, -1 and
+     * [Double.MAX_VALUE] where the oracle finds no arc ([AssemblyView.suturePair],
+     * [AssemblyView.sutureDistanceKm]), so a change confined to what `measure` hands the build is
+     * caught as one in the nearest arc is. The age, excess, reworked share and mark the build sets
+     * from that pair and distance are its own functions of them and are not asserted here. The
+     * eligible points, those with an acceptable arc within the mark's reach, are counted and must be
+     * there on every world, so the clause cannot pass on a reading that reads nothing.
      *
      * The control is the flood alone with the same test, which must miss; it is printed beside the
      * flood held to the supercontinent and the head's operator whole (docs/DESIGN_LEDGER.md, CA1b).
+     * Two mutation controls leave the nearest arcs alone and change what the build reads, a pair and
+     * a distance each: the nearest-arc clause alone passes them and the clause as written fails them.
      */
     @Test
     fun `every supercontinent point reads the nearest arc its craton may read, exactly`() {
         val failing = ArrayList<String>()
         for (seed in SEEDS) {
             val view = assemblyOf(seed)
-            val missed = missedNearest(view, view.nearestArc, view.nearestArcKm, acceptanceOf(view))
+            val missed = missedNearest(view, view.nearestArc, view.nearestArcKm, acceptanceOf(view), view.suturePair, view.sutureDistanceKm)
             println(
                 ("SUTURE NEAREST seed %d: %d of %d supercontinent points read another arc than their nearest acceptable one: %d at the same distance, a tie the flood gave to a higher arc, " +
                     "%d farther (%d by over a kilometer, %d never reached), %d nearer; the largest excess %.3f km; %d of them across the %.0f km mark, %d of another pair; " +
-                    "eligible, an acceptable arc within %.0f km, %d")
+                    "eligible, an acceptable arc within %.0f km, %d; %d whose pair or distance the build reads is not the oracle's")
                     .format(Locale.ROOT, seed, missed.points, missed.of, missed.ties, missed.farther, missed.fartherByAKilometer, missed.unreached, missed.nearer,
-                        missed.largestExcessKm, missed.acrossMark, SutureGeometry.REACH_KM, missed.otherPair, SutureGeometry.REACH_KM, missed.eligible)
+                        missed.largestExcessKm, missed.acrossMark, SutureGeometry.REACH_KM, missed.otherPair, SutureGeometry.REACH_KM, missed.eligible, missed.buildOff)
             )
-            if (missed.points > 0 || missed.eligible == 0) failing.add("seed $seed: ${missed.points} off, ${missed.eligible} eligible")
+            if (missed.points > 0 || missed.buildOff > 0 || missed.eligible == 0) failing.add("seed $seed: ${missed.points} off, ${missed.buildOff} read by the build otherwise, ${missed.eligible} eligible")
         }
         // The control: the same arcs and the same test read by the flood alone, over the whole sphere
         // and over the supercontinent alone as the flood was once held, where an arc whose triangle
@@ -317,6 +325,20 @@ class SutureFieldTest {
                 if (!held) controlMissed += missed.points
             }
         }
+        // The mutation controls: what the build reads changed at one eligible point, the nearest arcs untouched.
+        val mutated = assemblyOf(CONTROL_SEED)
+        val accepts = acceptanceOf(mutated)
+        val changed = (0 until mutated.sphere.cellCount).first { mutated.supercontinent[it] && mutated.suturePair[it] >= 0 && mutated.sutureDistanceKm[it] < SutureGeometry.REACH_KM }
+        val nextPair = mutated.suturePair.copyOf().also { it[changed] += 1 }
+        val longer = mutated.sutureDistanceKm.copyOf().also { it[changed] += 1.0 }
+        val pairControl = missedNearest(mutated, mutated.nearestArc, mutated.nearestArcKm, accepts, nextPair, mutated.sutureDistanceKm)
+        val distanceControl = missedNearest(mutated, mutated.nearestArc, mutated.nearestArcKm, accepts, mutated.suturePair, longer)
+        println(
+            ("SUTURE NEAREST mutation controls, seed %d, the point at %s with its pair read as the next key, and its distance a kilometer longer: nearest arcs off %d and %d (the nearest-arc clause alone), " +
+                "the build's pair or distance off %d and %d")
+                .format(Locale.ROOT, CONTROL_SEED, SutureGeometry.latLon(mutated.sphere.x[changed], mutated.sphere.y[changed], mutated.sphere.z[changed]),
+                    pairControl.points, distanceControl.points, pairControl.buildOff, distanceControl.buildOff)
+        )
         // The base's witness, read again: the sutures stopped at the coast and the flood held to the
         // supercontinent, the head's operator whole, every arc weighed as it weighed them.
         val head = assemblyOf(CONTROL_SEED, AssemblySeam(openEnds = true))
@@ -326,8 +348,12 @@ class SutureFieldTest {
                 .format(Locale.ROOT, CONTROL_SEED, headMissed.points, headMissed.of, headMissed.ties, headMissed.farther, headMissed.fartherByAKilometer,
                     headMissed.unreached, headMissed.nearer, headMissed.largestExcessKm)
         )
-        assertTrue("the reading misses supercontinent points' nearest acceptable arcs, or has none to read: $failing", failing.isEmpty())
+        assertTrue("the reading misses supercontinent points' nearest acceptable arcs, reads them to the build otherwise, or has none to read: $failing", failing.isEmpty())
         assertTrue("the control, the flood alone, finds every nearest acceptable arc", controlMissed > 0)
+        assertTrue(
+            "the mutation controls leave the nearest arcs alone, and the clause as written catches what the build reads changed: ${pairControl.points}, ${distanceControl.points}, ${pairControl.buildOff}, ${distanceControl.buildOff}",
+            pairControl.points == 0 && distanceControl.points == 0 && pairControl.buildOff > 0 && distanceControl.buildOff > 0
+        )
     }
 
     /**
@@ -340,12 +366,21 @@ class SutureFieldTest {
      * reading makes none: two neighbors of one craton weigh the same lines, and two of different
      * cratons both weigh the line between them, within the edge of each.
      *
+     * Which arcs a point may read is decided apart from the reading judged: an exhaustive search over
+     * the arcs the build's own law accepts at the point ([SutureGeometry.exhaustiveNearest] with no
+     * bound from any reading), so a reading that drops a point whose acceptable arc is in reach, with
+     * no arc at all, is a cut as any other silent end is, and a reading that measures to an arc the
+     * point may not read, a strait's, does not excuse its silence.
+     *
      * The control is the reading the sutures were first carried off the coast with, every arc
      * weighed and the point withheld where the nearest marks nothing, an arc marking only where its
      * own two labels touched on land ([SutureReading.NEAREST_OF_ALL], [SutureMarking.FULL_KEYS]), on
      * the same build: the marked region's edge there is the bisector between a collision's line and a
      * strait's, and the edges across it are cuts. Printed on every world, held on one
-     * (docs/DESIGN_LEDGER.md, CA1b).
+     * (docs/DESIGN_LEDGER.md, CA1b). A second control drops one eligible point's reading from the
+     * build's own, its arc and its pair gone: the eligibility read from the judged reading itself, as
+     * the clause once read it, sees no arc there and passes the dropped point; the clause as written
+     * holds it a cut.
      */
     @Test
     fun `no land edge cuts the suture's reading`() {
@@ -353,18 +388,38 @@ class SutureFieldTest {
         var controlCuts = 0
         for (seed in SEEDS) {
             val view = assemblyOf(seed)
-            val cuts = landCuts(view.sphere, view.supercontinent, view.suturePair, view.sutureDistanceKm, view.nearestArc, view.nearestArcKm)
+            val mayRead = mayReadKmOf(seed)
+            val cuts = landCuts(view.sphere, view.supercontinent, view.suturePair, view.sutureDistanceKm, mayRead)
             println("SUTURE CUTS seed %d: %d land edges where one end reads and the other, an arc it may read within %.0f km, reads none; %d where the readings differ by more than the edge; %s"
                 .format(Locale.ROOT, seed, cuts.silent, SutureGeometry.REACH_KM, cuts.jumps, cuts.at))
             if (cuts.silent + cuts.jumps > 0) failing.add("seed $seed: ${cuts.silent} and ${cuts.jumps}")
             val first = view.sutures.measure(view.sphere, view.supercontinent, view.label, SutureReading.NEAREST_OF_ALL, SutureMarking.FULL_KEYS)
-            val firstCuts = landCuts(view.sphere, view.supercontinent, first.pair, first.distanceKm, first.nearestArc, first.nearestArcKm)
+            val firstCuts = landCuts(view.sphere, view.supercontinent, first.pair, first.distanceKm, mayRead)
             println("SUTURE CUTS control, seed %d read nearest of all and withheld where the nearest marks nothing by its own labels: %d and %d (land edges where one end reads and the other not, whatever its arc, %d); %s"
                 .format(Locale.ROOT, seed, firstCuts.silent, firstCuts.jumps, firstCuts.oneReads, firstCuts.at))
             if (seed == CONTROL_SEED) controlCuts = firstCuts.silent + firstCuts.jumps
         }
+        // The dropped winner: an eligible point, a neighbor of a point that reads, with its reading removed.
+        val view = assemblyOf(CONTROL_SEED)
+        val sphere = view.sphere
+        val mayRead = mayReadKmOf(CONTROL_SEED)
+        fun readsNeighbor(cell: Int) = (sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]).any { view.supercontinent[sphere.neighbors[it]] && view.suturePair[sphere.neighbors[it]] >= 0 }
+        val dropped = (0 until sphere.cellCount).first { view.supercontinent[it] && view.suturePair[it] >= 0 && mayRead[it] < SutureGeometry.REACH_KM && readsNeighbor(it) }
+        val pairWithout = view.suturePair.copyOf().also { it[dropped] = -1 }
+        val distanceWithout = view.sutureDistanceKm.copyOf().also { it[dropped] = Double.MAX_VALUE }
+        val arcKmWithout = view.nearestArcKm.copyOf().also { it[dropped] = Double.MAX_VALUE }
+        val seen = landCuts(sphere, view.supercontinent, pairWithout, distanceWithout, mayRead)
+        val trusting = landCuts(sphere, view.supercontinent, pairWithout, distanceWithout, arcKmWithout)
+        println(
+            "SUTURE CUTS dropped winner, seed %d, the eligible point at %s read as none: %d silent ends by an independent eligibility, %d by the judged reading's own"
+                .format(Locale.ROOT, CONTROL_SEED, SutureGeometry.latLon(sphere.x[dropped], sphere.y[dropped], sphere.z[dropped]), seen.silent, trusting.silent)
+        )
         assertTrue("land edges cut the suture's reading: $failing", failing.isEmpty())
         assertTrue("the control, the strait's bisector, cuts nothing on seed $CONTROL_SEED", controlCuts > 0)
+        assertTrue(
+            "the dropped winner is a cut by the independent eligibility, and none by the reading's own: ${seen.silent} and ${trusting.silent}",
+            seen.silent > 0 && trusting.silent == 0
+        )
     }
 
     /**
@@ -373,9 +428,12 @@ class SutureFieldTest {
      */
     private class Cuts(val silent: Int, val jumps: Int, val at: List<String>, val oneReads: Int)
 
-    private fun landCuts(
-        sphere: FibonacciSphere, supercontinent: BooleanArray, pair: IntArray, distanceKm: DoubleArray, nearestArc: IntArray, nearestArcKm: DoubleArray
-    ): Cuts {
+    /**
+     * The census of [pair] and [distanceKm], a reading's, over the supercontinent's land edges.
+     * [mayReadWithinKm] is each point's distance to the nearest arc it may read, read apart from the
+     * reading judged: a silent end is one at which that is within the mark's reach.
+     */
+    private fun landCuts(sphere: FibonacciSphere, supercontinent: BooleanArray, pair: IntArray, distanceKm: DoubleArray, mayReadWithinKm: DoubleArray): Cuts {
         var silent = 0; var jumps = 0; var oneReads = 0
         val at = ArrayList<String>()
         for (i in 0 until sphere.cellCount) {
@@ -389,7 +447,7 @@ class SutureFieldTest {
                 if (readsI != readsJ) {
                     oneReads++
                     val quiet = if (readsI) j else i
-                    if (nearestArc[quiet] >= 0 && nearestArcKm[quiet] < SutureGeometry.REACH_KM) {
+                    if (mayReadWithinKm[quiet] < SutureGeometry.REACH_KM) {
                         silent++
                         if (at.size < WHERE_LISTED) at.add("silent %s %.1f km".format(Locale.ROOT, place, distanceKm[if (readsI) i else j]))
                     }
@@ -567,22 +625,30 @@ class SutureFieldTest {
      * shore's. The cratons' flood enters only the supercontinent, so an island of it that holds no
      * craton's seed is reached by none; the shores' flood enters it from the sea round it
      * ([SutureField.shoreOf]), and the build gives it that shore's label, age and terrane. Held: no
-     * supercontinent point unlabeled after both floods, and the points the cratons' flood leaves
-     * unreached each labeled by the shores'. Printed: each such point with its place, its reading and
-     * label under the sutures as they were first carried off the coast and now, and its formation age
-     * both ways.
+     * supercontinent point unlabeled after both floods, and each point the cratons' flood leaves
+     * unreached owned by the nearest shore: its label is the shores' flood's own label at the point
+     * ([AssemblyView.shore]), and the crust sample the build makes there carries that label as its
+     * terrane and the formation age that label gives ([TectonicHistory.cratonFormedMyrAgo]), read
+     * from the simulation's own build ([HistoryReach.builtCrust]). Some world must have such a point,
+     * so the clause cannot pass on a world with none. Printed: each such point with its place, its
+     * reading and label under the sutures as they were first carried off the coast and now, and its
+     * formation age both ways.
      *
-     * The control is the shores' flood that entered the points off the supercontinent alone, on the
-     * same build of seed 99, which must leave its island unlabeled (docs/DESIGN_LEDGER.md, CA1b).
+     * The controls: the shores' flood that entered the points off the supercontinent alone, on the
+     * same build of seed 99, which must leave its island unlabeled (docs/DESIGN_LEDGER.md, CA1b); and
+     * two mutations the ownership clause alone must catch, an orphan given another craton's label,
+     * and an orphan whose built sample carries another terrane.
      */
     @Test
     fun `every supercontinent point has a craton, an island no craton reaches the nearest shore's`() {
         val failing = ArrayList<String>()
+        var orphans = 0
         for (seed in SEEDS) {
             val view = assemblyOf(seed)
             val sphere = view.sphere
             val unlabeled = (0 until sphere.cellCount).count { view.supercontinent[it] && view.label[it] < 0 }
             val unreached = (0 until sphere.cellCount).filter { view.supercontinent[it] && view.cratons.label[it] < 0 }
+            orphans += unreached.size
             val recovered = unreached.filter { view.label[it] >= 0 }
             val first = firstClosedOf(seed)
             val each = recovered.map { cell ->
@@ -592,16 +658,58 @@ class SutureFieldTest {
                     first.suturePair[cell], kmOrNone(first.sutureDistanceKm[cell]), view.suturePair[cell], kmOrNone(view.sutureDistanceKm[cell])
                 )
             }
-            println("SUTURE ORPHANS seed %d: %d supercontinent points unlabeled; %d no craton reaches, %d of them the nearest shore's %s"
-                .format(Locale.ROOT, seed, unlabeled, unreached.size, recovered.size, each))
-            if (unlabeled > 0 || recovered.size != unreached.size) failing.add("seed $seed: $unlabeled unlabeled, ${recovered.size} of ${unreached.size} recovered")
+            val built = if (unreached.isEmpty()) null else HistoryReach.builtCrust(WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS))
+            val notOwned = if (built == null) emptyList() else orphansNotOwnedByTheNearestShore(seed, view, view.label, built, unreached)
+            println("SUTURE ORPHANS seed %d: %d supercontinent points unlabeled; %d no craton reaches, %d of them the nearest shore's %s; not owned by the nearest shore: %s"
+                .format(Locale.ROOT, seed, unlabeled, unreached.size, recovered.size, each, notOwned))
+            if (unlabeled > 0 || recovered.size != unreached.size || notOwned.isNotEmpty()) failing.add("seed $seed: $unlabeled unlabeled, ${recovered.size} of ${unreached.size} recovered, not owned by the nearest shore $notOwned")
         }
         val view = assemblyOf(ORPHAN_CONTROL_SEED)
         val firstShore = SutureField.shoreOf(view.sphere, view.supercontinent, view.cratons, view.cratonCount, view.blockOf, entersUnreachedLand = false)
         val controlUnlabeled = (0 until view.sphere.cellCount).count { view.supercontinent[it] && view.cratons.label[it] < 0 && firstShore.label[it] < 0 }
         println("SUTURE ORPHANS control, seed %d with the shores' flood held off the supercontinent: %d supercontinent points unlabeled".format(Locale.ROOT, ORPHAN_CONTROL_SEED, controlUnlabeled))
-        assertTrue("supercontinent points have no craton: $failing", failing.isEmpty())
+        // The mutations: each orphan given the next label, a craton's other than its nearest shore's; and each orphan's built sample given the next terrane.
+        val unreached = (0 until view.sphere.cellCount).filter { view.supercontinent[it] && view.cratons.label[it] < 0 }
+        val built = HistoryReach.builtCrust(WorldGenConfig.forRows(ORPHAN_CONTROL_SEED, SharedWorlds.DETAIL_ROWS))
+        val otherLabel = view.label.copyOf().also { labels -> for (cell in unreached) labels[cell] = (labels[cell] + 1) % view.labelCount }
+        val otherTerrane = BuiltCrustCopy(built).also { copy -> for (cell in unreached) copy.terrane[cell] = (copy.terrane[cell] + 1) % view.labelCount }.asBuiltCrust()
+        val mislabeled = orphansNotOwnedByTheNearestShore(ORPHAN_CONTROL_SEED, view, otherLabel, built, unreached)
+        val misbuilt = orphansNotOwnedByTheNearestShore(ORPHAN_CONTROL_SEED, view, view.label, otherTerrane, unreached)
+        println("SUTURE ORPHANS mutation controls, seed %d: an orphan given another craton's label: %s; its built sample given another terrane: %s".format(Locale.ROOT, ORPHAN_CONTROL_SEED, mislabeled, misbuilt))
+        assertTrue("supercontinent points have no craton, or an island no craton reaches is not the nearest shore's: $failing", failing.isEmpty())
+        assertTrue("no world has a supercontinent point no craton reaches, so the clause tests nothing", orphans > 0)
         assertTrue("the control, the shores' flood held off the supercontinent, leaves every point labeled", controlUnlabeled > 0)
+        assertTrue("an orphan given another craton's label is not caught: $mislabeled", mislabeled.any { it.contains("the nearest shore") })
+        assertTrue("an orphan whose built sample carries another terrane is not caught: $misbuilt", misbuilt.any { it.contains("terrane") } && misbuilt.none { it.contains("the nearest shore") })
+    }
+
+    /**
+     * What is wrong with the ownership of each of [unreached], the supercontinent points no craton
+     * reaches, whose labels are [labelOf]: a label that is not the shores' flood's own at the point,
+     * or a sample [built] there that is not continental, carries another terrane than the label, or
+     * was formed at another age than the label gives.
+     */
+    private fun orphansNotOwnedByTheNearestShore(seed: Long, view: AssemblyView, labelOf: IntArray, built: HistoryReach.BuiltCrust, unreached: List<Int>): List<String> {
+        val found = ArrayList<String>()
+        for (cell in unreached) {
+            val place = SutureGeometry.latLon(view.sphere.x[cell], view.sphere.y[cell], view.sphere.z[cell])
+            val nearestShore = view.shore!!.label[cell]
+            if (labelOf[cell] != nearestShore) found.add("$place label ${labelOf[cell]}, the nearest shore's ${nearestShore}")
+            if (labelOf[cell] < 0) continue
+            if (!built.continental[cell]) found.add("$place built sample not continental")
+            if (built.terrane[cell] != labelOf[cell]) found.add("$place terrane ${built.terrane[cell]}, the label ${labelOf[cell]}")
+            val expectedAge = TectonicHistory.cratonFormedMyrAgo(seed, labelOf[cell])
+            if (built.formedMyrAgo[cell] != expectedAge) found.add("$place formed ${built.formedMyrAgo[cell]} Myr ago, the label's age $expectedAge")
+        }
+        return found
+    }
+
+    /** A built crust's arrays, copied so that a mutation control may change one. */
+    private class BuiltCrustCopy(built: HistoryReach.BuiltCrust) {
+        val continental = built.continental.copyOf()
+        val terrane = built.terrane.copyOf()
+        val formedMyrAgo = built.formedMyrAgo.copyOf()
+        fun asBuiltCrust() = HistoryReach.BuiltCrust(continental, terrane, formedMyrAgo)
     }
 
     /**
@@ -613,12 +721,21 @@ class SutureFieldTest {
      * and whose two cratons face each other across a land edge or are carried by a land crossing of
      * the cratons' family; and holds it equal to the operator's arcs that mark and whose own pair never
      * touched. D2 reads the same build with an arc marking only where its own labels touched
-     * ([SutureMarking.FULL_KEYS]) beside it: every supercontinent point whose arc or distance differ
-     * from that reading's reads a newly marking arc at no greater distance, and every other point
-     * reads that reading's arc and distance to the bit. With A1 holding every reading to its exhaustive
-     * oracle, the distance, the pair and so the age, excess, reworking and mark that follow from them
-     * are fixed. D1 must find arcs to add; D2's control is the clause put to the two readings the other
-     * way round, the full labels' as the build's, whose differing points read no newly marking arc
+     * ([SutureMarking.FULL_KEYS]) beside it: every supercontinent point whose nearest arc or its
+     * distance differ from that reading's reads a newly marking arc at no greater distance, and every
+     * other point reads that reading's arc and distance to the bit. What the build reads at each
+     * point is held to the same rule, the suture pair and the suture distance
+     * ([AssemblyView.suturePair], [AssemblyView.sutureDistanceKm]): at a point whose reading did not
+     * move they equal that reading's, and at one that moved they are the moved arc's pair key and
+     * distance. With A1 holding every reading to its exhaustive oracle, the pair and the distance are
+     * fixed; the age, excess, reworked share and mark the build sets from them are its own functions
+     * of them and are not asserted here, and the thickening they make is printed, not held.
+     *
+     * The controls: D1 must find arcs to add, and fails on an operator's set with one arc dropped
+     * and with one arc added; D2's is the clause put to the two readings the other way round, the full
+     * labels' as the build's, whose differing points read no newly marking arc, and, for the build's
+     * pair and distance, a build reading with one point's pair or distance changed and its nearest
+     * arcs left alone, which the clause as it stood (nearest arcs only) passes and this one fails
      * (docs/DESIGN_LEDGER.md, CA1b).
      */
     @Test
@@ -631,7 +748,7 @@ class SutureFieldTest {
             val sphere = view.sphere
             val sutures = view.sutures
             val expected = expectedNewlyMarking(view)
-            val operator = (0 until sutures.arcs.count).filter { sutures.marks[it] && !sutures.touchesOnLand[it] }.toSet()
+            val operator = operatorNewlyMarking(sutures, sutures.marks)
             expectedArcs += expected.size
             var lengthNearKm = 0.0
             for (arc in expected) {
@@ -646,17 +763,61 @@ class SutureFieldTest {
             controlOffending += swapped.offending
             println(
                 ("SUTURE NEWLY MARKING seed %d: D1 %d arcs expected, %d the operator's, the same %s; %.0f km of them with an end within %.0f km of land; " +
-                    "D2 %d supercontinent points read otherwise than with full labels' marking, %d of them not on a newly marking arc at no greater distance; the thickening summed moves %+.1f km; " +
-                    "the control, the two readings the other way round: %d of %d offend")
+                    "D2 %d supercontinent points read otherwise than with full labels' marking, %d of them not on a newly marking arc at no greater distance, or whose pair or distance the build reads is not that arc's; " +
+                    "the thickening summed moves %+.1f km; the control, the two readings the other way round: %d of %d offend")
                     .format(Locale.ROOT, seed, expected.size, operator.size, expected == operator, lengthNearKm, SutureGeometry.REACH_KM,
                         moved.differing, moved.offending, moved.thickeningChangeKm, swapped.offending, swapped.differing)
             )
             if (expected != operator || moved.offending > 0) failing.add("seed $seed: D1 the same ${expected == operator}, D2 ${moved.offending} offending")
         }
+        // D1's mutations: the operator's set of a world with one arc dropped, and with one added, which the equality must refuse.
+        val view = assemblyOf(CONTROL_SEED)
+        val sutures = view.sutures
+        val expected = expectedNewlyMarking(view)
+        val droppedArc = expected.first()
+        val addedArc = (0 until sutures.arcs.count).first { !sutures.marks[it] && !sutures.touchesOnLand[it] }
+        val droppedMarks = sutures.marks.copyOf().also { it[droppedArc] = false }
+        val addedMarks = sutures.marks.copyOf().also { it[addedArc] = true }
+        val withOneDropped = operatorNewlyMarking(sutures, droppedMarks)
+        val withOneAdded = operatorNewlyMarking(sutures, addedMarks)
+        println(
+            "SUTURE NEWLY MARKING mutation controls, seed %d: the operator's set with arc %d dropped is the expected %s (%d against %d), with arc %d added %s (%d against %d)"
+                .format(Locale.ROOT, CONTROL_SEED, droppedArc, withOneDropped == expected, withOneDropped.size, expected.size, addedArc, withOneAdded == expected, withOneAdded.size, expected.size)
+        )
+        // D2's mutations: one point's pair, and one point's distance, changed in what the build reads, the nearest arcs the build's own.
+        val control = viewReadAs(view, SutureReading.CRATONS_OF_THE_PAIR, SutureMarking.FULL_KEYS)
+        val operator = operatorNewlyMarking(sutures, sutures.marks)
+        val newly = BooleanArray(sutures.arcs.count) { it in operator }
+        val unmoved = (0 until view.sphere.cellCount).first {
+            view.supercontinent[it] && view.suturePair[it] >= 0 && view.nearestArc[it] == control.nearestArc[it] && view.nearestArcKm[it] == control.nearestArcKm[it]
+        }
+        val otherPair = viewWithBuildReading(view, view.suturePair.copyOf().also { it[unmoved] += 1 }, view.sutureDistanceKm)
+        val longer = viewWithBuildReading(view, view.suturePair, view.sutureDistanceKm.copyOf().also { it[unmoved] += 1.0 })
+        val pairAsItStood = movedReadings(otherPair, control, newly, buildToo = false).offending
+        val pairNow = movedReadings(otherPair, control, newly).offending
+        val distanceAsItStood = movedReadings(longer, control, newly, buildToo = false).offending
+        val distanceNow = movedReadings(longer, control, newly).offending
+        println(
+            "SUTURE NEWLY MARKING mutation controls, seed %d: the pair of the point at %s changed, then its distance: offending %d and %d by the nearest arcs alone, %d and %d with what the build reads"
+                .format(Locale.ROOT, CONTROL_SEED, SutureGeometry.latLon(view.sphere.x[unmoved], view.sphere.y[unmoved], view.sphere.z[unmoved]), pairAsItStood, distanceAsItStood, pairNow, distanceNow)
+        )
         assertTrue("the arcs newly marking are not the same cratons' collisions, or another reading moved: $failing", failing.isEmpty())
         assertTrue("D1 finds no arc for the craton pairs to add on any world", expectedArcs > 0)
         assertTrue("D2's control, the full labels' reading put as the build's, offends nowhere", controlOffending > 0)
+        assertTrue("D1 accepts an operator's set with an arc dropped, or with one added", withOneDropped != expected && withOneAdded != expected)
+        assertTrue(
+            "D2's mutations: by the nearest arcs alone they pass ($pairAsItStood, $distanceAsItStood), and the clause as written fails them ($pairNow, $distanceNow)",
+            pairAsItStood == 0 && distanceAsItStood == 0 && pairNow > 0 && distanceNow > 0
+        )
     }
+
+    /** The arcs that mark under [marks] and whose own two labels never touched on land: the operator's newly marking set. */
+    private fun operatorNewlyMarking(sutures: SutureField, marks: BooleanArray): Set<Int> =
+        (0 until sutures.arcs.count).filter { marks[it] && !sutures.touchesOnLand[it] }.toSet()
+
+    /** [view] with the pair and the distance the build reads replaced, its nearest arcs and everything else its own. */
+    private fun viewWithBuildReading(view: AssemblyView, pair: IntArray, distanceKm: DoubleArray): AssemblyView =
+        readAs(view, view.shore, view.label, view.sutures, view.reading, view.marking, SutureDistances(distanceKm, pair, view.nearestArcKm, view.nearestArc))
 
     /** D1's expected set, from the view alone: arcs whose own pair never touched on land and whose two cratons did. */
     private fun expectedNewlyMarking(view: AssemblyView): Set<Int> {
@@ -697,20 +858,126 @@ class SutureFieldTest {
     /** D2's census of [view]'s reading against [against]'s on the same build. */
     private class Moved(val differing: Int, val offending: Int, val thickeningChangeKm: Double)
 
-    private fun movedReadings(view: AssemblyView, against: AssemblyView, newly: BooleanArray): Moved {
+    /**
+     * Each supercontinent point whose nearest arc or distance differs from [against]'s is counted,
+     * and offends where it reads no newly marking arc, or reads a farther one. With [buildToo], what
+     * the build reads at the point (its pair and distance) must also be that of the arc the point's
+     * nearest arc is, as measure hands it on, and at an unmoved point the same as [against]'s; a point
+     * that breaks that offends, and is counted as differing where the nearest arcs did not.
+     */
+    private fun movedReadings(view: AssemblyView, against: AssemblyView, newly: BooleanArray, buildToo: Boolean = true): Moved {
         var differing = 0; var offending = 0; var changeKm = 0.0
         for (cell in 0 until view.sphere.cellCount) {
             if (!view.supercontinent[cell]) continue
             changeKm += thickeningOf(view, cell) - thickeningOf(against, cell)
-            if (view.nearestArc[cell] == against.nearestArc[cell] && view.nearestArcKm[cell] == against.nearestArcKm[cell]) continue
-            differing++
             val arc = view.nearestArc[cell]
-            if (arc < 0 || !newly[arc] || view.nearestArcKm[cell] > against.nearestArcKm[cell]) offending++
+            val buildFollows = !buildToo || (
+                view.suturePair[cell] == (if (arc < 0) -1 else view.sutures.pairKey[arc]) &&
+                    view.sutureDistanceKm[cell] == (if (arc < 0) Double.MAX_VALUE else view.nearestArcKm[cell]) &&
+                    (!sameNearest(view, against, cell) || (view.suturePair[cell] == against.suturePair[cell] && view.sutureDistanceKm[cell] == against.sutureDistanceKm[cell]))
+                )
+            if (sameNearest(view, against, cell)) {
+                if (!buildFollows) { differing++; offending++ }
+                continue
+            }
+            differing++
+            if (arc < 0 || !newly[arc] || view.nearestArcKm[cell] > against.nearestArcKm[cell] || !buildFollows) offending++
         }
         return Moved(differing, offending, changeKm)
     }
 
+    private fun sameNearest(view: AssemblyView, against: AssemblyView, cell: Int) =
+        view.nearestArc[cell] == against.nearestArc[cell] && view.nearestArcKm[cell] == against.nearestArcKm[cell]
+
     private fun thickeningOf(view: AssemblyView, cell: Int) = if (view.suturePair[cell] >= 0) SutureGeometry.thickeningKm(view.sutureDistanceKm[cell]) else 0.0
+
+    /**
+     * The seams reach production. The other guards read the build's own inputs another way
+     * ([viewReadAs], [firstClosedOf]) and so cannot tell a control flag disconnected from the build:
+     * here the history runs through production with each [AssemblySeam] flag set alone, and each must
+     * change the world it makes. `sutureReading` and `sutureMarking` move seed 7's crust (thickness,
+     * excess and marks) where the cratons' reading and the craton pairs' marking differ from the first
+     * closed sutures'; `shoreLeavesUnreachedLand` moves a world only where a supercontinent point no
+     * craton reaches exists, seed 99's one, and leaves seed 7's exactly as it is. With all three set
+     * the history is the sutures as they were first carried off the coast, c461e937's world: the area
+     * and the craton crust worn away behind island arcs the ledger records for it (net -0.1861 of the
+     * starting continent on seed 7, 51,200 km2 worn away), and the same samples worn away, sample for
+     * sample, as the build's own run makes them. Plates, continental crust and area are the same under
+     * both laws, so the three seams together differ from the build in the crust's thickness alone (docs/DESIGN_LEDGER.md, CA1b).
+     *
+     * The control is a seam with no flag set, what a flag disconnected from production would give:
+     * its world is the build's own, to the bit, so the clause that each seam changes the world fails
+     * on it.
+     */
+    @Test
+    fun `each seam reaches production, and the three together are the sutures as first carried off the coast`() {
+        val reading = AssemblySeam(sutureReading = SutureReading.NEAREST_OF_ALL)
+        val marking = AssemblySeam(sutureMarking = SutureMarking.FULL_KEYS)
+        val shore = AssemblySeam(shoreLeavesUnreachedLand = true)
+        val all = AssemblySeam(sutureReading = SutureReading.NEAREST_OF_ALL, sutureMarking = SutureMarking.FULL_KEYS, shoreLeavesUnreachedLand = true)
+        val config7 = WorldGenConfig.forRows(SEAMS_SEED, SharedWorlds.DETAIL_ROWS)
+        val base7 = TectonicHistory.run(config7)
+        val byReading = TectonicHistory.run(config7, assemblySeam = reading)
+        val byMarking = TectonicHistory.run(config7, assemblySeam = marking)
+        val byShore = TectonicHistory.run(config7, assemblySeam = shore)
+        val byAll = TectonicHistory.run(config7, assemblySeam = all)
+        val byNothing = TectonicHistory.run(config7, assemblySeam = AssemblySeam())
+        val config99 = WorldGenConfig.forRows(ORPHAN_CONTROL_SEED, SharedWorlds.DETAIL_ROWS)
+        val base99 = TectonicHistory.run(config99)
+        val byShore99 = TectonicHistory.run(config99, assemblySeam = shore)
+        val built99 = HistoryReach.builtCrust(config99)
+        val builtShore99 = HistoryReach.builtCrust(config99, shore)
+        val orphan = (0 until built99.terrane.size).filter { built99.terrane[it] != builtShore99.terrane[it] || built99.formedMyrAgo[it] != builtShore99.formedMyrAgo[it] }
+        val figures = listOf(
+            "seed $SEAMS_SEED, the cratons' reading alone" to pointsMoved(base7, byReading),
+            "seed $SEAMS_SEED, the full labels' marking alone" to pointsMoved(base7, byMarking),
+            "seed $SEAMS_SEED, the shores' flood held off unreached land alone" to pointsMoved(base7, byShore),
+            "seed $SEAMS_SEED, all three" to pointsMoved(base7, byAll),
+            "seed $SEAMS_SEED, a seam with no flag" to pointsMoved(base7, byNothing),
+            "seed $ORPHAN_CONTROL_SEED, the shores' flood held off unreached land alone" to pointsMoved(base99, byShore99)
+        )
+        for ((name, points) in figures) println("SUTURE SEAMS $name: the history differs at $points points")
+        println("SUTURE SEAMS seed $ORPHAN_CONTROL_SEED, the shores' flood held off unreached land alone: the build's sample differs at ${orphan.size} points")
+        val tracedAll = HistoryReach.tracedHistory(config7, all, byAll)
+        val tracedBase = HistoryReach.tracedHistory(config7, null, base7)
+        val netAll = byAll.budget.endingAreaKm2 / byAll.budget.startingAreaKm2 - 1.0
+        val netBase = base7.budget.endingAreaKm2 / base7.budget.startingAreaKm2 - 1.0
+        println(
+            "SUTURE SEAMS seed %d, all three: net %.17g (the build's %.17g), the ending area %.17g km2 (the build's %.17g); %d craton samples worn away behind island arcs %s; the build's %s"
+                .format(Locale.ROOT, SEAMS_SEED, netAll, netBase, byAll.budget.endingAreaKm2, base7.budget.endingAreaKm2, tracedAll.wornAway.size,
+                    tracedAll.wornAway.map { it.described() }, tracedBase.wornAway.map { it.described() })
+        )
+        val first = figures.map { it.second }
+        assertTrue("the cratons' reading alone leaves seed $SEAMS_SEED's world as it was: ${first[0]}", first[0] > 0)
+        assertTrue("the full labels' marking alone leaves seed $SEAMS_SEED's world as it was: ${first[1]}", first[1] > 0)
+        assertTrue("the shores' flood held off unreached land changes seed $SEAMS_SEED's world, which has no unreached point: ${first[2]}", first[2] == 0)
+        assertTrue("the shores' flood held off unreached land leaves seed $ORPHAN_CONTROL_SEED's world as it was: ${first[5]}, ${orphan.size} samples of the build", first[5] > 0 || orphan.isNotEmpty())
+        assertTrue("all three together leave the world as it was: ${first[3]}", first[3] > 0)
+        assertTrue("the control, a seam with no flag, changes the world, so a disconnected flag would pass: ${first[4]}", first[4] == 0)
+        assertTrue(
+            "the three seams do not reproduce c461e937's net area of the starting continent, $FIRST_CLOSED_SEED_7_NET: $netAll",
+            abs(netAll - FIRST_CLOSED_SEED_7_NET) < NET_RECORDED_TOLERANCE
+        )
+        assertTrue(
+            "the three seams do not reproduce c461e937's craton crust worn away behind island arcs, $FIRST_CLOSED_SEED_7_WORN_KM2 km2: ${byAll.budget.cratonCrustWornBehindIslandArcsAreaKm2}",
+            abs(byAll.budget.cratonCrustWornBehindIslandArcsAreaKm2 - FIRST_CLOSED_SEED_7_WORN_KM2) < AREA_RECORDED_TOLERANCE_KM2
+        )
+        assertTrue(
+            "the three seams do not wear away the samples the build's own run does, sample for sample: ${tracedAll.wornAway.map { it.described() }} against ${tracedBase.wornAway.map { it.described() }}",
+            tracedAll.wornAway.map { it.described() } == tracedBase.wornAway.map { it.described() } && tracedAll.wornAway.size == FIRST_CLOSED_SEED_7_WORN_SAMPLES
+        )
+        assertTrue("the three seams change the ending area, which the two laws' histories share: $netAll against $netBase", netAll == netBase)
+    }
+
+    /** How many lattice points [now]'s crust differs from [before]'s at, in any per-point field the history keeps. */
+    private fun pointsMoved(before: CrustHistory, now: CrustHistory): Int =
+        before.plateOf.indices.count { point ->
+            before.plateOf[point] != now.plateOf[point] || before.continental[point] != now.continental[point] ||
+                before.baseKm[point].toRawBits() != now.baseKm[point].toRawBits() || before.excessKm[point].toRawBits() != now.excessKm[point].toRawBits() ||
+                before.formedMyrAgo[point].toRawBits() != now.formedMyrAgo[point].toRawBits() || before.orogenyMyrAgo[point].toRawBits() != now.orogenyMyrAgo[point].toRawBits() ||
+                before.orogenyKind[point] != now.orogenyKind[point] || before.terrane[point] != now.terrane[point] ||
+                before.reworkedShare[point].toRawBits() != now.reworkedShare[point].toRawBits()
+        }
 
     /**
      * The hairpins, recorded: the sector a coastal vertex reads its distance over is at most the
@@ -980,18 +1247,25 @@ class SutureFieldTest {
      */
     private class Missed(
         val points: Int, val of: Int, val ties: Int, val farther: Int, val fartherByAKilometer: Int, val unreached: Int, val nearer: Int,
-        val largestExcessKm: Double, val acrossMark: Int, val otherPair: Int, val eligible: Int
+        val largestExcessKm: Double, val acrossMark: Int, val otherPair: Int, val eligible: Int, val buildOff: Int
     )
 
-    private fun missedNearest(view: AssemblyView, arcOf: IntArray, kmOf: DoubleArray, accepts: ArcAcceptance?): Missed {
+    private fun missedNearest(
+        view: AssemblyView, arcOf: IntArray, kmOf: DoubleArray, accepts: ArcAcceptance?, buildPair: IntArray? = null, buildDistanceKm: DoubleArray? = null
+    ): Missed {
         val exhaustive = SutureGeometry.exhaustiveNearest(view, view.sutures.arcs, startFrom = kmOf, accepts = accepts)
-        var points = 0; var of = 0; var largest = 0.0; var across = 0; var otherPair = 0; var eligible = 0
+        var points = 0; var of = 0; var largest = 0.0; var across = 0; var otherPair = 0; var eligible = 0; var buildOff = 0
         var ties = 0; var farther = 0; var fartherByAKilometer = 0; var unreached = 0; var nearer = 0
         for (cell in 0 until view.sphere.cellCount) {
             if (!view.supercontinent[cell]) continue
             of++
             if (exhaustive.nearestKm[cell] < SutureGeometry.REACH_KM) eligible++
             val arc = exhaustive.nearestArc[cell]
+            if (buildPair != null && buildDistanceKm != null) {
+                val oraclePair = if (arc < 0) -1 else view.sutures.pairKey[arc]
+                val oracleKm = if (arc < 0) Double.MAX_VALUE else exhaustive.nearestKm[cell]
+                if (buildPair[cell] != oraclePair || buildDistanceKm[cell] != oracleKm) buildOff++
+            }
             if (arcOf[cell] == arc && kmOf[cell] == exhaustive.nearestKm[cell]) continue
             points++
             when {
@@ -1005,7 +1279,7 @@ class SutureFieldTest {
             val pairNow = if (arcOf[cell] < 0) -1 else view.sutures.pairKey[arcOf[cell]]
             if (arc >= 0 && pairNow != view.sutures.pairKey[arc]) otherPair++
         }
-        return Missed(points, of, ties, farther, fartherByAKilometer, unreached, nearer, largest, across, otherPair, eligible)
+        return Missed(points, of, ties, farther, fartherByAKilometer, unreached, nearer, largest, across, otherPair, eligible, buildOff)
     }
 
     /** The test [view]'s reading puts to an arc at a point ([SutureField.acceptanceOf]). */
@@ -1312,6 +1586,34 @@ class SutureFieldTest {
 
         /** The world whose one supercontinent point no craton reaches, an island of it: guard C's control. */
         const val ORPHAN_CONTROL_SEED = 99L
+
+        /**
+         * The world the seams are run on: the one whose forearc wear behind island arcs the ledger
+         * records for the first closed sutures, and its figures (docs/DESIGN_LEDGER.md, CA1b): the net
+         * area to the four places that record gives, the area worn away, and its samples' number, a
+         * sample standing for 6,400 km2.
+         */
+        const val SEAMS_SEED = 7L
+        const val FIRST_CLOSED_SEED_7_NET = -0.1861
+        const val NET_RECORDED_TOLERANCE = 0.00005
+        const val FIRST_CLOSED_SEED_7_WORN_KM2 = 51_200.0
+
+        /** A sample stands for 6,400.013 km2, so eight stand for 51,200.1: the record is of whole square kilometers. */
+        const val AREA_RECORDED_TOLERANCE_KM2 = 1.0
+        const val FIRST_CLOSED_SEED_7_WORN_SAMPLES = 8
+
+        private val mayRead = HashMap<Long, DoubleArray>()
+
+        /**
+         * Each point's distance, km, to the nearest arc the build's own law lets it read, searched
+         * over every arc with no bound from any reading, so that A2 decides who is eligible apart from
+         * the reading it judges.
+         */
+        @Synchronized
+        fun mayReadKmOf(seed: Long): DoubleArray = mayRead.getOrPut(seed) {
+            val view = assemblyOf(seed)
+            SutureGeometry.exhaustiveNearest(view, startFrom = null, accepts = view.sutures.acceptanceOf(view.reading, view.label, view.marking)).nearestKm
+        }
 
         /**
          * The census's own arc bar, degrees: a third of a turn, where a fitted circle's center is

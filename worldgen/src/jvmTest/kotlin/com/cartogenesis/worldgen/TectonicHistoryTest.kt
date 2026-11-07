@@ -101,20 +101,58 @@ class TectonicHistoryTest {
      * continent or a microcontinent worn back there is lawful, as at Tonga and the Marianas. A
      * craton's crust is not an island arc's forearc: where it is worn away behind such a trench, a
      * continental margin with a strip of its own ocean floor in front was read as an island arc. The
-     * clause fails today on the five worlds and is kept running under its finding, its signature the
-     * area each world loses so ([com.cartogenesis.worldgen.pipeline.CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2]),
-     * so a world that loses more, less or none re-arms it; the classification is the owner's item.
+     * clause fails today on the five worlds and is kept running under its finding, its signature every
+     * sample so worn away, each with the step it went at, the place it stood to a hundredth of a
+     * degree, its craton and block and its area ([HistoryReach.tracedHistory], read from the
+     * simulation's own steps and held to the budget's count
+     * [com.cartogenesis.worldgen.pipeline.CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2]), in
+     * step order, so a loss that moves, heals, appears or is exchanged for another of the same area
+     * re-arms it; the classification is the owner's item.
      */
     @Test
     fun `no craton's crust is worn away behind a trench read as an island arc`() {
-        val found = SEEDS.mapNotNull { seed ->
-            val km2 = historyOf(seed).budget.cratonCrustWornBehindIslandArcsAreaKm2
-            println("HISTORY ISLAND ARCS seed %d: a craton's crust worn away behind a trench read as an island arc's, %.0f km2".format(Locale.ROOT, seed, km2))
-            if (km2 > 0.0) "seed %d %.0f km2".format(Locale.ROOT, seed, km2) else null
+        val found = ArrayList<String>()
+        for (seed in SEEDS) {
+            val worn = tracedOf(seed).wornAway
+            println("HISTORY ISLAND ARCS seed %d: a craton's crust worn away behind a trench read as an island arc's, %d samples, %.0f km2: %s"
+                .format(Locale.ROOT, seed, worn.size, worn.sumOf { it.areaKm2 }, worn.map { it.described() }))
+            for (each in worn) found.add("seed %d %s".format(Locale.ROOT, seed, each.described()))
         }
         KnownFailures.expect(ISLAND_ARC_FINDING, ISLAND_ARC_SIGNATURE) {
-            if (found.isNotEmpty()) throw RecordedViolation("a craton's crust is worn away behind trenches read as island arcs': $found", found.joinToString("; "))
+            if (found.isNotEmpty()) throw RecordedViolation("a craton's crust is worn away behind trenches read as island arcs': ${found.size} samples", found.joinToString("; "))
         }
+    }
+
+    /**
+     * The island-arc signature re-arms on a loss that moves, heals or appears, and the signature it
+     * had once, each world's total area, does not. Over seed 7's worn-away samples, as the history
+     * wears them: one moved to another place, one healed while another of the same area is lost
+     * elsewhere, one added, and one healed. The totals are blind to the first two and see the other
+     * two; the signature of the samples tells all four from the original.
+     */
+    @Test
+    fun `the island-arc signature re-arms on a removal that moves, heals or appears`() {
+        val worn = tracedOf(SEEDS.first()).wornAway
+        assertTrue("seed ${SEEDS.first()} wears no craton's crust away behind an island arc, so there is nothing to move", worn.isNotEmpty())
+        val first = worn.first()
+        val elsewhere = HistoryReach.WornAway(first.agoMyr, first.latitudeDegrees + RELOCATION_DEGREES, first.longitudeDegrees, first.craton, first.block, first.areaKm2)
+        val moved = listOf(elsewhere) + worn.drop(1)
+        val exchanged = worn.drop(1) + elsewhere
+        val added = worn + elsewhere
+        val healed = worn.drop(1)
+        fun totals(list: List<HistoryReach.WornAway>) = "seed %d %.0f km2".format(Locale.ROOT, SEEDS.first(), list.sumOf { it.areaKm2 })
+        fun signature(list: List<HistoryReach.WornAway>) = list.joinToString("; ") { it.described() }
+        println(
+            "HISTORY ISLAND ARCS controls: the totals read %s for the original, %s moved, %s exchanged (one healed, one lost elsewhere), %s added, %s healed"
+                .format(Locale.ROOT, totals(worn), totals(moved), totals(exchanged), totals(added), totals(healed))
+        )
+        assertTrue("the area totals tell a moved removal from the original, so the control does not show them blind", totals(moved) == totals(worn))
+        assertTrue("the area totals tell an exchanged removal from the original, so the control does not show them blind", totals(exchanged) == totals(worn))
+        assertTrue("the area totals do not tell an added or a healed removal from the original, which they could", totals(added) != totals(worn) && totals(healed) != totals(worn))
+        assertTrue("the signature of the samples does not tell a moved removal from the original", signature(moved) != signature(worn))
+        assertTrue("the signature of the samples does not tell an exchanged removal from the original", signature(exchanged) != signature(worn))
+        assertTrue("the signature of the samples does not tell an added removal from the original", signature(added) != signature(worn))
+        assertTrue("the signature of the samples does not tell a healed removal from the original", signature(healed) != signature(worn))
     }
 
     /** The same seed, run twice, makes the same history to the bit. */
@@ -661,9 +699,37 @@ class TectonicHistoryTest {
         const val HOT_SHARE_BAR = 1.5 * EARTH_HOT_SHARE_OF_CONTINENTS
         const val HOT_SHARE_FINDING = "TH1-1c: the history's back-arcs heat more of the continents than Earth's do"
 
-        /** The island arcs' finding, and its signature: every world's craton crust worn away behind them, km2. */
+        /**
+         * The island arcs' finding, and its signature: every craton sample worn away behind them, by
+         * seed, the step it went at, the place it stood to a hundredth of a degree, its craton and block
+         * and its area (the budget's, 6,400 km2 a sample: 51,200, 0, 12,800, 19,200 and 12,800 km2 a world).
+         */
         const val ISLAND_ARC_FINDING = "CA1b: a craton's crust worn away behind a trench read as an island arc"
-        const val ISLAND_ARC_SIGNATURE = "seed 7 51200 km2; seed 1234 12800 km2; seed 99 19200 km2; seed 718106 12800 km2"
+        const val ISLAND_ARC_SIGNATURE =
+            "seed 7 110.0 Myr ago (3.27, 122.99) craton 14 block 2 6400 km2; " +
+                "seed 7 100.0 Myr ago (-15.06, 127.59) craton 26 block 2 6400 km2; " +
+                "seed 7 100.0 Myr ago (-85.95, -116.94) craton 33 block 1 6400 km2; " +
+                "seed 7 100.0 Myr ago (-85.38, -111.50) craton 33 block 1 6400 km2; " +
+                "seed 7 100.0 Myr ago (-84.79, -107.23) craton 33 block 1 6400 km2; " +
+                "seed 7 80.0 Myr ago (-27.97, 153.67) craton 7 block 0 6400 km2; " +
+                "seed 7 55.0 Myr ago (-59.13, -9.05) craton 17 block 1 6400 km2; " +
+                "seed 7 25.0 Myr ago (2.12, 27.65) craton 31 block 5 6400 km2; " +
+                "seed 1234 45.0 Myr ago (16.61, 110.75) craton 2 block 4 6400 km2; " +
+                "seed 1234 25.0 Myr ago (13.58, 126.56) craton 2 block 4 6400 km2; " +
+                "seed 99 30.0 Myr ago (51.34, 149.80) craton 22 block 2 6400 km2; " +
+                "seed 99 30.0 Myr ago (-1.90, 132.95) craton 24 block 1 6400 km2; " +
+                "seed 99 25.0 Myr ago (-0.56, 133.58) craton 24 block 1 6400 km2; " +
+                "seed 718106 15.0 Myr ago (-17.31, -137.02) craton 20 block 0 6400 km2; " +
+                "seed 718106 0.0 Myr ago (-16.77, -135.93) craton 20 block 0 6400 km2"
+
+        /** How far the island-arc signature's control moves a worn-away sample, degrees of latitude: a lattice step's worth and more (80 km is 0.72 degrees). */
+        const val RELOCATION_DEGREES = 1.0
+
+        private val traced = HashMap<Long, HistoryReach.Traced>()
+
+        /** [seed]'s history run again step by step, to read which craton samples its forearcs wear away behind island arcs. */
+        @Synchronized
+        fun tracedOf(seed: Long): HistoryReach.Traced = traced.getOrPut(seed) { HistoryReach.tracedHistory(configOf(seed), null, historyOf(seed)) }
 
         private val histories = HashMap<Long, CrustHistory>()
 

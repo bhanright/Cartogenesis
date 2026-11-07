@@ -43,8 +43,10 @@
   every one a craton's original crust stretched at a rifted margin before; seed 7's are c461e937's
   to the sample, and 5 of 957b41a6's 6 there (the sixth crust the history built from ocean floor).
   `TectonicHistoryTest` keeps the clause running under "CA1b: a craton's crust worn away behind a
-  trench read as an island arc", its signature each world's area
-  (`CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2`). The fix is the trench's
+  trench read as an island arc", its signature every worn-away sample with the step it went at, its
+  place to a hundredth of a degree, its craton and block and its area, so a loss that moves, heals or
+  appears re-arms it
+  (read by `HistoryReach` from the simulation's own steps and held to `CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2`). The fix is the trench's
   classification read from the plate's crust within the offset, not the one sample; any change of
   who is worn goes into the wear's weight before the shares are normalized, never a skip after.
   2026-11-07, CA1b.

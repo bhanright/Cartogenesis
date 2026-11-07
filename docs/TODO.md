@@ -1,49 +1,106 @@
 # To do
 
-- **The sutures' hairpins at a lone coastal point (CA1b, measured; the owner's call).** CA1b
-  carries the domains off the coast by a flood seeded at every supercontinent point at cost
-  nothing, so each coastal point owns the sea beside it unless a nearer shore of another label
-  takes it. Where a craton's land domain thins to one coastal point (its land crossings close to
-  it, the cratons' law giving it a sliver), the shores' law gives that point the sea half a
-  spacing and more out, and the line runs out from the land crossings to the coastal edge's
-  crossing and back: a hairpin about 75 km long whose tip reads its distance to a point over
-  almost a whole turn (`SutureFieldTest`'s bends: the sector read to a vertex beyond 120 degrees
-  at 0, 0, 0, 2 and 1 coastal vertices on 7, 42, 1234, 99 and 718106, the sharpest 175.9 and 172.4
-  degrees; quartiles of every vertex 0.1 to 0.2, 1.8 to 1.9 and 6.2 to 7.3 degrees). The cratons'
-  and the shores' laws place the coastal crossing by different costs; one law on both sides of the
-  coast (the land's final costs carried on offshore) was set aside because another domain's front
-  then wraps the coast half a spacing out, on the lattice's staircase. One interior bend of 132
-  degrees (seed 42) is the land law's own, and the open-ended sutures' land had sharper.
-  2026-10-31, CA1b.
-- **The collision's shadow is cut along a bisector (CA1b, measured; the owner's call).** Only a pair
-  that touched on land marks, thickens or ages anything, so land nearer a strait's line than a
-  marking line reads no suture; the marked region's edge there is the bisector between the two, a
-  straight ray from their junction, and the share and the thickening step across it. 2, 19, 24, 9
-  and 10 supercontinent points a world (0.0002 to 0.0020 of the marked), 5 to 97 km of thickening
-  withheld summed (`SutureFieldTest`'s shadow; widest on seed 1234's channel at 62 to 66 S, 87 E).
-  The alternative, reading the marking arcs alone, ends each such line free with a cap on the third
-  shore. 2026-10-31, CA1b.
+- **The sutures' hairpins at a lone coastal point (CA1b, measured; a recorded known failure).**
+  Where a craton's land domain thins to one coastal point, the cratons' law puts both land
+  crossings close to it, and the shores' flood, seeded at every coast at cost nothing, gives that
+  point the sea beside it a lattice step out, so the line runs out to the coastal crossing and back:
+  a hairpin about 75 km long whose tip reads its distance over almost a whole turn.
+  `SutureFieldTest` keeps the clause running under "CA1b: the sutures' hairpins at a lone coastal
+  point", its signature every coastal vertex past the census's 120-degree arc bar: 175.9 degrees at
+  (-18.42, -106.22) and 146.2 at (11.36, 166.93) on seed 99, 172.4 at (-40.08, 7.87) on 718106,
+  none on 7, 42 and 1234 (216, 310, 242, 180 and 190 coastal vertices a world). The two laws
+  disagree because the land partition is a Voronoi partition in the cratons' metric over the land
+  alone. Carrying the land's final costs off the coast continues it and hugs the coast wherever
+  another domain's shore is nearer by sea: measured, coastal crossings rise from 75 to 131 a world to
+  329 to 492, 157 to 305 of them on a lattice point (131 to 289 pinned there by `coerceIn`) in runs
+  along adjacent coastal edges, and the coastal vertices over 120 degrees go to 2 to 8 a world, most
+  of them the blocks' family's. Seeding at cost nothing re-inflates the sliver to a lattice width.
+  No hybrid of the two on one edge is a law. The one law that cannot hug is one partition over the
+  sphere, the cratons' own flood seeing the sea, which moves the land's labels and is a chunk of its
+  own; the blocks' family's coastal line is the block margin's zero on land and has no offshore law
+  at all. 2026-10-31, CA1b; 2026-11-07, its fix round.
+- **A collision's age steps where a block's line crosses it (CA1b, flagged).** Every arc's age is
+  its own pair key's hash (`TectonicHistory`'s `sutureAgeMyr`), so along one collision of two
+  cratons the age, and the excess and reworking it sets, changes where a docked block changes the
+  label on one side of the line: on land since CA1, and since CA1b's fix round off the coast too,
+  where an arc that parts two cratons marks when those two touched on land whatever block either
+  label carries (`SutureMarking.CRATON_PAIRS`). The collision of two cratons is one event; its age
+  could be the craton pair's, with the block's docking an event of its own. 2026-11-07, CA1b.
+- **An island of the supercontinent no craton reaches is the nearest shore's (CA1b, recorded).** The
+  cratons' flood enters only the supercontinent, so an island of it holding no craton's seed is
+  reached by none (one point on seed 99, 41.30 N 116.48 W). The shores' flood enters it from the sea
+  round it, and the build gives it that shore's label, and with it that craton's formation age
+  (2617.1 Myr ago in place of the unlabeled hash's 1511.5) and terrane; its reading does not move. A
+  partition over the whole sphere, the hairpins' item, would give it its nearest craton by the same
+  metric. 2026-11-07, CA1b.
+- **A craton's crust worn away behind a trench read as an island arc (CA1b, measured; the owner's
+  item; a recorded known failure).** A trench is classed by the one sample of its upper plate at the
+  trench point (`growArcsAndWearForearcs`'s `continentalTrench`), which sets the arc's offset and
+  width, and the forearc's wear reaches every sample of that plate within the offset. Where a
+  continent's margin has a strip of its own plate's ocean floor in front, the trench is read as an
+  island arc's and the continent's crust 76 to 185 km behind it is worn away as a forearc's: 8, 0,
+  2, 3 and 2 samples on 7, 42, 1234, 99 and 718106 (51,200, 0, 12,800, 19,200 and 12,800 km2),
+  every one a craton's original crust stretched at a rifted margin before; seed 7's are c461e937's
+  to the sample, and 5 of 957b41a6's 6 there (the sixth crust the history built from ocean floor).
+  `TectonicHistoryTest` keeps the clause running under "CA1b: a craton's crust worn away behind a
+  trench read as an island arc", its signature each world's area
+  (`CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2`). The fix is the trench's
+  classification read from the plate's crust within the offset, not the one sample; any change of
+  who is worn goes into the wear's weight before the shares are normalized, never a skip after.
+  2026-11-07, CA1b.
 - **Lines born in straits (CA1b, measured).** 3, 9, 6, 3 and 3 coastal crossings a world lie
-  farther than a neighbor's reach from any land crossing of their family, and 0.8% to 3.0% of the
-  arcs within 300 km of land part a pair that touches nowhere on land; they mark nothing. Whether a
-  strait between two shores of the same supercontinent should ever weld is no law the history has.
-  2026-10-31, CA1b.
-- **A belt's taper toward a suture's termination (CA1b, considered, not built).** A collision dies
-  out along its strike toward where it ends; the belt's thickening could taper with the distance
-  along the line to its end. It would need a length along the line and a taper length with no law
-  to set it, and with every line closed there is no end on land to taper toward. 2026-10-31, CA1b.
+  farther than a neighbor's reach from any land crossing of their family, and 0.4% to 1.0% of the
+  arcs within 300 km of land mark nothing, no collision on land being theirs (0.8% to 3.0% part a
+  pair whose own two labels never touched on land). They bound the domains and mark nothing; whether a strait
+  between two shores of the same supercontinent should ever weld is no law the history has.
+  2026-10-31, CA1b; figures 2026-11-07.
+- **A belt's taper toward a suture's termination (CA1b, considered, not built).** On Earth a belt's
+  along-strike end is one of three things. A truncation by a later structure leaves the full
+  cross-section to the cut, a length of nothing: the Pyrenees at the Gulf of Lion rift, the
+  Appalachians under the Gulf Coast. A taper toward the plates' rotation pole has the pole's length,
+  shortening going as the sine of the angular distance to it: the Pyrenees' about 150 km falling to
+  near nothing at the Bay of Biscay over some 400 km, Iberia's pole lying there. A syntaxis turns the
+  belt rather than ending it (Nanga Parbat). A belt's across-strike scale (its 100 km e-folding, the
+  Himalaya's and the Alps' half-widths) is no along-strike length, and the assembly's welds carry no
+  kinematics (their ages are hashed, their thickening uniform along a line), so a taper now would be
+  a knob; a strait between two shores of the supercontinent is a truncation, and the reading already
+  ends there. The law to build first is a rotation pole per weld. 2026-10-31, CA1b; restated
+  2026-11-07.
 - **`FibonacciSphereTest` is cited and does not exist (CA1b, flagged).** `FibonacciSphere.nearest`
   and `NEAREST_SEARCH_SPACINGS` rest on the lattice's covering radius being under one spacing,
   "`FibonacciSphereTest` measures it", and no such test is in the tree. CA1b's exact reading does
   not lean on it (it files arcs by their triangle's corner). 2026-10-31, CA1b.
-- **Seed 7's history loses more continent than the bar allows (CA1b, measured; the owner's call).**
-  `TectonicHistoryTest`'s net area on seed 7 reads -0.1861 against the bar 0.1386 (957b41a6's
-  -0.1290, CA1's -0.129 and -0.145 before it). CA1b moves the assembly's marks and thickening at a
-  few dozen coastal points and reads every point's suture exactly, and the history, which splits its
-  plates along the weak zones, takes another course from there: seed 7 splits 4 times and welds 3
-  against 7 and 5 with its sutures stopped at the coast. The five worlds moved both ways (42 +0.0064 against -0.0524, 1234
-  -0.0335 against +0.0076, 99 +0.0021 against -0.0089, 718106 unmoved, its supercontinent never
-  breaking); seed 7 sits near the bar and crosses it. 2026-10-31, CA1b.
+- **`CrustBudgetTest` was cited and did not exist (CA1b, flagged).** `CrustBudget`'s KDoc said
+  `CrustBudgetTest` holds the area's closing to the samples counted; no such test is in the tree.
+  `TectonicHistoryTest`'s budget clause holds it on the five worlds, and the KDoc now says so. A test
+  of the books alone, each term booked once where crust is made or lost, could still be written.
+  2026-11-07, CA1b.
+- **Seed 7's history loses more continent than Earth does (CA1b, measured; the owner chose the
+  two-sided bar).** `TectonicHistoryTest`'s budget clause held the net area against twice Earth's
+  rifted-margin gain (6.9%, so 0.1386) mirrored onto losses, and seed 7 read -0.1861 (957b41a6's
+  -0.1290). Traced by mechanism (CA1b's fix round, `CrustBudget` now booking the wear at forearcs
+  and in collision zones apart): every rate per kilometer of trench or collision zone and per Myr
+  stands within its constant and Earth's, and the loss is collisional shortening on the course the
+  closed sutures set, 4 splits and 3 welds against 7 and 5: 29% of the starting continent
+  shortened in 200 Myr, 36% lost gross and 17% gained, the collision zones' integrated length
+  2.65e6 km Myr (the queue item below). The owner chose (b): the bar re-derived two-sided, the gain
+  side as it was on the net, the loss side Earth's gross loss over the span on the books' gross
+  loss, 20.6% (the ocean margins' recycling, 2.5 km3 a year after Scholl and von Huene 2009, at the
+  crust's thickness, 5.8%; the area a collision consumes, India's and Asia's crust in theirs from
+  16.4 to 9.43 million km2 in 45 Myr after Replumaz et al. 2010, at that rate 14.8%). The figures
+  first offered for it, recycling 5% to 7% and shortening up to 10%, about 15% to 17% in all, held
+  a shortening figure no source was found for; Replumaz et al.'s is larger, and the collision
+  zones' recycling lies inside the area they count consumed, so it is not added again. Seed 7
+  fails it at 36% gross and stays red, unwrapped, as the record that it collides too much. The
+  island arcs' item above takes 51,200 km2 of the loss. 2026-10-31, CA1b; 2026-11-07, its fix
+  round.
+- **The history's collision zones run twice Earth's length (TH1 queue; CA1b, measured).** Seed 7's
+  collision zones integrate to 2.65e6 km Myr over its 200 Myr, a mean of about 13,000 km of
+  collision at once, and 957b41a6's to 2.0e6, about 10,000 km, against Earth's some 6,000 km of
+  crust-suturing zones today (Scholl and von Huene 2009, whose figure is a presumption about the
+  past's length). How long a world's collision zones run, and so how much continent they shorten,
+  is the history's: how many continents meet, how fast, and how long before they weld and stop.
+  A chunk of its own, to read against Earth's over the last 200 Myr. 2026-11-07, CA1b.
 - **A replayed erosion stage has no rounds for its observers to watch (SN1, when a caller needs
   both).** A record handed through `ErosionAccelerator.recordedStage` replaces the hydraulic
   rounds, so `onRound`, `incisionWatch`, `onReplay`, `weightSums` and the deposition log behind

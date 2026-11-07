@@ -1,6 +1,9 @@
 package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.CratonReliefSeam
+import com.cartogenesis.worldgen.pipeline.PlateStage
+import com.cartogenesis.worldgen.pipeline.TerrainStage
 import java.util.Locale
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
@@ -63,6 +66,30 @@ class InlandSeaTest {
             if (reading.interiorShare > InlandWater.EARTH_INTERIOR_SHARE) interior.add("$name %.4f".format(Locale.ROOT, reading.interiorShare))
         }
         assertTrue("the plate stage's shallow interior water covers more of the crust than Earth's today: $interior", interior.isEmpty())
+    }
+
+    /**
+     * The stage clause's control, on the same seven worlds: the craton as it was drawn before CP2
+     * through its seam ([CratonReliefSeam]), once with the base relief's regional floor it had then
+     * (the head's plate stage, bit for bit) and once with the floor off as it is now. The clause
+     * fails on both: the head's shallow interior water stood over Earth's on five of the seven, and the
+     * floor's removal, with the one figure as with CP2's split, puts more of the platform at the cut
+     * (docs/DESIGN_LEDGER.md, CP2).
+     */
+    @Test
+    fun `the stage clause fails on the craton's one figure, with the floor and without it`() {
+        for ((label, floor) in listOf("with the floor" to CratonReliefSeam.HEAD_REGIONAL_RELIEF_SHARE, "with the floor off" to null)) {
+            val over = ArrayList<String>()
+            for ((name, base) in worlds()) {
+                val config = if (floor == null) base else base.copy(terrain = base.terrain.copy(regionalReliefShare = floor))
+                val plates = PlateStage.generate(config, TerrainStage.generate(config), CratonReliefSeam())
+                val reading = InlandWater.readBeforeErosion(config, plates)
+                println("INLAND STAGE CONTROL the one figure %s, %s: shallow interior water %.4f (Earth %.4f)".format(Locale.ROOT, label, name, reading.interiorShare, InlandWater.EARTH_INTERIOR_SHARE))
+                if (reading.interiorShare > InlandWater.EARTH_INTERIOR_SHARE) over.add("$name %.4f".format(Locale.ROOT, reading.interiorShare))
+            }
+            println("INLAND STAGE CONTROL the one figure %s: %d of 7 over Earth's: %s".format(Locale.ROOT, label, over.size, over))
+            assertTrue("the stage clause passes on the one figure $label", over.isNotEmpty())
+        }
     }
 
     private fun worlds(): List<Pair<String, WorldGenConfig>> {

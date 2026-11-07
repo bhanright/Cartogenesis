@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
+import com.cartogenesis.worldgen.pipeline.CratonReliefSeam
 import com.cartogenesis.worldgen.pipeline.CrustHistory
 import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.Isostasy
@@ -17,6 +18,7 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 
 /**
  * The continents' configuration over many worlds, as Earth's supercontinent cycle would scatter it
@@ -149,7 +151,32 @@ class ContinentalConfigurationEnsembleTest {
      */
     @Test
     fun `the sixty worlds' interiors drown no more often than Earth's`() {
-        val readings = (CALIBRATION_SEEDS + VALIDATION_SEEDS).map { readingOf(it) }
+        val complaints = drowningComplaints((CALIBRATION_SEEDS + VALIDATION_SEEDS).map { readingOf(it) })
+        assertTrue("the interiors drown more often than Earth's: " + complaints.joinToString("; "), complaints.isEmpty())
+    }
+
+    /**
+     * The control for the drowning and layout clauses, run on demand (the environment's
+     * [CONTROLS_ENVIRONMENT] set, since it reads the sixty plate stages again): the craton as it was
+     * drawn before CP2, its shape at one deviation over every wavelength ([CratonReliefSeam]), with the
+     * floor off as it is now. Both clauses fail on it, as on CP2's worlds; its last reading on CP2's
+     * branch, 47 and 54 of the sixty drowning more than Earth's by composition and by elevation, and 2
+     * of 53 worlds read away from an edge disagreeing on the layout (docs/DESIGN_LEDGER.md, CP2).
+     */
+    @Test
+    fun `the drowning and layout clauses fail on the craton's one figure, on demand`() {
+        assumeTrue("the ensemble's controls run with $CONTROLS_ENVIRONMENT set", System.getenv(CONTROLS_ENVIRONMENT) != null)
+        val seeds = CALIBRATION_SEEDS + VALIDATION_SEEDS
+        val readings = seeds.associateWith { read(it, CratonReliefSeam()) }
+        val drowning = drowningComplaints(seeds.map { readings.getValue(it) })
+        val layout = layoutDisagreements(seeds) { readings.getValue(it).largest }
+        println("CONTROL the craton's one figure: drowning %s; layout %d disagree".format(Locale.ROOT, drowning, layout.size))
+        assertTrue("the drowning clause passes on the craton's one figure", drowning.isNotEmpty())
+        assertTrue("the layout clause passes on the craton's one figure", layout.isNotEmpty())
+    }
+
+    /** The drowning clause's complaints over [readings], printed as the clause prints them; empty where it holds. */
+    private fun drowningComplaints(readings: List<Reading>): List<String> {
         val n = readings.size
         val bar = (0..n).last { upperTail(it, n, FAIR_COIN) >= GROSS_EXCESS_PROBABILITY }
         fun medianOf(values: List<Double>) = values.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }
@@ -171,7 +198,7 @@ class ContinentalConfigurationEnsembleTest {
             )
             if (above > bar) complaints.add("by $label $above of $n worlds drown more of their interior than Earth's ${CrustMeasures.EARTH_INTERIOR_DROWNED_SHARE}")
         }
-        assertTrue("the interiors drown more often than Earth's: " + complaints.joinToString("; "), complaints.isEmpty())
+        return complaints
     }
 
     /**
@@ -185,12 +212,20 @@ class ContinentalConfigurationEnsembleTest {
      */
     @Test
     fun `the stage reads the crust's layout`() {
-        val seeds = CALIBRATION_SEEDS + VALIDATION_SEEDS
+        val disagreeing = layoutDisagreements(CALIBRATION_SEEDS + VALIDATION_SEEDS) { readingOf(it).largest }
+        assertTrue("the stage reads another phase than the crust's on ${disagreeing.size} worlds: $disagreeing", disagreeing.isEmpty())
+    }
+
+    /**
+     * The layout clause's disagreements over [seeds], [stageLargest] a world's largest landmass on the
+     * stage, printed as the clause prints them; empty where it holds.
+     */
+    private fun layoutDisagreements(seeds: List<Long>, stageLargest: (Long) -> Double): List<String> {
         val disagreeing = ArrayList<String>()
         val differences = ArrayList<Double>()
         var read = 0
         for (seed in seeds) {
-            val stage = readingOf(seed).largest
+            val stage = stageLargest(seed)
             val crust = historyReadingOf(seed).crustLayoutLargest
             differences.add(abs(stage - crust))
             val nearAnEdge = abs(crust - CrustMeasures.DISPERSED_LARGEST_SHARE) <= PHASE_EDGE_TOLERANCE ||
@@ -213,7 +248,7 @@ class ContinentalConfigurationEnsembleTest {
             "LAYOUT the stage against the crust over %d worlds: median absolute difference %.3f (the tolerance %.3f, CP1's); %d of the %d read away from an edge disagree"
                 .format(Locale.ROOT, seeds.size, sorted[sorted.size / 2], PHASE_EDGE_TOLERANCE, disagreeing.size, read)
         )
-        assertTrue("the stage reads another phase than the crust's on ${disagreeing.size} worlds: $disagreeing", disagreeing.isEmpty())
+        return disagreeing
     }
 
     private class Reading(
@@ -255,9 +290,11 @@ class ContinentalConfigurationEnsembleTest {
         val crustLayoutLargest: Double
     )
 
-    private fun read(seed: Long): Reading {
+    /** [seed]'s world read at [ROWS], its plate stage drawn with [cratonReliefSeam]'s craton where one is given (the controls). */
+    private fun read(seed: Long, cratonReliefSeam: CratonReliefSeam? = null): Reading {
         val config = WorldGenConfig.forRows(seed, ROWS)
-        val plates = PlateStage.generate(config, TerrainStage.generate(config))
+        val terrain = TerrainStage.generate(config)
+        val plates = if (cratonReliefSeam == null) PlateStage.generate(config, terrain) else PlateStage.generate(config, terrain, cratonReliefSeam)
         val land = CrustMeasures.landBeforeErosion(config, plates)
         val masses = CrustMeasures.landmasses(config, land)
         val edge = CrustMeasures.crustEdgeCells(config, plates)
@@ -476,6 +513,9 @@ class ContinentalConfigurationEnsembleTest {
 
         @Synchronized
         fun historyReadingOf(seed: Long): HistoryReading = historyReadings.getOrPut(seed) { ContinentalConfigurationEnsembleTest().readHistory(seed) }
+
+        /** The environment variable that runs the drowning and layout clauses' on-demand control. */
+        const val CONTROLS_ENVIRONMENT = "CARTOGENESIS_ENSEMBLE_CONTROLS"
 
         const val SHORTFALL_FINDING = "CP1: the history's worlds are intermediate less often than Earth's cycle says"
 

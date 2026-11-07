@@ -53,23 +53,52 @@
   traced. The brief named the plate stage's fill of open sags as the next chunk if the drowning
   held with Earth-like relief; the levels say the fill would answer the interiors' sags but not the
   rims. 2026-10-31, CP2.
-- **The shields' long band can hardly be read in the model's interiors (CP2's fix round, measured;
-  the owner's).** `ShieldReliefTest` reads Earth and the worlds alike in windows of TH1-1c's nine
-  boxes' ground extents, placed wholly inside the craton interiors and parted by disc means masked to
-  each window (`ShieldBands`), since a mean masked to the whole crust read the belts beside an
-  interior into its bands. The standard four's interiors, 2.5 to 52 million km2 each, hold windows
-  of only the three smallest extents (Dharwar's 42 placements, Yilgarn-Pilbara's 8 and
-  Fennoscandia's 1): every larger window meets a cell of back-arc heat, rift, orogeny or the 400 km
-  edge. Of those only Fennoscandia's holds one whole disc of the flexural wavelength, so the long
-  band's pooled figure is one window's, and it reads under Earth's band on every tree: 66 m on
-  CA1's head, 58 on CP2, 56 with the one figure alone and 37 with the floor alone, against Earth's
-  pooled 138 m and its continents' spread of 66 about it, which Earth's larger boxes dominate. Read
-  size for size, the head's windows carry 1.3 to 3.6 times Earth's long band in the same extents
-  (Dharwar's 57 against 22 m, Yilgarn-Pilbara's 104 against 29, Fennoscandia's 66 against 51) and
-  CP2's 1.1 to 2.1 times (35, 61 and 58). The held band holds on every tree (the median 80, 87, 126
-  and 51 m against Earth's continents' 43 to 128) and so does the whole spectrum. Whether the long
-  band is compared size for size, placed in a looser interior set, or set aside is the owner's;
-  nothing in the instrument was moved. 2026-11-07, CP2.
+- **CP2's worlds carry about half Earth's long band in their shields, size for size (CP2's second
+  round, measured; the clause prints).** `ShieldReliefTest` now admits a craton interior by its
+  state (the old belts', thermal and present belts' terms under 50 m together, `CratonInteriorTerms`)
+  and reads Earth's boxes and the worlds' interiors alike in windows of Earth's nine boxes' extents
+  and a square of the flexural wavelength, each size placed alone with up to 16 percent of a window
+  in holes (`ShieldBands`). Size for size against Earth's windows of the same extent, at the plate
+  stage, CA1's head reads 0.86 to 1.19 times Earth's long band, every size compared inside Earth's,
+  and CP2 0.34 to 0.66 times it, under Earth's at the West African craton's and Yilgarn-Pilbara's
+  sizes (55 and 59 m against 63 to 257 and 60 to 228); the one figure alone reads as CP2 does and
+  the sixty ensemble worlds agree (61 and 52 m pooled at those two sizes, 0.36 to 0.60 of Earth's
+  long band at the six sizes compared). The clause would be armed only if it failed on the world
+  before CP2, and it does not, so it prints. Two asymmetries lean toward Earth reading rougher and
+  are not parted here: the admission (Earth's boxes are admitted by elevation, distance from the
+  2,000 m isobath and box alone, so Earth keeps its superswell, roots and heat, Kalahari-Congo and the
+  Canadian Shield carrying most of its long band, where the worlds' are taken out), and the two
+  surfaces (Earth is read at its finished surface, the worlds at their plate stage). At the finished
+  ground CP2 reads 40 to 122 m and the head 46 to 144 against Earth's 47 to 160 at the sizes
+  compared: CP2's finished ground carries 1.3 to 2.2 times its stage's long band, likely the drowned
+  interiors' fill. **Re-read the long band at the finished ground after the drowned-interior chunks,
+  BH1 and then the cratons' depletion**, before any amplitude is moved. 2026-11-07, CP2.
+- **Earth's two largest boxes hold no window of their own extent (CP2's second round, instrument).**
+  Under strict containment the Canadian Shield's box spans 45 rows of cells against its window's 46
+  and Kalahari-Congo's 42 columns against 43 (the Russian Platform's misses by a row and a column too),
+  so `ShieldReliefTest` prints those two sizes for the worlds alone, where the state interiors hold 6
+  and 12 such windows on the standard four. A box's own window taken as its cells would add one
+  window each, not a population, and was not taken. Re-read if the boxes are redrawn on the ground
+  rather than in degrees. 2026-11-07, CP2.
+- **CP2's ground brings three new violations into the 2,048 census on the site's world (CP2's
+  second round, attributed on CA1's head, not re-recorded).** `GeometryGuardAuditTest`'s census at
+  2,048 columns, the site's world alone, on cb7c9713 and on f3016e46: the biome edges run straight
+  along the equator's row for 69.0 steps at (974,510) against the bar of 62.7, where CA1's head's
+  longest such run is 42.0 at (915,510) (the edge the biomes draw across the equator's row is older
+  than CP2; CP2's ground lengthens it past the bar); the isobaths crease in 11 places, the worst
+  12.09 at (1286,85) against 6.30, and run a facet of 54.9 cell widths at (1935,996) against 52.5,
+  where the head's are clean (3.38 and 49.2); and the ice sheet's edge draws one arc of 181 degrees
+  and 15.5 cells' radius at (893,866), where the head's draws none. The two the fix round named on
+  f518e34d: its terrain contours' crease (6.351 at (135,710)) is gone on f3016e46, and the head has
+  its own (6.574 at (737,531), CA1's or older); its biome edge is the first above. The census draws
+  each violation's place as it runs (`CensusImages`). To be decided before the record moves.
+  2026-11-07, CP2.
+- **`CratonInteriorTerms` copies the plate stage's stamping steps (CP2's second round, test
+  support).** The stage hands out neither its stamped uplift, before and after the hotspots' cones,
+  nor its belt fields, and that round could not change the stage, so the guard's support reaches the
+  private steps by reflection and copies their arithmetic, held to the stage on every world it reads
+  (the rate of rock uplift and the nearest boundary class must match on every cell, or it throws).
+  A reading of those fields from `PlateStage` itself, for the tests, would retire the copy. 2026-11-07, CP2.
 - **The land stands lower since CP2 (measured).** The craton's swells went with its sags: the land's
   mean 640 to 595 m against Earth's 840 +- 224, the 500 m to 1 km band 0.174 to 0.143 of the land
   against 0.196 +- 0.029, under 500 m 0.591 to 0.636 (`HypsometryTest`, the standard four at 512

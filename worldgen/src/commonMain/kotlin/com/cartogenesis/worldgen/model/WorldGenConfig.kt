@@ -1508,6 +1508,10 @@ data class IsostasyConfig(
      * the basin the response to that reaches further again. Earth's Ganges foreland is 300 km wide
      * over a plate stiffer than this one (the Indian shield's elastic thickness is 70-90 km where
      * an average continent's is 30), and the Alpine molasse is 100.
+     *
+     * The switch is the rounds' and the ice's. The belts' replay bends the plate under the rock it
+     * takes off whenever [enabled] is on, whatever this says, since it stands in for the history's
+     * wear, which the plate stage always answers (`BeltErosion`); the thickness is the same plate's.
      */
     val flexure: Boolean = true,
     val elasticThicknessKm: Float = 30f,

@@ -321,17 +321,20 @@ internal class FibonacciSphere(
      * is heard first at the points [GreatCircleArcs.seedPoints] names for it; from there the flood
      * carries it as [distanceFlood] carries a point. Returns each point's distance, km, and the arc
      * it is measured to, [Double.MAX_VALUE] and -1 where the flood never reaches; ties go to the
-     * lower arc.
+     * lower arc. [accepts], where given, is put to an arc at a point before the point may take it,
+     * so a point carries on only an arc it accepts and its distance is to such an arc.
      */
     fun distanceFlood(
         sources: GreatCircleArcs,
         allowed: BooleanArray? = null,
-        reachKm: Double = Double.MAX_VALUE
+        reachKm: Double = Double.MAX_VALUE,
+        accepts: ArcAcceptance? = null
     ): Pair<DoubleArray, IntArray> {
         val distanceKm = DoubleArray(cellCount) { Double.MAX_VALUE }
         val source = IntArray(cellCount) { -1 }
         fun offer(point: Int, arc: Int): Boolean {
             if (allowed != null && !allowed[point]) return false
+            if (accepts != null && !accepts.accepts(point, arc)) return false
             val throughKm = sources.angleTo(arc, x[point], y[point], z[point]) * radiusKm
             if (throughKm > reachKm) return false
             if (throughKm < distanceKm[point] || (throughKm == distanceKm[point] && arc < source[point])) {

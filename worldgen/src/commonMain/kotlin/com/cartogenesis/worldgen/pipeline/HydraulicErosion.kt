@@ -697,13 +697,17 @@ internal object HydraulicErosion {
         // The rivers' own surface, the ground less that relief, which each round routes and cuts on.
         val channelFrame = unresolvedRelief?.let { ChannelFrame(it) }
 
+        // The card for the flexure's per-cell passes, on the one switch every stage's card is on:
+        // the replay's crust and the rounds' plate both bend on it.
+        val plateDevice = if (config.erosion.acceleration == Acceleration.GPU) isostasyAccelerator else null
+
         // The young belts' rise and wear over the exposure window, before the rounds cut the last
         // four million years everywhere (see [BeltErosion]).
         val window = tectonics?.window
         if (window != null) {
             val replay = BeltErosion.replay(
                 config, working.data, window, upliftRateMmPerYear?.data, rainfallMm, vegetationDensity, rockErodibility,
-                provisionalSeaLevel, shieldCut, unresolvedRelief
+                provisionalSeaLevel, shieldCut, unresolvedRelief, plateDevice
             )
             onReplay?.invoke(replay)
         }
@@ -727,8 +731,6 @@ internal object HydraulicErosion {
             (scale.yearsPerHydraulicRound / MILLIMETRES_PER_METRE).toFloat()
         val flexure =
             if (config.isostasy.enabled && config.isostasy.flexure) Isostasy.Flexure(config) else null
-        // The card for the flexure's per-cell passes, on the one switch every stage's card is on.
-        val plateDevice = if (config.erosion.acceleration == Acceleration.GPU) isostasyAccelerator else null
         // What the field looked like before any of this, and the bend that has been applied to it
         // so far, so that each round asks the plate about the *whole* load it is carrying rather
         // than about that round's instalment. Replacing the bend rather than adding to it is what

@@ -1,7 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
-import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundFrame
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
@@ -36,6 +35,13 @@ class BeltWindow(
  * hillslopes shed onto the ground beside the belts stays there ([shedBesideCubicMeters]). The
  * replay cuts rock and lays none: the rounds that follow it lay the spoil of their own four million
  * years.
+ *
+ * The crust's side of the books, on the ground: [lossCubicMeters] is everything the rivers and the
+ * slopes took off by the last round, the rock the crust answers, and [reboundCubicMeters] how much
+ * the ground rose under it, the rise its planet-wide mean would have made included, so a crust
+ * answering as Airy's columns do gives back the crust's share of the mantle's density of what went.
+ * [datumRiseMeters] is that planet-wide rise, which the bend leaves to the datum: every cell of the
+ * map stands that much lower than a rebound with it would put it, the replay's sea with them.
  */
 internal class BeltReplay(
     val rounds: Int,
@@ -45,12 +51,41 @@ internal class BeltReplay(
     val exportedToSeaCubicMeters: Double,
     val exportedToLandCubicMeters: Double,
     val shedBesideCubicMeters: Double,
-    val erodedMeters: FloatArray
+    val erodedMeters: FloatArray,
+    val lossCubicMeters: Double,
+    val reboundCubicMeters: Double,
+    val datumRiseMeters: Double
 ) {
     companion object {
-        val NOTHING = BeltReplay(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, FloatArray(0))
+        val NOTHING = BeltReplay(0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, FloatArray(0), 0.0, 0.0, 0.0)
     }
 }
+
+/**
+ * The state a round of the replay ends on, after the crust has answered it, as [BeltErosion.roundWatch]
+ * is handed it: the replay's own arrays, one entry per map cell, to be read and never written.
+ *
+ * [surface] is the ground and [opening] the ground the window opened on, after the belts were
+ * lowered to it, both in the height field's units. [upliftedMeters] is the rock the belts have
+ * risen by so far, [lossMeters] everything the rivers and the slopes have taken off (the rock the
+ * crust answers this round) and [reboundMeters] the ground's rise under it, its planet-wide mean
+ * [datumRiseMeters] left out; [shorelineHeight] is the sea the round's rivers reached, the
+ * window's opening sea [openingShorelineHeight] lowered by that mean. [beltCells] lists the cells
+ * the replay raises and cuts.
+ */
+internal class ReplayRound(
+    val round: Int,
+    val rounds: Int,
+    val surface: FloatArray,
+    val opening: FloatArray,
+    val upliftedMeters: FloatArray,
+    val lossMeters: FloatArray,
+    val reboundMeters: FloatArray,
+    val datumRiseMeters: Double,
+    val shorelineHeight: Float,
+    val openingShorelineHeight: Float,
+    val beltCells: IntArray
+)
 
 /**
  * The young belts' rise and wear over the exposure window, before the hydraulic rounds cut the
@@ -80,16 +115,20 @@ internal class BeltReplay(
  * a cell they run under, its flats laid with the potential the rounds route over ([FlatRouting]),
  * as the rounds route ([ChannelFrame]), the lakes' floors not cut; every step on the ground each
  * row stands for; the slopes, the ground's, relaxed toward their critical fall by the rounds' own
- * sweeps.
+ * sweeps, each exchange between two rows a volume on the ground ([BeltSlopes]).
  *
- * **The rock taken off is answered as the crust is stood.** The replay stands in for the history's
- * lumped wear, which thins the crust and lets Airy's isostasy lower the ground a seventh of what
- * went, as the plate stage stands every column; so the rock the replay takes off is answered the
- * same way, Airy's rebound of the loss read at the scale the plate stage resolves the crust, the
- * map kernel's spread of the history's spacing ([CrustMap.KERNEL_SPREAD_SPACINGS]): a belt worn
- * down over its width rebounds as its crust thins, while a valley a cell or two wide is held up by
- * the ground round it, every [REBOUND_ROUNDS] rounds and at the last. The rounds after the replay
- * bend the plate by its flexure, as they always have.
+ * **The rock taken off is answered by the plate, every round.** The replay stands in for the
+ * history's lumped wear, which thins the crust and lets the ground sink a seventh of what went, as
+ * the plate stage stands every column; so the rock the replay takes off is answered as the rounds
+ * answer theirs, by the plate's flexure on the sphere ([CrustRebound], [Isostasy.Flexure]) under
+ * everything taken off so far, at the end of every round, since the mantle answers a load within
+ * thousands of years and a round is hundreds of thousands. A belt worn down over its width rebounds
+ * Airy's share of what went, the crust's density over the mantle's; a valley a cell wide is held up
+ * by the plate's stiffness round it, on the ground and at every latitude alike; and the ground
+ * beyond an unloading belt sags a little, the plate's moat. The bend's planet-wide mean is the
+ * datum's, as it is in the rounds: the bend leaves it out, so the whole map stands that much lower
+ * than an uncentered bend would put it, and the sea the replay's rivers reach is lowered with it, as
+ * the sea stage's water would follow the solid surface down.
  *
  * **Nothing counted twice.** The plate stage's ground is the crust as it stands, its tectonics and
  * the history's lumped wear both in it. A belt starts the window lower by Airy's freeboard of what
@@ -113,9 +152,29 @@ internal object BeltErosion {
 
     /** The latitude [staircaseWatch] counts the raised cells poleward of, degrees. */
     internal const val WATCHED_POLEWARD_DEGREES = 60.0
+
+    /**
+     * Handed, at the end of every round of the replay while a guard is listening, the state the
+     * round ends on ([ReplayRound]), so a guard can read the crust's answer round by round.
+     * Diagnostics only, and it changes nothing.
+     */
+    @Volatile
+    internal var roundWatch: ((ReplayRound) -> Unit)? = null
+
     private const val DEGREES_PER_HALF_TURN = 180.0
 
-    fun replay(
+    /**
+     * Replays the belts of [window] on [surface], the plate stage's ground in the height field's
+     * units, written in place: [presentUpliftMmPerYear] the rate the rounds raise each cell at (the
+     * rounds' share the replay leaves them), [rainfallMm] and [coverDensity] the opening climate's,
+     * [rockErodibility] each cell's factor on the bedrock's (one where null), [provisionalSeaLevel] the
+     * share of the planet's ground under the opening sea, and [unresolvedRelief] the relief each
+     * cell's channels run under, field units. The crust's flexure runs its per-cell passes on
+     * [isostasyAccelerator] where one is handed in. [crustControl] answers the crust in place of the
+     * plate ([CrustRebound]), and only a guard's control hands one in. Returns what the replay did
+     * ([BeltReplay]).
+     */
+    suspend fun replay(
         config: WorldGenConfig,
         surface: FloatArray,
         window: BeltWindow,
@@ -125,7 +184,9 @@ internal object BeltErosion {
         rockErodibility: FloatArray?,
         provisionalSeaLevel: Float,
         shieldCut: Boolean,
-        unresolvedRelief: FloatArray? = null
+        unresolvedRelief: FloatArray? = null,
+        isostasyAccelerator: IsostasyAccelerator? = null,
+        crustControl: CrustAnswer? = null
     ): BeltReplay {
         val erosion = config.erosion
         val scale = config.scale
@@ -168,7 +229,9 @@ internal object BeltErosion {
         // The sea the belts' rivers reach, cut once on the ground as the window opens.
         val opening = SeaLevelStage.percentileCut(FloatField(cellsAcross, cellsDown, surface), provisionalSeaLevel, scale, 0f)
         val isLand = opening.isLand
-        val shoreline = opening.shorelineHeight
+        val openingShoreline = opening.shorelineHeight
+        // Lowered every round by the bend's planet-wide mean, which the datum takes ([CrustRebound]).
+        var shoreline = openingShoreline
         val landCells = opening.landCellCount.toFloat().coerceAtLeast(1f)
         val weights = FloatArray(cellCount)
         var rainSum = 0.0
@@ -254,23 +317,26 @@ internal object BeltErosion {
         val erodedMeters = FloatArray(cellCount)
         val visited = BooleanArray(beltCells)
         val heap = LongMinHeap(beltCells.coerceAtLeast(16))
-        val cellAreaM2 = config.squareKilometresPerCell * SQUARE_METERS_PER_KM2
+        // Each row's cell on the ground, so every volume the replay books is the ground's.
+        val frame = GroundFrame.of(config)
+        val rowAreaM2 = DoubleArray(cellsDown) { config.squareKilometresPerCell * SQUARE_METERS_PER_KM2 * frame.cosLatitude[it] }
+        val slopes = BeltSlopes(cellsAcross, cellsDown, belt, localOf, swept, limits, erosion.rate, metersPerFieldUnit, rowAreaM2)
 
-        val rebounding = isostasy.enabled
-        val reference = if (rebounding) surface.copyOf() else FloatArray(0)
-        val upliftedMeters = if (rebounding) FloatArray(cellCount) else FloatArray(0)
-        val reboundMeters = if (rebounding) FloatArray(cellCount) else FloatArray(0)
-        val lossMeters = FloatField(cellsAcross, cellsDown)
-        val reboundShare = isostasy.continentalCrustDensity / isostasy.mantleDensity
-        val crustSpreadKm = CrustMap.KERNEL_SPREAD_SPACINGS * config.tectonics.historyCellKm
+        // The crust answers whenever isostasy is on, whatever `IsostasyConfig.flexure` says of the
+        // rounds: the replay stands in for the history's wear, which the plate stage always answers.
+        val crust: CrustAnswer? = if (isostasy.enabled) crustControl ?: CrustRebound(config, isostasyAccelerator) else null
+        val reference = if (crust != null) surface.copyOf() else FloatArray(0)
+        val upliftedMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
+        val reboundMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
+        val lossMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
+        val answeredMeters = if (crust != null) FloatArray(cellCount) else FloatArray(0)
+        var datumRiseMeters = 0.0
 
         var uplifted = 0.0
         var cut = 0.0
         var toSea = 0.0
         var toLand = 0.0
         var shed = 0.0
-        val next = FloatArray(swept.size)
-        val giveRate = FloatArray(beltCells)
 
         for (round in 0 until rounds) {
             // The rock rises where the belt has begun to.
@@ -280,7 +346,7 @@ internal object BeltErosion {
                 val cell = belt[local]
                 surface[cell] += rise
                 if (upliftedMeters.isNotEmpty()) upliftedMeters[cell] += rise * metersPerFieldUnit
-                uplifted += rise.toDouble() * metersPerFieldUnit * cellAreaM2
+                uplifted += rise.toDouble() * metersPerFieldUnit * rowAreaM2[cell / cellsAcross]
             }
             for (cell in swept) routing[cell] = channelAt(cell).toDouble()
 
@@ -417,8 +483,8 @@ internal object BeltErosion {
                 surface[cell] = if (ground == height) after else ground - (height - after)
                 val lostMeters = (height - after) * metersPerFieldUnit
                 erodedMeters[cell] += lostMeters
-                cut += lostMeters.toDouble() * cellAreaM2
-                flux[local] += lostMeters.toDouble() * cellAreaM2
+                cut += lostMeters.toDouble() * rowAreaM2[cell / cellsAcross]
+                flux[local] += lostMeters.toDouble() * rowAreaM2[cell / cellsAcross]
             }
             // The spoil carried down to where it leaves the belts, or to the hollow or the sea inside
             // one that holds it.
@@ -438,64 +504,41 @@ internal object BeltErosion {
                 }
             }
 
-            // The slopes, relaxed toward their critical fall by the rounds' own sweeps.
-            repeat(sweepsPerRound) {
-                parallelChunks(0, beltCells) { from, to ->
-                    for (local in from until to) {
-                        val cell = belt[local]
-                        val here = surface[cell]
-                        var excess = 0f
-                        var steepest = 0f
-                        forEachNeighborWithLimit(cellsAcross, cellsDown, cell, limits) { neighbor, limit ->
-                            val drop = here - surface[neighbor]
-                            if (drop > 0f) {
-                                if (drop > steepest) steepest = drop
-                                if (drop > limit) excess += drop - limit
-                            }
-                        }
-                        giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
-                        else minOf(erosion.rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
-                    }
-                }
-                parallelChunks(0, swept.size) { from, to ->
-                    for (index in from until to) {
-                        val cell = swept[index]
-                        val here = surface[cell]
-                        val own = localOf[cell]
-                        var received = 0f
-                        var given = 0f
-                        forEachNeighborWithLimit(cellsAcross, cellsDown, cell, limits) { neighbor, limit ->
-                            val incoming = surface[neighbor] - here
-                            val giver = localOf[neighbor]
-                            if (incoming > limit && giver >= 0) received += giveRate[giver] * (incoming - limit)
-                            else if (-incoming > limit && own >= 0) given += giveRate[own] * (-incoming - limit)
-                        }
-                        next[index] = here - given + received
-                    }
-                }
-                for (index in swept.indices) {
-                    val cell = swept[index]
-                    if (localOf[cell] < 0) shed += (next[index] - surface[cell]).toDouble() * metersPerFieldUnit * cellAreaM2
-                    surface[cell] = next[index]
-                }
-            }
+            // The slopes, relaxed toward their critical fall by the rounds' own sweeps, each exchange
+            // a volume on the ground.
+            repeat(sweepsPerRound) { shed += slopes.sweep(surface) }
 
-            // The crust answering everything the rivers and the slopes have taken so far: the rock
-            // lost, less the rebound already given, smoothed to the crust's resolution, rebounds by
-            // the crust's share of the mantle's density.
-            if (rebounding && ((round + 1) % REBOUND_ROUNDS == 0 || round == rounds - 1)) {
+            // The crust answering everything the rivers and the slopes have taken so far: the rise
+            // plus the rebound already given less the net change is the rock gone, and the plate's
+            // answer to all of it replaces the answer given before, so a round that takes nothing
+            // moves nothing.
+            if (crust != null) {
                 for (cell in 0 until cellCount) {
-                    lossMeters.data[cell] = upliftedMeters[cell] + reboundMeters[cell] - (surface[cell] - reference[cell]) * metersPerFieldUnit
+                    lossMeters[cell] = upliftedMeters[cell] + reboundMeters[cell] - (surface[cell] - reference[cell]) * metersPerFieldUnit
                 }
-                GaussianBlur.apply(lossMeters, crustSpreadKm / config.cellWidthKm, crustSpreadKm / config.cellHeightKm)
+                reboundMeters.copyInto(answeredMeters)
+                datumRiseMeters = crust.answer(round, rounds, lossMeters, answeredMeters)
                 for (cell in 0 until cellCount) {
-                    val rebound = reboundShare * lossMeters.data[cell]
-                    surface[cell] += (rebound - reboundMeters[cell]) / metersPerFieldUnit
-                    reboundMeters[cell] = rebound
+                    surface[cell] += (answeredMeters[cell] - reboundMeters[cell]) / metersPerFieldUnit
+                    reboundMeters[cell] = answeredMeters[cell]
+                }
+                shoreline = (openingShoreline - datumRiseMeters / metersPerFieldUnit).toFloat()
+                roundWatch?.invoke(
+                    ReplayRound(round, rounds, surface, reference, upliftedMeters, lossMeters, reboundMeters, datumRiseMeters, shoreline, openingShoreline, belt)
+                )
+            }
+        }
+        var lossVolume = 0.0
+        var reboundVolume = 0.0
+        if (crust != null) {
+            for (row in 0 until cellsDown) {
+                for (cell in row * cellsAcross until (row + 1) * cellsAcross) {
+                    lossVolume += lossMeters[cell] * rowAreaM2[row]
+                    reboundVolume += (reboundMeters[cell] + datumRiseMeters) * rowAreaM2[row]
                 }
             }
         }
-        return BeltReplay(rounds, beltCells, uplifted, cut, toSea, toLand, shed, erodedMeters)
+        return BeltReplay(rounds, beltCells, uplifted, cut, toSea, toLand, shed, erodedMeters, lossVolume, reboundVolume, datumRiseMeters)
     }
 
     /** Each of the eight neighbors of [cell], wrapping east-west and stopping at the poles. */
@@ -512,47 +555,8 @@ internal object BeltErosion {
         }
     }
 
-    /**
-     * The same, with the critical drop toward each, as the thermal sweeps read it
-     * ([ErosionStage.thermalLimits]): the row's own along it, and a diagonal's the pair of rows', so
-     * the cell that gives and the cell that receives subtract one figure.
-     */
-    private inline fun forEachNeighborWithLimit(
-        cellsAcross: Int,
-        cellsDown: Int,
-        cell: Int,
-        limits: ThermalLimits,
-        visit: (Int, Float) -> Unit
-    ) {
-        val column = cell % cellsAcross
-        val row = cell / cellsAcross
-        for (rowStep in -1..1) {
-            val neighborRow = row + rowStep
-            if (neighborRow < 0 || neighborRow >= cellsDown) continue
-            for (columnStep in -1..1) {
-                if (rowStep == 0 && columnStep == 0) continue
-                val limit = when {
-                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
-                    rowStep != 0 -> limits.northSouth
-                    else -> limits.eastWestAt(row)
-                }
-                visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit)
-            }
-        }
-    }
-
-    /**
-     * How often the crust answers the rock the replay takes off, in rounds: the rebound is the whole
-     * loss's, so how often it is asked changes only how soon the rivers feel it, not where it ends;
-     * every ten rounds is every 3.4 Myr, and the last round always asks.
-     */
-    private const val REBOUND_ROUNDS = 10
-
     /** [HydraulicErosion]'s cover shielding, the same half. */
     private const val COVER_SHIELDING = 0.5f
-
-    /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
-    private const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
 
     /** Rounding only, so a window a whole number of rounds long counts all of them. */
     private const val ROUND_ROUNDING = 1e-9
@@ -560,4 +564,193 @@ internal object BeltErosion {
     private const val METERS_PER_KM = 1_000f
     private const val MILLIMETERS_PER_METER = 1_000.0
     private const val SQUARE_METERS_PER_KM2 = 1e6
+}
+
+/**
+ * The slopes' sweeps over the belts' replay: a belt cell steeper toward a neighbor than its critical
+ * drop sheds toward it, as the rounds' thermal sweeps shed ([ErosionStage.thermalSweep]), and the
+ * ground just beyond the belts, [swept]'s cells that are not [belt]'s, takes what is shed onto it
+ * and sheds nothing. [localOf] is each map cell's place in [belt], -1 off it; [limits] the critical
+ * drops ([ErosionStage.thermalLimits]); [rate] the share of the excess a sweep moves
+ * (`ErosionConfig.rate`); [rowAreaM2] each row's cell on the ground, square meters; and
+ * [metersPerFieldUnit] what a unit of the height field is worth, for the volume shed.
+ *
+ * The law gives each exchange a height, the giver's share of its excess. Between two cells of one
+ * row that height leaves the one and lands on the other. Across rows the two cells' ground differs
+ * by the cosines of their latitudes, so the exchange is a volume: the law's height times the
+ * harmonic mean of the two cells' ground, and each side's height changes by that volume over its
+ * own ground, which is the law's height times twice the other cell's ground over the pair's
+ * ([exchangeShareNorth], [exchangeShareSouth]). That is the one volume that closes the drop between
+ * the two by twice the law's height, as along a row, so every edge relaxes at the law's rate; and
+ * with each share under two, no cell's exchanges close the drop to its steepest neighbor past level,
+ * which is what the law's bound on the give is for ([MAX_SHARE_OF_STEEPEST_DROP]). The ground's
+ * volume is kept to the floats' rounding. A height moved as it stands between rows of unequal ground
+ * made or lost rock wherever a slope crossed a row, the more the nearer a pole, and the crust
+ * answered it as a load.
+ *
+ * [volumeOnTheGround] false moves the law's height on both sides, as the replay did before; it is
+ * only ever false in the guard's control that shows those moves not keeping the ground's volume.
+ */
+internal class BeltSlopes(
+    private val cellsAcross: Int,
+    private val cellsDown: Int,
+    private val belt: IntArray,
+    private val localOf: IntArray,
+    private val swept: IntArray,
+    private val limits: ThermalLimits,
+    private val rate: Float,
+    private val metersPerFieldUnit: Float,
+    private val rowAreaM2: DoubleArray,
+    volumeOnTheGround: Boolean = true
+) {
+    private val giveRate = FloatArray(belt.size)
+    private val next = FloatArray(swept.size)
+
+    /**
+     * Each row's share of the law's height in an exchange with the row north of it, and with the row
+     * south: twice the other row's ground over the pair's. One where there is no such row, which
+     * nothing reads, and on every row where the heights move as they stand.
+     */
+    private val exchangeShareNorth = FloatArray(cellsDown) { row ->
+        if (!volumeOnTheGround || row == 0) 1f else exchangeShare(rowAreaM2[row], rowAreaM2[row - 1])
+    }
+    private val exchangeShareSouth = FloatArray(cellsDown) { row ->
+        if (!volumeOnTheGround || row == cellsDown - 1) 1f else exchangeShare(rowAreaM2[row], rowAreaM2[row + 1])
+    }
+
+    /**
+     * One sweep over [surface], the height field's units, written in place: every belt cell's give
+     * worked out from the surface as it stands, then every swept cell's change. Returns the volume
+     * shed onto the ground beyond the belts, cubic meters.
+     */
+    fun sweep(surface: FloatArray): Double {
+        parallelChunks(0, belt.size) { from, to ->
+            for (local in from until to) {
+                val cell = belt[local]
+                val here = surface[cell]
+                var excess = 0f
+                var steepest = 0f
+                forEachNeighborWithLimit(cell) { neighbor, limit, _ ->
+                    val drop = here - surface[neighbor]
+                    if (drop > 0f) {
+                        if (drop > steepest) steepest = drop
+                        if (drop > limit) excess += drop - limit
+                    }
+                }
+                giveRate[local] = if (excess <= limits.settledAt(cell / cellsAcross)) 0f
+                else minOf(rate * excess, steepest * MAX_SHARE_OF_STEEPEST_DROP) / excess
+            }
+        }
+        parallelChunks(0, swept.size) { from, to ->
+            for (index in from until to) {
+                val cell = swept[index]
+                val here = surface[cell]
+                val own = localOf[cell]
+                var received = 0f
+                var given = 0f
+                forEachNeighborWithLimit(cell) { neighbor, limit, share ->
+                    val incoming = surface[neighbor] - here
+                    val giver = localOf[neighbor]
+                    if (incoming > limit && giver >= 0) received += giveRate[giver] * (incoming - limit) * share
+                    else if (-incoming > limit && own >= 0) given += giveRate[own] * (-incoming - limit) * share
+                }
+                next[index] = here - given + received
+            }
+        }
+        var shed = 0.0
+        for (index in swept.indices) {
+            val cell = swept[index]
+            if (localOf[cell] < 0) shed += (next[index] - surface[cell]).toDouble() * metersPerFieldUnit * rowAreaM2[cell / cellsAcross]
+            surface[cell] = next[index]
+        }
+        return shed
+    }
+
+    /**
+     * Each of the eight neighbors of [cell], wrapping east-west and stopping at the poles, with the
+     * critical drop toward it as the thermal sweeps read it ([ErosionStage.thermalLimits]: the row's
+     * own along it, and a diagonal's the pair of rows', so the cell that gives and the cell that
+     * receives subtract one figure) and the cell's share of the law's height in an exchange with it.
+     */
+    private inline fun forEachNeighborWithLimit(cell: Int, visit: (neighbor: Int, limit: Float, share: Float) -> Unit) {
+        val column = cell % cellsAcross
+        val row = cell / cellsAcross
+        for (rowStep in -1..1) {
+            val neighborRow = row + rowStep
+            if (neighborRow < 0 || neighborRow >= cellsDown) continue
+            val share = when (rowStep) {
+                -1 -> exchangeShareNorth[row]
+                1 -> exchangeShareSouth[row]
+                else -> 1f
+            }
+            for (columnStep in -1..1) {
+                if (rowStep == 0 && columnStep == 0) continue
+                val limit = when {
+                    rowStep != 0 && columnStep != 0 -> limits.diagonalBetween(row, neighborRow)
+                    rowStep != 0 -> limits.northSouth
+                    else -> limits.eastWestAt(row)
+                }
+                visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit, share)
+            }
+        }
+    }
+
+    private companion object {
+        /** The thermal sweeps' largest give, as [ErosionStage] holds it. */
+        const val MAX_SHARE_OF_STEEPEST_DROP = 0.5f
+
+        /** Twice [otherGround] over the pair's, [ownGround] the cell's own: the exchange's harmonic mean over the cell's own ground. */
+        fun exchangeShare(ownGround: Double, otherGround: Double): Float = (2.0 * otherGround / (ownGround + otherGround)).toFloat()
+    }
+}
+
+/**
+ * How the crust answers the rock the belts' replay has taken off, at the end of each of its rounds:
+ * [CrustRebound], the plate's flexure, in every world; another only as a guard's control, which
+ * reads the replay itself on an answer it exists to catch.
+ */
+internal fun interface CrustAnswer {
+    /**
+     * Writes into [reboundMeters], which holds the answer given the round before on entry (nothing
+     * before the first), how far each cell's ground stands risen under [lossMeters] of rock taken
+     * off by the end of [round] of [rounds], meters, one entry per cell; and returns the rise the
+     * answer leaves to the datum, meters, which the replay's sea is lowered by.
+     */
+    suspend fun answer(round: Int, rounds: Int, lossMeters: FloatArray, reboundMeters: FloatArray): Double
+}
+
+/**
+ * The crust's answer to the rock the belts' replay has taken off: the plate's flexure on the sphere
+ * ([Isostasy.Flexure]) under the whole loss so far, as the rounds bend it under theirs.
+ *
+ * The loss is rock gone, so the load is its weight taken away, `-loss * rho_c * g`, and the ground
+ * rises by the downward bend with its sign turned. Over a broad belt the plate gives back Airy's
+ * share, the crust's density over the mantle's, at the flexure's zero frequency; a cut a cell wide
+ * is held up by the plate's stiffness round it, a law of the plate and not a kernel laid in cells, so
+ * the answer is the same on the ground at every latitude and on every grid. The per-cell passes of
+ * the flexure run on [accelerator] where one is handed in, its transforms on the processor.
+ */
+internal class CrustRebound(config: WorldGenConfig, private val accelerator: IsostasyAccelerator?) : CrustAnswer {
+
+    private val flexure = Isostasy.Flexure(config)
+    private val pascalsPerMeterLost = config.isostasy.continentalCrustDensity * config.isostasy.gravity
+    private val load = FloatArray(config.width * config.height)
+
+    /** The whole loss's answer every round, whatever was given before: [answer] below. */
+    override suspend fun answer(round: Int, rounds: Int, lossMeters: FloatArray, reboundMeters: FloatArray): Double =
+        answer(lossMeters, reboundMeters)
+
+    /**
+     * Writes into [reboundMeters] how far each cell's ground rises under [lossMeters] of rock taken
+     * off, meters, one entry per cell (positive where rock went, and not the same array), and returns
+     * the rise the loss's planet-wide mean on the ground would have made, meters, which the bend
+     * leaves out: the datum's ([Isostasy.Flexure.deflectionMetres]). A cell's rise with it in is its
+     * entry plus the returned figure.
+     */
+    suspend fun answer(lossMeters: FloatArray, reboundMeters: FloatArray): Double {
+        for (cell in load.indices) load[cell] = -lossMeters[cell] * pascalsPerMeterLost
+        val uniformBendMeters = flexure.deflectionMetres(load, load, accelerator)
+        for (cell in load.indices) reboundMeters[cell] = -load[cell]
+        return -uniformBendMeters
+    }
 }

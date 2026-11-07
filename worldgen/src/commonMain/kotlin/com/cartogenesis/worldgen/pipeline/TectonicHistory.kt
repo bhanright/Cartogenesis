@@ -1858,8 +1858,8 @@ internal object TectonicHistory {
             val wornKm3 = TRENCH_RECYCLING_KM3_PER_KM_MYR * lengthKm * stepMyr
             spreadFromSources(trenches, tectonics.arcOffsetKm, { distanceKm, source, _ ->
                 if (distanceKm > offsetOf(source)) 0.0 else exp(-distanceKm / (offsetOf(source) / 2))
-            }) { sample, _, share ->
-                wear(sample, (wornKm3 * share / sampleAreaKm2).toFloat(), forearc = true)
+            }) { sample, source, share ->
+                wear(sample, (wornKm3 * share / sampleAreaKm2).toFloat(), forearc = true, behindIslandArc = !continentalTrench[source])
             }
         }
 
@@ -2206,8 +2206,12 @@ internal object TectonicHistory {
             }
         }
 
-        /** Takes [km] of thickness off a sample, the orogen's excess first, and books it. */
-        private fun wear(sample: Int, km: Float, forearc: Boolean) {
+        /**
+         * Takes [km] of thickness off a sample, the orogen's excess first, and books it: at a trench's
+         * forearc where [forearc], in a collision zone otherwise; [behindIslandArc] where the trench was
+         * read as an island arc's.
+         */
+        private fun wear(sample: Int, km: Float, forearc: Boolean, behindIslandArc: Boolean = false) {
             if (km <= 0f || removed[sample]) return
             if (!samples.continental[sample]) {
                 // An arc's crust worn back toward ordinary floor; not continental crust, not on the books.
@@ -2224,7 +2228,8 @@ internal object TectonicHistory {
                 // Worn thinner than ocean floor: no longer a continent's crust. What is left goes too.
                 val leftKm3 = samples.thicknessKm(sample).toDouble() * sampleAreaKm2
                 if (forearc) budget.recycledAtTrenchesKm3 += leftKm3 else budget.recycledAtCollisionsKm3 += leftKm3
-                budget.erodedForearcAreaKm2 += sampleAreaKm2
+                if (forearc) budget.erodedForearcAreaKm2 += sampleAreaKm2 else budget.erodedInCollisionZonesAreaKm2 += sampleAreaKm2
+                if (behindIslandArc && samples.terrane[sample] in 0 until MICROCONTINENT_TERRANE_BASE) budget.cratonCrustWornBehindIslandArcsAreaKm2 += sampleAreaKm2
                 removed[sample] = true
             }
         }

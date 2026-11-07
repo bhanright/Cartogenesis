@@ -55,13 +55,38 @@ class TectonicHistoryTest {
             val earthGain = EARTH_PASSIVE_MARGIN_KM * gainPerKm / (EARTH_CONTINENTAL_CRUST_SHARE * EARTH_SURFACE_KM2)
             val netBar = NET_BAR_IN_EARTH_GAINS * earthGain
             println(
-                "HISTORY BUDGET seed %d: area %.4g -> %.4g km2 (net %+.4f, bar %.4f), closing gap %.2e; volume %.4g -> %.4g km3, closing gap %.2e"
+                ("HISTORY BUDGET seed %d: area %.4g -> %.4g km2 (net %+.4f, bar %.4f), closing gap %.2e; volume %.4g -> %.4g km3, closing gap %.2e; " +
+                    "worn away at forearcs %.4g km2, in collision zones %.4g km2")
                     .format(Locale.ROOT, seed, budget.startingAreaKm2, budget.endingAreaKm2, net, netBar, areaGap,
-                        budget.startingVolumeKm3, budget.endingVolumeKm3, volumeGap)
+                        budget.startingVolumeKm3, budget.endingVolumeKm3, volumeGap, budget.erodedForearcAreaKm2, budget.erodedInCollisionZonesAreaKm2)
             )
             assertTrue("seed $seed: the area budget does not close, gap $areaGap of the start", areaGap <= CLOSING_TOLERANCE)
             assertTrue("seed $seed: the volume budget does not close, gap $volumeGap of the start", volumeGap <= CLOSING_TOLERANCE)
             assertTrue("seed $seed: the crust's area moved by $net, more than $netBar", abs(net) <= netBar)
+        }
+    }
+
+    /**
+     * No craton's crust is worn away behind a trench read as an island arc's (docs/DESIGN_LEDGER.md,
+     * CA1b; docs/TODO.md). A trench is classed by the one sample of its upper plate at the trench
+     * point, and the forearc's subduction erosion reaches every sample of that plate within the arc's
+     * offset; where the sample is ocean floor the trench is an island arc's, and arc crust grown into
+     * continent or a microcontinent worn back there is lawful, as at Tonga and the Marianas. A
+     * craton's crust is not an island arc's forearc: where it is worn away behind such a trench, a
+     * continental margin with a strip of its own ocean floor in front was read as an island arc. The
+     * clause fails today on the five worlds and is kept running under its finding, its signature the
+     * area each world loses so ([com.cartogenesis.worldgen.pipeline.CrustBudget.cratonCrustWornBehindIslandArcsAreaKm2]),
+     * so a world that loses more, less or none re-arms it; the classification is the owner's item.
+     */
+    @Test
+    fun `no craton's crust is worn away behind a trench read as an island arc`() {
+        val found = SEEDS.mapNotNull { seed ->
+            val km2 = historyOf(seed).budget.cratonCrustWornBehindIslandArcsAreaKm2
+            println("HISTORY ISLAND ARCS seed %d: a craton's crust worn away behind a trench read as an island arc's, %.0f km2".format(Locale.ROOT, seed, km2))
+            if (km2 > 0.0) "seed %d %.0f km2".format(Locale.ROOT, seed, km2) else null
+        }
+        KnownFailures.expect(ISLAND_ARC_FINDING, ISLAND_ARC_SIGNATURE) {
+            if (found.isNotEmpty()) throw RecordedViolation("a craton's crust is worn away behind trenches read as island arcs': $found", found.joinToString("; "))
         }
     }
 
@@ -608,6 +633,10 @@ class TectonicHistoryTest {
         const val EARTH_HOT_SHARE_OF_CONTINENTS = 0.25
         const val HOT_SHARE_BAR = 1.5 * EARTH_HOT_SHARE_OF_CONTINENTS
         const val HOT_SHARE_FINDING = "TH1-1c: the history's back-arcs heat more of the continents than Earth's do"
+
+        /** The island arcs' finding, and its signature: every world's craton crust worn away behind them, km2. */
+        const val ISLAND_ARC_FINDING = "CA1b: a craton's crust worn away behind a trench read as an island arc"
+        const val ISLAND_ARC_SIGNATURE = "seed 7 51200 km2; seed 1234 12800 km2; seed 99 19200 km2; seed 718106 12800 km2"
 
         private val histories = HashMap<Long, CrustHistory>()
 

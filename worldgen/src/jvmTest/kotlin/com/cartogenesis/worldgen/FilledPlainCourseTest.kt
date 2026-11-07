@@ -258,8 +258,8 @@ class FilledPlainCourseTest {
         abs(frame.sinLatitude[frame.rowOf(cell)]) < sin(Math.toRadians(LOW_LATITUDE_DEGREES))
 
     private companion object {
-        /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course, as TH1-3e4d's worlds read them. */
-        const val COURSE_SIGNATURE = "11.76 against 6.33"
+        /** The failure recorded on TH1-3b's worlds: the two rates per thousand cells of course, as CP2's worlds over the history CA1b and BR1 left read them. */
+        const val COURSE_SIGNATURE = "10.88 against 7.97"
 
 
         /** The application's grid, where the ruled course on seed 42's plain was seen. */

@@ -75,7 +75,7 @@ class ContinentalConfigurationEnsembleTest {
      *
      * Recorded where it fails: the history's worlds are intermediate a third of the time where
      * Earth's cycle says three fifths (docs/DESIGN_LEDGER.md, CP1); 20 of 60 on CA1's worlds, 18
-     * again on CP2's (CP2).
+     * again on CP2's, 22 on CP2's over the history CA1b and BR1 left (CP2).
      */
     @Test
     fun `the sixty worlds are intermediate about as often as Earth's cycle says`() {
@@ -98,7 +98,7 @@ class ContinentalConfigurationEnsembleTest {
         // The signature is the count and its tail, so a world lost from the band, or regained, is a
         // different failure and fails the clause until it is recorded again; a fixed phrase would
         // take any count at or under the bar.
-        KnownFailures.expect(SHORTFALL_FINDING, "18 of 60, tail 2.49e-06") {
+        KnownFailures.expect(SHORTFALL_FINDING, "22 of 60, tail 2.21e-04") {
             if (tail < GROSS_EXCESS_PROBABILITY) {
                 throw RecordedViolation(
                     "the sixty worlds read intermediate %d times against the hypothesis's %.2f, a count this low %.2e (fails under %.3f)"
@@ -463,7 +463,13 @@ class ContinentalConfigurationEnsembleTest {
         // Recorded where it fails: the assembled worlds are over-represented in both sets on CP2's
         // worlds, sixteen of thirty each, where the history's crust reads assembled more often than
         // the hypothesis's quarter and the stage no longer reads it otherwise (docs/DESIGN_LEDGER.md, CP2).
-        KnownFailures.expect(ASSEMBLED_EXCESS_FINDING, RECORDED_SPAN_COMPLAINTS.getValue(name)) {
+        // On the history CA1b and BR1 left the validation set spans the cycle again and is armed.
+        val recorded = RECORDED_SPAN_COMPLAINTS[name]
+        if (recorded == null) {
+            assertTrue("the $name ensemble does not span the cycle: " + complaints.joinToString("; "), complaints.isEmpty())
+            return
+        }
+        KnownFailures.expect(ASSEMBLED_EXCESS_FINDING, recorded) {
             if (complaints.isNotEmpty()) {
                 throw RecordedViolation("the $name ensemble does not span the cycle: " + complaints.joinToString("; "), complaints.joinToString("; "))
             }
@@ -521,10 +527,9 @@ class ContinentalConfigurationEnsembleTest {
 
         const val ASSEMBLED_EXCESS_FINDING = "CP2: the history's worlds are assembled more often than Earth's cycle says"
 
-        /** Each set's span complaints as recorded on CP2's worlds. */
+        /** Each set's span complaints as recorded on CP2's worlds; a set without one is armed. */
         val RECORDED_SPAN_COMPLAINTS = mapOf(
-            "calibration" to "ASSEMBLED appears 16 of 30 times",
-            "validation" to "ASSEMBLED appears 16 of 30 times"
+            "calibration" to "ASSEMBLED appears 16 of 30 times"
         )
 
         /** A cell at least half continental crust is the crust, read by composition. */

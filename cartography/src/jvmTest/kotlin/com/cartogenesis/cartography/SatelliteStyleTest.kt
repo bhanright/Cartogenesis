@@ -152,22 +152,23 @@ class SatelliteStyleTest {
          * The CRC-32 of the riverbank byte over the land of [WORLD] and of [LOWLAND_WORLD], in
          * cell order: as drawn on the commit before the area law, which the corridors' square-root
          * strength draws to the bit, and as the area law draws it, recorded on its own commit
-         * (docs/DESIGN_LEDGER.md, LT1e-1). The figures LT1d recorded before the riparian law, 194321692
+         * (docs/DESIGN_LEDGER.md, LT1e-1) and re-taken on CP2's worlds over the TH1 line's history
+         * (docs/DESIGN_LEDGER.md, CP2). The figures LT1d recorded before the riparian law, 194321692
          * and 3480055080, went stale with the filled plains' grading, which moved the rivers.
          */
-        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD = 3_596_387_878L
-        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_LOWLAND_WORLD = 548_735_613L
-        const val RIVERBANK_CRC_DESERT_WORLD = 2_765_007_310L
-        const val RIVERBANK_CRC_LOWLAND_WORLD = 2_946_415_158L
+        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_DESERT_WORLD = 677_117_807L
+        const val RIVERBANK_CRC_BEFORE_THE_AREA_LAW_LOWLAND_WORLD = 1_515_887_758L
+        const val RIVERBANK_CRC_DESERT_WORLD = 1_107_555_474L
+        const val RIVERBANK_CRC_LOWLAND_WORLD = 2_392_532_380L
 
         /**
          * The CRC-32 of the raw floodplain's zero mask over the land of [WORLD] and of
          * [LOWLAND_WORLD] (a byte a land cell, 1 where the share is zero, in cell order) and how
          * many land cells are zero, as drawn on the commit before the area law (docs/DESIGN_LEDGER.md,
-         * LT1e-1).
+         * LT1e-1), re-taken on CP2's worlds over the TH1 line's history (docs/DESIGN_LEDGER.md, CP2).
          */
-        val FLOODPLAIN_ZERO_MASK_DESERT_WORLD: Pair<Long, Long> = 3_940_427_544L to 105_438L
-        val FLOODPLAIN_ZERO_MASK_LOWLAND_WORLD: Pair<Long, Long> = 4_173_733_543L to 100_478L
+        val FLOODPLAIN_ZERO_MASK_DESERT_WORLD: Pair<Long, Long> = 2_350_542_524L to 99_380L
+        val FLOODPLAIN_ZERO_MASK_LOWLAND_WORLD: Pair<Long, Long> = 19_328_053L to 78_779L
 
         /**
          * How far a straight reach's drawn area may stand from the law's: a hundredth. The reach

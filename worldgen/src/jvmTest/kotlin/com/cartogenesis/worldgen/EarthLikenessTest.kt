@@ -80,16 +80,34 @@ class EarthLikenessTest : BorrowsSharedWorlds() {
         // Grown at TH1-2c, whose ground carries 1.52 times the channel in seed 42's humid country
         // against its semi-arid, peaks seed 99's drainage density in HUMID, and reads the pooled
         // coast at 0.798; the humid-channel regression is TH1-1c's to check (docs/TODO.md).
+        // Re-recorded at CP2 on the history CA1b and BR1 left, the record having gone stale on CA1's
+        // worlds, which already failed Horton's ratio on every seed (docs/DESIGN_LEDGER.md, CP2): the
+        // ratio fails on seeds 7, 1234 and 99 and pooled, the pooled lake exponent and seed 7's course
+        // coverage fail, the humid-channel complaints move from seeds 42 and 99 and the pool to seeds 7
+        // and 1234, and the pooled coast reads 0.829.
         KnownFailures.expect(
             LAW_SETS_EVERY_CUT,
-            "42: humid country carries 1.52 times the channel per unit of land that semi-arid country does," +
-                " where Moglen, Eltahir & Bras (1998) have the density falling away on the wet side and so below one; " +
-                "99: drainage density peaks in HUMID, not in one of the drylands where Moglen, Eltahir & Bras (1998) put it; " +
-                "99: humid country carries 1.05 times the channel per unit of land that semi-arid country does," +
-                " where Moglen, Eltahir & Bras (1998) have the density falling away on the wet side and so below one; " +
-                "pooled: humid country carries 1.10 times the channel per unit of land that semi-arid country does," +
-                " where Moglen, Eltahir & Bras (1998) have the density falling away on the wet side and so below one; " +
-                "pooled: the coastline's box-counting dimension is 0.798, " +
+            "7: the weighted mean bifurcation ratio is 5.62 over streams 1:7821 2:1379 3:256 4:49 5:11 6:1, " +
+                "outside Horton's 3.0-5.0 (Horton 1945, " +
+                "weighted after Strahler 1953) with this suite's 0.4 of support-threshold allowance on top; " +
+                "7: drainage density peaks in HUMID, not in one of the drylands where Moglen, Eltahir & Bras (1998) put it; " +
+                "7: humid country carries 1.13 times the channel per unit of land that semi-arid country does, where Moglen, " +
+                "Eltahir & Bras (1998) have the density falling away on the wet side and so below one; " +
+                "7: the courses the map draws cover 0.990 of the watercourses they stand for, under the bar of 0.99, " +
+                "where a river is its own longest watercourse and the share is 1.0 by definition; " +
+                "1234: the weighted mean bifurcation ratio is 5.60 over streams 1:11657 2:2043 3:406 4:74 5:14 6:3, " +
+                "outside Horton's 3.0-5.0 (Horton 1945, " +
+                "weighted after Strahler 1953) with this suite's 0.4 of support-threshold allowance on top; " +
+                "1234: humid country carries 1.09 times the channel per unit of land that semi-arid country does, " +
+                "where Moglen, Eltahir & Bras (1998) have the density falling away on the wet side and so below one; " +
+                "99: the weighted mean bifurcation ratio is 5.51 over streams 1:10777 2:1908 3:387 4:81 5:17 6:3, " +
+                "outside Horton's 3.0-5.0 (Horton 1945, " +
+                "weighted after Strahler 1953) with this suite's 0.4 of support-threshold allowance on top; " +
+                "pooled: the weighted mean bifurcation ratio is 5.48 over streams 1:40810 2:7309 3:1445 4:292 5:64 6:8, " +
+                "outside Horton's 3.0-5.0 (Horton 1945, " +
+                "weighted after Strahler 1953) with this suite's 0.4 of support-threshold allowance on top; " +
+                "pooled: the lake-size exponent is 0.810 over 197 of them, outside 1.06 +/- 0.23 (Downing et al. 2006, " +
+                "three sampling errors); pooled: the coastline's box-counting dimension is 0.829, " +
                 "outside 1.25 +/- 0.15 (Mandelbrot 1967: Britain 1.25, Richardson's smoothest coast 1.02)"
         ) {
             if (complaints.isNotEmpty()) {

@@ -116,9 +116,9 @@ class ShieldReliefTest {
      * amplitude and the spread between windows describes where Earth's windows lie, a population of
      * three to eleven spatially dependent windows dominated by two shields (Kalahari-Congo's and the
      * Canadian Shield's); neither calibrates the pooled figure's uncertainty. And it would be armed
-     * only if it failed on the world before CP2, which it does not: on CA1's head every size compared
+     * only if it failed on the world before CP2, which it does not: before CP2 every size compared
      * lies inside Earth's, while CP2's worlds read about half Earth's long band and fall under it at
-     * the West African craton's and Yilgarn-Pilbara's sizes. Both differences of the comparison (the
+     * Yilgarn-Pilbara's size and, on CA1's worlds, the West African craton's. Both differences of the comparison (the
      * admission and the two surfaces, see the class) lean toward Earth reading rougher, so whether
      * CP2's long band is too quiet is not decided here (docs/DESIGN_LEDGER.md and docs/TODO.md, CP2).
      * Earth's two largest sizes have no window on Earth: each box misses a window of its own extent
@@ -164,6 +164,23 @@ class ShieldReliefTest {
             val floored = config.copy(terrain = config.terrain.copy(regionalReliefShare = CratonReliefSeam.HEAD_REGIONAL_RELIEF_SHARE))
             PlateStage.generate(floored, TerrainStage.generate(floored)) to floored
         }
+    }
+
+    /**
+     * The whole spectrum's control: the craton and the regional floor as they were drawn before CP2
+     * ([CratonReliefSeam]'s one figure, `TerrainConfig.regionalReliefShare` at
+     * [CratonReliefSeam.HEAD_REGIONAL_RELIEF_SHARE]), the plate stage of the same history before CP2.
+     * Its continents' median spread lies outside the bar the clause holds the standard four to.
+     */
+    @Test
+    fun `the whole spectrum's clause fails on the craton and floor before CP2`() {
+        val reading = controlReading("the craton and floor before CP2") { config ->
+            val floored = config.copy(terrain = config.terrain.copy(regionalReliefShare = CratonReliefSeam.HEAD_REGIONAL_RELIEF_SHARE))
+            PlateStage.generate(floored, TerrainStage.generate(floored), CratonReliefSeam()) to floored
+        }
+        val median = ShieldBands.median(reading.wholeSpectrum)
+        val (least, most) = wholeSpectrumBarMetres(reading.wholeSpectrum.size)
+        assertTrue("the craton and floor before CP2 spread $median m at the median, inside $least to $most m", median !in least..most)
     }
 
     /**
@@ -213,7 +230,7 @@ class ShieldReliefTest {
     }
 
     /** The standard four drawn by [plates] (a stage and the settings it was drawn with), read at the clauses' settings and printed. */
-    private fun controlReading(label: String, plates: (WorldGenConfig) -> Pair<PlateResult, WorldGenConfig>) {
+    private fun controlReading(label: String, plates: (WorldGenConfig) -> Pair<PlateResult, WorldGenConfig>): Reading {
         val worlds = SharedWorlds.STANDARD_SEEDS.map { seed ->
             val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS)
             val (stage, drawnWith) = plates(config)
@@ -228,6 +245,7 @@ class ShieldReliefTest {
         println("SHIELDS %s: the whole spectrum's median %.0f m (Earth's %.0f to %.0f m), the held band's median %.0f m over %d continents (Earth's %.0f to %.0f m)"
             .format(Locale.ROOT, label, median, least, most, held, reading.heldByContinent.size, EARTH_HELD_LEAST_METRES, EARTH_HELD_MOST_METRES))
         printBySize(label, reading.stage, 1.0, held = false)
+        return reading
     }
 
     /** One world's ground and the state its interiors are admitted by. */
@@ -297,20 +315,24 @@ class ShieldReliefTest {
         /**
          * The whole spectrum's bar, meters, for a median of [continents] continents: the central
          * [CENTRAL_SHARE] of the median of that many continents drawn with replacement from Earth's
-         * six ([ShieldBands.medianOfDraws], enumerated exactly). For the standard four's eight, 135 to
-         * 314 m: the distribution is lumpy, since Earth's six have nothing between 193 and 439 m, and
-         * its upper 3.1 percent is the draws with four or more Africas.
+         * six ([ShieldBands.medianOfDraws], enumerated exactly). For eight, 135 to 314 m: the
+         * distribution is lumpy, since Earth's six have nothing between 193 and 439 m, and its upper
+         * 3.1 percent is the draws with four or more Africas. For eleven, the count the standard four
+         * hold on the TH1 line's history since CA1b, 135 to 193 m: an odd count's median is one
+         * continent's spread, and six Africas in eleven draws are rarely drawn.
          *
          * It replaced Earth's extremes, 134 to 439 m, the bar of a clause that every continent lie in
          * Earth's range and not of a median, which admitted a world whose every craton reads like
          * Africa's superswell. **Derived after the base's 313 m was known** (CA1's head, cb7c9713,
          * under the label admission); that bar's failure to guard was the motive, and the form was
-         * fixed before the readings under the state admission were taken. Those readings: CA1's head
-         * 302 m, in the distribution's 2.7 percent upper tail; CP2 158; the craton's one figure alone
-         * 181 and the floor alone 177. **Nothing in hand fails it**, so it does not tell the trees
-         * apart and is not claimed to: at the central 90 percent the bar would be 135 to 193 m and
-         * fail the head, and the convention is not chosen to. CP2's reading is a median that moved
-         * from the tail of Earth's population to its middle (docs/DESIGN_LEDGER.md, CP2).
+         * fixed before the readings under the state admission were taken. Those readings, on CA1's
+         * worlds and eight continents: CA1's head 302 m, in the distribution's 2.7 percent upper tail;
+         * CP2 158; the craton's one figure alone 181 and the floor alone 177; nothing failed it, and
+         * at the central 90 percent (135 to 193 m) the head would have, which was not taken. On the
+         * history since CA1b the standard four hold eleven continents and the same convention gives
+         * 135 to 193 m: the craton and floor before CP2 read 306 m, outside, and are this clause's
+         * control ([`the whole spectrum's clause fails on the craton and floor before CP2`]); CP2 reads
+         * 152, the one figure alone 183 and the floor alone 186 (docs/DESIGN_LEDGER.md, CP2).
          */
         fun wholeSpectrumBarMetres(continents: Int): Pair<Double, Double> {
             val distribution = ShieldBands.medianOfDraws(EARTH_CONTINENT_SPREADS_METRES, continents)

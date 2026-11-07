@@ -253,7 +253,8 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
         // Recorded since Fix 3b: see [NOTCH_SHORT_ON_THE_LAWS_TERRAIN].
         // Re-recorded on square cells at Q2 (docs/DESIGN_LEDGER.md, Q2). Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid (docs/DESIGN_LEDGER.md, L1).
         // Moved at TH1-3, the basins filled with the rounds' sediment before the outlets are cut: 85.3%.
-        KnownFailures.expect(NOTCH_SHORT_ON_THE_LAWS_TERRAIN, "85.3% as deep as the control's") {
+        // Re-taken at CP2 on the history CA1b and BR1 left: 67.3% (docs/DESIGN_LEDGER.md, CP2).
+        KnownFailures.expect(NOTCH_SHORT_ON_THE_LAWS_TERRAIN, "67.3% as deep as the control's") {
             if (pooledDepth >= 0.5) {
                 throw RecordedViolation(
                     "the fill still stands ${"%.1f".format(pooledDepth * 100)}% as deep over the land as the " +
@@ -652,7 +653,7 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
         // pair turns on one world. `TODO.md` still asks for the synthetic sill.
         KnownFailures.expect(
             "TH1-3: the sill case turns on the site's one drowned basin",
-            "0.2386% against 0.2011%"
+            "0.3903% against 0.3899%"
         ) {
             if (pooledAfter >= pooledBefore) {
                 throw RecordedViolation(

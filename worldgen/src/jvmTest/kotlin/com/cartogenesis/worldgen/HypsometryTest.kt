@@ -59,10 +59,9 @@ class HypsometryTest : BorrowsSharedWorlds() {
     fun `the land's mean altitude is Earth's`() {
         val pooled = pooledOver { WorldGenConfig.forRows(it, SharedWorlds.DETAIL_ROWS) }
         val complaint = meanComplaint(pooled)
-        // Recorded at CP2 (see [LONG_WAVES_FINDING]).
-        KnownFailures.expect(LONG_WAVES_FINDING, MEAN_SIGNATURE) {
-            if (complaint != null) throw RecordedViolation(complaint, complaint)
-        }
+        // Recorded at CP2 (see [LONG_WAVES_FINDING]); armed again on the history CA1b and BR1 left, on
+        // whose worlds with CP2's relief the land's mean stands at 625 m (docs/DESIGN_LEDGER.md, CP2).
+        assertTrue(complaint ?: "", complaint == null)
     }
 
     /**
@@ -213,8 +212,9 @@ class HypsometryTest : BorrowsSharedWorlds() {
         /**
          * The mean and the bands, recorded failing at CP2: the base relief lost its regional floor,
          * and with it the long waves that stood a continent's swells up (docs/DESIGN_LEDGER.md, CP2;
-         * docs/TODO.md). The land under 500 m stands just over Earth's, 0.635 against at most 0.634,
-         * and the band from 500 m to 1 km under it.
+         * docs/TODO.md). The land under 500 m stood just over Earth's, 0.635 against at most 0.634,
+         * and the band from 500 m to 1 km under it. On the history CA1b and BR1 left the mean stands
+         * inside Earth's again (625 m) and that clause is armed; the 500 m to 1 km band stays under.
          *
          * Read on the standard four at 512 rows in the four settings the floor and CP2's split make
          * (the head, the one figure with the floor off, the split with the floor kept, and CP2): the
@@ -229,11 +229,10 @@ class HypsometryTest : BorrowsSharedWorlds() {
          * on the stamped belts or the land off the crust (each under half a percent of the land).
          */
         const val LONG_WAVES_FINDING = "CP2: the land's mean altitude fell with the base relief's long waves"
-        const val MEAN_SIGNATURE = "the land's mean altitude is 595 m against Earth's 840 +- 224"
-        const val BANDS_SIGNATURE = "under 500 m 0.635 of the land against Earth's 0.537 +- 0.097; 500 m-1 km 0.144 of the land against Earth's 0.196 +- 0.029"
+        const val BANDS_SIGNATURE = "500 m-1 km 0.160 of the land against Earth's 0.196 +- 0.029"
 
         /** The shelf clause's failure recorded at TH1-3c and again at TH1-3d part A, as its message reads. */
-        const val SHELF_SIGNATURE = "water shallower than 500 m is 0.155 of the land's area against Earth's 0.250 +- 0.057"
+        const val SHELF_SIGNATURE = "water shallower than 500 m is 0.180 of the land's area against Earth's 0.250 +- 0.057"
 
         /** The tops of the bands Earth's figures are tabulated in, in metres; the last is open. */
         val BAND_TOPS_METRES = floatArrayOf(500f, 1_000f, 2_000f)

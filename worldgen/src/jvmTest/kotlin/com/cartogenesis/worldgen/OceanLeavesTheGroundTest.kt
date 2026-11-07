@@ -77,7 +77,10 @@ class OceanLeavesTheGroundTest : BorrowsSharedWorlds() {
      * trenches, the belts are the history's crust with ridges along strike and the rock's
      * erodibility, the young belts' window is replayed by the erosion, and a rift needs continent on
      * both sides. TH1-2c re-took the same three: a hot back-arc stands behind every live trench and
-     * cools at its own time constant, and each world's lattice is turned by its seed. An ocean change that leaks into the ground moves them.
+     * cools at its own time constant, and each world's lattice is turned by its seed. CP2 re-took all
+     * four on the history CA1, CA1b and BR1 left: the terrain's base relief lost its regional floor
+     * and the craton's relief is parted at its flexural wavelength, and the plates, the erosion and the
+     * sea carry the branches added since the last pin. An ocean change that leaks into the ground moves them.
      * A chunk meant to move the ground re-takes them here, as the render records are re-taken.
      * At [SharedWorlds.DETAIL_ROWS], whose standard worlds the detail guards generate anyway, so
      * the pin costs a digest and no generation.
@@ -96,34 +99,40 @@ class OceanLeavesTheGroundTest : BorrowsSharedWorlds() {
 
         val GROUND_AT_512_ROWS: Map<String, Long> = mapOf(
             "terrain.normals" to 6074751788244030761L,
-            "terrain.height" to 7240865613227243168L,
-            "plates.plates" to 3917137307598863656L,
-            "plates.plateId" to 401508425367660866L,
-            "plates.boundaryDistance" to 6689825411907013802L,
-            "plates.nearestBoundaryType" to 2365921136121937757L,
-            "plates.nearestBoundaryClass" to 4469012307783500296L,
-            "plates.height" to 5618236171103727664L,
-            "plates.seafloorAgeMyr" to 38077735158606035L,
-            "plates.seafloorHalfSpreadingRateKmPerMyr" to 3664504083695585842L,
-            "plates.continentalShare" to -6927718574923087874L,
-            "plates.upliftRateMmPerYear" to -6945949472492381772L,
-            "plates.crustAgeMyr" to -8657102125320745076L,
-            "plates.crustThicknessKm" to -5494104400115855287L,
-            "plates.orogenicExcessKm" to -8829537918862340492L,
-            "plates.orogenyKind" to -4637805461740389800L,
-            "plates.terraneId" to 3102677728008120338L,
-            "plates.riftAgeMyr" to -122927204389976897L,
-            "plates.rockErodibility" to 3182590276419559818L,
-            "plates.windowTectonicKm" to -1017985078175827327L,
-            "plates.windowWearKm" to 1851443143122907588L,
-            "plates.windowOnsetMyrAgo" to 4035947595858816465L,
+            "terrain.height" to -6628888963514018359L,
+            "plates.plates" to 6823402375352884730L,
+            "plates.plateId" to 8577738040033009514L,
+            "plates.boundaryDistance" to 2685818384513405317L,
+            "plates.nearestBoundaryType" to 1674485891563674900L,
+            "plates.nearestBoundaryClass" to 7926666532092537189L,
+            "plates.height" to 7944163019092283199L,
+            "plates.seafloorAgeMyr" to 5258436466477040222L,
+            "plates.seafloorHalfSpreadingRateKmPerMyr" to 9138864881663628856L,
+            "plates.continentalShare" to -2558335992099471871L,
+            "plates.upliftRateMmPerYear" to 8614487260340929747L,
+            "plates.crustAgeMyr" to -4417351030404203595L,
+            "plates.reworkedShare" to -4718614622739688992L,
+            "plates.reworkedMomentMyr" to 5089042752864525935L,
+            "plates.crustThicknessKm" to -3638662000612782219L,
+            "plates.orogenicExcessKm" to 7237922440004670996L,
+            "plates.orogenyKind" to 1332782338064329832L,
+            "plates.terraneId" to 3818056411452072952L,
+            "plates.riftAgeMyr" to -4362242957669264042L,
+            "plates.rockErodibility" to 5926135190292993857L,
+            "plates.windowTectonicKm" to -2574225071741845085L,
+            "plates.windowWearKm" to 2991053359880604856L,
+            "plates.windowOnsetMyrAgo" to -5190765877806866121L,
             "plates.exposureWindowMyr" to 5003754825279433589L,
-            "erosion.height" to -534356067670680851L,
+            "erosion.height" to -3500256361419421440L,
             "erosion.sweptOnDevice" to -358906410940142731L,
-            "sea.shorelineHeight" to -1173977029005291191L,
-            "sea.isLand" to -1712408077943130106L,
-            "sea.relativeElevation" to -5168511183198189431L,
-            "sea.landCellCount" to -623822849077492323L
+            "erosion.seaDeliveryMetres" to 2275389050728494723L,
+            "erosion.lakeDeliveryMetres" to -9057820192878764925L,
+            "erosion.provisionalOceanShare" to -3746563688185264363L,
+            "sea.shorelineHeight" to -8646153136603654019L,
+            "sea.isLand" to 3804434945304878029L,
+            "sea.relativeElevation" to 5520595533994535339L,
+            "sea.landCellCount" to -8612763665239503572L,
+            "sea.fillThicknessMetres" to -6535572178712121268L
         )
     }
 }

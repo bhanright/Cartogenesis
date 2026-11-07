@@ -55,24 +55,27 @@
   rims. 2026-10-31, CP2.
 - **CP2's worlds carry about half Earth's long band in their shields, size for size (CP2's second
   round, measured; the clause prints).** `ShieldReliefTest` now admits a craton interior by its
-  state (the old belts', thermal and present belts' terms under 50 m together, `CratonInteriorTerms`)
-  and reads Earth's boxes and the worlds' interiors alike in windows of Earth's nine boxes' extents
-  and a square of the flexural wavelength, each size placed alone with up to 16 percent of a window
-  in holes (`ShieldBands`). Size for size against Earth's windows of the same extent, at the plate
-  stage, CA1's head reads 0.86 to 1.19 times Earth's long band, every size compared inside Earth's,
-  and CP2 0.34 to 0.66 times it, under Earth's at the West African craton's and Yilgarn-Pilbara's
-  sizes (55 and 59 m against 63 to 257 and 60 to 228); the one figure alone reads as CP2 does and
-  the sixty ensemble worlds agree (61 and 52 m pooled at those two sizes, 0.36 to 0.60 of Earth's
-  long band at the six sizes compared). The clause would be armed only if it failed on the world
-  before CP2, and it does not, so it prints. Two asymmetries lean toward Earth reading rougher and
-  are not parted here: the admission (Earth's boxes are admitted by elevation, distance from the
-  2,000 m isobath and box alone, so Earth keeps its superswell, roots and heat, Kalahari-Congo and the
-  Canadian Shield carrying most of its long band, where the worlds' are taken out), and the two
-  surfaces (Earth is read at its finished surface, the worlds at their plate stage). At the finished
-  ground CP2 reads 40 to 122 m and the head 46 to 144 against Earth's 47 to 160 at the sizes
-  compared: CP2's finished ground carries 1.3 to 2.2 times its stage's long band, likely the drowned
-  interiors' fill. **Re-read the long band at the finished ground after the drowned-interior chunks,
-  BH1 and then the cratons' depletion**, before any amplitude is moved. 2026-11-07, CP2.
+  state (the old belts', thermal and present belts' terms under 50 m together,
+  `CratonInteriorTerms`) and reads Earth's boxes and the worlds' interiors alike in windows of
+  Earth's nine boxes' extents and a square of the flexural wavelength, each size placed alone with
+  up to 16 percent of a window in holes (`ShieldBands`). Size for size against Earth's windows of
+  the same extent, at the plate stage, CA1's head reads 0.86 to 1.19 times Earth's long band, every
+  size compared inside Earth's, and CP2 0.34 to 0.66 times it, under Earth's at the West African
+  craton's and Yilgarn-Pilbara's sizes (55 and 59 m against 63 to 257 and 60 to 228); the one figure
+  alone reads as CP2 does and the sixty ensemble worlds agree (61 and 52 m pooled at those two
+  sizes, 0.36 to 0.60 of Earth's long band at the six sizes compared). On the history CA1b and BR1
+  left, merged into CP2, the worlds before CP2 read inside Earth's at every size compared and CP2
+  under it at Yilgarn-Pilbara's size alone (53 m against 60 to 228), the West African craton's now
+  inside (68 m). The clause would be armed only if it failed on the world before CP2, and it does
+  not, so it prints. Two asymmetries lean toward Earth reading rougher and are not parted here: the
+  admission (Earth's boxes are admitted by elevation, distance from the 2,000 m isobath and box
+  alone, so Earth keeps its superswell, roots and heat, Kalahari-Congo and the Canadian Shield
+  carrying most of its long band, where the worlds' are taken out), and the two surfaces (Earth is
+  read at its finished surface, the worlds at their plate stage). At the finished ground CP2 reads
+  40 to 122 m and the head 46 to 144 against Earth's 47 to 160 at the sizes compared: CP2's finished
+  ground carries 1.3 to 2.2 times its stage's long band, likely the drowned interiors' fill.
+  **Re-read the long band at the finished ground after the drowned-interior chunks, BH1 and then the
+  cratons' depletion**, before any amplitude is moved. 2026-11-07, CP2.
 - **Earth's two largest boxes hold no window of their own extent (CP2's second round, instrument).**
   Under strict containment the Canadian Shield's box spans 45 rows of cells against its window's 46
   and Kalahari-Congo's 42 columns against 43 (the Russian Platform's misses by a row and a column too),
@@ -91,7 +94,33 @@
   and 15.5 cells' radius at (893,866), where the head's draws none. The two the fix round named on
   f518e34d: its terrain contours' crease (6.351 at (135,710)) is gone on f3016e46, and the head has
   its own (6.574 at (737,531), CA1's or older); its biome edge is the first above. The census draws
-  each violation's place as it runs (`CensusImages`). To be decided before the record moves.
+  each violation's place as it runs (`CensusImages`). To be decided before the record moves; read
+  on CA1's history, the merged tree's census at 2,048 is the next entry's. 2026-11-07, CP2.
+- **The merged tree's re-record stopped short of eight clauses (CP2's second round, after CA1b and
+  BR1; not recorded).** With the TH1 line at 85971ab0 merged into CP2 and the records re-taken,
+  these fail on the merged tree and were left failing, each to be decided before its record moves,
+  none attributed between CP2 and the history it now stands on: the census at 512 finds a new
+  violation, seed 99's biome edges running along the equator's row (row 256) for 71.0 steps at
+  (630,256) and again at (422,256) against the bar of 61.1, the same edge the census at 2,048 finds
+  on the site's world (above); `HypsometryTest`'s control no longer fails, the shelf clause passing
+  on the platform before H1 (0.216 of the land's area inside Earth's 0.250 +- 0.057), so it proves
+  nothing; `CombGuardTest`'s half-height control no longer sees its comb down the columns (seed 7
+  0.09 down a column and 0.09 along a row, seed 42 0.19 and 0.29), and the flanks' recorded comb
+  turns from the columns to the rows (seed 7 0.28 down a column to 0.26 along a row, seed 42 0.18 to
+  0.51 along a row), a comb along the grid's rows that rule 13 does not let a record hold;
+  `FilledPlainCourseTest`'s polar rivers run in ruled lines past the record (60 to 75 degrees 1.5609
+  a thousand km against 1.5460, 75 to 90 degrees 2.1014 against 1.2370); `SatelliteStyleTest`'s
+  colder summers open the rock on 1,222 cells but leave them too green (green less red 2.1, then
+  -6.0, where the clause asks a fall of more than 10); its corridor footprint clause finds nothing
+  to compare on either world (seeds 969495 and 42, each read alone: the zero mask is the recorded
+  one and the square root's, but no channel cell's river is as wide as its cell and the wettest
+  within the kernel's reach), a step last reached at LT1e-1, since the style's records went stale
+  with CA1 and the TH1 line's head still carries LT1e-1's, so when the wide channels went is not
+  known; `RoutingCensusTest` finds records the pin did not carry (seed 1234's lakes crease once,
+  10.28 at (1428,1015), and their open water 10.29 there; seed 59758's coast creases twice, 7.006 at
+  (474,976) and at (1963,981)); and the census at 2,048 meets four layers and detectors with no
+  finding named (seed 42's outlet troughs, RECTANGLE; its floodplain deposits, ISOTROPY and CREASES;
+  seed 1234's lakes' open water, CREASES), so its record, stale since before CA1, stays as it was.
   2026-11-07, CP2.
 - **`CratonInteriorTerms` copies the plate stage's stamping steps (CP2's second round, test
   support).** The stage hands out neither its stamped uplift, before and after the hotspots' cones,

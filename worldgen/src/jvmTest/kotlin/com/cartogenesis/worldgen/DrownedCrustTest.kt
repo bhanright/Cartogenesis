@@ -108,9 +108,11 @@ class DrownedCrustTest {
          * as crust under 0 to 200 m, which then read Earth's (docs/DESIGN_LEDGER.md, TH1-3c); at
          * TH1-3d the pools fill the drowned crust's bays to the shelf, which brings the 0 to 200 m
          * band inside Earth's and thins the deeper ones, and the trench takes more, which stands
-         * the sea a few meters lower (docs/DESIGN_LEDGER.md, TH1-3d A).
+         * the sea a few meters lower (docs/DESIGN_LEDGER.md, TH1-3d A). Re-taken at CP2 on the history
+         * CA1b and BR1 left: the same four bands outside Earth's, the three drowned ones thinner
+         * (docs/DESIGN_LEDGER.md, CP2).
          */
-        const val DROWNED_SIGNATURE = "dry 0.787 against Earth's 0.718 +- 0.032; under 200-500 m 0.018 against Earth's 0.043 +- 0.006; under 500-1,000 m 0.023 against Earth's 0.038 +- 0.003; under 1,000-2,000 m 0.069 against Earth's 0.078 +- 0.004"
+        const val DROWNED_SIGNATURE = "dry 0.779 against Earth's 0.718 +- 0.032; under 200-500 m 0.012 against Earth's 0.043 +- 0.006; under 500-1,000 m 0.016 against Earth's 0.038 +- 0.003; under 1,000-2,000 m 0.064 against Earth's 0.078 +- 0.004"
 
         val BAND_NAMES = listOf("dry", "under 0-200 m", "under 200-500 m", "under 500-1,000 m", "under 1,000-2,000 m")
 

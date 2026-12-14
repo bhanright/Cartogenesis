@@ -84,6 +84,24 @@ class WorldCodecTest {
     }
 
     @Test
+    fun `an exposure window longer than the history reopens as the window the history used`() = runTest {
+        // The history clamps the window to its own length; the reader once rebuilt it from the raw
+        // setting, so a reopened world replayed a longer window through the erosion than it was
+        // generated with.
+        val base = WorldGenConfig.forRows(seed = 5L, rows = 64)
+        val config = base.copy(
+            tectonics = base.tectonics.copy(
+                exposureWindowMyr = base.tectonics.historyLengthMyr + 100.0
+            )
+        )
+        val world = SyntheticWorlds.of(config)
+        assertEquals(config.tectonics.historyLengthMyr, world.plates.exposureWindowMyr)
+
+        val restored = WorldCodec.decode(WorldCodec.encode(document(world), world)).world
+        assertEquals(world.plates.exposureWindowMyr, restored.plates.exposureWindowMyr)
+    }
+
+    @Test
     fun `untouched override fields stay null rather than freezing generated values`() = runTest {
         val override = WorldCodec.decode(rawSave()).document.overrides.forNation(3)
 

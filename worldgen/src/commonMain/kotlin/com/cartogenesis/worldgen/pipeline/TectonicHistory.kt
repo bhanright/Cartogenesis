@@ -180,7 +180,7 @@ internal object TectonicHistory {
         private val targetSpeedKmPerMyr = tectonics.medianPlateSpeedMmPerYear
         private val targetPlates = tectonics.plateCount(config.scale)
         private val orogenDecayMyr = tectonics.orogenDecayTimeYears / 1e6
-        private val exposureWindowMyr = tectonics.exposureWindowMyr.coerceIn(0.0, historyMyr)
+        private val exposureWindowMyr = tectonics.effectiveExposureWindowMyr
 
         /**
          * The ocean floor's slab buoyancy, drawn where the floor is made: a noise on the sphere

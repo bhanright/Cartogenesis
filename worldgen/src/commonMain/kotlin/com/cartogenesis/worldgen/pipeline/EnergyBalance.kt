@@ -1142,8 +1142,11 @@ object EnergyBalance {
             val missB = (solve(landFraction, obliquityDegrees, scaleB.toFloat(), outgoingOffsetShiftW)
                 .globalMeanC - targetC).toDouble()
             if (abs(missB) <= SECANT_TOLERANCE_C) return scaleB.toFloat()
+            // Two passes pinned at the bound in a row give a slope of 0/0; that is the
+            // unreachable-cooling case the KDoc promises the coldest allowed sun for.
+            if (scaleB == scaleA) return scaleB.toFloat()
             val slope = (missB - missA) / (scaleB - scaleA)
-            if (slope == 0.0) return scaleB.toFloat()
+            if (slope == 0.0 || !slope.isFinite()) return scaleB.toFloat()
             val next = (scaleB - missB / slope).coerceIn(MIN_SOLAR_SCALE, 1.0)
             scaleA = scaleB
             missA = missB
@@ -1179,7 +1182,7 @@ object EnergyBalance {
                 .globalMeanC - targetC).toDouble()
             if (abs(missB) <= SECANT_TOLERANCE_C) return offsetB.toFloat()
             val slope = (missB - missA) / (offsetB - offsetA)
-            if (slope == 0.0) return offsetB.toFloat()
+            if (slope == 0.0 || !slope.isFinite()) return offsetB.toFloat()
             val next = offsetB - missB / slope
             offsetA = offsetB
             missA = missB

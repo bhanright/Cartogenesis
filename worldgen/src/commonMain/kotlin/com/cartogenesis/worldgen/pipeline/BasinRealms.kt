@@ -4,7 +4,11 @@ import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -132,7 +136,7 @@ internal object BasinRealms {
             // Returns a new count, because a wholly isolated island becomes a realm of its own.
             // Passing the old one here dropped those islands off the end of every later loop and
             // left them unclaimed after all — 3% of seed 7's land, which is what this was for.
-            realmCount = claimStragglers(units, realmOfUnit, realmCount, centroids(config, units))
+            realmCount = claimStragglers(units, realmOfUnit, realmCount, centroids(config, units), config.width)
         }
 
         val realms = schism(config, units, realmOfUnit, realmCount, quality, random)
@@ -219,7 +223,8 @@ internal object BasinRealms {
         units: BasinUnits,
         owner: IntArray,
         realmCount: Int,
-        centroids: Array<FloatArray>
+        centroids: Array<FloatArray>,
+        cellsAcross: Int
     ): Int {
         var changed = true
         while (changed) {
@@ -265,7 +270,7 @@ internal object BasinRealms {
                 val islandRealm = nextRealm++
                 island.forEach { owner[it] = islandRealm }
             } else {
-                val host = nearestRealm(units, owner, centroids, island)
+                val host = nearestRealm(units, owner, centroids, island, cellsAcross)
                 island.forEach { owner[it] = host }
             }
         }
@@ -277,7 +282,8 @@ internal object BasinRealms {
         units: BasinUnits,
         owner: IntArray,
         centroids: Array<FloatArray>,
-        island: List<Int>
+        island: List<Int>,
+        cellsAcross: Int
     ): Int {
         var nearest = 0
         var nearestDistanceSquared = Float.MAX_VALUE
@@ -285,7 +291,11 @@ internal object BasinRealms {
             val realm = owner[other]
             if (realm == NationResult.UNCLAIMED || units.area[other] == 0) continue
             island.forEach { mine ->
-                val across = centroids[other][CENTROID_COLUMN] - centroids[mine][CENTROID_COLUMN]
+                // Columns wrap, so the gap is the shorter way round the cylinder: an island at
+                // the last column is one column from a realm at the first, not a world away.
+                var across = centroids[other][CENTROID_COLUMN] - centroids[mine][CENTROID_COLUMN]
+                if (across > cellsAcross / 2f) across -= cellsAcross
+                if (across < -cellsAcross / 2f) across += cellsAcross
                 val down = centroids[other][CENTROID_ROW] - centroids[mine][CENTROID_ROW]
                 val distanceSquared = across * across + down * down
                 if (distanceSquared < nearestDistanceSquared) {
@@ -325,19 +335,31 @@ internal object BasinRealms {
     private const val CENTROID_COLUMN = 0
     private const val CENTROID_ROW = 1
 
-    /** Mean position of each unit's cells, for judging which realm an island lies nearest. */
+    /**
+     * Mean position of each unit's cells, for judging which realm an island lies nearest.
+     *
+     * The column is a circular mean, because columns wrap: a catchment straddling the seam has
+     * cells at both ends of the row, and their plain average would put it in the middle of the map.
+     */
     private fun centroids(config: WorldGenConfig, units: BasinUnits): Array<FloatArray> {
         val cellsAcross = config.width
+        val radiansPerColumn = 2.0 * PI / cellsAcross
+        val columnCosine = DoubleArray(units.unitCount)
+        val columnSine = DoubleArray(units.unitCount)
         val centroids = Array(units.unitCount) { FloatArray(2) }
         for (cell in units.unitOf.indices) {
             val unit = units.unitOf[cell]
             if (unit == BasinUnits.NONE) continue
-            centroids[unit][CENTROID_COLUMN] += (cell % cellsAcross).toFloat()
+            val angle = (cell % cellsAcross) * radiansPerColumn
+            columnCosine[unit] += cos(angle)
+            columnSine[unit] += sin(angle)
             centroids[unit][CENTROID_ROW] += (cell / cellsAcross).toFloat()
         }
         for (unit in 0 until units.unitCount) {
             val cellsInUnit = units.area[unit].coerceAtLeast(1).toFloat()
-            centroids[unit][CENTROID_COLUMN] /= cellsInUnit
+            val meanAngle = atan2(columnSine[unit], columnCosine[unit])
+            centroids[unit][CENTROID_COLUMN] =
+                ((meanAngle / radiansPerColumn).toFloat() + cellsAcross) % cellsAcross
             centroids[unit][CENTROID_ROW] /= cellsInUnit
         }
         return centroids

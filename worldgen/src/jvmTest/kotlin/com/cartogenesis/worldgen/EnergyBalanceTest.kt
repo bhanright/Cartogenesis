@@ -850,6 +850,17 @@ class EnergyBalanceTest {
     }
 
     @Test
+    fun `a cooling the bounded sun cannot reach returns the coldest sun rather than NaN`() {
+        // Far more cooling than a sun dimmed by a tenth can deliver, so the secant pins at its
+        // lower bound twice in a row: once returned 0/0 = NaN.
+        val dimmedSun = EnergyBalance.solarScaleForCooling(
+            earthLandFraction(), EARTH_OBLIQUITY, coolingC = 200f
+        )
+        assertTrue(dimmedSun.isFinite(), "the unreachable cooling returned $dimmedSun")
+        assertTrue(dimmedSun in 0.89f..0.91f, "the unreachable cooling returned $dimmedSun, not the bound")
+    }
+
+    @Test
     fun `a colder sun grows the cap, and with the feedback off it does not`() {
         val land = earthLandFraction()
         val present = EnergyBalance.solve(land, EARTH_OBLIQUITY)

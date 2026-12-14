@@ -1278,6 +1278,13 @@ data class TectonicsConfig(
     val exposureWindowMyr: Double = 40.0
 ) {
     /**
+     * [exposureWindowMyr] as the history can honor it: never longer than the history itself. The
+     * one place that clamp is written, so a world reopened from its save reads the window the
+     * history used rather than the raw setting.
+     */
+    val effectiveExposureWindowMyr: Double get() = exposureWindowMyr.coerceIn(0.0, historyLengthMyr)
+
+    /**
      * How many plates a planet of [scale]'s size is cut into: its sphere over [meanPlateAreaKm2],
      * rounded, never fewer than two. Fifteen on Earth's.
      */

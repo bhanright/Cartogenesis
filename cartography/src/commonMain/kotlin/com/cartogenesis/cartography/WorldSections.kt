@@ -362,7 +362,7 @@ internal object WorldSections {
                 windowTectonicKm = field("plates.windowTectonicKm"),
                 windowWearKm = field("plates.windowWearKm"),
                 windowOnsetMyrAgo = field("plates.windowOnsetMyrAgo"),
-                exposureWindowMyr = config.tectonics.exposureWindowMyr
+                exposureWindowMyr = config.tectonics.effectiveExposureWindowMyr
             ),
             erosion = ErosionResult(height = field("erosion.height")),
             sea = SeaLevelResult(

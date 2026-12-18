@@ -185,10 +185,15 @@ internal fun SettingsDialog(
                     }
                 }
 
+                // A store that cannot keep what the dialog changes says so here, where the
+                // reader is changing it, rather than naming a file that will never be written.
+                val notKeptBecause = platform.settingsStore.notKeptBecause
                 Text(
-                    "Kept in ${platform.settingsStore.location}",
+                    if (notKeptBecause == null) "Kept in ${platform.settingsStore.location}"
+                    else "Settings are not being kept: $notKeptBecause",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (notKeptBecause == null) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 14.dp)
                 )
             }

@@ -3,10 +3,12 @@ package com.cartogenesis.desktop
 import com.cartogenesis.cartography.ByteWorldLibrary
 import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.LibraryKeys
+import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.SaveProblem
 import com.cartogenesis.cartography.SaveSink
 import com.cartogenesis.cartography.SaveSource
 import com.cartogenesis.cartography.WorldFormatException
+import com.cartogenesis.ui.WorldCeilings
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -16,8 +18,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +41,14 @@ import kotlinx.coroutines.withContext
  * - A save is written to a temporary file beside its target and renamed over it only once it is
  *   whole, so neither a reader nor a sync client ever sees half of one. The temporary file's name
  *   does not end in `.cgw`, so the listing never shows it.
+ * - A new save's name is chosen once its bytes are written and taken only if it is still free, so
+ *   a file another writer put there while the save was being written is never replaced: see
+ *   [creating].
+ * - A temporary file whose save was killed before it could remove it is removed by a later
+ *   listing, once it is old enough that no save can still be writing it: see
+ *   [ABANDONED_AFTER_MILLIS].
+ * - A folder that has gone away is not an empty library: listing it throws, with the folder and
+ *   what is wrong with it in the message.
  * - Every file ending in `.cgw` is listed under its own name, whatever world it holds, so the
  *   copies a sync client makes when two machines edit one world open, and save, as themselves.
  * - A file that is still arriving, or an online-only placeholder its client cannot fetch, is read
@@ -46,11 +58,17 @@ import kotlinx.coroutines.withContext
  * Every key is resolved inside the folder and checked to have stayed there, so no name, from the
  * listing or from a file's own header, reaches anywhere else. All file work runs on
  * [Dispatchers.IO], and a save's reading and writing run there too, a chunk at a time.
+ *
+ * A save whose grid is larger than [openingLimit] allows is listed as refused and refused again if
+ * opened, from its header, before any array is allocated for it. The limit is this runtime's own
+ * unless one is handed in ([WorldCeilings.desktopOpeningLimit]), never none: a folder is where a
+ * file from another machine, or from nowhere, arrives.
  */
 class DesktopWorldStore(
     directory: File = File(System.getProperty("user.home"), ".cartogenesis/worlds"),
     compressor: Compressor = GzipCompressor,
-    writtenBy: String = desktopSignature()
+    writtenBy: String = desktopSignature(),
+    override val openingLimit: OpeningLimit = WorldCeilings.desktopOpeningLimit(Runtime.getRuntime().maxMemory())
 ) : ByteWorldLibrary(compressor, writtenBy) {
 
     private val directory: File = directory.absoluteFile
@@ -61,8 +79,35 @@ class DesktopWorldStore(
 
     val location: String get() = directory.path
 
+    /**
+     * Throws [IOException] when the folder cannot be listed. `File.list` answers null for a folder
+     * that is missing, unreadable or on a drive that is not connected, and read as an empty list
+     * that was a library with nothing in it and no word of why, until a save into it failed.
+     */
     override suspend fun names(): List<String> = withContext(Dispatchers.IO) {
-        directory.list()?.filter { it.endsWith(LibraryKeys.EXTENSION) } ?: emptyList()
+        val held = directory.list() ?: throw IOException(whyNotListed())
+        removeAbandonedTemporaries(held)
+        held.filter { it.endsWith(LibraryKeys.EXTENSION) }
+    }
+
+    private fun whyNotListed(): String = when {
+        !directory.exists() ->
+            "the folder ${directory.path} is not there; it may have been moved or deleted, or be on a drive that is not connected"
+        !directory.isDirectory -> "${directory.path} is not a folder"
+        else -> "the folder ${directory.path} cannot be read"
+    }
+
+    /**
+     * Deletes, among the names [held] in the folder, the temporary files of saves that never
+     * finished: files named as [temporaryBeside] names a save's, last written more than
+     * [ABANDONED_AFTER_MILLIS] ago. A file whose age cannot be read is left.
+     */
+    private fun removeAbandonedTemporaries(held: Array<String>) {
+        val abandonedBefore = System.currentTimeMillis() - ABANDONED_AFTER_MILLIS
+        held.filter { SAVE_TEMPORARY.matches(it) }
+            .map { File(directory, it) }
+            .filter { it.isFile && it.lastModified() in 1L until abandonedBefore }
+            .forEach { it.delete() }
     }
 
     override suspend fun <T> reading(name: String, block: suspend (SaveSource) -> T): T? =
@@ -107,17 +152,48 @@ class DesktopWorldStore(
         val target = fileFor(name)
         val temporary = temporaryBeside(target)
         try {
-            FileOutputStream(temporary).use { output ->
-                val buffered = output.buffered(BUFFER_BYTES)
-                contents(StreamSink(buffered))
-                buffered.flush()
-                // On the disk before the rename makes it the save, so a crash after the rename
-                // cannot leave a whole-looking file with nothing in it.
-                output.channel.force(true)
-            }
+            writeWhole(temporary, contents)
             replaceAtomically(temporary, target)
         } finally {
             temporary.delete()
+        }
+    }
+
+    /**
+     * Writes a new save and returns the name it took: [wanted], or the next free name after it.
+     *
+     * The name is chosen once the bytes are on the disk, and the file is put there by
+     * [placeWithoutReplacing], which takes a name only if nothing holds it. Chosen before the
+     * write and renamed over, as the shared library does it, the save replaced whatever had taken
+     * its name in the seconds it was being written: the file a sync client brought down, or the
+     * save of another window. A name found taken is not asked for again, listed or not, so a
+     * folder that reads `W1.cgw` and `w1.cgw` as one name ends the search too.
+     */
+    override suspend fun creating(wanted: String, contents: suspend (SaveSink) -> Unit): String =
+        withContext(Dispatchers.IO) {
+            val temporary = temporaryBeside(fileFor(wanted))
+            try {
+                writeWhole(temporary, contents)
+                val foundTaken = mutableSetOf<String>()
+                var name = freeName(wanted, foundTaken)
+                while (!placeWithoutReplacing(temporary, fileFor(name))) {
+                    foundTaken += name
+                    name = freeName(wanted, foundTaken)
+                }
+                name
+            } finally {
+                temporary.delete()
+            }
+        }
+
+    private suspend fun writeWhole(temporary: File, contents: suspend (SaveSink) -> Unit) {
+        FileOutputStream(temporary).use { output ->
+            val buffered = output.buffered(BUFFER_BYTES)
+            contents(StreamSink(buffered))
+            buffered.flush()
+            // On the disk before the rename makes it the save, so a crash after the rename
+            // cannot leave a whole-looking file with nothing in it.
+            output.channel.force(true)
         }
     }
 
@@ -169,6 +245,29 @@ internal fun temporaryBeside(target: File): File =
 private const val TEMPORARY_SUFFIX = ".tmp"
 
 /**
+ * The names [temporaryBeside] gives the temporary file of a save, and no others: the tilde, a
+ * library key, a random UUID as `UUID.toString` writes one, and the suffix. Held this tightly
+ * because a name that matches is deleted once it is old, and a reader's own `~notes.tmp` in the
+ * folder is not the library's to delete.
+ */
+private val SAVE_TEMPORARY = Regex(
+    "~.+" + Regex.escape(LibraryKeys.EXTENSION) + "\\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}" +
+        Regex.escape(TEMPORARY_SUFFIX)
+)
+
+/**
+ * How long a save's temporary file must have gone unwritten before a listing removes it: an hour.
+ *
+ * A save under way writes its temporary file from start to finish, so the file's last-written time
+ * is moments old for as long as its save is alive, in this window or in another on the same
+ * folder, and only a save that was killed leaves one that stops moving. An hour is a judgment,
+ * not a measurement: far longer than any pause inside a live save, and short enough that what a
+ * crash left is gone by the next day's first listing. Erring long costs a stale file one more
+ * listing; erring short would delete the file a live save is about to rename.
+ */
+private const val ABANDONED_AFTER_MILLIS = 60L * 60L * 1000L
+
+/**
  * Renames [temporary] over [target] in one step: there is never a moment when [target] is half
  * written, missing, or anything but the old file or the new one.
  *
@@ -177,16 +276,66 @@ private const val TEMPORARY_SUFFIX = ".tmp"
  * to writing [target] in place, which is the half-written file this exists to prevent.
  */
 internal suspend fun replaceAtomically(temporary: File, target: File) {
+    retryingWhileHeld {
+        Files.move(
+            temporary.toPath(), target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+        )
+    }
+}
+
+/**
+ * Puts [temporary] at [target] only if nothing is there, and returns whether it did: false, with
+ * both files as they were, when [target] is taken.
+ *
+ * By a hard link first, [link], which a file system makes or refuses in a single step, so nothing
+ * that takes the name a moment earlier is ever replaced; the caller then deletes [temporary],
+ * which is by then a second name for the same file. Where the file system has no hard links (FAT
+ * and exFAT, and some network shares) by a move that does not replace: Windows refuses that in a
+ * single step as well, and other systems look for [target] and then rename, which leaves the
+ * instant between the two. Either way [target] appears whole or not at all.
+ */
+internal suspend fun placeWithoutReplacing(
+    temporary: File,
+    target: File,
+    link: (Path, Path) -> Unit = { newName, existing -> Files.createLink(newName, existing) }
+): Boolean {
+    val linked = try {
+        link(target.toPath(), temporary.toPath())
+        true
+    } catch (taken: FileAlreadyExistsException) {
+        return false
+    } catch (unsupported: UnsupportedOperationException) {
+        false
+    } catch (refused: IOException) {
+        // How a file system without hard links answers on most systems. If the disk itself is
+        // what refused, the move below fails too and says so.
+        false
+    }
+    if (linked) return true
+    return try {
+        retryingWhileHeld { Files.move(temporary.toPath(), target.toPath()) }
+        true
+    } catch (taken: FileAlreadyExistsException) {
+        false
+    }
+}
+
+/**
+ * Runs [move], again after a pause when a file it needs is held open by another program, and
+ * gives up with that program's refusal after [REPLACE_ATTEMPTS] tries. A target that is taken and
+ * a file system that cannot move in one step are answers, not holds, and are thrown at once.
+ */
+private suspend fun retryingWhileHeld(move: () -> Unit) {
     var attempt = 1
     while (true) {
         try {
-            Files.move(
-                temporary.toPath(), target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
-            )
+            move()
             return
         } catch (unsupported: AtomicMoveNotSupportedException) {
             throw unsupported
+        } catch (taken: FileAlreadyExistsException) {
+            throw taken
         } catch (held: FileSystemException) {
             if (attempt == REPLACE_ATTEMPTS) throw held
             attempt++

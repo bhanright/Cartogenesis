@@ -387,6 +387,14 @@ object WorldCodec {
      */
     const val LARGEST_GRID_CELLS = COLUMNS_PER_ROW * LARGEST_LADDER_ROWS * LARGEST_LADDER_ROWS
 
+    /**
+     * The bytes of per-cell arrays in a save of [cells] cells: one element of every section for
+     * each cell, which is what the save opens into, to within its lists. Counted from the section
+     * table, so it moves with the format; a host that bounds what it opens by its memory asks this
+     * rather than keeping a figure of its own.
+     */
+    fun arrayBytes(cells: Long): Long = cells * WorldSections.bytesPerCell
+
     /** Whether a grid [width] by [height] cells fits in a save: [LARGEST_GRID_CELLS] or fewer. */
     fun holds(width: Int, height: Int): Boolean =
         width > 0 && height > 0 && width.toLong() * height <= LARGEST_GRID_CELLS

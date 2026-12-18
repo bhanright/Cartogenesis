@@ -378,14 +378,18 @@ override path and a line in `WorldSections` or it will not survive a save.
 The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or in the folder
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
 and opens as itself, whatever it is called, so a save downloaded from the browser preview can
-simply be dropped in. A file that will not open is listed with the reason. A world brought in from a file is
+simply be dropped in. A file that will not open is listed with the reason, one too large for the
+memory the app is given among them: a 4096 save opens on a machine with 15 GB of memory or more,
+though only a larger one makes that world. A world brought in from a file is
 a new document, so its first Save lands beside any copy already in the library rather than over
 it, and two Saves of one world always leave the later one on disk.
 
 To keep your worlds in the cloud, choose a folder that a file-sync client already keeps in step
 across your machines as the library folder. Cartogenesis never talks to the service itself; it only
 behaves well in a folder another program is syncing. Each save is written to a temporary file beside
-it and renamed into place, so the sync client never uploads half of one. A file the client has not
+it and renamed into place, so the sync client never uploads half of one; a new save takes its name
+only if nothing arrived under it meanwhile, and a temporary file left by a save that was cut short
+is removed by a later listing once it is an hour old. A file the client has not
 finished bringing down, or an online-only placeholder it cannot fetch, is refused as incomplete
 rather than opened as something else. And the copies a client makes when two machines edit one
 world (`world (1).cgw`, `world (conflicted copy).cgw` and the like) are listed as worlds of their
@@ -413,7 +417,8 @@ copied from (docs/TODO.md).
 
 Settings persist through the `Platform` seam as one JSON document
 (`%APPDATA%\Cartogenesis\settings.json` on Windows); a document from a different build, or a
-hand-edited typo, opens anyway rather than refusing to start.
+hand-edited typo, opens anyway rather than refusing to start, and a value that will not read costs
+its own preference and no other.
 
 Themes come in three groups. **Standard**: System, Light and Dark, on an off-white and a neutral
 charcoal with inks and an accent taken from a map style. **Accessible**: High contrast (black and

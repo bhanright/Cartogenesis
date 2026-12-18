@@ -258,8 +258,9 @@
   (`UnitsTest`), that seed's crust having lost an eighth of its area (the area entry above); seed
   1234's July boundary layer follows the drag balance at r = 0.305 against a bar of 0.50
   (`BoundaryLayerTest`); the site world 718106 carries a sheet again, 1,642 m thick over 509 km,
-  under Greenland's divide (`IceSheetTest`); seed 42's cold coasts settle 1.5% better than its warm
-  (`OceanCurrentTest`); one realm's piece is stranded in another at 256 rows (`RealmSpreadTest`);
+  under Greenland's divide (`IceSheetTest`; 1,948 m over 548 km on TH1-2c's worlds); seed 42's cold
+  coasts settle 1.5% better than its warm (`OceanCurrentTest`); one realm's piece is stranded in
+  another at 256 rows (`RealmSpreadTest`);
   and the crust edge's straight runs read 0.341 as the lattice lies and 0.273 turned, 0.068 apart
   against a bar of 0.067 (`CrustMapGeometryTest`, rule 13's turned lattice). Over ten seeds the
   turned and unturned lattices read 0.316 and 0.289, the paired difference 0.027 at 1.7 of its
@@ -294,15 +295,17 @@
   control, the old delta slab, the square-fan control, the comb of ice bars, the uniform-crust
   control's drowning, the ice cap's bed and moat, seed 42's foreland moat, the subtropical ridge's
   summer move, the cold dry interior's ice, the sheet's edge round the pole, the sheet's flow down
-  its own surface, seed 1's dry basin, and both of the Caspian clauses. Four classes ran out of
+  its own surface, seed 1's dry basin, and both of the Caspian clauses (the cap's bed, seed 42's
+  foreland moat and the ridge's summer move failed again at TH1-2c and run as known failures in
+  `IsostasyTest` and `MeanCirculationEarthTest`). Four classes ran out of
   heap together and passed alone (`GlaciationLatticeTest`, `IceSheetTest`, `LakeWaterBalanceTest`,
   `RealmIdRangeTest`), as at TH1-1b. In `:cartography`'s deep tier the relief's exaggeration
   sweep finds no clear exaggeration at all on the gallery ground, its first step already pinning a
   face of the cone (NaN, which the clause as written let pass and so read as fixed), the ground the
   replay dissects being steeper in its tail; `EarthSizeGeometryReport` ran out of heap with the rest
   and passed alone. In `:desktop`'s, seed 42's widest river stroke at 1,024 rows stands at 4.864 px
-  against the full pen's 4.915, and four sea cells come back above the stated sea level, as at C1b.
-  2026-10-25, TH1-2.
+  against the full pen's 4.915, and four sea cells come back above the stated sea level, as at C1b
+  (six on TH1-2c's worlds). 2026-10-25, TH1-2.
 - **`:ui`'s tier fails as it did on TH1-1b (measured at TH1-2).** Eleven of its 160 tests fail on
   both trees alike: `BugReportTest` expects the ocean coverage at 62% where the default has been 71%
   since TH1-1, and nine cases that generate worlds run out of the test task's heap in
@@ -371,7 +374,9 @@
   (`ColdWaterPlacementTest`), its sheet stands 4,803 m, 27 m past Earth's deepest sounding
   (`IceSheetTest`), and seed 99's planet stands at 13.04 C (`SeaSurfaceEarthTest`); on the 12,000
   km calibration planet two seeds' flanks are combed down the columns past the factor
-  (`CombGuardTest`). Each runs as a known failure under TH1-1; which part is the sea level and which
+  (`CombGuardTest`; on TH1-2c's worlds seed 42's alone, and both seeds' comb on both axes three to
+  eight times the router's own, against seven to ten when it was named). Each runs as a known
+  failure under TH1-1; which part is the sea level and which
   the history is not separated. Clauses recorded on main pass on the new worlds and are armed, some
   of them (the lakes' pieces and basins, the peoples' unsettled land, the land's rain against its
   potential) after failing on the history's first worlds: they sit at their margins and come and go
@@ -411,7 +416,8 @@
   shelves 0.15). On the plate stage's height the cut lands 77 to 404 m under the datum on four of the
   five seeds and 30 m over it on 718106; on the finished world, after erosion has lowered the land,
   `IsostasyTest` reads 144 to 644 m under it (seed 7 the furthest; TH1-1: 196 to 901), a known
-  failure. Drawing the crust for the history's own 0.36 lands the uneroded cut on the datum (the
+  failure then, armed again at TH1-2c, whose crust lands the cut inside the bar. Drawing the crust
+  for the history's own 0.36 lands the uneroded cut on the datum (the
   calibration mean 12 m under) but on 0.45 of the planet, and the extra crust, drowned, parts the
   land: the ensemble went to 7, 24 and 29 assembled, intermediate and dispersed, the land
   hemisphere's median to 0.76. Not done; the margins' sediment and a stretching that grows with the
@@ -428,7 +434,8 @@
   (`RiverWidthTest`). Each was set on main's worlds; whether to re-derive them is the drawing's
   question once the belts (TH1-2) and margins (TH1-3) settle the ground. 2026-10-21, TH1-1.
 - **What TH1-1b moved in the deep tier (recorded).** Lost their controls: the circulation's control
-  ocean is solved by its cycles alone in 14 and no longer stalls, so the rescue is not exercised
+  ocean is solved by its cycles alone in 14 (13 since) and no longer stalls, so the rescue is not
+  exercised
   (`CirculationRescueTest`); the old slab lobe lies flat on three seeds of four
   (`DeltaMouthTest`); the seam's control draws no seam past 235 km (`LocalCirculationEarthTest`); the
   uniform-crust control drowns 0.823 of its crust at the rim (`GroundTextureTest`); no standard world
@@ -947,7 +954,8 @@
   the ground's and the ice's answer to the rain; none traced further. 2026-10-17, W2e.
 - **The pressure term and the interiors' rain (W2e, recorded).** The subtropical continents' summer
   coasts draw the wind on at +0.09 m/s pooled, a hundredth under the bar, seed 1234's equatorial
-  continent blowing off its coasts in both halves (`PressureWindTest`, recorded; F1 read the same);
+  continent blowing off its coasts in both halves (`PressureWindTest`, recorded; F1 read the same;
+  -0.00 on TH1-2c's worlds, a tenth under);
   and the interiors' rain spreads as widely without the pressure term as with it, 1.433 against
   1.435, though its spread now stands within a factor of two of Earth's 0.853 (armed). Where the
   interiors rain is set more by the boundary layer's own return and climb than by the free
@@ -1015,7 +1023,8 @@
   0.5 C at 50 to 70 degrees on Earth's land, and seed 7's marginal band then falls under the
   thousand cells its claim needs, as seed 99's had, so two seeds carry one against three. July's
   convergence line stands 7.4 degrees inland pooled against Earth's 7.8, seed 7's over land at 16.1 N
-  (`LocalCirculationEarthTest`). The polar wind's control passes on the synthetic continent, 1.73
+  (`LocalCirculationEarthTest`; 3.7 on TH1-2c's worlds). The polar wind's control passes on the
+  synthetic continent, 1.73
   against 2.39 m/s (`PressureWindPoleTest`). In the drawing, 283 drawn courses end in narrow sea
   with no seaward step against W2b's 187 (`DrawnRiverMouthTest`), 34 cells of seed 969495 draw less
   green under more cover (`SatelliteStyleTest`, 26), and a steppe stands 15% of the way from the
@@ -1207,7 +1216,7 @@
   1.6%, and the equator's contrast moves from 0.10, 0.15 and 0.05 C to 0.12, 0.18 and 0.06 C on
   seeds 42, 969495 and 7 at 1,024 rows. The cause of the weak tongue is not the upwelling: on the
   standard worlds the solve grid's equator rows rise at 0.72 to 0.86 of the zonal stress's damped
-  Ekman figure (the 0.28 `OceanUpwellingTest` records is the belts' aquaplanet, 0.32 now), the rest
+  Ekman figure (the 0.28 `OceanUpwellingTest` records is the belts' aquaplanet, 0.27 as recorded now), the rest
   the convergence of the two halves' meridional stress, 0.15 to 0.27 m a day against 1.1 to 1.26.
   It is the thermocline's depth: the basins' -0.022 N/m² over 6,000 to 10,000 km tilts the
   equatorial thermocline from its 150 m mean to only 130 to 135 m in the east, short of the 100 m
@@ -1342,7 +1351,7 @@
   south on 1234 (`OceanCurrentTest`). All
   recorded. 2026-10-11, A1-6b. **At A1-6c** the zonal-mean easterly is not the shortfall: on the
   standard worlds the equator's rows rise at 0.72 to 0.86 of the damped Ekman divergence of their own
-  zonal stress, the 0.28 being the belts' aquaplanet's (0.32 now); the weak tongue is the
+  zonal stress, the 0.28 being the belts' aquaplanet's (0.27 as recorded now); the weak tongue is the
   thermocline's depth (the entry "The cold tongue under the closed loop"). 2026-10-12, A1-6c.
 - **The boundary layer's two convergences part in the subtropics (A1-6b).** `BoundaryLayerTest`'s
   one-layer clause reads seed 99's January half at 5 to 35 degrees outside its bar under the seasonal
@@ -2353,7 +2362,7 @@
 - **The ice after A1-1.** The calendar's halves and the sea surface's sunlight feed the sheets more snow: the ice-sheet biome covers 9.2, 8.2 and 8.8% of the land on seeds 42, 969495 and 7 at 1,024 rows (6.5, 6.1 and 6.5 before; Earth's 10.1), and `IceSheetTest`'s four worlds at 512 rows stand 5.3 to 6.6 km at their thickest against Earth's 4,776 m (4.8 to 5.5 before), the C1b known failure's signature re-recorded; the share of the land's *cells* at 256 rows is 24.5% (`SnowBalanceTest`, recorded again with C1b's note that a cell count weighs the polar land several times over), and the ice's comb, the share of the world's water it adds as parallel bars, reads 4.19% on seed 718106 and 2.07% on seed 42 where C1b2 recorded 2.04% on 718106 alone. The flow clause's control moved from seed 2, whose sheet filled 17.7% of its disc on A1-1's first pass, to seed 17 (99.1%); on that pass, of the eleven seeds from 1 to 25 that fill a third, four passed the flow clause, where five of seven did at C1b2, and four read an indifferent bearing's outward share or less (seeds 4, 6, 23 and 24). The reported world's sheet no longer fills a third of its disc, so its C1b2 known failure is not read and the clause is armed on seeds 42 and 17 alone. Not traced. 2026-10-09, A1-1.
 - **An ice-made lake drawn as a straight one-cell line (A1-1, rule 13).** With A1-1's larger ice, seed 718106 at 1,024 rows carries two lakes and seed 42 one that are a straight one-cell line along a D8 bearing (`GlaciationCombTest`), the defect K2 recorded and C1b2's ice had cleared: a trough cut down a flow path rather than a valley the ice found. The ice's comb grows with it: the share of the world's water the ice adds as parallel bars reads 5.33% on seed 718106 and 3.40% on seed 42, where C1b2 recorded 2.04% on 718106 alone (`GlaciationCombTest`'s known failure, re-recorded). Not traced; a known failure. 2026-10-09, A1-1.
 - **The lakes after A1-1's ground.** The provisional climate's new seasons moved the ground, and two lake clauses C1b2 had armed fail on it, each recorded as a known failure and neither traced: seed 99's world at 512 rows keeps 0.59 of its water when its over-large lake's outlet is cut (`OutletIncisionTest`), and seed 1234's lowstand leaves 109 estuary mouths against 112 without it (`SeaLevelHistoryTest`). On the same ground C1b2's lake in two pieces is gone (`LakeBodyTest`, armed), and so is C1b2's seed 1234, where the annual mean separated the marginal band's wet and dry quarters better than the snow balance (`SnowBalanceTest`, armed; seed 99's band now holds too little land to read, and the clause asks three seeds of four). 2026-10-09, A1-1.
-- **One world's coast projects further one way than its length allows (A1-1).** Seed 99 at 512 rows reads 0.94 against three of its own spreads, the four worlds 1.00 together (`GroundIsotropyTest`), as at K2 before C1b2 armed it; the ground moved with the provisional climate. A known failure. 2026-10-09, A1-1.
+- **One world's coast projects further one way than its length allows (A1-1).** Seed 99 at 512 rows reads 0.94 against three of its own spreads, the four worlds 1.00 together (`GroundIsotropyTest`), as at K2 before C1b2 armed it; the ground moved with the provisional climate. A known failure; on TH1-2c's worlds every seed's coast is past its spread, 1.24 to 1.44 and 1.32 together. 2026-10-09, A1-1.
 - **The biharmonic is not accurate within a few rows of a pole (A1-2).** `SphericalOperators.biharmonic` is the Laplacian twice. Equatorward of 80 degrees it converges at second order on the harmonics (l = 8, m = 0, 1, 3 and l = 12, m = 6: 1.9 to 2.0e-3 at 240 rows), but over the whole sphere the waves m = 1 and 3 stand 0.23 and 0.50 off at every grid and do not converge: a second-order Laplacian's first rows carry an error of the order of the field's own small value there for every zonal wave but the mean, and the second Laplacian multiplies it by `m^2 / cos^2(phi)`. It stays symmetric and never negative, so as the dry model's hyperdiffusion (Ting and Yu's 10^17 m^4/s) it only damps, and most where a pole cannot hold a wave; read as a tendency near a pole it is wrong. The dry model must either take it as dissipation only or regularize the polar rows (a polar filter, or a pole condition per zonal wave). 2026-10-09, A1-2. **Replaced at A1-3**: the dry model's scale-selective damping is a Laplacian of vorticity, divergence and temperature (`WaveDamping`), built from the operators that converge over the whole sphere, so the biharmonic is read nowhere; a fourth difference would also have coupled rows two apart, which the block-tridiagonal solve cannot hold. Fixing the biharmonic itself (a pole condition per zonal wave, `s = sin^m(theta) g` with `g` even) is open if a later model wants it. 2026-10-09, A1-3.
 - **The dry model must show its winds and vertical motion converge on the atmosphere's grid (A1-2).** The grid's rule (`SphericalGrid.rowsForAtmosphere`) is proved for the forcing scales the guards read: the operators and the forcing path carry a Gaussian of the storm track's deformation radius, 970 km, to 1% at 150 rows on Earth's planet. The review's point stands for what the model makes from that forcing: the third vertical mode's deformation radius in mid-latitudes is about 100 km, and a response sharper than its forcing (near a critical line, in the boundary layer) would need more rows. A1-3 repeats the ladder on its own winds and omega before any guard reads them. 2026-10-09, A1-2. **Shown at A1-3** (`StationaryWaveReport`): with forcing spread on the ground (`WaveForcing.fromGround`), the winds, the 500 hPa omega and the surface pressure stand within 0.66% of the exact answer at 150 rows (extrapolated from the ladder 60 to 240 at second order), and within 0.4 to 0.8% for Gill's, Hoskins and Karoly's jets and Rodwell and Hoskins' benchmarks; the rule stands. Hoskins and Karoly's sharp-edged mountain read unspread on super-rotation (no critical line, the weakest damping) wants 200 rows for 1%. This discretization's modes are faster than the design's `N H / (n pi)` (95, 42 and 23 m/s at four levels), so at four levels the third mode's deformation radius in mid-latitudes is about 220 km, not 100. 2026-10-09, A1-3.
 - **The atmosphere's grid is set by the coast's filter, not the operators (A1-2).** The four operators meet 1% on the storm track's scale at 4.2 rows per deformation radius (90 rows on Earth's planet); the forcing path needs 7.1 (150 rows), because the diffusion that holds a coast's step to 2% overshoot (0.8 coarse rows wide) costs a feature of 970 km a percent of itself unless the rows are finer. A looser bound on the overshoot, or a filter that rings less for its width, moves the grid; the bound's derivation (0.4 C on Earth's 18 to 20 C July contrast across a west coast) is the place to start. 2026-10-09, A1-2.

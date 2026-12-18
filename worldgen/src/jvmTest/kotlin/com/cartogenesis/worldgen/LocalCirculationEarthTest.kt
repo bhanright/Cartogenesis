@@ -202,8 +202,9 @@ class LocalCirculationEarthTest : BorrowsSharedWorlds() {
                 .format(seed, overLand, overSea, shifts[index], LEAST_INLAND_SHIFT_DEGREES))
         }
         // Recorded at W2c, whose warmer tropical sea and cloud left seed 7's line over land at 16.1 N
-        // where W2b's stood near 17.6, the pooled shift a hair under Earth's (docs/TODO.md).
-        KnownFailures.expect("W2c: July's convergence line stands a hair under Earth's distance inland", "3.7") {
+        // where W2b's stood near 17.6, the pooled shift then a hair under Earth's (docs/TODO.md).
+        // Re-recorded since as the worlds moved; on TH1-2c's it stands about half Earth's distance.
+        KnownFailures.expect("W2c: July's convergence line stands short of Earth's distance inland", "3.7") {
             if (shifts.average() < LEAST_INLAND_SHIFT_DEGREES) {
                 throw RecordedViolation(
                     "July's convergence line over land stands %.1f degrees poleward of the sea's pooled, under Earth's %.1f"

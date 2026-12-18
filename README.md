@@ -173,7 +173,8 @@ affect how the map is drawn without changing the generated world.
 - **Scale bar.** In the legend and on exports, restating itself as you zoom; the cartouche gives
   the scale at the sheet's own size — one figure, since the map is drawn at the world's true shape
   and a pixel covers the same ground either way — quoted at the equator because east–west distance
-  on an equirectangular map shrinks with latitude.
+  on an equirectangular map shrinks with latitude. An export's bar says so in its own label
+  (`500 km at the equator`), since the cartouche does not leave with the picture.
 - **True shape.** The world is twice as wide as it is tall on the ground, and its grid is twice as
   many cells across as down, so a cell is square: 19.6 km a side on the grid of 1024 rows. Every
   picture — on screen and exported — draws a cell to a pixel, copying its color exactly, and lays
@@ -206,7 +207,12 @@ The measured trade-offs are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); `Expo
 |---|---|---|
 | Heightmap | 16-bit grayscale PNG, one cell per pixel | the meter scale, the sea-level gray value, the cell size |
 | Biomes | 8-bit palette PNG, one biome ordinal per pixel | index → biome name, color and cell count |
-| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name, color and cell count |
+| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name (yours, where you renamed it), color and cell count |
+
+Labels you have placed on the map go out with it: a picture export draws each one where the map
+shows it, unless you switch "Labels on pictures" off beside the formats for a bare sheet, and every
+data sidecar lists them with their positions either way. Other edits to realms and
+landmarks have no place in either and stay in the save.
 
 Each data export is a PNG and a JSON sidecar of the same name. The sidecar carries the seed, the
 pixel dimensions (the grid's, one sample per cell, unlike the picture exports), the world's width

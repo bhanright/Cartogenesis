@@ -337,14 +337,14 @@ object MapImage {
 
     /**
      * The scale bar in the corner of a printed sheet: a plate of the style's paper, the bar with a
-     * tick at each end, and the distance written above its far end.
+     * tick at each end, and over it the distance and where on the sheet it holds.
      *
      * On its own plate because the corner of a world map is as likely to be deep ocean as coast,
      * and a bar inked straight onto that would be a dark line on a dark ground.
      */
     private fun drawScaleBar(canvas: Canvas, overlay: MapOverlay, placed: PlacedScaleBar) {
         val figureHeight = placed.figureHeightPixels
-        val labelWidth = Numerals.widthOf(placed.bar.label, figureHeight)
+        val labelWidth = Numerals.widthOf(placed.label, figureHeight)
         // Everything about the plate is a share of the figure it has to hold, so the bar keeps its
         // proportions from a 512 preview to an 8192 sheet.
         val padding = figureHeight * PLATE_PADDING_SHARE
@@ -378,7 +378,7 @@ object MapImage {
 
         paint.strokeWidth = overlay.graticuleWidth
         val baselineY = placed.y - figureHeight * LABEL_BASELINE_ABOVE_BAR_SHARE
-        Numerals.strokes(placed.bar.label, placed.x, baselineY, figureHeight)
+        Numerals.strokes(placed.label, placed.x, baselineY, figureHeight)
             .forEach { canvas.drawPath(polyline(it), paint) }
     }
 

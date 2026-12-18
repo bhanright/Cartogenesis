@@ -8,6 +8,8 @@ import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
+import com.cartogenesis.cartography.WorldOverrides
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
@@ -276,12 +278,15 @@ interface Platform {
      *
      * [world] is the world on screen. At its own size it is what is drawn; at any other size the
      * platform draws the world [ExportSubjects.at] makes from it, and says so in the outcome.
+     * [labels] are the labels the reader has placed on it, which the picture carries as the pane
+     * shows them.
      */
     suspend fun export(
         world: WorldMap,
         options: RenderOptions,
         size: Int,
-        format: ExportFormat
+        format: ExportFormat,
+        labels: List<MapLabel>
     ): ExportOutcome?
 
     /**
@@ -295,13 +300,18 @@ interface Platform {
      * host hands somebody two files is exactly the sort of question this interface exists to ask.
      * The desktop writes them side by side; the browser sends one zip.
      *
+     * What it does carry of the reader's own is what the sidecar has a place for: [overrides]'
+     * names for the realms in the realm layer's legend, and [labels], listed in every sidecar.
+     *
      * Declining by default, as [downloadWorld] does: a host with nowhere to put a file says so by
      * saying nothing, and the interface reports that the export did not happen.
      */
     suspend fun exportData(
         world: WorldMap,
         size: Int,
-        layer: DataLayer
+        layer: DataLayer,
+        overrides: WorldOverrides,
+        labels: List<MapLabel>
     ): ExportOutcome? = null
 
     // ---- What a menu strip, a settings file and an update check need from the host. ----

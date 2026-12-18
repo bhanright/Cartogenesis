@@ -7,8 +7,11 @@ import com.cartogenesis.cartography.MapRasterizer
 import com.cartogenesis.cartography.MapSheet
 import com.cartogenesis.cartography.RasterAccelerator
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.ui.BuildInfo
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.ui.SheetLabels
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import java.awt.image.BufferedImage
@@ -53,14 +56,17 @@ object Exporter {
      * [world] drawn with [options] on a printed sheet and written to [destination] as [format].
      *
      * Checks for cancellation before it writes, so an export superseded while it was drawing leaves
-     * no file behind it.
+     * no file behind it. [labels] are the labels the reader has placed on the world, drawn on the
+     * sheet where the pane shows them ([SheetLabels]); they are the reader's and not the world's,
+     * so they are handed in beside it.
      */
     suspend fun export(
         world: WorldMap,
         options: RenderOptions,
         destination: File,
         format: ExportFormat = ExportFormat.PNG,
-        raster: RasterAccelerator? = null
+        raster: RasterAccelerator? = null,
+        labels: List<MapLabel> = emptyList()
     ): Result {
         val started = System.currentTimeMillis()
 
@@ -69,6 +75,7 @@ object Exporter {
         // its own scale bar because there is no legend beside a PNG. See [MapSheet]. A world of N
         // rows is 2N cells across and comes out 2N pixels wide and N tall, a cell to a pixel.
         val bitmap = MapImage.toBitmap(world, options, pixels, MapSheet.PRINTED)
+        SheetLabels.draw(bitmap, labels)
         // Immutable, so the encoder's Image shares the sheet's pixels rather than copying them.
         bitmap.setImmutable()
 
@@ -101,16 +108,21 @@ object Exporter {
      * heightmap and its metre scale are one artefact in two files and separating them is how a
      * heightmap becomes a grey rectangle nobody can use. [destination] is the PNG; the sidecar
      * takes the same name with a `.json` on it, and the reader chose the directory once.
+     *
+     * [overrides] and [labels] are the reader's renames and the labels they have placed, which the
+     * sidecar carries as [DataExports.write] says.
      */
     suspend fun exportData(
         world: WorldMap,
         destination: File,
         layer: DataLayer,
-        source: ExportedWorld = ExportedWorld.OnScreen
+        source: ExportedWorld = ExportedWorld.OnScreen,
+        overrides: WorldOverrides = WorldOverrides(),
+        labels: List<MapLabel> = emptyList()
     ): Result {
         val started = System.currentTimeMillis()
 
-        val files = DataExports.write(world, layer, GzipCompressor, BuildInfo.VERSION, source)
+        val files = DataExports.write(world, layer, GzipCompressor, BuildInfo.VERSION, source, overrides, labels)
 
         currentCoroutineContext().ensureActive()
         destination.writeBytes(files.image)
@@ -137,10 +149,18 @@ object Exporter {
      * The sidecar's name, taken from whatever the reader called the image.
      *
      * From the chosen name rather than from the default, so that renaming the PNG in the save
-     * dialog renames the JSON with it and the pair stays a pair.
+     * dialog renames the JSON with it and the pair stays a pair. An image the reader named with a
+     * `.json` of its own would give the sidecar the image's name, and the second write would
+     * replace the first, so that one keeps its whole name and takes a `.json` after it; compared
+     * without regard to case, because the file systems most readers have are not sensitive to it.
      */
-    internal fun sidecarNameFor(imageName: String): String =
-        imageName.substringBeforeLast('.', imageName) + ".json"
+    internal fun sidecarNameFor(imageName: String): String {
+        val renamed = imageName.substringBeforeLast('.', imageName) + SIDECAR_EXTENSION
+        return if (renamed.equals(imageName, ignoreCase = true)) imageName + SIDECAR_EXTENSION else renamed
+    }
+
+    /** What a sidecar's name ends in. */
+    private const val SIDECAR_EXTENSION = ".json"
 
     /**
      * The map as a JPEG, through the JDK's own encoder.

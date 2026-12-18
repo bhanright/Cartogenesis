@@ -20,6 +20,7 @@ import com.cartogenesis.ui.Platform
 import com.cartogenesis.ui.SettingsCodec
 import com.cartogenesis.ui.SettingsStore
 import com.cartogenesis.ui.ThemeChoice
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import kotlin.test.Test
@@ -308,6 +309,7 @@ private class FakeHost(
         world: WorldMap,
         options: RenderOptions,
         size: Int,
-        format: ExportFormat
+        format: ExportFormat,
+        labels: List<MapLabel>
     ): ExportOutcome? = null
 }

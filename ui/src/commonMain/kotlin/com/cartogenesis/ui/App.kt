@@ -561,6 +561,9 @@ private fun Application(
         val shown = world ?: return
         val choice = exportChoice
         val drawnOptions = options
+        // The reader's own, as they stand when the export is asked for: neither is in the world.
+        val placedLabels = labels
+        val edits = overrides
         val madeAgain = !ExportSubjects.isOnScreen(shown.config, size)
         val target = ExportSubjects.configAt(shown.config, size)
         val grid = "${target.width}x${target.height}"
@@ -586,8 +589,10 @@ private fun Application(
                 // genuinely disagree about, so the platform is asked rather than told.
                 ExportRunner.notice(
                     when (choice) {
-                        is ExportChoice.Picture -> platform.export(shown, drawnOptions, size, choice.format)
-                        is ExportChoice.Layer -> platform.exportData(shown, size, choice.layer)
+                        is ExportChoice.Picture ->
+                            platform.export(shown, drawnOptions, size, choice.format, ExportedLabels.forPicture(placedLabels))
+                        is ExportChoice.Layer ->
+                            platform.exportData(shown, size, choice.layer, edits, placedLabels)
                     }
                 )
             },
@@ -2236,6 +2241,7 @@ private fun OutputOptions(
             )
         }
     }
+    ExportedLabelsSwitch()
     HeadedChipRow("Data") {
         dataLayers.forEach { layer ->
             val choice = ExportChoice.Layer(layer)

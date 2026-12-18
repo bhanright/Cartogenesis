@@ -725,20 +725,23 @@ object MapRasterizer {
      * Above the row a graticule puts its longitude figures on and to the right of the column it
      * puts its latitudes in, so a sheet drawn with the graticule on and one drawn with it off put
      * the bar in the same place and neither writes anything over anything else. The bar is the
-     * longest round distance that fits a quarter of the sheet's width at the sheet's one scale.
+     * longest round distance that fits a quarter of the sheet's width at the sheet's one scale,
+     * which is the scale along the equator, and its label says so ([MapScale.printedBarLabel]).
      */
     internal fun placedScaleBar(geometry: SheetGeometry): PlacedScaleBar {
         val figure = Graticule.labelHeightPixels(
             geometry.widthPixels.toFloat() * Graticule.DEGREES / DEGREES_OF_LONGITUDE
         )
+        val bar = MapScale.longestBarThatFits(
+            MapScale.kilometresPerPixel(geometry, 1f),
+            geometry.widthPixels.toFloat()
+        )
         return PlacedScaleBar(
-            bar = MapScale.longestBarThatFits(
-                MapScale.kilometresPerPixel(geometry, 1f),
-                geometry.widthPixels.toFloat()
-            ),
+            bar = bar,
             x = figure * MARGIN_FIGURES_CLEARED,
             y = geometry.heightPixels - figure * MARGIN_FIGURES_CLEARED,
-            figureHeightPixels = figure
+            figureHeightPixels = figure,
+            label = MapScale.printedBarLabel(bar)
         )
     }
 

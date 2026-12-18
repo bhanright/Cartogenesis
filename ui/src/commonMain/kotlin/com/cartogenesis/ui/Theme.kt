@@ -1224,7 +1224,7 @@ private val BaroqueChrome: ColorScheme = lightColorScheme(
 private val BaroqueDetail = ChromeDetail(
     sectionRule = SectionRuleStyle.DOUBLED_WITH_DIAMONDS,
     ruleAccent = Gilt,
-    // The walnut is the panelling; anything lettered is set on the marble.
+    // The walnut is the paneling; anything lettered is set on the marble.
     panesOnPanelPaper = true
 )
 

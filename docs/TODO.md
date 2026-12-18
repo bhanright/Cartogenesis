@@ -1499,8 +1499,9 @@
   - **The ranks:** `Atlas.IMPERIAL_KM2` (1.65 Mkm²) and `CITY_STATE_KM2` (0.41 Mkm²) were set as
     shares of the 12,000 km world, so on the Earth-sized planet nearly every realm is an empire and
     none a free city.
-  - **D4 and D5 of the Earth-size audit:** `NationsConfig.reach` and `seedSpacing` are never read;
-    realms fall under their own floor at Earth's size (C-42 had one of 670 km²), cause not isolated.
+  - **D4 and D5 of the Earth-size audit:** `NationsConfig.reach` and `seedSpacing` were never read,
+    and left the settings with save format 29; realms fall under their own floor at Earth's size
+    (C-42 had one of 670 km²), cause not isolated.
   - **The realm known failures:** `ClearStyleTest`'s realm fills under the margin, and
     `OceanCurrentTest`'s warm coasts, which read the realms' habitability.
   2026-10-08, K2.
@@ -3318,12 +3319,11 @@
   basins. On Earth that is how the Bosphorus and the North Sea's Silver Pit work, so it is not
   obviously wrong — but it is the mechanism behind the one seed that now sits over the Caspian, and
   nothing measures it apart from this note. 2026-09-13, S1.
-- **`NationsConfig.slopeResistance` and `terrainResistance` are dead.** Nothing reads either. The
-  realm stage's cost surface was rewritten around catchments and the two were left behind, still
-  serialised, still rescaled by `atResolution` until S1 stopped doing that. They are not given
-  units, because inventing a unit for a knob nobody spends is worse than leaving it plain, and not
-  deleted, because deciding what a realm should pay for a climb is a change to the realm stage.
-  2026-09-13, S1.
+- **A realm pays nothing for a climb.** The realm stage's cost surface was rewritten around
+  catchments, and `NationsConfig.slopeResistance` and `terrainResistance`, which nothing read
+  afterwards, left the settings with save format 29. Deciding what a realm should pay for a climb,
+  which was what pinned borders onto mountain ranges, is still a change to the realm stage, and it
+  would bring its own setting with its own unit. 2026-09-13, S1.
 - **A drawn river begins at its biggest headwater, not at its farthest.** `RiverStage.traceRivers`
   sorts channel heads by the flow each already carries and traces the largest first, so the course a
   `River` holds runs from that head to the mouth and the longest watercourse in the same catchment
@@ -3910,8 +3910,10 @@
   stepping plates across several frames and accumulating the terrain each step, so a range records
   where a boundary *was* as well as where it is, and a coastline can carry a rifted margin that
   matches another continent's.
-- **Territory editing on the map.** `WorldOverrides.territory` is saved, applied and rendered, but
-  there is no gesture to reassign a cell. Realm statistics also would not recompute after an edit.
+- **Territory editing on the map.** Not started. `WorldOverrides.territory`, a map of cell to
+  realm that a save carried and nothing wrote, applied or drew, left with save format 29; the
+  feature needs the override again, a gesture to reassign a cell, the drawing of it, and realm
+  statistics that recompute after an edit.
 - **8192 exports.** Untested. 4096 peaks at 2.0GB, so 8192 would want roughly 8GB — inside the
   12GB heap, but the FFT buffers may not be.
 - **Landmark placement is single-threaded** at ~18% of generation time. Parallelising it means

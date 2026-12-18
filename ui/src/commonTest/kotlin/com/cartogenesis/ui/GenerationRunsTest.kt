@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  * Shown failing first with the holder as the application had it: with no catch, the first test
  * failed on the stage's own exception, which on the desktop closed the window; with no wait, the
  * second and third failed on a generation that began while the one before it was still running.
- * The third was also shown failing with the wait made cancellable, which a chain of restarts gets
+ * The third was also shown failing with the wait made cancelable, which a chain of restarts gets
  * through without waiting.
  */
 class GenerationRunsTest {
@@ -83,7 +83,7 @@ class GenerationRunsTest {
         }
         try {
             runCurrent()
-            // What a settings change does: the effect's coroutine is cancelled and the next one begins.
+            // What a settings change does: the effect's coroutine is canceled and the next one begins.
             first.cancel()
             val second = launch { runs.run { secondStarted = true } }
             runCurrent()
@@ -122,7 +122,7 @@ class GenerationRunsTest {
             first.cancel()
             val second = launch { runs.run { secondStarted = true } }
             runCurrent()
-            // Two settings changes in a row: the second's generation is cancelled while it waits.
+            // Two settings changes in a row: the second's generation is canceled while it waits.
             second.cancel()
             val third = launch { runs.run { thirdStarted = true } }
             runCurrent()
@@ -131,7 +131,7 @@ class GenerationRunsTest {
             letGo.complete(Unit)
             third.join()
             assertTrue(firstEnded && thirdStarted)
-            assertFalse(secondStarted, "a generation cancelled while it waited went on to run")
+            assertFalse(secondStarted, "a generation canceled while it waited went on to run")
             assertNull(runs.running)
         } finally {
             letGo.complete(Unit)

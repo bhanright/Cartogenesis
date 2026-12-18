@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  *   window's handler, which shows an error dialog and then closes the window: the world on screen,
  *   and every unsaved edit to it, went with a world the reader did not have yet.
  * - A generation started while the one it replaces is still unwinding waits for it. A settings
- *   change cancels the effect and starts the next at once, and cancelling is only a request: the
+ *   change cancels the effect and starts the next at once, and canceling is only a request: the
  *   pipeline is blocking arithmetic that hears it at its next check, so the two used to run side by
  *   side, each holding a whole world's working set.
  */
@@ -85,8 +85,8 @@ internal class GenerationRuns {
         val run = Run(job)
         try {
             if (before != null && before !== job) {
-                // Cancelled already when a settings change replaced it, and cancelled here for any
-                // other way in. The wait cannot itself be cancelled: a generation cancelled while it
+                // Canceled already when a settings change replaced it, and canceled here for any
+                // other way in. The wait cannot itself be canceled: a generation canceled while it
                 // waits must still not end before the one it waits for, or the one after it would
                 // wait for a job that is over and begin beside the one still running.
                 before.cancel()
@@ -107,7 +107,7 @@ internal class GenerationRuns {
             return failureLine(failure, run.stageHere, run.drawingStarted)
         } finally {
             // In a `finally` because the settings have to come back whichever way this ended, and
-            // the way that matters is the throw a cancelled coroutine unwinds with. Writing a
+            // the way that matters is the throw a canceled coroutine unwinds with. Writing a
             // snapshot value is not a suspending call, so it still works after the cancellation.
             //
             // Guarded on this run still being the current one: a settings change cancels this

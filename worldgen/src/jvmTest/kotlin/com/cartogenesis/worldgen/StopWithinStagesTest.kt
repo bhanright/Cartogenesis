@@ -31,7 +31,7 @@ import kotlinx.coroutines.runBlocking
  *
  * Those three are blocking arithmetic with no suspension point, so a generation stopped while one of
  * them ran went on to the end of it: the next stage boundary was the first place that asked. A
- * climate run at 1,024 rows is a whole march, and the run a settings change cancelled computed it
+ * climate run at 1,024 rows is a whole march, and the run a settings change canceled computed it
  * beside the run that replaced it, both working sets held at once. Each case stops a generation at
  * a point inside one of them, where only the stage's own check can hear it, and reads off something
  * the stage does only if it carries on:

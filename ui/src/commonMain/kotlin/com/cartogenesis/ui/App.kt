@@ -141,7 +141,10 @@ fun CartogenesisRoot(platform: Platform) {
             } else {
                 null
             }
-        launchNotice = folderNotice.orEmpty()
+        // A settings folder that could not be made is said once here, beside the dialog's small
+        // print, since every change the reader makes from now on is lost when the window closes.
+        val notKeptNotice = platform.settingsStore.notKeptBecause?.let { "Settings are not being kept: $it" }
+        launchNotice = listOfNotNull(folderNotice, notKeptNotice).joinToString(". ")
         settings = stored
     }
 

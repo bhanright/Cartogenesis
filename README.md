@@ -413,7 +413,8 @@ copied from (docs/TODO.md).
 
 Settings persist through the `Platform` seam as one JSON document
 (`%APPDATA%\Cartogenesis\settings.json` on Windows); a document from a different build, or a
-hand-edited typo, opens anyway rather than refusing to start.
+hand-edited typo, opens anyway rather than refusing to start, and a value that will not read costs
+its own preference and no other.
 
 Themes come in three groups. **Standard**: System, Light and Dark, on an off-white and a neutral
 charcoal with inks and an accent taken from a map style. **Accessible**: High contrast (black and

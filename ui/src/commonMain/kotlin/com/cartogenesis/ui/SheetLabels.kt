@@ -101,7 +101,7 @@ object SheetLabels {
         return collection
     }
 
-    @Volatile
+    @kotlin.concurrent.Volatile
     private var loaded: FontCollection? = null
 
     /** The pane's own label face (`labelLarge`): the interface's sans at its medium weight. */

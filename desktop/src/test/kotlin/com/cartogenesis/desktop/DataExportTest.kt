@@ -658,13 +658,27 @@ class DataExportTest {
             assertEquals((LABEL_Y * world.height).toInt(), listed[0].int("row"))
         }
 
-        val untouched = runBlocking {
-            DataExports.write(world, DataLayer.REALMS, GzipCompressor, BuildInfo.VERSION, overrides = WorldOverrides(), labels = emptyList())
+        // A world nobody has written on keeps the sidecar it had: it names neither of the two
+        // fields the labels add, and those two fields are all a label adds, so the labeled
+        // sidecar with them taken out is the unlabeled one to the byte. Held against the labeled
+        // sidecar and not against a second unlabeled write, which would move with the first.
+        DataLayer.entries.forEach { layer ->
+            val unlabeled = write(layer).sidecar
+            val keys = parse(unlabeled).keys
+            assertTrue(
+                LABEL_FIELDS.none { it in keys },
+                "the ${layer.label} sidecar of a world with no labels carries ${LABEL_FIELDS.filter { it in keys }}"
+            )
+            val labeled = runBlocking {
+                DataExports.write(world, layer, GzipCompressor, BuildInfo.VERSION, labels = listOf(label))
+            }.sidecar.decodeToString()
+            val withoutTheLabels = labeled.replace(LABEL_POSITIONS_FIELD, "").replace(LABELS_FIELD, "")
+            assertTrue(withoutTheLabels != labeled, "the ${layer.label} sidecar's label fields were not found to take out")
+            assertEquals(
+                unlabeled.decodeToString(), withoutTheLabels,
+                "a label changed more of the ${layer.label} sidecar than its own two fields"
+            )
         }
-        assertTrue(
-            untouched.sidecar.contentEquals(write(DataLayer.REALMS).sidecar),
-            "a world with no renames and no labels writes another sidecar"
-        )
     }
 
     /**
@@ -844,6 +858,11 @@ class DataExportTest {
         /** The fewest pixels a chip that size can cover, and the fewest of ink ten letters lay down. */
         const val SMALLEST_CHIP_PIXELS = 300
         const val FEWEST_INK_PIXELS = 40
+
+        /** The two fields a world's labels add to a sidecar, and each as the sidecar writes it: a line, and a block. */
+        val LABEL_FIELDS = listOf("labels", "labelPositions")
+        val LABEL_POSITIONS_FIELD = Regex(""",\n  "labelPositions": "[^\n]*"""")
+        val LABELS_FIELD = Regex(""",\n  "labels": \[\n(?:    \{[^\n]*\n)*  ]""")
 
         /** A pixel is ink where no channel is brighter than this: the over-map ink is 0x15, 0x11, 0x0F, thinned at a stroke's edge, and the chip's parchment never falls below 0xC0. */
         const val INK_CHANNEL_CEILING = 0x80

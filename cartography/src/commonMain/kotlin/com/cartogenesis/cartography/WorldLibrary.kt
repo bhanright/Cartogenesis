@@ -130,9 +130,10 @@ abstract class ByteWorldLibrary(
     protected abstract suspend fun names(): List<String>
 
     /**
-     * The widest save this library's host can hold, or null for any the format allows. A save wider
-     * than it is listed as refused and refused again if opened, from its header alone, so a host
-     * that could not hold it never allocates for it.
+     * The largest save this library's host can hold, or null for any the format allows. A save
+     * larger than it is listed as refused and refused again if opened, from its header alone, so a
+     * host that could not hold it never allocates for it. Null suits a library held in memory by a
+     * test; a library over files a reader can put there says what its host holds.
      */
     protected open val openingLimit: OpeningLimit? get() = null
 

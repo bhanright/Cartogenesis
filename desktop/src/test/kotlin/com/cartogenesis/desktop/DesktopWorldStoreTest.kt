@@ -2,15 +2,18 @@ package com.cartogenesis.desktop
 
 import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.LoadOutcome
+import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.SaveProblem
 import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.cartography.WorldDocument
+import com.cartogenesis.ui.WorldCeilings
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.CRC32
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -198,6 +201,66 @@ class DesktopWorldStoreTest {
     }
 
     @Test
+    fun `a save larger than the store's opening limit is listed as refused and is not opened`() = runBlocking<Unit> {
+        store.save(document(), world)
+        val saved = File(folder, "w1.cgw").readBytes()
+        val fewerRows = OpeningLimit(largestRows = world.height - 1, because = "this machine holds less")
+        val smaller = DesktopWorldStore(folder, GzipCompressor, "a test", fewerRows)
+
+        val refusal = assertNotNull(smaller.list().single().refusal, "a save above the store's limit was listed as one it opens")
+        assertEquals(SaveProblem.TOO_LARGE, refusal.problem)
+        assertTrue("its grid is ${world.width} by ${world.height}" in refusal.detail, refusal.detail)
+        assertTrue("this machine holds less" in refusal.detail, refusal.detail)
+        assertEquals(SaveProblem.TOO_LARGE, assertIs<LoadOutcome.Refused>(smaller.load("w1.cgw")).refusal.problem)
+
+        assertContentEquals(saved, File(folder, "w1.cgw").readBytes())
+        assertEquals("One", titleIn(store.load("w1.cgw")), "the same file no longer opens where it fits")
+    }
+
+    /**
+     * A store built without a limit of its own has the desktop's, not none.
+     *
+     * The file claims twice the rows of the largest world any desktop makes, two cells across: few
+     * enough cells for the format, a power of two each way as a grid must be, and more rows than
+     * any heap is given, so it is refused whatever heap this test runs under. It is a real save
+     * with its header's grid rewritten and the header's checksum made good, so the header reads
+     * and only the limit stands between it and the arrays it claims.
+     */
+    @Test
+    fun `a store given no limit refuses a grid no desktop makes, by name`() = runBlocking<Unit> {
+        assertEquals(2048, WorldCeilings.desktopOpeningLimit(12L shl 30).largestRows, "a 16 GB machine's heap")
+        assertEquals(4096, WorldCeilings.desktopOpeningLimit(24L shl 30).largestRows, "a 32 GB machine's heap")
+
+        val rows = 2 * WorldCeilings.LARGEST_DESKTOP
+        File(folder, "tall.cgw").writeBytes(claimingGrid(WorldCodec.encode(document(), world), width = 2, height = rows))
+        val unlimited = DesktopWorldStore(folder)
+
+        val refusal = assertNotNull(unlimited.list().single().refusal, "a grid no desktop makes was listed as one this opens")
+        assertEquals(SaveProblem.TOO_LARGE, refusal.problem, refusal.detail)
+        assertTrue("its grid is 2 by $rows" in refusal.detail, refusal.detail)
+        assertTrue("rows" in refusal.detail.substringAfter(';'), "the refusal does not say what this machine opens: ${refusal.detail}")
+        assertEquals(SaveProblem.TOO_LARGE, assertIs<LoadOutcome.Refused>(unlimited.load("tall.cgw")).refusal.problem)
+    }
+
+    /**
+     * [save] with its header claiming a grid [width] by [height] and nothing else changed: the
+     * header's length and checksum, which sit in front of it, are written again to match.
+     */
+    private fun claimingGrid(save: ByteArray, width: Int, height: Int): ByteArray {
+        val headerLength = littleEndianInt(save, WorldCodec.HEADER_LENGTH_OFFSET)
+        val headerEnd = WorldCodec.PREFIX_BYTES + headerLength
+        val header = save.copyOfRange(WorldCodec.PREFIX_BYTES, headerEnd).decodeToString()
+        val saved = "\"width\":${world.width},\"height\":${world.height}"
+        assertTrue(saved in header, "the header does not state its grid as $saved")
+        val claimed = header.replace(saved, "\"width\":$width,\"height\":$height").encodeToByteArray()
+
+        val prefix = save.copyOf(WorldCodec.PREFIX_BYTES)
+        putLittleEndianInt(prefix, WorldCodec.HEADER_LENGTH_OFFSET, claimed.size)
+        putLittleEndianInt(prefix, WorldCodec.HEADER_CHECKSUM_OFFSET, CRC32().apply { update(claimed) }.value.toInt())
+        return prefix + claimed + save.copyOfRange(headerEnd, save.size)
+    }
+
+    @Test
     fun `the settings file is replaced in one step and never rewritten in place`() = runBlocking<Unit> {
         val file = File(root, "settings.json").apply { writeText("{\"old\":true}") }
         val witness = File(root, "settings-witness.json")
@@ -225,6 +288,13 @@ private object FailsOnFirstChunk : Compressor {
     override val name: String get() = "gzip"
     override suspend fun compress(data: ByteArray): ByteArray = error("the disk filled up")
     override suspend fun decompress(data: ByteArray, limitBytes: Int): ByteArray? = null
+}
+
+private fun littleEndianInt(bytes: ByteArray, at: Int): Int =
+    (0 until Int.SIZE_BYTES).fold(0) { value, index -> value or ((bytes[at + index].toInt() and 0xFF) shl (8 * index)) }
+
+private fun putLittleEndianInt(bytes: ByteArray, at: Int, value: Int) {
+    repeat(Int.SIZE_BYTES) { index -> bytes[at + index] = (value ushr (8 * index)).toByte() }
 }
 
 private fun ByteArray.indexOfSequence(sequence: ByteArray): Int =

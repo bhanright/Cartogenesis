@@ -4,6 +4,7 @@ import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.DataLayer
 import com.cartogenesis.cartography.ExportedWorld
 import com.cartogenesis.cartography.LoadOutcome
+import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
@@ -587,6 +588,28 @@ object WorldCeilings {
      */
     fun forDesktopHeap(heapBytes: Long): Int =
         if (heapBytes >= HEAP_FOR_LARGEST_DESKTOP_BYTES) LARGEST_DESKTOP else DESKTOP
+
+    /**
+     * The largest save a desktop whose largest heap is [heapBytes] opens: the largest world it
+     * makes, [forDesktopHeap], with the clause that tells a reader whose save is larger where it
+     * does open.
+     *
+     * A save opens into the arrays its header claims, and the world in it is made again at its own
+     * size the first time a setting of it moves, so a host opens what it can make and refuses the
+     * rest from the header, before anything is allocated. With no limit the desktop's was the
+     * format's own, and a file claiming the largest grid a save holds was given its arrays, 5.2 GB
+     * of them (`WorldCodec.LARGEST_GRID_CELLS`), on a heap of any size.
+     */
+    fun desktopOpeningLimit(heapBytes: Long): OpeningLimit {
+        val rows = forDesktopHeap(heapBytes)
+        val because = if (rows < LARGEST_DESKTOP) {
+            "this machine opens worlds of up to $rows rows, and " +
+                "a machine with $MEMORY_FOR_LARGEST_DESKTOP_GIBIBYTES GB of memory or more opens up to $LARGEST_DESKTOP"
+        } else {
+            "this build opens worlds of up to $rows rows"
+        }
+        return OpeningLimit(largestRows = rows, because = because)
+    }
 
     /** [bytes] in gibibytes to a tenth, as a reason prints them. */
     private fun gibibytes(bytes: Long): String {

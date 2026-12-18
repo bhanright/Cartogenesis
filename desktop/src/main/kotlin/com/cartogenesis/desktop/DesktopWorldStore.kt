@@ -3,10 +3,12 @@ package com.cartogenesis.desktop
 import com.cartogenesis.cartography.ByteWorldLibrary
 import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.LibraryKeys
+import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.SaveProblem
 import com.cartogenesis.cartography.SaveSink
 import com.cartogenesis.cartography.SaveSource
 import com.cartogenesis.cartography.WorldFormatException
+import com.cartogenesis.ui.WorldCeilings
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -46,11 +48,17 @@ import kotlinx.coroutines.withContext
  * Every key is resolved inside the folder and checked to have stayed there, so no name, from the
  * listing or from a file's own header, reaches anywhere else. All file work runs on
  * [Dispatchers.IO], and a save's reading and writing run there too, a chunk at a time.
+ *
+ * A save whose grid is larger than [openingLimit] allows is listed as refused and refused again if
+ * opened, from its header, before any array is allocated for it. The limit is this runtime's own
+ * unless one is handed in ([WorldCeilings.desktopOpeningLimit]), never none: a folder is where a
+ * file from another machine, or from nowhere, arrives.
  */
 class DesktopWorldStore(
     directory: File = File(System.getProperty("user.home"), ".cartogenesis/worlds"),
     compressor: Compressor = GzipCompressor,
-    writtenBy: String = desktopSignature()
+    writtenBy: String = desktopSignature(),
+    override val openingLimit: OpeningLimit = WorldCeilings.desktopOpeningLimit(Runtime.getRuntime().maxMemory())
 ) : ByteWorldLibrary(compressor, writtenBy) {
 
     private val directory: File = directory.absoluteFile

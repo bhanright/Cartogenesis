@@ -74,7 +74,17 @@ class DesktopPlatform(
      * a setting that could only be applied by restarting is a setting nobody trusts. It starts on
      * the default folder; the application moves it to the reader's own before it lists anything.
      */
-    private var store: DesktopWorldStore = DesktopWorldStore()
+    private var store: DesktopWorldStore = storeIn(null)
+
+    /**
+     * The store over [directory], or over the default folder for null, opening saves up to the
+     * largest world this platform's heap makes ([WorldCeilings.desktopOpeningLimit]).
+     */
+    private fun storeIn(directory: File?): DesktopWorldStore {
+        val openingLimit = WorldCeilings.desktopOpeningLimit(heapBytes)
+        return if (directory == null) DesktopWorldStore(openingLimit = openingLimit)
+        else DesktopWorldStore(directory, openingLimit = openingLimit)
+    }
 
     override val library: WorldLibrary get() = store
 
@@ -89,13 +99,13 @@ class DesktopPlatform(
      */
     override suspend fun useLibraryFolder(path: String): Boolean = withContext(Dispatchers.IO) {
         if (path.isBlank()) {
-            store = DesktopWorldStore()
+            store = storeIn(null)
             return@withContext true
         }
         val directory = File(path)
         if (!directory.isDirectory && !directory.mkdirs()) return@withContext false
         if (!directory.canWrite()) return@withContext false
-        store = DesktopWorldStore(directory)
+        store = storeIn(directory)
         true
     }
 

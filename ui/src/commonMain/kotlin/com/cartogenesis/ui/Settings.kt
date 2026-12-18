@@ -54,6 +54,10 @@ data class AppSettings(
     @SerialName("exportFormat")
     val exportFormat: ExportFormat = ExportFormat.PNG,
 
+    /** Whether a picture export draws the reader's labels: the switch [ExportedLabels] starts at. */
+    @SerialName("exportLabels")
+    val exportLabels: Boolean = true,
+
     /** Empty means the platform's own library location. Only the desktop has anywhere else. */
     @SerialName("libraryFolder")
     val libraryFolder: String = "",

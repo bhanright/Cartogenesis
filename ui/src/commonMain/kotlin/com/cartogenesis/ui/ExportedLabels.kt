@@ -24,8 +24,9 @@ import com.cartogenesis.worldgen.model.MapLabel
  * world's annotations and cover nothing.
  *
  * One choice for the run of the program, and so an object, not state the interface's root holds and
- * hands down: it belongs to no world and no document, it is not in the settings file, and it starts
- * on again the next time the program does.
+ * hands down: it belongs to no world and no document. The application starts it from the settings
+ * file's `exportLabels` and writes each change of the switch back there, so it starts where the
+ * reader left it.
  */
 object ExportedLabels {
 
@@ -41,10 +42,11 @@ private const val EXPORTED_LABELS_SWITCH = "Labels on pictures"
 
 /**
  * The switch for [ExportedLabels], a row of the export's choices: the words on the left and the
- * switch on the right, as the panel's other switches are laid out.
+ * switch on the right, as the panel's other switches are laid out. [onChange] keeps the new position
+ * for the next launch.
  */
 @Composable
-internal fun ExportedLabelsSwitch() {
+internal fun ExportedLabelsSwitch(onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -53,7 +55,10 @@ internal fun ExportedLabelsSwitch() {
         Text(EXPORTED_LABELS_SWITCH, style = MaterialTheme.typography.titleSmall)
         Switch(
             checked = ExportedLabels.drawn,
-            onCheckedChange = { ExportedLabels.drawn = it },
+            onCheckedChange = {
+                ExportedLabels.drawn = it
+                onChange(it)
+            },
             modifier = Modifier.semantics { contentDescription = EXPORTED_LABELS_SWITCH }
         )
     }

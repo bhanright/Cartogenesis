@@ -294,7 +294,9 @@ private fun Application(
     // The preference is the *starting* format, not a live binding: changing the default in the
     // dialog must not change the format of an export the reader has already set up. The selection
     // can also be a data layer, which no preference carries — see [ExportChoice].
+    // The labels switch starts where the reader last left it, and once, as the format does.
     var exportChoice by remember {
+        ExportedLabels.drawn = settings.exportLabels
         mutableStateOf<ExportChoice>(ExportChoice.Picture(settings.exportFormat))
     }
 
@@ -1211,6 +1213,7 @@ private fun Application(
             onGenerate = { gate.request() },
             onStop = { stopGenerating() },
             onExportChoice = { exportChoice = it },
+            onExportLabels = { onSettings(settings.copy(exportLabels = it)) },
             onExport = { startExport(it) },
             onToggleAtlas = {
                 screen = if (screen == Screen.ATLAS) Screen.MAP else Screen.ATLAS
@@ -1908,6 +1911,8 @@ private fun PanelHeader(
     onGenerate: () -> Unit,
     onStop: () -> Unit,
     onExportChoice: (ExportChoice) -> Unit,
+    /** Where the labels switch's new position goes to be kept for the next launch. */
+    onExportLabels: (Boolean) -> Unit,
     onExport: (Int) -> Unit,
     onToggleAtlas: () -> Unit,
     onToggleLibrary: () -> Unit
@@ -1950,7 +1955,7 @@ private fun PanelHeader(
     }
 
     // Export, which would otherwise want a 200 dp column of its own on the far side of the map.
-    OutputOptions(worldOnScreen, exportChoice, pictureFormats, dataLayers, onExportChoice, onExport)
+    OutputOptions(worldOnScreen, exportChoice, pictureFormats, dataLayers, onExportChoice, onExportLabels, onExport)
 
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
@@ -2235,6 +2240,7 @@ private fun OutputOptions(
     pictureFormats: List<ExportFormat>,
     dataLayers: List<DataLayer>,
     onExportChoice: (ExportChoice) -> Unit,
+    onExportLabels: (Boolean) -> Unit,
     onExport: (Int) -> Unit
 ) {
     HeadedChipRow("Export") {
@@ -2247,7 +2253,7 @@ private fun OutputOptions(
             )
         }
     }
-    ExportedLabelsSwitch()
+    ExportedLabelsSwitch(onExportLabels)
     HeadedChipRow("Data") {
         dataLayers.forEach { layer ->
             val choice = ExportChoice.Layer(layer)

@@ -562,8 +562,8 @@ private fun Application(
         val choice = exportChoice
         val drawnOptions = options
         // The reader's own, as they stand when the export is asked for: neither is in the world.
-        val placedLabels = labels
-        val edits = overrides
+        val placedLabels = edits.labels
+        val renamed = edits.overrides
         val madeAgain = !ExportSubjects.isOnScreen(shown.config, size)
         val target = ExportSubjects.configAt(shown.config, size)
         val grid = "${target.width}x${target.height}"
@@ -592,7 +592,7 @@ private fun Application(
                         is ExportChoice.Picture ->
                             platform.export(shown, drawnOptions, size, choice.format, ExportedLabels.forPicture(placedLabels))
                         is ExportChoice.Layer ->
-                            platform.exportData(shown, size, choice.layer, edits, placedLabels)
+                            platform.exportData(shown, size, choice.layer, renamed, placedLabels)
                     }
                 )
             },

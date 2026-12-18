@@ -184,7 +184,9 @@ class MeanCirculationEarthTest : BorrowsSharedWorlds() {
         // the hemisphere's torque (docs/DESIGN_LEDGER.md, A1-6a and A1-6b).
         // Recorded at A1-6c: under the closed air-sea loop seed 969495's northern winter ridge stands
         // at 24.9 degrees, a row inside the bar's edge, the other eleven at 25.0 to 35.4 (docs/TODO.md).
-        KnownFailures.expect("A1-6c: a winter ridge stands a row equatorward of 25 degrees", "seed 42 July south 24.9; seed 969495 July south 24.7; seed 7 July south 24.3") {
+        // Re-recorded since as the worlds moved: three winter ridges stand inside it now, the farthest
+        // seed 7's, several rows in.
+        KnownFailures.expect("A1-6c: winter ridges stand equatorward of 25 degrees", "seed 42 July south 24.9; seed 969495 July south 24.7; seed 7 July south 24.3") {
             if (placed.isNotEmpty()) throw RecordedViolation("ridges outside 25 to 40 degrees: $placed", placed.joinToString("; "))
         }
         // Recorded at W2h: seed 42's southern ridge moves 10.4 degrees between its winter and its

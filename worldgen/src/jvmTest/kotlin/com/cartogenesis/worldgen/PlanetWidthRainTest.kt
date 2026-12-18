@@ -53,7 +53,8 @@ class PlanetWidthRainTest {
         // and 2,804 mm against 4,766, 4,114 and 3,009); the stock planet's wettest land is drier,
         // seed 969495's 3,613 mm gone to 1,844, and the three seeds stand closer together, so the
         // bar their spread sets fell from 2.55. From half to twice the width the percentile now
-        // moves 1.7 times where it moved 2.6 (docs/DESIGN_LEDGER.md, W2e; docs/TODO.md).
+        // moves 1.7 times where it moved 2.6 (docs/DESIGN_LEDGER.md, W2e; docs/TODO.md). Re-recorded
+        // since at 1.95 times.
         KnownFailures.expect(
             "W2e: the windward percentile on the wide planet stands past the stock seeds' spread",
             "the land's 99.5th percentile is 1.95 times the stock planet's on a 24000 km planet"

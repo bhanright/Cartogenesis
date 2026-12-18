@@ -130,7 +130,7 @@ class StyleGalleryTest {
         println("STYLE the colour-blind style reaches the diagnostic views: " + reached.joinToString("; ").ifEmpty { "none" })
         KnownFailures.expect(
             DIAGNOSTIC_VIEWS_STYLED,
-            "ELEVATION: the coast, the relief, the lakes, the rivers; BIOMES: the coast, the relief, the lakes, the rivers; " +
+            "12 views: ELEVATION: the coast, the relief, the lakes, the rivers; BIOMES: the coast, the relief, the lakes, the rivers; " +
                 "TEMPERATURE: the coast, the relief, the rivers; SUMMER_TEMPERATURE: the coast, the relief, the rivers; " +
                 "WINTER_TEMPERATURE: the coast, the relief, the rivers; RAINFALL: the coast, the relief, the rivers; " +
                 "SUMMER_RAINFALL: the coast, the relief, the rivers; WINTER_RAINFALL: the coast, the relief, the rivers; " +
@@ -140,7 +140,7 @@ class StyleGalleryTest {
             if (reached.isNotEmpty()) {
                 throw RecordedViolation(
                     "the colour-blind style changes ${reached.size} diagnostic views: " + reached.joinToString("; "),
-                    reached.joinToString("; ")
+                    "${reached.size} views: " + reached.joinToString("; ")
                 )
             }
         }

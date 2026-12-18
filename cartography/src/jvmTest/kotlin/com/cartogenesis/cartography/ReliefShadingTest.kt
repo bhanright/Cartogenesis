@@ -390,9 +390,9 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, Fix 3, Fix 3b and Q4).
         val matched = String.format(java.util.Locale.ROOT, "%.2f", bestHaze)
         val declared = String.format(java.util.Locale.ROOT, "%.2f", ReliefShading.HAZE)
-        // Recorded at TH1-1, whose crust moved the ground the haze is matched on: 0.14
-        // (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-        KnownFailures.expect("TH1-1: on the history's ground the lamp's contrast is matched at another haze", matched) {
+        // Recorded at TH1-1, whose crust moved the ground the haze is matched on: 0.14, and 0.12
+        // since (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        KnownFailures.expect("TH1-1: on the history's ground the lamp's contrast is matched at another haze", "0.12") {
             if (kotlin.math.abs(bestHaze - ReliefShading.HAZE) > HAZE_SWEEP_STEP / 2) {
                 throw RecordedViolation("the lamp's contrast is matched at haze $matched, a step or more from the declared $declared", matched)
             }
@@ -638,12 +638,16 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         val target = lampSpread(reference, (HALF_HEIGHT_EXAGGERATION / 2).toFloat()).deviation
         val world = WORLD
         var steepestClear = Double.NaN
+        var firstPinned = ""
         val readings = StringBuilder()
         var exaggeration = EXAGGERATION_SWEEP_FROM
         while (exaggeration <= EXAGGERATION_SWEEP_TO + 1e-9) {
             val pinned = conePinnedAt(world, exaggeration)
             readings.append(" %.2f→%d".format(exaggeration, pinned))
-            if (pinned > 0) break
+            if (pinned > 0) {
+                firstPinned = String.format(java.util.Locale.ROOT, "%d pinned at %.2f", pinned, exaggeration)
+                break
+            }
             steepestClear = exaggeration
             exaggeration += EXAGGERATION_SWEEP_STEP
         }
@@ -668,12 +672,14 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // a face of the cone, so no steepest clear one is found (NaN, which the clause as written
         // let pass): the ground the replay dissects is steeper in its tail (docs/DESIGN_LEDGER.md,
         // TH1-2; docs/TODO.md, "The drawing's calibrated figures moved with the ground").
-        KnownFailures.expect("TH1-2: on the history's gallery ground every exaggeration swept pins a face of the cone", "NaN") {
+        // A sweep that finds no clear exaggeration has no steepest one to record, so what it records
+        // is the first it swept and how many of the cone's faces that already pins.
+        KnownFailures.expect("TH1-2: on the history's gallery ground every exaggeration swept pins a face of the cone", "none clear, 29 pinned at 34.00") {
             if (steepestClear.isNaN() || kotlin.math.abs(declared - steepestClear) > EXAGGERATION_SWEEP_STEP / 2) {
                 throw RecordedViolation(
                     "the steepest exaggeration that pins no face of the cone is %.2f, not the declared %.4f"
                         .format(steepestClear, declared),
-                    "%.2f".format(steepestClear)
+                    if (steepestClear.isNaN()) "none clear, $firstPinned" else "%.2f".format(steepestClear)
                 )
             }
         }

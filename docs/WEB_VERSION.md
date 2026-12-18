@@ -97,7 +97,7 @@ sources and the parity tests") and then in the commits after it:
 - **The `expect` declarations** with only the JVM's `actual` left: `parallelFor`,
   `parallelChunks`, `parallelism` and `standAside` (`:worldgen`), `epochMillis`, `randomId` and
   `formatTimestamp` (`:ui`), and in the tests `platformGzip*` (`:cartography`) and
-  `appendToKnownFailuresReport` (`:ui`). Restoring the removed `wasmJs` source sets supplies the
+  `heldByTheSharedHelper` (`:ui`). Restoring the removed `wasmJs` source sets supplies the
   other `actual`s.
 - **Common code stays common.** The modules are still Kotlin Multiplatform with `commonMain` and
   `commonTest`; G1 moved nothing out of them. The `Platform` interface in `:ui` keeps every member

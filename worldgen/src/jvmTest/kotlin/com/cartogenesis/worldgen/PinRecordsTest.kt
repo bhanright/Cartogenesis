@@ -9,8 +9,9 @@ import kotlin.test.assertTrue
 
 /**
  * Record mode ([PinRecords] and [PinRecordRewriter]) shown on a deliberately stale pin: the pin
- * fails as it always has, record mode writes the measured value as its literal's replacement,
- * and once the rewriter has written that into (a copy of) this file the pin holds.
+ * fails as it always has, record mode writes the measured value as its literal's replacement with
+ * a notice naming the finding beside both, and once the rewriter has written that into (a copy of)
+ * this file the pin holds.
  */
 class PinRecordsTest {
 
@@ -42,7 +43,15 @@ class PinRecordsTest {
                 PinRecords.redirectedTo = null
             }
             assertEquals(listOf(FINDING), reported, "under record mode the stale pin should pass and report its finding")
-            val record = records.readLines().map(PinRecord::fromJson).single()
+            val written = records.readLines().map(PinRecord::fromJson)
+            // The rewrite is never silent: a notice names the finding beside the old figure and the
+            // new, so a name that no longer describes its figure is read at review.
+            val notice = written.singleOrNull { it.operation == PinRecord.Operation.NOTICE }
+            assertTrue(
+                notice != null && notice.new.contains(FINDING) && notice.new.contains("[seed 7 at 0.198]") && notice.new.contains("[$measured]"),
+                "record mode rewrote the signature without a notice naming the finding, the old and the new: $written"
+            )
+            val record = written.single { it.operation != PinRecord.Operation.NOTICE }
             val source = File(record.file)
             assertEquals("PinRecordsTest.kt", source.name, "the record names the wrong file: ${record.file}")
             val pinLine = source.readLines().indexOfFirst { it.contains("\"seed 7 at 0.198\", ::violation") } + 1

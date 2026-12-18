@@ -513,8 +513,11 @@ class IsostasyTest : BorrowsSharedWorlds() {
             // Recorded at TH1-1, and failing the same way on main before it: on the 200 km world the
             // Hadley cells close at no heating latitude, and `HadleyCirculation.heldWhereTheyClose`
             // finds none (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-            KnownFailures.expect("TH1-1: on main and here the synthetic belt's 200 km world has no Hadley cells that close", "Required value was null.") {
-                throw RecordedViolation("the synthetic belt's world cannot be generated: ${noCells.message}", noCells.message ?: "")
+            // The failure is an exception and carries no figure of its own, so the world's width,
+            // the one figure it was met at, is recorded beside its message.
+            KnownFailures.expect("TH1-1: on main and here the synthetic belt's 200 km world has no Hadley cells that close", "Required value was null. on a world 200 km across") {
+                val signature = "%s on a world %.0f km across".format(java.util.Locale.ROOT, noCells.message, BELT_WORLD_KM)
+                throw RecordedViolation("the synthetic belt's world cannot be generated: ${noCells.message}", signature)
             }
             return
         }
@@ -606,7 +609,7 @@ class IsostasyTest : BorrowsSharedWorlds() {
             // and Fix 3). The implicit update has no cap and its steady state is the law's at any
             // round, so the length now matters only for how finely the approach to balance is
             // resolved, and the run keeps the years it was given.
-            scale = base.scale.copy(worldWidthKm = 200.0, yearsPerHydraulicRound = BELT_ROUND_YEARS),
+            scale = base.scale.copy(worldWidthKm = BELT_WORLD_KM, yearsPerHydraulicRound = BELT_ROUND_YEARS),
             isostasy = base.isostasy.copy(flexure = false),
             erosion = base.erosion.copy(
                 hydraulicRounds = rounds,
@@ -1184,6 +1187,9 @@ class IsostasyTest : BorrowsSharedWorlds() {
          */
         const val BELT_ROUND_YEARS = 20_000.0
         const val BELT_ROUNDS = 1_600
+
+        /** The synthetic belt's world, east to west, in km: where a real orogen's catchments are; see [syntheticBelt]. */
+        const val BELT_WORLD_KM = 200.0
 
         /** How much relief the plain under a synthetic belt carries, peak to peak, in metres. */
         const val PLAIN_RELIEF_METRES = 100f

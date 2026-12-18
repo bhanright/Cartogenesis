@@ -47,8 +47,9 @@ class GroundIsotropyTest : BorrowsSharedWorlds() {
      * It ran as a known failure on the 512 by 512 grid, at 1.13 pooled. Through Fix 3 the cause was
      * the incision's cap per step (Audit III's B-D1); the implicit update removed that cap and the
      * ratio did not follow the notches to 1. On square cells, where every operator that counts a
-     * row as a column reaches as far both ways, it reads 1.02 pooled and is armed. See
-     * docs/DESIGN_LEDGER.md, Fix 2, Fix 3, Fix 3b and Q2, for the figures.
+     * row as a column reaches as far both ways, it read 1.02 pooled and was armed; it runs as a
+     * known failure again since A1-1 (below). See docs/DESIGN_LEDGER.md, Fix 2, Fix 3, Fix 3b and
+     * Q2, for the figures.
      */
     @Test
     fun `the coastline runs as far north-south as east-west on the ground`() {
@@ -72,8 +73,9 @@ class GroundIsotropyTest : BorrowsSharedWorlds() {
         // Recorded at K2, where one world's coast projected further one way than its length
         // allowed; armed at C1b2, whose rain moved the ground; recorded again at A1-1, whose
         // calendar seasons moved it again and left seed 99's coast at 0.94, the four together at
-        // 1.00 (docs/DESIGN_LEDGER.md, K2, C1b2 and A1-1).
-        KnownFailures.expect("A1-1: one world's coast projects further one way than its length allows", "seed 7 1.24, seed 42 1.44, seed 1234 1.27, seed 99 1.34, together 1.32") {
+        // 1.00 (docs/DESIGN_LEDGER.md, K2, C1b2 and A1-1). Re-recorded since as the worlds moved:
+        // every world's coast projects further east-west than its length allows now.
+        KnownFailures.expect("A1-1: the worlds' coasts project further one way than their length allows", "seed 7 1.24, seed 42 1.44, seed 1234 1.27, seed 99 1.34, together 1.32") {
             if (!(past.isEmpty() && abs(ln(pooled)) <= pooledBar)) {
                 throw RecordedViolation(
                     "the coasts project more one way than the other on the ground, past what their length allows: $found",

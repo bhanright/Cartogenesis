@@ -34,7 +34,7 @@ The typefaces themselves are here, under `fonts/`, as WOFF2: the five faces the 
 in, cut from the application's own TrueType files in `ui/src/commonMain/composeResources/font` to
 the characters the nine pages use, in capitals and small letters both, since the style sheet sets
 some labels in capitals. As TrueType the five are 1,093,056 bytes, which was most of
-what the page fetched as it loaded; cut and compressed they are 149,456. `fonts/build_web_fonts.py`
+what the page fetched as it loaded; cut and compressed they are 148,604. `fonts/build_web_fonts.py`
 makes them (it needs `pip install fonttools brotli`) and writes `fonts/faces.json`, the record of
 which application file each was cut from and which characters it keeps; neither of those two is
 published. `SiteFontsTest`, in the ordinary `:desktop:test` tier, fails when an application face
@@ -89,7 +89,7 @@ bundles and the five the page sets its type in, no source map, a loader stamp th
 rather than the placeholder, `_headers` and `_redirects` present, every figure the page shows
 rendered at the size the page reserves for it, no request to a font host, and no link to any site
 but this project's (ground rule 10). For the living figures it holds the six steps to one window
-and one scale, the slider's twelve styles to one window with only two asked for as the page loads,
+and one scale, the slider's thirteen styles to one window with only two asked for as the page loads,
 the band the opening drifts, at both its sizes, to joining itself end to end and beginning at the
 link preview's window, the page's release lookup, run in Node against the list of files a release
 carries and against a malformed answer, a missing file, a refusal and a failure, and the bytes the

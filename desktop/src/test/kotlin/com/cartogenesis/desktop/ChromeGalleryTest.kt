@@ -1089,7 +1089,7 @@ class ChromeGalleryTest {
             "Library", "World atlas",
             "World", "Ocean coverage",
             "Terrain", "Plates", "Erosion strength",
-            "Climate", "Seasonal tilt", "Rain shadow", "Ice sheets and glaciers",
+            "Climate", "Thermal equator shift", "Rain shadow", "Ice sheets and glaciers",
             "Water", "Rivers", "Lakes", "Dry basins hold less water",
             "Peoples", "Realms", "Leave wilderness unclaimed", "Realm borders",
             "Cartography", "Relief shading", "Coastline", "Graticule", "River density"

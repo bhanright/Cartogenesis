@@ -337,15 +337,23 @@ internal object Knobs {
     )
 
     /**
-     * How far the thermal equator swings toward the summer hemisphere, in degrees. Everything
-     * seasonal follows from it: the wind belts and the rain belts ride on it, so it is also the
-     * monsoon dial. Zero is a world with no seasons at all; 25 is past Earth's own obliquity.
+     * How far the thermal equator moves toward the summer hemisphere, in degrees of latitude: the
+     * distance the warmest belt travels, and not the axial tilt that sends it. Everything seasonal
+     * follows from it: the wind belts and the rain belts ride on it, so it is also the monsoon
+     * dial. The generator reads the planet's axial tilt off it in Earth's proportion, 23.44° of
+     * tilt to 10° of shift (`EnergyBalance.obliquityDegrees`), so the default 10 is Earth's own
+     * seasons, zero is an upright axis and a world with no seasons at all, and 25 is two and a
+     * half times Earth's shift, an axis tilted near 59°.
+     *
+     * The knob keeps the name of the setting it writes, `ClimateConfig.seasonalTiltDegrees`, which
+     * is a serialized name; the label and the unit are what a reader sees, and they say what the
+     * number is.
      */
     val seasonalTiltDegrees = Dial(
         section = PanelSection.CLIMATE,
-        label = "Seasonal tilt",
+        label = "Thermal equator shift",
         range = 0f..25f,
-        show = { "${it.roundToInt()}°" },
+        show = { "${it.roundToInt()}° lat" },
         read = { it.climate.seasonalTiltDegrees },
         write = { config, degrees ->
             config.copy(climate = config.climate.copy(seasonalTiltDegrees = degrees))

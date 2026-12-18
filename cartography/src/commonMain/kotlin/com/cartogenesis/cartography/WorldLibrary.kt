@@ -231,10 +231,11 @@ abstract class ByteWorldLibrary(
     /**
      * [wanted], or when the library already has a file of that name, the first of `<id> (2).cgw`,
      * `<id> (3).cgw` and so on that it does not: a new file is never written over an old one,
-     * whatever the ids inside them say.
+     * whatever the ids inside them say. [alsoTaken] are names to pass over though the listing does
+     * not hold them: the ones a caller that chooses again has just found taken.
      */
-    protected suspend fun freeName(wanted: String): String {
-        val taken = names().toSet()
+    protected suspend fun freeName(wanted: String, alsoTaken: Set<String> = emptySet()): String {
+        val taken = names().toSet() + alsoTaken
         if (wanted !in taken) return wanted
         val stem = wanted.removeSuffix(LibraryKeys.EXTENSION)
         return generateSequence(2) { it + 1 }.map { "$stem ($it)${LibraryKeys.EXTENSION}" }.first { it !in taken }

@@ -12,7 +12,9 @@ import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.zip.CRC32
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -46,7 +48,17 @@ class DesktopWorldStoreTest {
     private val folder = File(root, "worlds")
     private val store = DesktopWorldStore(folder, GzipCompressor, "a test")
 
-    private val world: WorldMap = WorldGenerationEngine.generateBlocking(WorldGenConfig(seed = 31L, width = 32, height = 32))
+    private val world: WorldMap get() = sharedWorld
+
+    private companion object {
+        /**
+         * One world for every case, made once: a case only reads it, and making it again for each
+         * of them was nearly all of the time this class took.
+         */
+        val sharedWorld: WorldMap by lazy {
+            WorldGenerationEngine.generateBlocking(WorldGenConfig(seed = 31L, width = 32, height = 32))
+        }
+    }
 
     private fun document(id: String = "w1", title: String = "One", savedAt: Long = 1L) =
         WorldDocument(id = id, title = title, config = world.config, savedAt = savedAt)
@@ -198,6 +210,79 @@ class DesktopWorldStoreTest {
         assertEquals(SaveProblem.UNREADABLE, assertIs<LoadOutcome.Refused>(store.load("online-only.cgw")).refusal.problem)
         // And nothing was written in their place.
         assertContentEquals(bytes.copyOf(bytes.size / 2), File(folder, "half.cgw").readBytes())
+    }
+
+    /**
+     * Another writer takes the new save's name while the save is still being written: a sync
+     * client bringing a file down, or a second window saving the same world. The name was chosen
+     * before the write and the finished file renamed over whatever held it by then.
+     */
+    @Test
+    fun `a new save never replaces a file that took its name while it was being written`() = runBlocking<Unit> {
+        val theirs = WorldCodec.encode(document(title = "Theirs"), world, GzipCompressor)
+        val anotherWriterArrives = object : Compressor by GzipCompressor {
+            override suspend fun compress(data: ByteArray): ByteArray {
+                File(folder, "w1.cgw").takeUnless { it.exists() }?.writeBytes(theirs)
+                return GzipCompressor.compress(data)
+            }
+        }
+
+        val key = DesktopWorldStore(folder, anotherWriterArrives, "a test").save(document(title = "Ours"), world)
+        assertContentEquals(theirs, File(folder, "w1.cgw").readBytes(), "the new save replaced the file that had taken its name")
+        assertEquals("w1 (2).cgw", key)
+        assertEquals("Ours", titleIn(store.load(key)))
+        assertEquals(setOf("w1.cgw", "w1 (2).cgw"), folder.list()!!.toSet(), "a temporary file was left in the library")
+    }
+
+    /**
+     * The same rule on a file system with no hard links, where the file is moved into place
+     * instead: stood in for by a link that refuses as such a file system does.
+     */
+    @Test
+    fun `a file is put in place without replacing where the folder has no hard links`() = runBlocking<Unit> {
+        val noHardLinks = { _: Path, _: Path -> throw UnsupportedOperationException("no hard links here") }
+        val taken = File(folder, "taken.cgw").apply { writeText("theirs") }
+        val temporary = File(folder, "~new.tmp").apply { writeText("ours") }
+
+        assertFalse(placeWithoutReplacing(temporary, taken, noHardLinks), "a name that was taken was reported as placed")
+        assertEquals("theirs", taken.readText(), "the file holding the name was replaced")
+        assertEquals("ours", temporary.readText())
+
+        val free = File(folder, "free.cgw")
+        assertTrue(placeWithoutReplacing(temporary, free, noHardLinks))
+        assertEquals("ours", free.readText())
+        assertFalse(temporary.exists(), "the file was copied into place, not moved")
+    }
+
+    /**
+     * What a save killed partway leaves behind, removed by a later listing once it is old; and
+     * what must not go with it: the temporary file of a save that may still be running, and a file
+     * of the reader's own that only looks like scratch.
+     */
+    @Test
+    fun `a listing removes the temporary file of a save that never finished, and nothing else`() = runBlocking<Unit> {
+        store.save(document(), world)
+        val longAgo = System.currentTimeMillis() - 2 * 60 * 60 * 1000L
+        val abandoned = temporaryBeside(File(folder, "w1.cgw")).apply { writeText("half a save"); setLastModified(longAgo) }
+        val stillWriting = temporaryBeside(File(folder, "w1.cgw")).apply { writeText("half a save") }
+        val readersOwn = File(folder, "~notes.tmp").apply { writeText("not a save's"); setLastModified(longAgo) }
+
+        assertEquals(listOf("w1.cgw"), store.list().map { it.key })
+        assertFalse(abandoned.exists(), "the temporary file of a save that never finished is still in the library")
+        assertTrue(stillWriting.exists(), "a temporary file written a moment ago was removed")
+        assertTrue(readersOwn.exists(), "a file that is not a save's temporary file was removed")
+        assertEquals("One", titleIn(store.load("w1.cgw")))
+    }
+
+    @Test
+    fun `a library folder that has gone away fails to list, and an empty one lists as empty`() = runBlocking<Unit> {
+        assertEquals(emptyList(), store.list(), "an empty folder is not an empty library")
+
+        assertTrue(folder.deleteRecursively())
+        val failure = assertFailsWith<IOException>("a folder that is not there listed as an empty library") { store.list() }
+        assertTrue(folder.path in failure.message.orEmpty(), "the failure does not name the folder: ${failure.message}")
+        assertFailsWith<IOException> { store.save(document(), world) }
+        assertFalse(folder.exists(), "the store made the missing folder again without being asked")
     }
 
     @Test

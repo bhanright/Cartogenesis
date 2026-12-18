@@ -386,7 +386,9 @@ it, and two Saves of one world always leave the later one on disk.
 To keep your worlds in the cloud, choose a folder that a file-sync client already keeps in step
 across your machines as the library folder. Cartogenesis never talks to the service itself; it only
 behaves well in a folder another program is syncing. Each save is written to a temporary file beside
-it and renamed into place, so the sync client never uploads half of one. A file the client has not
+it and renamed into place, so the sync client never uploads half of one; a new save takes its name
+only if nothing arrived under it meanwhile, and a temporary file left by a save that was cut short
+is removed by a later listing once it is an hour old. A file the client has not
 finished bringing down, or an online-only placeholder it cannot fetch, is refused as incomplete
 rather than opened as something else. And the copies a client makes when two machines edit one
 world (`world (1).cgw`, `world (conflicted copy).cgw` and the like) are listed as worlds of their

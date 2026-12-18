@@ -171,7 +171,8 @@ affect how the map is drawn without changing the generated world.
 - **Scale bar.** In the legend and on exports, restating itself as you zoom; the cartouche gives
   the scale at the sheet's own size — one figure, since the map is drawn at the world's true shape
   and a pixel covers the same ground either way — quoted at the equator because east–west distance
-  on an equirectangular map shrinks with latitude.
+  on an equirectangular map shrinks with latitude. An export's bar says so in its own label
+  (`500 km at the equator`), since the cartouche does not leave with the picture.
 - **True shape.** The world is twice as wide as it is tall on the ground, and its grid is twice as
   many cells across as down, so a cell is square: 19.6 km a side on the grid of 1024 rows. Every
   picture — on screen and exported — draws a cell to a pixel, copying its color exactly, and lays

@@ -23,12 +23,16 @@ class ScaleBar(
  * A scale bar placed on the sheet, at the left end of the bar in sheet pixels. It is drawn
  * east-west, along a row; on the true-shape sheet a pixel covers the same ground either way, so
  * the same bar laid along a meridian would read true as well.
+ *
+ * [label] is what is written over it: the bar's distance and where on the sheet that distance is
+ * true ([MapScale.printedBarLabel]), set [figureHeightPixels] tall.
  */
 class PlacedScaleBar(
     val bar: ScaleBar,
     val x: Float,
     val y: Float,
-    val figureHeightPixels: Float
+    val figureHeightPixels: Float,
+    val label: String
 )
 
 /**
@@ -109,6 +113,19 @@ object MapScale {
         }
     }
 
+    /**
+     * Where a scale read off the sheet holds. The projection is equirectangular, so a distance
+     * east-west covers less ground the further it lies from the equator; the cartouche's line and
+     * the printed sheet's bar both end with this, in the interface's one language.
+     */
+    const val AT_THE_EQUATOR: String = "at the equator"
+
+    /**
+     * What a printed sheet writes over [bar]: `500 km at the equator`. A sheet leaves the
+     * application without the cartouche that says so beside it, so the bar says it itself.
+     */
+    fun printedBarLabel(bar: ScaleBar): String = "${bar.label} $AT_THE_EQUATOR"
+
     /** `500 km` above a kilometre, `500 m` below it: a bar never reads `0.5 km`. */
     internal fun distanceLabel(kilometres: Double): String =
         if (kilometres >= 1.0) "${kilometres.roundToLong()} km"
@@ -148,7 +165,7 @@ object MapScale {
         val perPixel = kilometresPerPixel(geometry, 1f)
         val denominator = representativeFractionDenominator(geometry, 1f)
         return "${oneDecimal(perPixel)} km per pixel · " +
-            "about 1:${grouped(twoFigures(denominator))} at the equator"
+            "about 1:${grouped(twoFigures(denominator))} $AT_THE_EQUATOR"
     }
 
     /** `5.9`. Kotlin's common runtime has no format string, and this is the only place one is due. */

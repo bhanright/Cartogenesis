@@ -633,13 +633,6 @@
   moisture along the grid's diagonal. The satellite style and the Winds view's arrows read the
   unclamped annual wind (`windEastwardMps`, `windSouthwardMps`) and are clear of it; whether the
   march's diagonal shows in the rain was not measured. 2026-10-13, S1 Satellite look.
-- **Dry land below the shoreline is shaded on the sea's ruler (the drawing audit).** The relief,
-  the hachures and the isobaths read the other side of the shore at the waterline
-  (`GroundDifference`), so the coast no longer mixes the land's ruler with the sea's. A hollow the
-  ocean cannot reach is land whose floor lies below the shoreline, and `relativeElevation` puts it
-  on the sea's ruler by its sign; a difference between that floor and the land round it is still
-  read off both. Not measured: how many such cells a world holds dry, most being under a lake,
-  which is drawn as water. 2026-12-18.
 - **The salt pans' softening dims the small pans (the drawing audit).** `SALT_PAN_SOFTENING_KM`
   is 20 km, a Gaussian about a cell wide on the application's grid, where the 4 km before it
   reached no neighbor and drew every pan as a block of cells. A pan one cell across then keeps 0.15

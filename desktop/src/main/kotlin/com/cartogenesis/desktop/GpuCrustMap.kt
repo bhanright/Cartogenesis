@@ -301,7 +301,6 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
          */
         private val SOURCE = """
             #version 430
-            TEMP_NOT_GLSL this line breaks the compile;
             layout(local_size_x = $WORK_GROUP_SIDE, local_size_y = $WORK_GROUP_SIDE) in;
 
             layout(std430, binding = $POINT_FLOATS_BINDING) readonly buffer PointFloats { float pointFloats[]; };

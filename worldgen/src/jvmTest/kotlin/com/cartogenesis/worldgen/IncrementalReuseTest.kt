@@ -266,10 +266,6 @@ class IncrementalReuseTest {
             GuardCase(
                 "the climate guard's vegetation clause", withoutIce,
                 withoutIce.copy(vegetation = withoutIce.vegetation.copy(enabled = false)), "climate"
-            ),
-            GuardCase(
-                "PROBE the sea guard's ocean clause, snowBalance=${withIce.climate.snowBalance}", withIce,
-                withIce.copy(ocean = withIce.ocean.copy(enabled = false)), "sea"
             )
         )
         val stagesInOrder: List<Pair<String, (WorldMap) -> Any>> = listOf(

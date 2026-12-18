@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.concurrent.stopCheck
 import com.cartogenesis.worldgen.model.PartialWorld
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
@@ -156,12 +157,15 @@ object WorldGenerationEngine {
          * the settings back, not for the world, and the pipeline is ordinary blocking arithmetic
          * with no suspension point of its own, so without this a cancelled generation would run to
          * the last landmark and hand back a world nobody wanted. The long stages ask the same
-         * question between their own rounds; between the short ones this is enough.
+         * question between their own rounds: the erosion, the ice, the ocean and the realms of
+         * their own coroutine, and the tectonic history, the climate's march and the rivers, which
+         * cannot suspend, through [stopIfAsked]. Between the short stages this is enough.
          */
         suspend fun report(stage: GenerationStage) {
             currentCoroutineContext().ensureActive()
             progress.onStage(stage, stage.ordinal, stages.size)
         }
+        val stopIfAsked = stopCheck()
 
         report(GenerationStage.TERRAIN)
         val terrain = reusable
@@ -297,7 +301,8 @@ object WorldGenerationEngine {
                         cut.landCellCount > 0
                     ) {
                         ClimateStage.provisionalSnowBalance(
-                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator
+                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator,
+                            stopIfAsked = stopIfAsked
                         )
                     } else null
                 if (capture == null) {
@@ -342,7 +347,7 @@ object WorldGenerationEngine {
                     it.config.vegetation == config.vegetation
             }
             ?.climate
-            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator)
+            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator, stopIfAsked)
 
         report(GenerationStage.RIVERS)
         val rivers = reusable
@@ -358,7 +363,7 @@ object WorldGenerationEngine {
                     it.config.lakes == config.lakes
             }
             ?.rivers
-            ?: RiverStage.generate(config, sea, climate)
+            ?: RiverStage.generate(config, sea, climate, stopIfAsked)
 
         report(GenerationStage.NATIONS)
         val nations = reusable

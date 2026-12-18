@@ -306,6 +306,8 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
     ),
     "engine" to listOf(
         "com.cartogenesis.worldgen.GenerationStopTest",
+        // Beside the stop above: whether the stages that cannot suspend hear a stop inside them.
+        "com.cartogenesis.worldgen.StopWithinStagesTest",
         "com.cartogenesis.worldgen.ScaleFreeTest",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reusing stages gives the same world as generating afresh",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reuse makes a late setting change much cheaper",

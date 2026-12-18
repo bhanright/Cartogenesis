@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.concurrent.stopCheck
 import com.cartogenesis.worldgen.math.BoxBlur
 import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.JumpFloodDistance
@@ -435,7 +436,8 @@ object PlateStage {
      * reading otherwise. The history itself runs on the processor (docs/DESIGN_LEDGER.md, TH1-1).
      */
     suspend fun generate(config: WorldGenConfig, terrain: TerrainResult, crustAccelerator: CrustMapAccelerator?): PlateResult {
-        val history = TectonicHistory.run(config)
+        // The history is most of this stage and has no suspension point of its own.
+        val history = TectonicHistory.run(config, stopIfAsked = stopCheck())
         val onTheCard =
             if (crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU) {
                 CrustMap.readOn(crustAccelerator, config, history)

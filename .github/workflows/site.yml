@@ -89,7 +89,8 @@ jobs:
 
       # The assembled tree, and nothing else, crosses to the job that holds the secrets. Hidden
       # files are carried so that the tree published is the tree assembled, whatever it comes to
-      # hold; a day is as long as the copy is needed.
+      # hold. A day is as long as the copy is needed, which is also how long the deploy job can be
+      # run again on its own; a second attempt at this job replaces the first one's copy.
       - name: Hand the assembled site to the deploy job
         uses: actions/upload-artifact@v4
         with:
@@ -98,6 +99,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   deploy:
     name: Sign and upload

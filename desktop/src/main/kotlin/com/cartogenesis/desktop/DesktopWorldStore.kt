@@ -27,9 +27,10 @@ import kotlinx.coroutines.withContext
 /**
  * Saved worlds in a folder: under the user's home directory unless the reader chose another.
  *
- * Format comes from `:cartography`, so a world saved in a browser opens here and vice versa. A
- * file carries the world itself, which at 1024 is tens of megabytes gzipped — the price of a save
- * that does not depend on this machine generating the same world as the one that wrote it.
+ * Format comes from `:cartography`, which reads the one version it writes: a save from the older
+ * browser preview is an earlier format and is refused by name rather than misread. A file carries
+ * the world itself, which at 1024 is tens of megabytes gzipped — the price of a save that does not
+ * depend on this machine generating the same world as the one that wrote it.
  *
  * The folder may be one a sync client keeps in step with other machines, which is how a reader
  * keeps their worlds in the cloud, and everything here is written to behave in one:

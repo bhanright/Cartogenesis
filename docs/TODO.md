@@ -26,6 +26,14 @@
   three were cancelled at the 60 min it then had, so its length is not known; the other eight
   finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
   to be enough. 2026-12-18.
+- **The 2,048-column geometry table is stale (P1d; re-record it before the audit tier is read).**
+  P1d re-recorded the 512 census only. The census at 2048 now reads 46 layers, so
+  `GeometryGuardAuditTest` will find the seasonal views' and the satellite's clauses unlisted, every
+  bar set at the larger family's z, and bearing counts past their bars that it called too small to
+  measure before. Re-record with `./gradlew :cartography:audit --tests "*GeometryGuardAuditTest"
+  -Precord --no-daemon`, then `./gradlew :worldgen:applyPinRecords --no-daemon`, and read the
+  diff of `GeometryExpectations.at2048` by hand: record mode writes a new violation only where its
+  layer and detector name a finding. 2026-12-18, P1d.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

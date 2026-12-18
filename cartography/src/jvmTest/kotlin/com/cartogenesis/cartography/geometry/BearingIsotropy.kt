@@ -139,6 +139,31 @@ internal object BearingIsotropy {
     }
 
     /**
+     * The fewest blocks at which any reading at all can clear [z] standard errors of the null.
+     *
+     * On [minimumBlocks]' model of one run to a block, the most a layer can read is every block's
+     * length in the central bin, a share of 1 against the null's `p0 = r0 / (r0 + 2)`, and that
+     * clears the bound only from `z^2 * p0 / (1 - p0) = z^2 * r0 / 2` blocks: 10 at the per-merge
+     * census's 4.42 (46 layers) and an isotropic null. Fewer blocks than that cannot show a
+     * preference, so a bootstrap bound that clears the null there is the bootstrap's own spread,
+     * taken over too few blocks to be believed, and the layer is too small to measure.
+     */
+    fun fewestBlocksToBind(z: Double, nullRatio: Double = 1.0): Int = ceil(z * z * nullRatio / 2.0).toInt()
+
+    /**
+     * A bearing's outcome against [nullRatio]: a violation wherever the reading is past both the
+     * effect size and the corrected bound, however few blocks hold it, once there are enough for
+     * any reading to bind ([fewestBlocksToBind]); else insufficient below the power floor
+     * ([minimumBlocks]), where a clean reading could not be told from a stamp at the effect size;
+     * else clean.
+     */
+    fun outcomeOf(ratio: Double, lowerRatio: Double, blocks: Int, z: Double, nullRatio: Double = 1.0): Outcome = when {
+        blocks >= fewestBlocksToBind(z, nullRatio) && ratio >= EFFECT_RATIO * nullRatio && lowerRatio > nullRatio -> Outcome.VIOLATION
+        blocks < minimumBlocks(z, nullRatio) -> Outcome.INSUFFICIENT
+        else -> Outcome.CLEAN
+    }
+
+    /**
      * The four grid bearings' results for one layer's [runs], at the level a census of
      * [familySize] tests needs. [seed] fixes the bootstrap so a rerun reads the same figures.
      */
@@ -303,7 +328,11 @@ internal object BearingIsotropy {
             val flankOf = DoubleArray(blocks.size) { flank[blocks[it]] ?: 0.0 }
             val centralKm = centralOf.sum()
             val flankKm = flankOf.sum()
-            fun ratioOf(c: Double, f: Double): Double = (c + shortest) / ((f + 2 * shortest) / 2.0)
+            // The prior is one shortest run of the border itself, so on sums that hold every border
+            // twice it is that many runs of sum; one run of sum would weigh it half as much against
+            // the border as on a layer traced once.
+            val prior = shortest * duplication
+            fun ratioOf(c: Double, f: Double): Double = (c + prior) / ((f + 2 * prior) / 2.0)
             val ratio = ratioOf(centralKm, flankKm)
 
             val lower: Double
@@ -324,11 +353,7 @@ internal object BearingIsotropy {
                 val spread = Statistics.standardDeviation(logs) * kotlin.math.sqrt(duplication.toDouble())
                 lower = exp(ln(ratio) - z * spread)
             }
-            val outcome = when {
-                blocks.size / duplication < minimum -> Outcome.INSUFFICIENT
-                ratio >= EFFECT_RATIO && lower > 1.0 -> Outcome.VIOLATION
-                else -> Outcome.CLEAN
-            }
+            val outcome = outcomeOf(ratio, lower, blocks.size / duplication, z)
             Result(index, gridBearing, centralKm / duplication, flankKm / duplication, ratio, lower, blocks.size / duplication, minimum, outcome)
         }
     }

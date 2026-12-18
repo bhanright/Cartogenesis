@@ -6,6 +6,7 @@ import com.cartogenesis.cartography.ExportedWorld
 import com.cartogenesis.cartography.LoadOutcome
 import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
 import com.cartogenesis.worldgen.model.WorldMap
@@ -590,21 +591,45 @@ object WorldCeilings {
         if (heapBytes >= HEAP_FOR_LARGEST_DESKTOP_BYTES) LARGEST_DESKTOP else DESKTOP
 
     /**
-     * The largest save a desktop whose largest heap is [heapBytes] opens: the largest world it
-     * makes, [forDesktopHeap], with the clause that tells a reader whose save is larger where it
-     * does open.
+     * What an opened world holds for each byte of its save's arrays: 7,176 MiB opened against the
+     * 6,592 MiB the largest save's arrays count, about 1.09. Measured, not reckoned: the sections
+     * a save writes in a byte a cell are held in more by the runtime. See docs/DESIGN_LEDGER.md,
+     * P2a.
+     */
+    private const val OPENED_BYTES_PER_SAVED_BYTE: Double = 7_176.0 / 6_592.0
+
+    /**
+     * The largest save a desktop whose largest heap is [heapBytes] opens, by its rows: the largest
+     * size whose opened world, `WorldCodec.arrayBytes` of it by [OPENED_BYTES_PER_SAVED_BYTE],
+     * fills no more than [LIVE_SHARE_OF_HEAP] of the heap, and never less than the largest the
+     * desktop makes, [forDesktopHeap]. With it comes the clause that tells a reader whose save is
+     * larger what memory opens it.
      *
-     * A save opens into the arrays its header claims, and the world in it is made again at its own
-     * size the first time a setting of it moves, so a host opens what it can make and refuses the
-     * rest from the header, before anything is allocated. With no limit the desktop's was the
-     * format's own, and a file claiming the largest grid a save holds was given its arrays, 5.2 GB
-     * of them (`WorldCodec.LARGEST_GRID_CELLS`), on a heap of any size.
+     * By the arrays and not by what the host makes, because making a world holds far more than the
+     * made world does, so a heap can hold a save it could not have made; making that world again
+     * is what [whyOutOfReach] refuses, in a sentence. The opened world is counted as the whole of
+     * the live set, which leaves the drawing out: nothing has measured the largest world opened
+     * and drawn, and on a 16 GB machine's 12 GiB heap the bound leaves it a gibibyte (the ledger's
+     * P2a row says what was and was not measured).
+     *
+     * A save larger than this is refused from its header, before anything is allocated. With no
+     * limit the desktop's was the format's own, and the largest grid a save holds was given its
+     * arrays on a heap of any size.
      */
     fun desktopOpeningLimit(heapBytes: Long): OpeningLimit {
-        val rows = forDesktopHeap(heapBytes)
-        val because = if (rows < LARGEST_DESKTOP) {
+        fun heapToOpen(rows: Int): Double =
+            WorldCodec.arrayBytes(WorldCodec.COLUMNS_PER_ROW.toLong() * rows * rows) *
+                OPENED_BYTES_PER_SAVED_BYTE / LIVE_SHARE_OF_HEAP
+
+        var rows = forDesktopHeap(heapBytes)
+        while (2 * rows <= WorldCodec.LARGEST_LADDER_ROWS && heapToOpen(2 * rows) <= heapBytes) rows *= 2
+
+        val because = if (rows < WorldCodec.LARGEST_LADDER_ROWS) {
+            val nextRows = 2 * rows
+            val memoryForNextGibibytes =
+                kotlin.math.ceil(heapToOpen(nextRows) / PACKAGED_HEAP_SHARE_OF_MEMORY / GIBIBYTE).toLong()
             "this machine opens worlds of up to $rows rows, and " +
-                "a machine with $MEMORY_FOR_LARGEST_DESKTOP_GIBIBYTES GB of memory or more opens up to $LARGEST_DESKTOP"
+                "a machine with $memoryForNextGibibytes GB of memory or more opens up to $nextRows"
         } else {
             "this build opens worlds of up to $rows rows"
         }

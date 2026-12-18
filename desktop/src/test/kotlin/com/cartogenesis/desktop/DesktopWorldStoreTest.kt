@@ -303,6 +303,34 @@ class DesktopWorldStoreTest {
     }
 
     /**
+     * The limit by the heap: the largest size the heap holds once opened with a third of it left
+     * free, and never less than the size every desktop makes.
+     *
+     * The largest save is 4096 rows. A 16 GB machine, whose packaged heap is 12 GiB, opens it
+     * though it cannot make it; a 12 GB machine, with 9 GiB, does not, and is told the memory that
+     * does. Nor does a 10 GiB heap, where the save was measured to open with the collector at work
+     * throughout: the limit asks for room that run did not have.
+     */
+    @Test
+    fun `a desktop opens the largest save its heap holds with room to spare`() {
+        val gibibyte = 1L shl 30
+        assertEquals(4096, WorldCeilings.desktopOpeningLimit(12 * gibibyte).largestRows, "a 16 GB machine's heap")
+        assertEquals(4096, WorldCeilings.desktopOpeningLimit(24 * gibibyte).largestRows, "a 32 GB machine's heap")
+        assertEquals(2048, WorldCeilings.desktopOpeningLimit(10 * gibibyte).largestRows, "the heap the largest world filled seven tenths of")
+
+        val twelveGigabyteMachine = WorldCeilings.desktopOpeningLimit(9 * gibibyte)
+        assertEquals(2048, twelveGigabyteMachine.largestRows, "a 12 GB machine's heap")
+        assertTrue(
+            "15 GB" in twelveGigabyteMachine.because && "4096" in twelveGigabyteMachine.because,
+            "the reason does not say what opens the next size: ${twelveGigabyteMachine.because}"
+        )
+        assertEquals(
+            WorldCeilings.DESKTOP, WorldCeilings.desktopOpeningLimit(gibibyte).largestRows,
+            "a small heap"
+        )
+    }
+
+    /**
      * A store built without a limit of its own has the desktop's, not none.
      *
      * The file claims twice the rows of the largest world any desktop makes, two cells across: few
@@ -313,9 +341,6 @@ class DesktopWorldStoreTest {
      */
     @Test
     fun `a store given no limit refuses a grid no desktop makes, by name`() = runBlocking<Unit> {
-        assertEquals(2048, WorldCeilings.desktopOpeningLimit(12L shl 30).largestRows, "a 16 GB machine's heap")
-        assertEquals(4096, WorldCeilings.desktopOpeningLimit(24L shl 30).largestRows, "a 32 GB machine's heap")
-
         val rows = 2 * WorldCeilings.LARGEST_DESKTOP
         File(folder, "tall.cgw").writeBytes(claimingGrid(WorldCodec.encode(document(), world), width = 2, height = rows))
         val unlimited = DesktopWorldStore(folder)

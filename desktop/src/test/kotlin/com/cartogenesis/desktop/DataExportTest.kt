@@ -577,6 +577,34 @@ class DataExportTest {
         )
     }
 
+    /**
+     * A reader may type any name into the save dialog, a `.json` one included. The sidecar's name
+     * is made from the image's, and made from that one it was the image's own name: the JSON was
+     * written over the picture and one file came out of an export of two.
+     */
+    @Test
+    fun `an image named as a JSON is not overwritten by its sidecar`() {
+        val directory = File("build/exports/data").apply { mkdirs() }
+        val destination = File(directory, "typed-name.json")
+        val sidecar = File(directory, Exporter.sidecarNameFor(destination.name))
+        destination.delete()
+        sidecar.delete()
+
+        val result = runBlocking {
+            Exporter.exportData(world, destination, DataLayer.BIOMES)
+        }
+
+        assertTrue(sidecar.name != destination.name, "the sidecar takes the image's own name, ${sidecar.name}")
+        assertTrue(
+            destination.readBytes().take(PNG_SIGNATURE.size) == PNG_SIGNATURE,
+            "${destination.name} is not the image that was exported"
+        )
+        assertTrue(sidecar.isFile && sidecar.readText().startsWith("{"), "no sidecar at ${sidecar.name}")
+        assertEquals(destination.length() + sidecar.length(), result.bytes)
+        // And on a file system that does not tell the two cases apart.
+        assertTrue(!Exporter.sidecarNameFor("TYPED.JSON").equals("TYPED.JSON", ignoreCase = true))
+    }
+
     // ---- JPEG ------------------------------------------------------------------------------------
 
     /**
@@ -660,6 +688,10 @@ class DataExportTest {
     }
 
     private companion object {
+        /** The eight bytes every PNG begins with. */
+        val PNG_SIGNATURE: List<Byte> =
+            listOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A).map { it.toByte() }
+
         /**
          * How far a colour channel may drift at the 99th percentile before the JPEG chip's small
          * print stops being honest.

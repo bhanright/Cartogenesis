@@ -137,10 +137,18 @@ object Exporter {
      * The sidecar's name, taken from whatever the reader called the image.
      *
      * From the chosen name rather than from the default, so that renaming the PNG in the save
-     * dialog renames the JSON with it and the pair stays a pair.
+     * dialog renames the JSON with it and the pair stays a pair. An image the reader named with a
+     * `.json` of its own would give the sidecar the image's name, and the second write would
+     * replace the first, so that one keeps its whole name and takes a `.json` after it; compared
+     * without regard to case, because the file systems most readers have are not sensitive to it.
      */
-    internal fun sidecarNameFor(imageName: String): String =
-        imageName.substringBeforeLast('.', imageName) + ".json"
+    internal fun sidecarNameFor(imageName: String): String {
+        val renamed = imageName.substringBeforeLast('.', imageName) + SIDECAR_EXTENSION
+        return if (renamed.equals(imageName, ignoreCase = true)) imageName + SIDECAR_EXTENSION else renamed
+    }
+
+    /** What a sidecar's name ends in. */
+    private const val SIDECAR_EXTENSION = ".json"
 
     /**
      * The map as a JPEG, through the JDK's own encoder.

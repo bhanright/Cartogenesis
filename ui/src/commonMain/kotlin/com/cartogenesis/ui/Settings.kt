@@ -44,9 +44,9 @@ data class AppSettings(
      * The stored key is the Kotlin name. It used to be `graphicsCardAtLaunch`, from before the
      * switch was reworded — "card" is wrong on a phone, where the device is a block of cores on
      * the processor's own die — and a wire name that disagrees with the property it carries is a
-     * thing a reader has to hold in their head. Nothing is distributed, so it moves; the cost is
-     * that a settings file written before this opens with the switch off, which is the default
-     * and is the safe end of it. See `docs/CONVENTIONS.md`, "Serialised names".
+     * thing a reader has to hold in their head. A settings key may move, and a renamed key resets
+     * its own preference to the default (the rule is on [AppSettings]); here the cost is that a
+     * settings file written before this opens with the switch off, which is the safe end of it.
      */
     @SerialName("graphicsAccelerationAtLaunch")
     val graphicsAccelerationAtLaunch: Boolean = false,

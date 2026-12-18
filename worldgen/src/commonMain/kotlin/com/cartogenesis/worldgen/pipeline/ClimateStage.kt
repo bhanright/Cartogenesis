@@ -1163,11 +1163,13 @@ object ClimateStage {
     }
 
     /**
-     * Distance on the ground, in cell widths, from every land cell to the water of the nearest sea
+     * Distance in equatorial cell widths from every land cell to the water of the nearest sea
      * cell — zero over water — off the same jump-flooded Euclidean distance field `SeaLevelStage`
-     * uses for the continental shelf, told how tall a row is so that a coast facing north reaches
-     * as far inland as one facing east. The land mask at this stage counts lakes as land, since
-     * lakes are decided later by the rivers, so the water is the sea's.
+     * uses for the continental shelf, told how tall a row is so that at the equator a coast facing
+     * north reaches as far inland as one facing east. Off the equator every column still counts the
+     * equator's width, so a coast facing east or west reaches `cos(latitude)` as far on the ground;
+     * the latitude correction is missing (docs/TODO.md records it). The land mask at this stage
+     * counts lakes as land, since lakes are decided later by the rivers, so the water is the sea's.
      *
      * [marineAirFraction] reads this rather than the blurred water exposure above, because "how
      * exposed to water" and "how close to water" are not the same question at this radius: two

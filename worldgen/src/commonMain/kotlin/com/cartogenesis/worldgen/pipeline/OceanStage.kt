@@ -503,8 +503,10 @@ object OceanStage {
     }
 
     /**
-     * The grid both problems are solved on, as columns and rows: square cells on the ground, two to
-     * the narrowest Stommel layer.
+     * The grid both problems are solved on, as columns and rows: square cells on the ground at the
+     * equator, two to the narrowest Stommel layer. The solve gives every row the equator's cell
+     * width (`widthMeters`), where on the ground a cell is `cos(latitude)` of it; the latitude
+     * correction is missing from the grid's metric.
      *
      * Sized by the physics and not by the map. The narrowest layer is `r/β` where β is largest, at
      * the equator, `2Ω/a`, so the rows are `π a / (r a / 4Ω)`, which is `4πΩ/r`: about 925 on any

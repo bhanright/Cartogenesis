@@ -93,7 +93,11 @@ data class PlateResult(
     val plates: List<Plate>,
     /** Plate id per cell. */
     val plateId: IntArray,
-    /** Distance on the ground to the nearest plate boundary, in cell widths. */
+    /**
+     * Distance to the nearest plate boundary, in equatorial cell widths: on the ground at the
+     * equator only, since a column counts the equator's width on every row; the latitude
+     * correction is missing.
+     */
     val boundaryDistance: FloatField,
     /** [BoundaryType] ordinal of the nearest boundary, per cell. */
     val nearestBoundaryType: IntArray,
@@ -881,8 +885,9 @@ object PlateStage {
 
     /**
      * How far each cell lies from the nearest boundary between two terranes of continental crust,
-     * km on the ground, by jump flooding from the cells beside another terrane; -1 everywhere on a
-     * world with no such boundary.
+     * km at the equator's cell width (east-west it overstates the ground by `1 / cos(latitude)`;
+     * the latitude correction is missing), by jump flooding from the cells beside another terrane;
+     * -1 everywhere on a world with no such boundary.
      */
     private fun terraneBoundaryKm(config: WorldGenConfig, terrane: IntArray, continentalShare: FloatArray): FloatArray {
         val cellsAcross = config.width
@@ -1033,6 +1038,11 @@ object PlateStage {
      * thickens a craton over half the distance northward that it takes westward — two hundred
      * kilometres where `TectonicsConfig.cratonReachKm` asks for four hundred — and every continent
      * comes out with its profile squashed into an ellipse lying east-west.
+     *
+     * The flood still counts every column at the equator's width, so off the equator the reach
+     * westward is `cos(latitude)` of `cratonReachKm` on the ground, half at 60 degrees, while the
+     * reach northward is right: a length on the ground at the equator only. The latitude
+     * correction is missing.
      *
      * Internal rather than private so `CratonReachTest` measures the profile the stage actually
      * draws on an edge it can put where it likes, instead of hunting for a straight coast in a
@@ -1978,12 +1988,15 @@ object PlateStage {
     private const val VENT_SPACING_SALT = 0x5BAC1A6L
 
     /**
-     * One seamount: a smooth cone of [radius] cell widths on the ground, wrapping in x and clipped
+     * One seamount: a smooth cone of [radius] equatorial cell widths, wrapping in x and clipped
      * in y.
      *
-     * Round on the ground, so [radius] columns across and twice as many rows down on this map's
-     * cells; stamped round in cells, every cone was an ellipse twice as long east-west as
-     * north-south. The falloff is true Euclidean distance on the ground, so the eight-sided look a
+     * Round on the ground at the equator, so [radius] columns across and twice as many rows down on
+     * this map's cells; stamped round in cells, every cone was an ellipse twice as long east-west as
+     * north-south. Off the equator the columns are still counted at the equator's width, so a cone
+     * is `cos(latitude)` as wide east-west as it is long north-south on the ground, half at 60
+     * degrees; the latitude correction is missing. The falloff is Euclidean distance in those
+     * units, so the eight-sided look a
      * cone can have is not the metric's doing. It is rasterization: a stamp four or five cells
      * across has too little grid to draw a circle, and the bearings a grid hits exactly come out
      * measurably longer than the bearings between them however continuous the formula behind them

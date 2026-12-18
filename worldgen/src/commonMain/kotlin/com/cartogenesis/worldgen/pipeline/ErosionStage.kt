@@ -417,8 +417,10 @@ object ErosionStage {
      * units.
      *
      * [ErosionConfig.criticalFallMetresPerKm] is a gradient, so each is that gradient over the
-     * step's length on the ground — a cell's width along a row, a row's height down a column, the
-     * hypotenuse of the two on a diagonal — divided by what one unit of the height field is worth
+     * step's length — a cell's width along a row, a row's height down a column, the hypotenuse of
+     * the two on a diagonal, on the ground at the equator only: the width is the equator's on
+     * every row, so off it an east-west limit is `1 / cos(latitude)` too loose, and the latitude
+     * correction is missing — divided by what one unit of the height field is worth
      * in metres. The grid cancels out of the pair - a finer grid has narrower cells and so a
      * smaller drop - which is the whole point of writing the knob as a gradient.
      *

@@ -220,8 +220,12 @@ internal object HydraulicErosion {
          * Everything but the share and the rise is constant over a generation, and this is it.
          *
          * The land's area is the configured share of the world rather than the round's own count
-         * of land cells. Sea level is a percentile, so that share *is* the land's area by
-         * construction; taking the count instead would make the coefficient wobble a percent from
+         * of land cells. That share is not the land's area by construction, though this comment
+         * said so: since TH1-1b sea level is a percentile by area on the sphere, `worldAreaKm2` is
+         * the map's sheet (`pi / 2` times the sphere), and the catchment share it is paired with
+         * is a count of cells. The three agree only when land's share of every row is the same, so
+         * the coefficient carries a factor set by how poleward a world's land lies. Not measured.
+         * Taking the count instead would make the coefficient wobble a percent from
          * round to round as the lowstand moved the shoreline, which is a property of the sea's
          * history and not of the rock.
          *
@@ -303,7 +307,8 @@ internal object HydraulicErosion {
         val outletReachCells: Int = config.wholeCellsFor(erosion.outletReachKm)
 
         /**
-         * How long a step to each neighbour is on the ground, in cell widths: every slope this
+         * How long a step to each neighbour is on the ground at the equator, in cell widths (a
+         * step along a row is the equator's width on every row; see [GroundSteps]): every slope this
          * stage takes to a neighbour divides by one of these, and every channel length it adds up
          * is a sum of them. The unit stays the cell width, so a slope along a row is what the
          * coefficients above were calibrated on; a step down a column is a row's height of it.

@@ -64,13 +64,16 @@ physics: fifteen plates and forty-nine hotspots on Earth's, as on Earth, fewer o
    roughly 400 km while keeping some variation across the whole map; these broad slopes are what let
    long river systems form. Below 200 km, roughness depends on the surrounding relief, so plains
    come out smooth and mountain ranges rough.
-2. **Plates.** The world splits into drifting Voronoi plates of continental or oceanic crust.
-   Boundaries are classified by relative motion and by which crusts meet, raising coastal ranges,
-   collision plateaus, island arcs, rifts or ridges. Three earlier epochs are stamped and aged first,
-   so old worn ranges can stand far from any present boundary. Isostasy then turns crust into
-   altitude: continental crust floats at Earth's mean land elevation, thicker and higher in the
-   interior and thinner toward its margins, so the edge of a continent drowns as a shelf; the sea
-   floor sits at the depth its age gives it (Parsons and Sclater).
+2. **Plates.** A tectonic history runs first, on the sphere: a supercontinent of cratons breaks up
+   along its old sutures, and its pieces drift apart as rigid plates, opening ocean floor between
+   them, going under one another at trenches, colliding, welding and splitting. The map's plates,
+   continents and boundaries are that history's present. The present boundaries are classified by
+   relative motion and by which crusts meet, raising coastal ranges, island arcs, trenches, rifts or
+   ridges, and a continent's mountain belts are the crust the history thickened, so old worn ranges
+   can stand far from any present boundary. Isostasy then turns crust into altitude: continental
+   crust floats at Earth's mean land elevation, thicker and higher in the interior and thinner
+   toward its margins, so the edge of a continent drowns as a shelf; the sea floor sits at the depth
+   its age gives it (Parsons and Sclater).
 3. **Erosion.** Thermal erosion moves material off slopes steeper than a critical gradient, and
    stream-power incision (`E = K A^0.5 S`) cuts channels in proportion to the water draining through
    them, round by round, solved implicitly (Braun and Willett 2013) from the outlets upstream, so the
@@ -127,18 +130,18 @@ it still deviates from Earth, is in [docs/GEOGRAPHY.md](docs/GEOGRAPHY.md).
 
 ## Map styles, views and colors
 
-The twelve styles are **Atlas** (elevation and climate tints), **Vellum** (aged parchment and
-sepia ink), **Ink wash** (sumi-e gray on pale paper), **Nautical** (an admiralty chart with
-depth-banded water), **Midnight** (moonlit, rivers left luminous), **Schoolroom** (a saturated
-classroom wall map, the land tinted by elevation alone), **Verdant** (illustrated fantasy: teal
-sea, cream land, deep woods), **Scroll** (painted parchment, jade sea, vermilion marks), **Pen and
-ink** (line art, relief hatched by slope), **Mars** (the same world as a dry planet), **Natural** (a palette sampled from a Blue
-Marble photograph of Earth) and **Color-blind** (a cividis land ramp over one flat sea, so nothing
-is told by hue alone).
+The thirteen styles are **Satellite** (the ground as seen from orbit), **Atlas** (elevation and
+climate tints), **Vellum** (aged parchment and sepia ink), **Ink wash** (sumi-e gray on pale paper),
+**Nautical** (an admiralty chart with depth-banded water), **Midnight** (moonlit, rivers left
+luminous), **Schoolroom** (a saturated classroom wall map, the land tinted by elevation alone),
+**Verdant** (illustrated fantasy: teal sea, cream land, deep woods), **Scroll** (painted parchment,
+jade sea, vermilion marks), **Pen and ink** (line art, relief hatched by slope), **Mars** (the same
+world as a dry planet), **Natural** (a palette sampled from a Blue Marble photograph of Earth) and
+**Color-blind** (a cividis land ramp over one flat sea, so nothing is told by hue alone).
 
 A style changes only appearance. The same seed gives the same world in every style, and the
 diagnostic views (elevation, biomes, climate and the rest) ignore styles, since their colors carry
-meaning. `StyleGalleryTest` renders all twelve and asserts that they differ from one another. Most
+meaning. `StyleGalleryTest` renders all thirteen and asserts that they differ from one another. Most
 of the difference between styles is four settings: how much vegetation color shows through, how far
 biome colors are pulled toward the paper, how far the height ramp follows the climate, and how
 strongly the relief is shaded.
@@ -226,11 +229,12 @@ Why the PNGs come out of this project's own encoder is in [docs/DEPLOYMENT.md](d
 ## The grid, and acceleration
 
 Every world is made on one grid: 1024 rows and 2048 columns of square cells, 19.6 km a side, which
-generates in about fifty seconds on the processor. The interface offers no other; it used to offer
-512 to 4096 rows, and the browser version went to 1024 (docs/DESIGN_LEDGER.md, G1, for why that
-stopped). A save made at another grid while the grid was a choice still opens, and is drawn and
-exported at its own grid; `Platform.generationCeiling` and `WorldCeilings` still refuse a save the
-machine's memory cannot hold, with the reason.
+generates in about two minutes on the development machine's processor (docs/DESIGN_LEDGER.md,
+TH1-2c). The interface offers no other; it used to offer 512 to 4096 rows, and the browser version
+went to 1024 (docs/DESIGN_LEDGER.md, G1, for why that stopped). A save opens in the build that wrote
+it, so no save from those years opens; a link from them can still name another grid, and
+`Platform.generationCeiling` and `WorldCeilings` refuse one the machine's memory cannot hold, with
+the reason.
 
 **Graphics acceleration** is an opt-in toggle in the header and in Settings (as *Graphics
 acceleration at launch*). It runs the erosion sweeps, the ocean-current solve, the ice sheet's
@@ -393,8 +397,8 @@ own, each of which opens, and saves, without touching the other.
 
 The older browser preview keeps its library in the browser's own storage or, in Chrome and Edge, in
 a folder on the device, as the same `.cgw` files; how it behaves there is as the browser version
-left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 14 and open in the desktop
-app.
+left it, and docs/DESIGN_LEDGER.md has the history. Its saves open in the preview, not in the
+desktop app: a save belongs to the build that wrote it.
 
 ## Menus, settings and themes
 

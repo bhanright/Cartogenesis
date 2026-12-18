@@ -135,6 +135,7 @@ class BoundaryPairTest {
         val narrow = ArrayList<String>()
         var withPairs = 0.0
         var withOneProfile = 0.0
+        var oneProfileWidths = ""
         listOf(true, false).forEach { crustPairs ->
             val label = if (crustPairs) "crust pairs" else "one profile "
             val worlds = pairSeeds.map { platesOf(it, crustPairs) }
@@ -158,6 +159,11 @@ class BoundaryPairTest {
                     .format(label, andes.widthToHeight, tibet.widthToHeight, ratio)
             )
             if (crustPairs) withPairs = ratio else withOneProfile = ratio
+            if (!crustPairs) {
+                oneProfileWidths = String.format(
+                    java.util.Locale.ROOT, "plateau %.1f against a margin of %.1f", tibet.widthToHeight, andes.widthToHeight
+                )
+            }
 
             // Per seed: the ratio is reported, because of the spread explained above, but the
             // widths themselves are not proportional to convergence rate and hold on every seed.
@@ -197,8 +203,10 @@ class BoundaryPairTest {
         // four fifths of the height at the same width — and a guard on the magnitude alone would
         // have accepted that as a difference.
         // Recorded at TH1-1, whose belts are interim until TH1-2 redraws them from the history:
-        // seeds 5, 22 and 23 have no plateau broader than their margin, and pooled the plateau is
-        // 1.02 times as broad for its height (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        // seeds 5, 22 and 23 had no plateau broader than their margin, and pooled the plateau was
+        // 1.02 times as broad for its height (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md). Since
+        // TH1-2 the belts are not stamped on the boundaries, so the pooled ratio is not a number
+        // and four seeds are listed (docs/TODO.md, TH1-2).
         KnownFailures.expect("TH1-1: on the history's interim belts a collision plateau is no broader than a margin", "seed 6; seed 7; seed 22; seed 23; pooled NaNx") {
             if (narrow.isNotEmpty() || withPairs < 2.0) {
                 throw RecordedViolation(
@@ -213,13 +221,14 @@ class BoundaryPairTest {
         // two whatever the profiles were would be measuring the seeds.
         // Recorded at TH1-1: with one profile the pooled margin has no width for its height on the
         // history's seeds, so the ratio is infinite and the control cannot be read (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-        KnownFailures.expect("TH1-1: on the history's interim belts the one-profile control reads no margin", "Infinity") {
+        // An infinite ratio is no figure, so the widths it divides are what record it.
+        KnownFailures.expect("TH1-1: on the history's interim belts the one-profile control reads no margin", "plateau 245.7 against a margin of 0.0") {
             if (!(withOneProfile < 2.0)) {
                 throw RecordedViolation(
                     "with one profile for every convergent boundary the plateau still reads " +
                         "${withOneProfile}x broader for its height than the margin, so the 2x bar above " +
                         "cannot tell the crust pairs from a single profile",
-                    if (withOneProfile.isInfinite()) "Infinity" else "%.2f".format(java.util.Locale.ROOT, withOneProfile)
+                    if (withOneProfile.isInfinite()) oneProfileWidths else "%.2f".format(java.util.Locale.ROOT, withOneProfile)
                 )
             }
         }

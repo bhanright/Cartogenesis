@@ -90,9 +90,14 @@ class RiftSillGeometryTest {
         // for hundreds of kilometers now (1,078 km north-south, 1,805 km east-west; seeds 1 to 28
         // carry one way or the other, or a north-south rift of 316 km or less), which stands in
         // (docs/DESIGN_LEDGER.md, TH1-2c).
-        KnownFailures.expect("TH1-1: the history's rifts are too short for every detector", "east-west straight facets could not be measured") {
+        // The signature keeps each verdict's reading up to its first semicolon: the run the bar
+        // needs and the longest line the rift offers, without the window count and the worst cell.
+        KnownFailures.expect(
+            "TH1-1: the history's rifts are too short for every detector",
+            "east-west straight facets could not be measured: no line long enough to hold a run at the bar of 36.6 cell widths: 429 km needed, the longest 407 km"
+        ) {
             if (failures.isNotEmpty()) {
-                throw RecordedViolation("a rift's sills run straight: $failures", failures.joinToString("; ") { it.substringBefore(":") })
+                throw RecordedViolation("a rift's sills run straight: $failures", failures.joinToString("; ") { it.substringBefore("; ") })
             }
         }
     }

@@ -95,7 +95,6 @@ internal object GeometryExpectations {
             finding("realm borders", detector, F.REALM_BORDERS_STRAIGHT)
         }
         finding("realm borders", Detector.ARCS, F.REALM_BORDER_ARC)
-        finding("realm borders", Detector.ISOTROPY, F.REALM_BORDERS_ALONG_COLUMNS)
         finding("peoples' borders", Detector.ARCS, F.PEOPLES_BORDER_ARC)
         // Once the partition was on the ground a boundary's straight run is as often along a grid
         // bearing as not, and the aligned-side detector sees those (docs/DESIGN_LEDGER.md, Fix 2).
@@ -208,7 +207,6 @@ internal object GeometryExpectations {
         known("42/ice carving/ALIGNED_SIDE", "2@(824,7)=43.00 +(296,4)")
         known("42/ice carving/CREASES", "3@(316,4)=12.56 +(281,5)(36,20)")
         known("42/ice surface/CREASES", "1@(306,10)=8.879")
-        known("42/realm borders/ISOTROPY", "1@(2,-1)=1.565")
         known("42/plate boundaries/ISOTROPY", "1@(0,-1)=1.710")
         known("42/plate boundaries/ALIGNED_SIDE", "5@(968,1)=232.0 +(418,1)(429,4)(765,6)(358,14)")
         known("42/plate boundaries/FACETS", "6@(968,0)=232.5 +(418,0)(440,3)(391,11)(362,14)(465,29)")
@@ -323,7 +321,7 @@ internal object GeometryExpectations {
         insufficient("floodplain deposits", Detector.ISOTROPY, 99L)
         insufficient("floodplain deposits", Detector.RECTANGLE, 1234L)
         insufficient("floodplain deposits", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
-        insufficient("realm borders", Detector.ISOTROPY, 7L, 1234L, 99L)
+        insufficient("realm borders", Detector.ISOTROPY, 7L, 42L, 1234L, 99L)
         insufficient("realm borders", Detector.RECTANGLE, 7L, 42L, 1234L, 99L)
         insufficient("realm borders", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
         insufficient("biome edges", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)

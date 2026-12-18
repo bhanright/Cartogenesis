@@ -328,7 +328,11 @@ internal object BearingIsotropy {
             val flankOf = DoubleArray(blocks.size) { flank[blocks[it]] ?: 0.0 }
             val centralKm = centralOf.sum()
             val flankKm = flankOf.sum()
-            fun ratioOf(c: Double, f: Double): Double = (c + shortest) / ((f + 2 * shortest) / 2.0)
+            // The prior is one shortest run of the border itself, so on sums that hold every border
+            // twice it is that many runs of sum; one run of sum would weigh it half as much against
+            // the border as on a layer traced once.
+            val prior = shortest * duplication
+            fun ratioOf(c: Double, f: Double): Double = (c + prior) / ((f + 2 * prior) / 2.0)
             val ratio = ratioOf(centralKm, flankKm)
 
             val lower: Double

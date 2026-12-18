@@ -442,6 +442,38 @@ class GeometryControlTest {
     }
 
     /**
+     * The bearing count's reading of a border traced from both sides is the reading of that border
+     * traced once: the same ratio, length, blocks and bound. The ratio's prior is one shortest
+     * resolved run of border, so on a layer whose sums hold every border twice it is two runs of
+     * sum; taken as one, it weighed half as much against the border as it does on a layer traced
+     * once, and a small partition read further from 1 than the same lines traced once.
+     */
+    @Test
+    fun `a border traced from both sides reads the same bearings as traced once`() {
+        // A few 12-cell blocks over a sixteenth of the ground: short enough that the prior is a
+        // large share of each bin.
+        val outlines = Contours.ofMask(Controls.blockUnion(SQUARE, 21L, 12, 0.35, 90 * SQUARE.cellWidthKm), SQUARE)
+        val once = BearingIsotropy.measureChords(outlines, SQUARE, FAMILY)
+        val twice = BearingIsotropy.measureChords(outlines + outlines, SQUARE, FAMILY, tracedTwice = true)
+        println("GEOMETRY CONTROL bearings traced once: ${once.joinToString("; ")}")
+        println("GEOMETRY CONTROL bearings traced twice: ${twice.joinToString("; ")}")
+        assertTrue(once.any { abs(it.ratio - 1) > 0.1 }, "the control reads about 1 on every bearing, so the prior's weight cannot show")
+        for ((single, double) in once.zip(twice)) {
+            val at = "at %.1f deg".format(single.gridBearingDegrees)
+            assertEquals(single.ratio, double.ratio, 1e-9, "the ratio $at")
+            assertEquals(single.centralKm, double.centralKm, 1e-6, "the central length $at")
+            assertEquals(single.flankKm, double.flankKm, 1e-6, "the flanks' length $at")
+            assertEquals(single.blocks, double.blocks, "the blocks $at")
+            assertEquals(single.outcome, double.outcome, "the outcome $at")
+            // The bound comes from two different resamplings, so it agrees only to their noise.
+            assertTrue(
+                abs(double.lowerRatio / single.lowerRatio - 1) < 0.1,
+                "the bound $at: %.3f traced twice against %.3f traced once".format(double.lowerRatio, single.lowerRatio)
+            )
+        }
+    }
+
+    /**
      * [BearingIsotropy.correlationLengthChords], shown on the natural controls: the autocorrelation
      * of whether a chord lies in one of the grid's bins, by lag, and the block length the rule picks
      * from it — where the autocorrelation has fallen under a tenth.

@@ -460,6 +460,14 @@ interface SettingsStore {
 
     /** Where this is kept, in the host's own terms, for the dialog's small print. */
     val location: String get() = "This session only"
+
+    /**
+     * Why what is written here is not being kept, as the clause that follows "Settings are not
+     * being kept: ", or null while it is kept. The desktop's answer when the folder for its file
+     * cannot be made or the file cannot be written: [write] still fails without throwing, and this
+     * is where the failure can be read.
+     */
+    val notKeptBecause: String? get() = null
 }
 
 /**

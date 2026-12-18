@@ -77,9 +77,22 @@ jobs:
   # Several of its classes read the same worlds of 2,048 rows: 718106 on the author's settings
   # seven of them, 59758 on those settings three, and the four standard seeds and 718106, 59758 and
   # 969495 at their defaults two to four each. Each asks `SharedWorlds.world` for those worlds, and
-  # the world cache on this runner's disk hands every request after the first the world the first
-  # made. The cache is this job's alone: each job is a runner of its own, so the desktop's tier
-  # makes its own worlds again, the few it shares with this one among them.
+  # the world cache on this runner's disk hands a later request the world an earlier one stored,
+  # but only while the cache still holds it. When a store takes the cache past its cap,
+  # `WorldDiskCache` deletes every world on settings other than the defaults, the author's among
+  # them, before any default one, and then the default ones least recently used first. The worlds
+  # this tier stores come to about 24 GB by a count of its classes, not measured:
+  # `CoastalSpacingAuditTest`'s seven seeds at their defaults at 512, 1,024 and 2,048 rows (0.11,
+  # 0.45 and 1.8 GB each, 16.5 GB), 364673 and 298405 at 1,024 (0.9 GB), and the author's 2,048-row
+  # worlds, 718106 with and without its ice and 59758 (5.4 GB), with the 1,024-row pair of 718106
+  # beside them (0.9 GB); the reports' smaller worlds add to that. So every repeat is read back
+  # only with a cap of about 24 GB, which the step below sets where about 30 GB is free under the
+  # home directory; how much a hosted runner has free there has not been read. With a smaller cap,
+  # once the cache is full the author's worlds go at the next store of any world, so a repeat of
+  # one is read back only when nothing was stored since it was last read; and which default worlds
+  # are still there depends on the order the classes run in, which Gradle does not fix. The cache
+  # is this job's alone: each job is a runner of its own, so the desktop's tier makes its own
+  # worlds again, the few it shares with this one among them.
   worldgen:
     name: Audit tier, the generator
     needs: plan
@@ -87,10 +100,12 @@ jobs:
     timeout-minutes: 300
     env:
       # What the job writes to the runner's disk besides the world cache, kept free from it: the
-      # build's outputs and the dependencies Gradle fetches, a gigabyte or two, and the tier's
-      # pictures and reports, a few hundred megabytes. Neither has been measured on the runner, so
-      # this is an allowance with room in it, not a sum.
-      BUILD_ALLOWANCE_GIGABYTES: 4
+      # world being stored, which is written whole before the cache deletes others to make room
+      # for it, so the cache holds up to its cap and one world more, 1.8 GB at 2,048 rows; the
+      # build's outputs and the dependencies Gradle fetches, a gigabyte or two; and the tier's
+      # pictures and reports, a few hundred megabytes. Only the first is known, so this is an
+      # allowance with room in it, not a sum.
+      BUILD_ALLOWANCE_GIGABYTES: 6
     steps:
       - uses: actions/checkout@v5
 
@@ -138,12 +153,16 @@ jobs:
 
   # The drawing's tier: the render harnesses and the geometry census at 2048, seven worlds and a
   # 1024 twin wherever a comb is found. 7.5 min for the harnesses in the T5 run and 11 min for the
-  # census on the development machine, so about 30 min on the hosted runner; 60 is twice that.
+  # census on the development machine put it at about 30 min on the hosted runner, which no longer
+  # holds: in the runs read from 2026-11-23 to 2026-12-04 the tier took 45 to 58 min on the runner
+  # (57 min 42 s on 2026-12-04, where `GeometryGuardAuditTest` was the last case to finish, and
+  # failed), against the 60 it was given then. 120 is about twice the longest of those; see
+  # docs/TODO.md, "The nightly's generator job does not finish".
   cartography:
     name: Audit tier, the drawing
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -185,8 +204,10 @@ jobs:
   # unfinished in every run read from 2026-10-19 on (docs/TODO.md, as above).
   #
   # Its galleries and render reviews read 718106 on the author's settings and at its defaults,
-  # 59758, the site's world and the site's opening band, two to four classes each; as in the
-  # generator's job, each is made once and read from the world cache after.
+  # 59758, the site's world and the site's opening band, two to four classes each. As in the
+  # generator's job, each repeat is read from the world cache only while the cache still holds the
+  # world, which with a cap below what the tier stores is not every time; what this tier stores
+  # has not been counted.
   desktop:
     name: Audit tier, the desktop
     needs: plan
@@ -196,7 +217,7 @@ jobs:
       # As the generator's job. `SaveResolutionAuditTest` also writes a save of 2,048 rows and one
       # of 4,096 to the temporary folder, each deleted when its case ends; the case prints their
       # size on disk, which has not been read from a run on the runner.
-      BUILD_ALLOWANCE_GIGABYTES: 4
+      BUILD_ALLOWANCE_GIGABYTES: 6
     steps:
       - uses: actions/checkout@v5
 

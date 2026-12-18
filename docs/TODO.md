@@ -1716,10 +1716,6 @@
 - **`:desktop`'s comments on heap and export sizes (G1).** `desktop/build.gradle.kts` says exports
   at 4,096 and beyond are the point of the module, and the packaged application's
   `MaxRAMPercentage` comment reasons from 4,096 and 8,192 exports; neither is offered now.
-- **A deep-tier entry names a method that does not exist.** `worldgen/build.gradle.kts` lists
-  `RiftSegmentationTest.the unsegmented rift fails every one of those` under `plates`, and the class
-  has one test, `a flooded rift's gulfs, bridges and width are reported, segmented and plain`, which
-  therefore runs in the everyday tier. Found during G1.
 - **`--gpu-check` probes the erosion sweeps and the export raster only.** The ocean's and the ice
   sheet's shaders compile on the same context and are not reported; a driver that takes one and
   refuses another would be seen only as a world drawn on the processor.

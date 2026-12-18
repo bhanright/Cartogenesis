@@ -283,8 +283,9 @@ abstract class ByteWorldLibrary(
     companion object {
         /**
          * Enough for a header on any world worth saving — it is the settings, the reader's edits and
-         * a directory of forty-two entries, not the lists — and small enough that reading it costs
-         * nothing.
+         * a directory of one entry a section, not the lists, under 12 KB unedited in format 28
+         * ([WorldCodec.LARGEST_HEADER_BYTES] has the figures) — and small enough that reading it
+         * costs nothing.
          */
         const val HEADER_PROBE_BYTES = 1 shl 20
 

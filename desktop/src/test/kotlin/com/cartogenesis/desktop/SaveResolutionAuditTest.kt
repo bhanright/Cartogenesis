@@ -48,15 +48,17 @@ import kotlinx.coroutines.runBlocking
  * this is the proof at the two sizes where it matters, through the real desktop library and the
  * real gzip. Sizes are named by their rows, on grids of square cells twice as many across.
  *
- * 2048 rows (4096 by 2048) is a real world. 4096 rows (8192 by 4096, 154 bytes a cell, 5.2 GB of
- * arrays) is a synthetic one, every array its full size, because a generated one is a quarter of
- * an hour and a save does not care what the numbers in its arrays are; the format's round trip on
- * real data is `WorldCodecTest`'s, on every merge.
+ * 2048 rows (4096 by 2048) is a real world. 4096 rows (8192 by 4096, the largest save:
+ * [WorldCodec.arrayBytes] of its cells, 6.9 GB of arrays in format 28) is a synthetic one, every
+ * array its full size, because a generated one is a quarter of an hour and a save does not care
+ * what the numbers in its arrays are; the format's round trip on real data is `WorldCodecTest`'s,
+ * on every merge.
  *
  * The saved world is let go before the save is opened and what comes back is checked against
- * digests of its arrays, so only one world is held at a time: two 4096-row worlds would be 9.8 GB,
- * more than this tier's 10 GB heap holds beside the codec's work. The audit tier's, and not the
- * per-merge suite's, for the heap.
+ * digests of its arrays, so only one world is held at a time: in format 28 one opened 4096-row
+ * world is seven tenths of this tier's 10 GiB heap, and two are more than the whole of it. See
+ * docs/DESIGN_LEDGER.md, P2a, for the run. The audit tier's, and not the per-merge suite's, for
+ * the heap.
  */
 class SaveResolutionAuditTest {
 
@@ -270,7 +272,7 @@ class SaveResolutionAuditTest {
     private companion object {
         const val MEBIBYTE = 1L shl 20
 
-        /** Enough of the front of a save to hold its header, which is ten kilobytes or so. */
+        /** Enough of the front of a save to hold its header, which is twelve kilobytes or so in format 28. */
         const val HEADER_READ_BYTES = 1 shl 20
         const val SAMPLE_MILLIS = 2L
         const val SETTLING_COLLECTIONS = 3

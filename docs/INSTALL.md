@@ -137,7 +137,9 @@ your worlds are not the program's to delete.
 
 [cartogenesis.com](https://cartogenesis.com/app/) still runs the browser version as it was when its
 development stopped: an earlier generator than the desktop app's, in a recent Chrome, Edge, Firefox
-or Safari, with nothing installed and nothing uploaded. The desktop app opens the worlds it saves.
+or Safari, with nothing installed and nothing uploaded. The desktop app no longer opens the worlds
+it saves: they are save format 20, and the desktop reads only its own format (see "Save format" in
+the README).
 Releases no longer carry a web zip; the ones that did still offer it on their own release pages.
 
 ## Setting up the apt repository's signing key

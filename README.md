@@ -356,15 +356,18 @@ not matter. The apt repository the `.deb` is served from is rebuilt by the site 
 A save is an uncompressed JSON header (format version, settings, overrides, labels, title, which
 front end wrote it, and a directory of the payload's sections) followed by the payload: the world's
 lists (rivers, lakes, realms, peoples, landmarks) as JSON, then one little-endian binary section per
-per-cell array, 154 bytes a cell in all. The payload is cut into one-mebibyte chunks, each gzipped
-and checksummed on its own, so a save is written and read a chunk at a time: a 4096 world, 5.2 GB
-of arrays, saves and opens without any array its size existing in between. The header is
+per-cell array. The table of sections is `WorldSections.SECTIONS`, and `WorldCodec.arrayBytes`
+counts a grid's bytes from it: in format 28 that is 56 arrays and 206 bytes a cell. The payload is
+cut into one-mebibyte chunks, each gzipped and checksummed on its own, so a save is written and read
+a chunk at a time: the largest, 4096 rows of 8192 cells, is 6.9 GB of arrays in format 28 (6.44 GiB),
+and saves and opens without any array its size existing in between. The header is
 checksummed too, and each chunk's checksum is bound to the header and to the chunk's place, so an
 edited header, or a header put in front of another save's chunks, is found. `WorldCodec` in
 `:cartography` is the whole format, with serializers generated from the config classes so a new
 setting cannot go missing from a save.
 
-The format is version 14, and only that version opens. A save carries its whole world or it does not
+The format is version 28 (`WorldCodec.FORMAT_VERSION`, whose comment says what each version
+changed), and only that version opens. A save carries its whole world or it does not
 open: an older or newer file, a truncated one, one whose directory or payload disagrees with this
 build's layout, or one holding an id, a reference, a number or a flag it could not have been written
 with is refused with the reason, never opened as whatever its settings would regenerate. Its
@@ -377,7 +380,7 @@ override path and a line in `WorldSections` or it will not survive a save.
 
 The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or in the folder
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
-and opens as itself, whatever it is called, so a save downloaded from the browser preview can
+and opens as itself, whatever it is called, so a save brought from another machine can
 simply be dropped in. A file that will not open is listed with the reason, one too large for the
 memory the app is given among them: a 4096 save opens on a machine with 15 GB of memory or more,
 though only a larger one makes that world. A world brought in from a file is
@@ -397,8 +400,9 @@ own, each of which opens, and saves, without touching the other.
 
 The older browser preview keeps its library in the browser's own storage or, in Chrome and Edge, in
 a folder on the device, as the same `.cgw` files; how it behaves there is as the browser version
-left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 14 and open in the desktop
-app.
+left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 20, which the desktop app
+has not opened since its own format became 21: one dropped into the library folder is listed with
+that reason, not opened.
 
 ## Menus, settings and themes
 

@@ -4,8 +4,9 @@ package com.cartogenesis.cartography
  * Where a save's bytes go, in order, a piece at a time.
  *
  * A save is written through one of these rather than built as one array because a world's arrays
- * are 154 bytes a cell: 646 MB at 2048 and 2.58 GB at 4096, which no array on either platform can
- * hold in one piece. The codec hands a sink its header and then one compressed chunk at a time, so
+ * are [WorldCodec.arrayBytes] of its cells: in format 28, 1.73 GB at 2048 rows and 6.9 GB at 4096.
+ * The second is three times what one array can hold, and the first, which one could, would be
+ * the world held a second time. The codec hands a sink its header and then one compressed chunk at a time, so
  * what a save costs beyond the world itself is a chunk or two, whatever the grid.
  */
 interface SaveSink {

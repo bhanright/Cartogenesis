@@ -11,10 +11,12 @@ import kotlinx.coroutines.test.runTest
  * A save carries the world, and compression is a platform seam, so without this nothing proves
  * that a save is RFC 1952 gzip rather than whatever the writer's own reader happens to accept.
  *
- * [GZIP_FIXTURE_BASE64] is a small world (64x32, square cells) written once by the JVM's own gzip
- * algorithm and checked in as bytes, and decoded here through the test's own gzip. It ran on the
- * browser's `CompressionStream` too until the browser build was removed (G1); the frozen browser
- * app's saves are format 14, which this fixture is.
+ * [GZIP_FIXTURE_BASE64] is a small world (64x32, square cells) written by the JVM's own gzip
+ * algorithm and checked in as bytes, and decoded here through the test's own gzip. It is a save of
+ * [WorldCodec.FORMAT_VERSION], made again by `RegenerateGzipFixture` whenever the format moves. It
+ * ran on the browser's `CompressionStream` too until the browser build was removed (G1); the frozen
+ * browser app's saves are format 20, which this build refuses, so the fixture no longer stands for
+ * them.
  */
 class GzipInteroperabilityTest {
 

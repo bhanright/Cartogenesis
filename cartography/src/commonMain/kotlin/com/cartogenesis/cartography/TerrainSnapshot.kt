@@ -20,8 +20,8 @@ import kotlinx.serialization.Serializable
  * on another card, and a world should not change under the reader because the hardware did. The
  * difference is six parts in a million of the elevation range, which moved no coastline cell, no
  * river and no border on the machine it was measured on; "very small" is still not "none". The
- * cost of pinning it is four bytes a cell — 4MB at 1024, 16MB at 2048 — base64'd wherever it
- * travels.
+ * cost of pinning it is four bytes a cell — 8 MB at 1024 rows, 32 MB at 2048 — base64'd wherever
+ * it travels.
  *
  * One field does not pin a whole world any more. Erosion is no longer the last stage a graphics
  * card touches: the ice sheet and the ocean's solve can run on one after it, so a world made with

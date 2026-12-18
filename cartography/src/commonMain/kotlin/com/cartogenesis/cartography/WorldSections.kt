@@ -47,8 +47,9 @@ enum class SectionType(val code: Int, val bytesPerElement: Int) {
  * A section as the header advertises it, so a reader can see what a file holds — and how big it
  * is — without expanding a byte of the payload, and can hold the payload to it as it is read.
  *
- * [bytes] and [offset] are in bytes of the expanded payload, and are `Long` because a 4096 world's
- * payload is 2.45 GB, past what an `Int` counts.
+ * [bytes] and [offset] are in bytes of the expanded payload, and are `Long` because the largest
+ * save's payload is past what an `Int` counts: [WorldCodec.arrayBytes] of
+ * [WorldCodec.LARGEST_GRID_CELLS], 6.9 GB in format 28.
  */
 @Serializable
 data class SectionInfo(
@@ -117,9 +118,9 @@ internal class ByteSection(
 /**
  * The per-cell arrays of a world, as a payload of chunks and back.
  *
- * Binary rather than JSON because the arrays are the file: 154 bytes a cell, which is 161 MB at
- * 1024 before compression, and JSON would roughly triple that while also having to promise that a
- * float survives a decimal round trip. Raw little-endian bits promise it by construction.
+ * Binary rather than JSON because the arrays are the file: [bytesPerCell] bytes a cell, 206 in
+ * format 28, which is 432 MB at 1024 rows before compression, and JSON would roughly triple that
+ * while also having to promise that a float survives a decimal round trip. Raw little-endian bits promise it by construction.
  *
  * The payload is a run of records — the world's lists as JSON first, then one record per array in
  * [SECTIONS] order — cut into chunks of [WorldCodec.CHUNK_BYTES], each compressed on its own and

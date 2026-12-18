@@ -179,8 +179,9 @@ class WorldCodecTest {
 
     @Test
     fun `a save larger than one chunk is carried across its chunks`() = runTest {
-        // 1024 by 512 is 77 MB of arrays: seventy-odd chunks, with records and values straddling
-        // every boundary between them.
+        // 1024 by 512 is 108 MB of arrays in format 28 (WorldCodec.arrayBytes): a hundred-odd
+        // chunks, with records and values straddling every boundary between them. The seventy
+        // below is a floor from when the arrays were 77 MB, and still one.
         val world = SyntheticWorlds.of(WorldGenConfig.forRows(seed = 6L, rows = 512))
         val bytes = WorldCodec.encode(document(world), world)
         assertTrue(bytes.size > 70 * WorldCodec.CHUNK_BYTES)
@@ -202,8 +203,8 @@ class WorldCodecTest {
 
     @Test
     fun `a 4096 world's payload is counted past what an Int holds`() {
-        // 206 bytes a cell at 4096 is 3,456,106,496 bytes of arrays, which wrapped the old Int
-        // sum negative (146 until C1b's two evaporation fields, 154 until A1-1's July and January,
+        // 206 bytes a cell over 4096 by 4096 cells, half the largest save's, is 3,456,106,496
+        // bytes of arrays, which wrapped the old Int sum negative (146 until C1b's two evaporation fields, 154 until A1-1's July and January,
         // 162 until the annual wind was kept for the satellite style, 170 until TH1-1's crust: its
         // thickness, orogenic excess, orogeny, terrane and rift age; 190 until TH1-2's rock
         // erodibility and the belts' window, three fields).

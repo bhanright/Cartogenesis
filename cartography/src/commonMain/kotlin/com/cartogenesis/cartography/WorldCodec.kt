@@ -356,10 +356,11 @@ object WorldCodec {
      * mebibyte.
      *
      * What a save costs beyond the world itself is about three of these — the chunk being filled,
-     * its compressed copy and the compressor's own buffers — so a mebibyte keeps that under 1% of
-     * even a 512 world's 38 MB of arrays. Smaller costs more than it saves: each chunk is a frame's
+     * its compressed copy and the compressor's own buffers — so a mebibyte keeps that under 3% of
+     * even a 512-row world's arrays and under 1% from 1,024 rows up (108 MB and 432 MB in format
+     * 28; [arrayBytes] counts them). Smaller costs more than it saves: each chunk is a frame's
      * sixteen bytes and a gzip header and trailer of eighteen, and in a browser a promise round trip
-     * through `CompressionStream`, which at 2048 is already 586 of them.
+     * through `CompressionStream`, which at 2048 rows is some 1,650 of them in format 28.
      */
     const val CHUNK_BYTES = 1 shl 20
 
@@ -381,9 +382,10 @@ object WorldCodec {
      * 8192 by 4096, [LARGEST_LADDER_ROWS] rows and [COLUMNS_PER_ROW] columns for each of them.
      *
      * A count of cells rather than a side, because the grid is twice as wide as it is tall and what
-     * a save costs is its cells: 154 bytes a cell of arrays, about 5.2 GB at the top. A file
-     * claiming more is refused before anything is allocated for it. The 8192-row export is made and
-     * drawn without ever being saved, so it does not need this raised.
+     * a save costs is its cells: [arrayBytes] of them, which in format 28 is 206 bytes a cell and
+     * 6.9 GB at the top (6.44 GiB). A file claiming more is refused before anything is allocated
+     * for it. The 8192-row export is made and drawn without ever being saved, so it does not need
+     * this raised.
      */
     const val LARGEST_GRID_CELLS = COLUMNS_PER_ROW * LARGEST_LADDER_ROWS * LARGEST_LADDER_ROWS
 
@@ -402,11 +404,13 @@ object WorldCodec {
     /**
      * The longest header this reads, in bytes: sixteen mebibytes.
      *
-     * The header is the document and the directory. The directory is forty-two entries whatever
-     * the grid, and the document is the settings, the title and the reader's own edits and labels:
-     * 10.4 to 10.6 KB on every world measured at 512, 1024 and 2048 and a synthetic 4096, none of
-     * them edited. What could make one long is a reader's edits and labels, so the bound leaves
-     * room for a hundred thousand of them and is still a size a browser tab can hold twice over.
+     * The header is the document and the directory. The directory is one entry for the lists and
+     * one for each of [WorldSections.SECTIONS] whatever the grid, fifty-seven in format 28, and the
+     * document is the settings, the title and the reader's own edits and labels: in format 28 the
+     * whole header is 11.5 to 11.9 KB from 512 rows to 4096, unedited and counted from the default
+     * settings and this build's directory. What could make one long is a reader's edits and
+     * labels, so the bound leaves room for a hundred thousand of them and is still a size a
+     * browser tab can hold twice over.
      */
     const val LARGEST_HEADER_BYTES = 16 shl 20
 

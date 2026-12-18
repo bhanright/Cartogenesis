@@ -6,9 +6,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * This module's [KnownFailures] twin, shown doing what `:cartography`'s does: it catches its own
+ * The shared [KnownFailures], which every module's tests use: it catches its own
  * [RecordedViolation] with the recorded signature and nothing else, fails on another signature,
- * and fails with "fixed: arm this clause" when the clause passes.
+ * fails with "fixed: arm this clause" when the clause passes, and refuses a signature with no
+ * figure in it before the clause runs.
  */
 class KnownFailuresTest {
 
@@ -31,5 +32,22 @@ class KnownFailuresTest {
         assertTrue(other !is RecordedViolation && other.message?.contains("fixed") != true)
         assertFailsWith<IllegalStateException> { KnownFailures.expect("finding", "seed 7 at 0.198", { error("setup") }, sink) }
         assertEquals(1, recorded.size, "only the violation was recorded")
+    }
+
+    /**
+     * A signature with no figure matches a miss of any size, so it is refused whatever the clause
+     * does, and before it runs: even the violation it names, thrown with that very signature, fails.
+     */
+    @Test
+    fun `a signature with no figure in it is refused`() {
+        var ran = false
+        val refused = assertFailsWith<AssertionError> {
+            KnownFailures.expect("finding", "the share under the bar", {
+                ran = true
+                throw RecordedViolation("the share is under the bar", "the share under the bar")
+            }) { _, _ -> }
+        }
+        assertTrue(refused !is RecordedViolation && refused.message!!.contains("carries no figure"), "refused as: ${refused.message}")
+        assertTrue(!ran, "the clause ran under a signature with no figure")
     }
 }

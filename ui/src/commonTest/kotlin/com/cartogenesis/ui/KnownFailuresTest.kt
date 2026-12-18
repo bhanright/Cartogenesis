@@ -6,9 +6,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * This module's [KnownFailures] twin, shown doing what `:cartography`'s does: it catches its own
- * [RecordedViolation] with the recorded signature and nothing else, fails on another signature,
- * and fails with "fixed: arm this clause" when the clause passes.
+ * This module's door to the shared known-failure helper, shown doing what the shared one does: it
+ * catches its own [RecordedViolation] with the recorded signature and nothing else, fails on
+ * another signature, fails with "fixed: arm this clause" when the clause passes, and refuses a
+ * signature with no figure in it. A copy of the helper kept here would drift from the shared one,
+ * as the one this replaced had (it had no record mode); this fails if the door stops opening on it.
  */
 class KnownFailuresTest {
 
@@ -31,5 +33,11 @@ class KnownFailuresTest {
         assertTrue(other !is RecordedViolation && other.message?.contains("fixed") != true)
         assertFailsWith<IllegalStateException> { KnownFailures.expect("finding", "pair 3.9", { error("setup") }, sink) }
         assertEquals(1, recorded.size, "only the violation was recorded")
+
+        val noFigure = assertFailsWith<AssertionError> {
+            KnownFailures.expect("finding", "pair under AA", { throw RecordedViolation("short of AA", "pair under AA") }, sink)
+        }
+        assertTrue(noFigure !is RecordedViolation && noFigure.message!!.contains("carries no figure"), "refused as: ${noFigure.message}")
+        assertEquals(1, recorded.size, "a signature with no figure was recorded")
     }
 }

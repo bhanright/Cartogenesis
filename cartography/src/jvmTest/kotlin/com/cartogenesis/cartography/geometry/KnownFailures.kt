@@ -1,7 +1,6 @@
 package com.cartogenesis.cartography.geometry
 
-import com.cartogenesis.worldgen.PinRecords
-import java.io.File
+import com.cartogenesis.worldgen.KnownFailures as SharedKnownFailures
 import java.util.Locale
 import kotlin.math.abs
 
@@ -95,18 +94,14 @@ internal class GeometryViolation(message: String, val signature: Signature? = nu
 internal class InsufficientSample(message: String) : AssertionError(message)
 
 /**
- * A re-armed clause's own failure outside the geometry guard, with the [signature] that says which
- * failure it is: the list of what the clause found wrong, written out in full — the shores left
- * uninked by facing, the pairs of colours under their bar — and compared whole.
+ * A re-armed clause's own failure outside the geometry guard: the shared test support's, by this
+ * package's name, so that this module's clauses and their imports read as they did.
  *
  * The geometry guard's [GeometryViolation] carries a [Signature] of places on the grid; a clause
- * about colours, a codec or a scale bar has no place on the grid, so its signature is the text of
- * its finding. A clause throws this only where the assertion it re-arms has failed, and
- * [KnownFailures.expect] catches it the way it catches a [GeometryViolation], and nothing else.
- * `:worldgen`'s, `:desktop`'s and `:ui`'s tests, which cannot see this module's, keep twins of it
- * and of the helper that behave the same way to the letter; a change here is made in all four.
+ * about colors, a codec or a scale bar has no place on the grid, so its signature is the text of
+ * its finding, with its figures, and [KnownFailures.expect] hands it to the shared helper.
  */
-internal class RecordedViolation(message: String, val signature: String) : AssertionError(message)
+internal typealias RecordedViolation = com.cartogenesis.worldgen.RecordedViolation
 
 /**
  * Clauses that fail today and are kept running, each under the name of the finding it records and
@@ -115,18 +110,20 @@ internal class RecordedViolation(message: String, val signature: String) : Asser
  * Worldgen's tests run on JUnit 4 and the desktop's on the JUnit Platform, and neither has an
  * expected-failure marker: `@Ignore` does not run the test and `assertFails` turns it inside out,
  * so a fix would go unnoticed either way. [expect] runs the clause. If it throws a
- * [GeometryViolation] — the detector's own failure, and only that — whose signature is the one
+ * [GeometryViolation] (the detector's own failure, and only that) whose signature is the one
  * recorded, the violation is written to the known-failures report under [finding] and the test
  * passes. A violation with another signature fails: a different violation has taken the recorded
  * one's slot, and neither the fix of the one nor the arrival of the other may pass unseen. If the
  * clause does *not* fail, the helper fails with the finding's name and "fixed: arm this clause", so
  * the fix that turns the layer clean is forced to turn the guard on as well. Everything else the
- * clause throws — [InsufficientSample], another assertion, a setup error — propagates as it would
- * anywhere.
+ * clause throws ([InsufficientSample], another assertion, a setup error) propagates as it would
+ * anywhere. A clause with no recorded signature is refused, since it would match any violation.
  *
  * A clause re-armed outside the geometry guard is held the same way with a [RecordedViolation] and
- * a text signature ([expect] with a `String`): only that type is caught, only its own signature
- * passes, and a clause that passes fails with "fixed: arm this clause".
+ * a text signature ([expect] with a `String`), by the shared test support's helper
+ * (`com.cartogenesis.worldgen.KnownFailures`), which every module's tests use: this object only
+ * hands such a clause on, so that the text signatures behave in this module exactly as everywhere
+ * else, record mode and the refusal of a signature without a figure included.
  *
  * The report goes to the file named by the system property [REPORT_PROPERTY], which the test task
  * sets and prints once the whole tier has run; without the property (a run from an IDE) it goes to
@@ -135,60 +132,31 @@ internal class RecordedViolation(message: String, val signature: String) : Asser
  */
 internal object KnownFailures {
 
-    const val REPORT_PROPERTY = "cartogenesis.knownFailures"
+    const val REPORT_PROPERTY = SharedKnownFailures.REPORT_PROPERTY
 
     fun expect(finding: String, signature: Signature?, clause: () -> Unit) =
-        expect(finding, signature, clause) { name, detail -> record("KNOWN FAILURE [$name]", detail) }
+        expect(finding, signature, clause, SharedKnownFailures::toReport)
 
     /** A clause outside the geometry guard, whose failure is a [RecordedViolation] with [signature]. */
     fun expect(finding: String, signature: String, clause: () -> Unit) =
-        held(finding, signature, clause, recordable = true) { name, detail -> record("KNOWN FAILURE [$name]", detail) }
+        SharedKnownFailures.held(finding, signature, clause, recordable = true, SharedKnownFailures::toReport, CALLERS)
 
     /** The same, reporting to [report]; see the geometry guard's overload for why. */
     fun expect(finding: String, signature: String, clause: () -> Unit, report: (String, String) -> Unit) =
-        held(finding, signature, clause, recordable = false, report)
-
-    /**
-     * The text-signature helper itself. Under record mode ([PinRecords]), and only for a clause
-     * reporting to the tier's report, a different signature is recorded as its literal's
-     * replacement and the clause passes; a clause that no longer fails is a notice, since arming it
-     * is a decision, and still fails. The control tests report elsewhere, so record mode cannot turn
-     * them. The geometry guard's clauses are recorded by the census instead ([Census.failures]),
-     * because their signatures are written in [GeometryExpectations] and not at this call.
-     */
-    internal fun held(finding: String, signature: String, clause: () -> Unit, recordable: Boolean, report: (String, String) -> Unit) {
-        try {
-            clause()
-        } catch (violation: RecordedViolation) {
-            if (violation.signature != signature) {
-                if (recordable && PinRecords.recording) {
-                    PinRecords.staleString("known failure", KnownFailures::class.java, signature, violation.signature)
-                    report(finding, violation.message ?: "")
-                    return
-                }
-                throw AssertionError(
-                    "$finding: a different violation in its place, [$signature] recorded and [${violation.signature}] found: " +
-                        (violation.message ?: "")
-                )
-            }
-            report(finding, violation.message ?: "")
-            return
-        }
-        if (recordable && PinRecords.recording) {
-            PinRecords.notice("known failure", KnownFailures::class.java, "$finding no longer fails: arm the clause by hand")
-        }
-        throw AssertionError("$finding fixed: arm this clause")
-    }
+        SharedKnownFailures.held(finding, signature, clause, recordable = false, report, CALLERS)
 
     /**
      * The same, with somewhere else to [report] to: the helper's own control test uses it so that
-     * showing the helper at work does not put a finding in the tier's report.
+     * showing the helper at work does not put a finding in the tier's report. The geometry guard's
+     * clauses are recorded by the census instead ([Census.failures]), because their signatures are
+     * written in [GeometryExpectations] and not at this call.
      */
     fun expect(finding: String, signature: Signature?, clause: () -> Unit, report: (String, String) -> Unit) {
+        if (signature == null) throw AssertionError("$finding: no signature recorded, so any violation would match it")
         try {
             clause()
         } catch (violation: GeometryViolation) {
-            if (signature != null && !signature.matches(violation.signature)) {
+            if (!signature.matches(violation.signature)) {
                 throw AssertionError(
                     "$finding: a different violation in its place, $signature recorded and ${violation.signature} found: " +
                         (violation.message ?: "")
@@ -201,19 +169,8 @@ internal object KnownFailures {
     }
 
     /** A clause the census could not measure and expected not to, written to the report. */
-    fun insufficient(key: String, detail: String) = record("INSUFFICIENT [$key]", detail)
+    fun insufficient(key: String, detail: String) = SharedKnownFailures.record("INSUFFICIENT [$key]", detail)
 
-    @Synchronized
-    private fun record(heading: String, detail: String) {
-        val line = "$heading ${detail.lines().first()}"
-        println(line)
-        detail.lines().drop(1).take(DETAIL_LINES).forEach { println("    $it") }
-        val path = System.getProperty(REPORT_PROPERTY) ?: return
-        val file = File(path)
-        file.parentFile?.mkdirs()
-        file.appendText(line + "\n")
-    }
-
-    /** How many lines of a violation's detail are echoed under its heading. */
-    private const val DETAIL_LINES = 6
+    /** This object, which record mode steps over to find the literal at the test's call. */
+    private val CALLERS = listOf(KnownFailures::class.java)
 }

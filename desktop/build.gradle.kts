@@ -89,7 +89,7 @@ tasks.withType<Test>().configureEach {
         providers.gradleProperty("benchmark").getOrElse("false")
     )
 
-    // The known failures the tests record (`KnownFailures`, a twin of `:cartography`'s): a file
+    // The known failures the tests record (`KnownFailures`, the shared test support's): a file
     // handed to the tests, cleared before the task runs and printed once it has, pass or fail, as
     // `:cartography`'s build script does for its own.
     val report = layout.buildDirectory.file("known-failures/$name.txt").get().asFile

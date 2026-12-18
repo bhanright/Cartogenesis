@@ -56,8 +56,8 @@ tasks.withType<Test>().configureEach {
 
 /*
  * The re-armed guards' known failures: clauses that fail today on a defect an audit found and are
- * kept running under the name of that finding (`KnownFailures` in the tests, the twin of
- * `:cartography`'s). Each test task hands the tests a file to append them to,
+ * kept running under the name of that finding (`KnownFailures` in the shared test support, which
+ * every module's tests use). Each test task hands the tests a file to append them to,
  * clears it before it runs and prints it once the whole task has run, pass or fail, as
  * `:cartography`'s build script does for the geometry guard — so what is known to be wrong is at
  * the foot of every tier's output.

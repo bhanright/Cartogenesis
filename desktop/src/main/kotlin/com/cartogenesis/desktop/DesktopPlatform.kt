@@ -4,12 +4,14 @@ import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.DataLayer
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldLibrary
+import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.ui.ExportFormat
 import com.cartogenesis.ui.ExportOutcome
 import com.cartogenesis.ui.ExportSubjects
 import com.cartogenesis.ui.Platform
 import com.cartogenesis.ui.SettingsStore
 import com.cartogenesis.ui.WorldCeilings
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
@@ -211,7 +213,8 @@ class DesktopPlatform(
         world: WorldMap,
         options: RenderOptions,
         size: Int,
-        format: ExportFormat
+        format: ExportFormat,
+        labels: List<MapLabel>
     ): ExportOutcome? {
         // The dialog is native and has to run on the caller's thread; the rendering behind it must
         // not, or the window stops answering for the best part of a minute.
@@ -219,7 +222,7 @@ class DesktopPlatform(
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
             val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
-            val result = Exporter.export(subject.world, options, destination, format, rasterProbe.accelerator)
+            val result = Exporter.export(subject.world, options, destination, format, rasterProbe.accelerator, labels)
             ExportOutcome(result.file.name, System.currentTimeMillis() - started, result.bytes, subject.source)
         }
     }
@@ -235,13 +238,15 @@ class DesktopPlatform(
     override suspend fun exportData(
         world: WorldMap,
         size: Int,
-        layer: DataLayer
+        layer: DataLayer,
+        overrides: WorldOverrides,
+        labels: List<MapLabel>
     ): ExportOutcome? {
         val destination = chooseSaveFile(Exporter.defaultDataName(world.config, size, layer)) ?: return null
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
             val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
-            val result = Exporter.exportData(subject.world, destination, layer, subject.source)
+            val result = Exporter.exportData(subject.world, destination, layer, subject.source, overrides, labels)
             val sidecar = Exporter.sidecarNameFor(result.file.name)
             ExportOutcome(
                 "${result.file.name} and $sidecar", System.currentTimeMillis() - started, result.bytes,

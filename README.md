@@ -204,7 +204,11 @@ The measured trade-offs are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); `Expo
 |---|---|---|
 | Heightmap | 16-bit grayscale PNG, one cell per pixel | the meter scale, the sea-level gray value, the cell size |
 | Biomes | 8-bit palette PNG, one biome ordinal per pixel | index → biome name, color and cell count |
-| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name, color and cell count |
+| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name (yours, where you renamed it), color and cell count |
+
+Labels you have placed on the map go out with it: a picture export draws each one where the map
+shows it, and every data sidecar lists them with their positions. Other edits to realms and
+landmarks have no place in either and stay in the save.
 
 Each data export is a PNG and a JSON sidecar of the same name. The sidecar carries the seed, the
 pixel dimensions (the grid's, one sample per cell, unlike the picture exports), the world's width

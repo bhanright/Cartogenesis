@@ -9,6 +9,7 @@ import com.cartogenesis.cartography.SaveProblem
 import com.cartogenesis.cartography.SaveRefusal
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.ThermalLimits
@@ -104,7 +105,8 @@ internal open class FakePlatform(
         world: WorldMap,
         options: RenderOptions,
         size: Int,
-        format: ExportFormat
+        format: ExportFormat,
+        labels: List<MapLabel>
     ): ExportOutcome? = null
 
     private object EmptyLibrary : WorldLibrary {

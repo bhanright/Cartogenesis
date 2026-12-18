@@ -238,8 +238,15 @@ class CombGuardTest : BorrowsSharedWorlds() {
          * Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid, and at K2
          * on the 12,000 km planet under K2's physics, and at TH1-1 on the history's worlds
          * (docs/DESIGN_LEDGER.md, L1, K2 and TH1-1).
+         *
+         * Re-recorded again on TH1-2c's worlds, each lattice turned by its seed, where the record
+         * above this one had been re-taken and this one had not, so the two named different
+         * worlds and the guard could not pass (the per-merge build failed on it from 2026-10-26).
+         * The comb is no longer seven to ten times the floor on both axes, as [SYMMETRIC_COMB]'s
+         * name still says: seed 7 reads 0.093 and 0.077, seed 42 0.180 and 0.110, which is three
+         * to eight times [COMB_FLOOR_KM_PER_1000_KM2]. A record of what is wrong, not a repair.
          */
-        const val RECORDED = "seed 7 0.28 down a column and 0.03 along a row; seed 42 0.18 down a column and 0.03 along a row"
+        const val RECORDED = "seed 7 0.09 down a column and 0.08 along a row; seed 42 0.18 down a column and 0.11 along a row"
 
         /**
          * The grid the guard is taken on, [SharedWorlds.DETAIL_ROWS]: square cells, 1,024 by 512,

@@ -35,8 +35,11 @@ jobs:
       - name: JVM tests
         run: ./gradlew :worldgen:jvmTest --console=plain
 
-      # The renderer and the save format, which every picture and every save goes through.
+      # The renderer and the save format, which every picture and every save goes through. Run
+      # whether or not the step above passed: a failing generator test used to skip this one, and
+      # from 2026-10-26 these tests went unrun on the worlds they draw.
       - name: Cartography tests
+        if: ${{ !cancelled() }}
         run: ./gradlew :cartography:jvmTest --console=plain
 
       - name: Upload test reports
@@ -44,7 +47,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: engine-test-reports
-          path: worldgen/build/reports/tests/
+          path: |
+            worldgen/build/reports/tests/
+            cartography/build/reports/tests/
           retention-days: 7
 
   desktop:

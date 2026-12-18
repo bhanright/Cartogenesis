@@ -245,6 +245,34 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
         }
     }
 
+    /**
+     * Two courses that end on one sink, a playa's floor or a polar row's last cell, are two
+     * courses into the same sink and neither is the other's trunk: the first to reach the sink
+     * owns it, so a reading of trunks off ownership alone would call the later one a tributary,
+     * force the earlier one onto the map with it, and report it as ending on a trunk rather than
+     * in its basin.
+     */
+    @Test
+    fun `two courses into one sink are not trunk and tributary`() {
+        var coTerminal = 0
+        var sharedEnds = 0
+        SEEDS.forEach { seed ->
+            val map = world(seed)
+            val rivers = map.rivers.rivers
+            val chosen = RiverSelection.select(map, MapSheet.UNGENERALISED)
+            val endingsAt = HashMap<Int, Int>()
+            rivers.forEach { endingsAt.merge(it.cells[it.cells.size - 1], 1, Int::plus) }
+            sharedEnds += endingsAt.values.count { it > 1 }
+            rivers.indices.forEach { course ->
+                val trunk = chosen.trunkOf[course]
+                if (trunk == RiverSelection.NO_TRUNK) return@forEach
+                if (rivers[course].cells.last() == rivers[trunk].cells.last()) coTerminal++
+            }
+        }
+        println("X1C ends shared by more than one course: $sharedEnds; read as trunk and tributary: $coTerminal")
+        assertEquals(0, coTerminal, "$coTerminal courses read as tributaries of a course that ends where they do")
+    }
+
     // ---- the discriminator: the same scale from two grids --------------------------------------
 
     /**

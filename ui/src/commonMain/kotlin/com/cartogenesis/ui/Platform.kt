@@ -4,6 +4,7 @@ import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.DataLayer
 import com.cartogenesis.cartography.ExportedWorld
 import com.cartogenesis.cartography.LoadOutcome
+import com.cartogenesis.cartography.OpeningLimit
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
@@ -460,6 +461,14 @@ interface SettingsStore {
 
     /** Where this is kept, in the host's own terms, for the dialog's small print. */
     val location: String get() = "This session only"
+
+    /**
+     * Why what is written here is not being kept, as the clause that follows "Settings are not
+     * being kept: ", or null while it is kept. The desktop's answer when the folder for its file
+     * cannot be made or the file cannot be written: [write] still fails without throwing, and this
+     * is where the failure can be read.
+     */
+    val notKeptBecause: String? get() = null
 }
 
 /**
@@ -579,6 +588,33 @@ object WorldCeilings {
      */
     fun forDesktopHeap(heapBytes: Long): Int =
         if (heapBytes >= HEAP_FOR_LARGEST_DESKTOP_BYTES) LARGEST_DESKTOP else DESKTOP
+
+    /**
+     * The largest save a desktop whose largest heap is [heapBytes] opens: the largest world it
+     * makes, [forDesktopHeap], with the clause that tells a reader whose save is larger where it
+     * does open.
+     *
+     * By what the host makes and not by what its heap would hold, though the two differ: an opened
+     * world is put on screen by the effect that makes worlds, which refuses a size above the
+     * ceiling before it draws ([whyOutOfReach]), and the world is made again at its own size the
+     * first time a setting of it moves. A limit above the ceiling lists a save as one that opens,
+     * reads its arrays, and leaves the refusal over the map that was there before. The rest is
+     * refused from the header, before anything is allocated: with no limit the desktop's was the
+     * format's own, and a file claiming the largest grid a save holds
+     * (`WorldCodec.LARGEST_GRID_CELLS`) was given its arrays on a heap of any size. What a heap
+     * holds of a save it cannot make was measured, and is in docs/DESIGN_LEDGER.md under P2a with
+     * what opening one needs first.
+     */
+    fun desktopOpeningLimit(heapBytes: Long): OpeningLimit {
+        val rows = forDesktopHeap(heapBytes)
+        val because = if (rows < LARGEST_DESKTOP) {
+            "this machine opens worlds of up to $rows rows, and " +
+                "a machine with $MEMORY_FOR_LARGEST_DESKTOP_GIBIBYTES GB of memory or more opens up to $LARGEST_DESKTOP"
+        } else {
+            "this build opens worlds of up to $rows rows"
+        }
+        return OpeningLimit(largestRows = rows, because = because)
+    }
 
     /** [bytes] in gibibytes to a tenth, as a reason prints them. */
     private fun gibibytes(bytes: Long): String {

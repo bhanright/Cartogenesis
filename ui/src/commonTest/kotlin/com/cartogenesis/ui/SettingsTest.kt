@@ -144,6 +144,41 @@ class SettingsTest {
         )
     }
 
+    /**
+     * One value that will not read costs its own preference and leaves the rest as stored.
+     *
+     * The document was decoded whole, so a value of the wrong kind reset every preference, the
+     * library folder among them: the window opened on the default folder with none of the reader's
+     * worlds in it. Each case is one wrong value beside a stored chrome and a stored folder, and
+     * the folder's own wrong value beside a stored chrome.
+     */
+    @Test
+    fun `a value that will not read costs its own preference and no other`() {
+        val kept = AppSettings(theme = ThemeChoice.MIDNIGHT, libraryFolder = "D:/atlas/worlds")
+        val unreadable = listOf(
+            """"interfaceScale":"large"""",
+            """"interfaceScale":{"factor":1.3}""",
+            """"riverInkStep":[3]""",
+            """"riverInkStep":2.5""",
+            """"checkForUpdatesOnLaunch":"sometimes"""",
+            """"graphicsAccelerationAtLaunch":7""",
+            """"exportFormat":7"""
+        )
+        unreadable.forEach { value ->
+            assertEquals(
+                kept,
+                SettingsCodec.decode("""{"theme":"MIDNIGHT",$value,"libraryFolder":"D:/atlas/worlds"}"""),
+                "$value took more than its own preference with it"
+            )
+        }
+        assertEquals(
+            AppSettings(theme = ThemeChoice.MIDNIGHT),
+            SettingsCodec.decode("""{"theme":"MIDNIGHT","libraryFolder":{"path":"D:/atlas/worlds"}}""")
+        )
+        // A document that is not an object at all has no preferences to keep.
+        assertEquals(AppSettings(), SettingsCodec.decode("""["MIDNIGHT"]"""))
+    }
+
     @Test
     fun `values out of range are pulled back into it`() {
         assertEquals(1.5f, SettingsCodec.decode("""{"interfaceScale":40.0}""").interfaceScale)

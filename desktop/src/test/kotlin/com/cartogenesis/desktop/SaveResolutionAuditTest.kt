@@ -3,6 +3,7 @@ package com.cartogenesis.desktop
 import com.cartogenesis.cartography.LoadOutcome
 import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.cartography.WorldDocument
+import com.cartogenesis.ui.WorldCeilings
 import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -75,7 +76,13 @@ class SaveResolutionAuditTest {
     private fun measure(make: () -> WorldMap) {
         val folder = Files.createTempDirectory("cartogenesis-large-save").toFile()
         try {
-            val store = DesktopWorldStore(folder, GzipCompressor, "an audit")
+            // Opened as a desktop that is offered 4096 rows opens it. This tier's heap is smaller
+            // than that desktop's, so the store's own limit, taken from the heap it runs under,
+            // would refuse the larger save; what is measured here is the codec at that size.
+            val store = DesktopWorldStore(
+                folder, GzipCompressor, "an audit",
+                WorldCeilings.desktopOpeningLimit(WorldCeilings.HEAP_FOR_LARGEST_DESKTOP_BYTES)
+            )
             var world: WorldMap? = make()
             val size = "${world!!.config.height} rows (${world.width}x${world.height})"
             val document = WorldDocument(id = "large", title = "Large", config = world.config, savedAt = 1L)

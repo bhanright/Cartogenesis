@@ -9,7 +9,7 @@ The download bundles its own Java runtime. Nothing needs to be installed first o
 The desktop program keeps its settings in one file, `settings.json`, in the system's own folder for
 a person's configuration: `%APPDATA%\Cartogenesis` on Windows,
 `~/Library/Application Support/Cartogenesis` on macOS, and `$XDG_CONFIG_HOME/cartogenesis`
-(`~/.config/cartogenesis` where that is not set) on Linux. Saved worlds are kept apart from it, in `.cartogenesis/worlds` in your
+(`~/.config/cartogenesis` where that is not set, is empty or is not an absolute path) on Linux. Saved worlds are kept apart from it, in `.cartogenesis/worlds` in your
 home folder unless you choose another library folder.
 
 The file names below write `<version>` where a release's own number goes — `3.0.2`, say. The
@@ -36,7 +36,7 @@ installer.
 
 Saved worlds live in `%USERPROFILE%\.cartogenesis\worlds`. Settings are one file,
 `%APPDATA%\Cartogenesis\settings.json`, or `%USERPROFILE%\AppData\Roaming\Cartogenesis\settings.json`
-where `%APPDATA%` is not set.
+where `%APPDATA%` is not set, is empty or is not an absolute path.
 
 ## Linux
 
@@ -120,7 +120,8 @@ and it exits cleanly either way. From the tarball the command is
   Back that folder up and nothing else; choosing a folder a sync client keeps in step, as the
   README's "The library, and keeping it in the cloud" describes, backs it up as you go.
 - Settings: one file, `$XDG_CONFIG_HOME/cartogenesis/settings.json`, or
-  `~/.config/cartogenesis/settings.json` where `XDG_CONFIG_HOME` is not set. Not beside the worlds:
+  `~/.config/cartogenesis/settings.json` where `XDG_CONFIG_HOME` is not set, is empty or is not
+  an absolute path. Not beside the worlds:
   a preference belongs to you rather than to a library, so it stays put when the library moves.
 - From the package, the launcher is `/opt/cartogenesis/bin/Cartogenesis`, reached from the
   desktop environment's own menu. The package adds no symlink to `/usr/bin`, so the full path is

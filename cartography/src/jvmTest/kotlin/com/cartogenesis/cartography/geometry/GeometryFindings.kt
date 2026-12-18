@@ -212,6 +212,16 @@ internal object GeometryFindings {
     const val REALM_BORDERS_STRAIGHT = "realm borders run ruler-straight"
 
     /**
+     * A realm border prefers the map's columns: seed 42's at 512 rows, 1.56 times its neighbors
+     * along the north-south bearing (lower bound 1.03) over 21 blocks of chords. The bearing count
+     * called a layer that few blocks hold too small to measure until P1d, which calls a reading
+     * past its bar a violation however few blocks hold it (docs/DESIGN_LEDGER.md, P1d). Seeds 7,
+     * 1234 and 99 read 1.29 or less on every bearing. Where along the borders the preference lies
+     * is not traced.
+     */
+    const val REALM_BORDERS_ALONG_COLUMNS = "realm borders prefer the map's columns"
+
+    /**
      * Plate boundaries run ruler-straight: 470 to 600 km at 2048 on every world while the partition
      * was square in cells; since it is Euclidean on the ground (Fix 2), 370 to 460 km on four worlds
      * of seven, and on five a run of 64 to 87 steps along a grid bearing.
@@ -272,4 +282,13 @@ internal object GeometryFindings {
      * mapped so that a return is named.
      */
     const val ANOMALY_ALONG_ROWS = "the sea temperature anomaly runs straight along rows"
+
+    /**
+     * The outline of the satellite view's desert streaks doubles back in a straight hairpin: seed 42
+     * at 512 rows, a 176 degree turn at (442, 230), 6.56 against the rough natural controls' bar of
+     * 6.27, first read once the census read the satellite's layers (P1d). A streak is long and
+     * narrow by design, so its outline turns back at each end; whether this one turns sharper than
+     * a natural streak's end because of the grid is not separated.
+     */
+    const val SATELLITE_STREAK_HAIRPIN = "a satellite streak's outline doubles back in a straight hairpin"
 }

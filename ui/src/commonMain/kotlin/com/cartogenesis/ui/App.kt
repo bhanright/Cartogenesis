@@ -490,6 +490,35 @@ private fun Application(
         }
     }
 
+    /**
+     * Deletes what [question] asked about, from the library it was asked of, and says what became
+     * of it by the world's title, as its row and the question name it: the file's name is the
+     * library's key, and says little to the reader who saved it.
+     */
+    fun deleteFromLibrary(question: DeleteQuestion) {
+        val target = question.library
+        val name = question.entry.shownName()
+        val work = libraryActivity.begin("Deleting \"$name\"")
+        scope.launch {
+            try {
+                var failed = true
+                status = try {
+                    target.delete(question.entry.key)
+                    failed = false
+                    "Deleted \"$name\""
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    failureLine("Could not delete \"$name\"", failure, target)
+                }
+                libraryActivity.end(work, status, failed)
+                refreshLibrary()
+            } finally {
+                libraryActivity.drop(work)
+            }
+        }
+    }
+
     /** Opens [key] from [source], the library that listed it: the world, or why it will not open. */
     fun openFromLibrary(key: String, source: WorldLibrary?) {
         source ?: return
@@ -918,6 +947,21 @@ private fun Application(
     val paneContents: @Composable () -> Unit = {
         val current = world
         if (screen == Screen.LIBRARY) {
+            // The question a row's Delete is waiting on. Remembered for the library in use and
+            // only while this pane is up, so it goes the moment the library moves or the pane is
+            // left: a question asked of one place stayed up over the next place's worlds, and its
+            // yes deleted the file of the same name there.
+            var deleting by remember(places.library) { mutableStateOf<DeleteQuestion?>(null) }
+            deleting?.let { question ->
+                ConfirmDeleteDialog(
+                    question.entry,
+                    onDismiss = { deleting = null },
+                    onConfirm = {
+                        deleting = null
+                        deleteFromLibrary(question)
+                    }
+                )
+            }
             LibraryPane(
                 title = naming.name,
                 worlds = shelf.entries.takeIf { shelf.library === places.library }.orEmpty(),
@@ -970,33 +1014,10 @@ private fun Application(
                 // the generation the settings change kicks off finds every stage already matching
                 // its config and computes none of them.
                 onOpen = { key -> openFromLibrary(key, shelf.library) },
-                // Named by the world's title, as the row and the question before it name it: the
-                // file's name is the library's key, and says little to the reader who saved it.
-                onDelete = { entry ->
-                    val target = shelf.library
-                    if (target != null) {
-                        val name = entry.shownName()
-                        val work = libraryActivity.begin("Deleting \"$name\"")
-                        scope.launch {
-                            try {
-                                var failed = true
-                                status = try {
-                                    target.delete(entry.key)
-                                    failed = false
-                                    "Deleted \"$name\""
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Throwable) {
-                                    failureLine("Could not delete \"$name\"", failure, target)
-                                }
-                                libraryActivity.end(work, status, failed)
-                                refreshLibrary()
-                            } finally {
-                                libraryActivity.drop(work)
-                            }
-                        }
-                    }
-                },
+                // The library is read here, at the press on a row, which is drawn only while the
+                // shelf's library is the one in use: so the question holds the library that listed
+                // the row it was asked on.
+                onDelete = { entry -> shelf.library?.let { listedFrom -> deleting = DeleteQuestion(entry, listedFrom) } },
                 // The picker and the permission prompt are allowed only while the browser is
                 // still handling the click, so both coroutines start undispatched: the call that
                 // opens either runs inside this handler, before anything else can suspend.

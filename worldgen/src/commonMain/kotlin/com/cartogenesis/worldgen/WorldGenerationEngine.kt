@@ -90,8 +90,19 @@ object WorldGenerationEngine {
      * That second half is the easy one to get wrong, and three stages had it wrong: erosion reads
      * `seaLevel`, ocean reads `climate`, and rivers read `lakes`, while each was guarded on its
      * own section alone. If you add a stage, or make an existing one read a new section, add it
-     * here too - `IncrementalReuseTest` compares reuse against a fresh generation for a change to
-     * every section in turn and will catch you.
+     * here too, and give `IncrementalReuseTest` a case that reaches the clause. That test compares
+     * reuse against a fresh generation for a change to every section in turn, but a clause is only
+     * tested by a change no earlier guard sees: with `erosion.climateFeed` on, erosion re-runs for
+     * any climate, ocean or vegetation change, so the clauses for those sections below it are
+     * reached only by its case with the feed off. Some clauses are never the first to see their
+     * section, and stay as a stage's own statement of what it reads: the `scale` clauses after the
+     * terrain's, the `seaLevel` and `isostasy` clauses after the plates', the routing clauses after
+     * erosion's, and the climate guard's `climate` clause, which the ocean guard always reads first.
+     * Two more are the first to see their section and still decide nothing: the erosion guard's
+     * `ocean` clause, with the feed on, and the sea guard's. Each stage runs its provisional
+     * climate over a still ocean, which no ocean setting moves, so the clause re-runs its stage
+     * for the answer it already had. That test holds an ocean change to moving nothing before the
+     * ocean stage, and fails the day either clause begins to decide.
      *
      * [previous] takes a [PartialWorld] rather than a [WorldMap] for one reason: a save can be
      * missing a stage a newer build added (see `WorldSections.rebuild`), and that stage's `null`
@@ -231,7 +242,10 @@ object WorldGenerationEngine {
                     // switched off; the cover it weighs the incision by comes from the vegetation
                     // section. All three only when the feed is on — with it off the rounds see
                     // flat rain and bare ground, and moving a rainfall slider must not re-cut
-                    // twelve rounds' worth of valleys that could not have heard it.
+                    // twelve rounds' worth of valleys that could not have heard it. The `ocean`
+                    // clause states what the march reads and has yet to change what it makes:
+                    // over a still ocean no setting of that section moves the rain (see the note
+                    // on reuse above), so an ocean edit re-cuts the valleys as they were.
                     (!config.erosion.climateFeed || it.config.climate == config.climate) &&
                     (!config.erosion.climateFeed || it.config.ocean == config.ocean) &&
                     (!config.erosion.climateFeed || it.config.vegetation == config.vegetation)
@@ -266,9 +280,11 @@ object WorldGenerationEngine {
                     it.config.glaciation == config.glaciation &&
                     (!config.glaciation.enabled || it.config.climate == config.climate) &&
                     // The provisional climate below is a whole climate stage, so it reads the
-                    // ocean section the way the real one does - the coastal reach continentality
-                    // and the maritime term are measured in, and the sea temperature the march
-                    // evaporates from. A change there moves the ice as well as the rain.
+                    // ocean section the way the real one does. It runs over a still ocean,
+                    // though, whose anomaly is zero whatever that section says, and the coastal
+                    // reach and influence only spread the anomaly inland: no ocean setting has
+                    // yet moved the ice, and this clause re-runs the stage for the answer it had
+                    // (see the note on reuse above).
                     (!config.glaciation.enabled || !config.climate.snowBalance ||
                         it.config.ocean == config.ocean)
             }

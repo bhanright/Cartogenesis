@@ -142,8 +142,10 @@ again once the browser build was no longer built, so that test and its fixture w
 and the older browser preview's saves stopped opening in the desktop then.
 
 Enforced by `WorldCodecTest`, whose cases *a save from an older format is refused rather than
-misread* and *every per-cell array and every list comes back identical* both bind here, and by
-`GzipInteroperabilityTest`, which reads the fixture.
+misread* and *every per-cell array and every list comes back identical* both bind here, by
+`SaveCarriesEveryFieldTest`, which holds an opened save to the saved world in every field the world
+holds rather than in the writer's own list, and by `GzipInteroperabilityTest`, which reads the
+fixture.
 
 This rule is what changes if the program is ever distributed. From that point a wire name is
 frozen, `@SerialName` holds the old one when the Kotlin name moves, and the version bump gives way
@@ -154,7 +156,8 @@ to a migration.
 If a stage reads a new section of `WorldGenConfig`, add it to that stage's guard in
 `WorldGenerationEngine` and to the variant list in `IncrementalReuseTest`, which compares reuse
 against fresh generation for every section. Without both, a settings edit that should recompute a
-stage silently reuses the stored one.
+stage silently reuses the stored one. A clause is tested only by a change no earlier guard sees, so
+a section erosion reads while its climate feed is on goes to that test's feed-off case as well.
 
 ## 13. Nothing on the map carries the grid's geometry
 

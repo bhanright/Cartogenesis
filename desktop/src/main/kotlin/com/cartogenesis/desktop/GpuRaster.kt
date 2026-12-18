@@ -455,8 +455,8 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
          * Whether every buffer a recipe [cells] cells in area binds, a word a cell or a band of
          * [rowsPerTile] rows [widthPixels] wide coming back, fits one storage block of
          * [largestBlockBytes]: OpenGL 4.3 promises only 2^24 bytes, the fields of an export 8192 by
-         * 4096 are eight times that, and a shader reading past the block's limit reads undefined
-         * values.
+         * 4096 are eight times that, and the device promises nothing of a block past its limit. The
+         * moisture march declines on the same figure.
          */
         internal fun fitsOneBlock(cells: Int, rowsPerTile: Int, widthPixels: Int, largestBlockBytes: Long): Boolean =
             maxOf(cells.toLong() * BYTES_PER_WORD, rowsPerTile.toLong() * widthPixels * BYTES_PER_PIXEL) <=

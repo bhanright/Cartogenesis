@@ -55,6 +55,9 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
         val stillWanted = currentCoroutineContext()[Job]
         return GlContext.run("Erosion") {
             val cells = width * height
+            // Counted in a long: four bytes a cell passes an integer's range at 2^29 cells, and a
+            // size that had wrapped would ask the card for a buffer of some other length.
+            val gridBytes = cells.toLong() * BYTES_PER_FLOAT
             val settled = limits.eastWest * SETTLED_SHARE_OF_LIMIT
 
             val (shareToGive, moveMaterial) = programs ?: return@run null
@@ -70,13 +73,13 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, writeBuffer)
                 GL43C.glBufferData(
                     GL43C.GL_SHADER_STORAGE_BUFFER,
-                    (cells * BYTES_PER_FLOAT).toLong(),
+                    gridBytes,
                     GL43C.GL_DYNAMIC_COPY
                 )
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, rateBuffer)
                 GL43C.glBufferData(
                     GL43C.GL_SHADER_STORAGE_BUFFER,
-                    (cells * BYTES_PER_FLOAT).toLong(),
+                    gridBytes,
                     GL43C.GL_DYNAMIC_COPY
                 )
                 // An allocation the card could not make writes nothing and says so only here; the

@@ -104,7 +104,10 @@ under `CROSS-GRID` rather than failing; the worlds of 1,024 rows are the applica
 
 `-Pstages` takes the stages below, and adds every stage each reaches by the table above and the
 loops (climate and ocean reach back to erosion and the sea level), with `engine` and `drawing`
-always. Without it, every deep class runs. What to name, by where the change is:
+always. Without it, every deep class runs. With `-PstagesAlone` as well, only the stages named run,
+nothing they reach and `engine` and `drawing` only if named: that is for splitting the whole tier
+between machines (the nightly workflow does), not for following a change. The nightly runs the
+whole tier each night. What to name, by where the change is:
 
 | A change to | `-Pstages=` |
 |---|---|

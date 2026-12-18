@@ -143,7 +143,7 @@ tasks.register<Test>("deepTest") {
     filter {
         val selected = deepClassesByStage.filterKeys { it in stages }.values.flatten()
         // An empty include list would include everything.
-        selected.ifEmpty { listOf("com.cartogenesis.NoDeepClassInTheStagesAsked") }.forEach { includeTestsMatching(it) }
+        selected.ifEmpty { listOf(rootProject.extra["noDeepClass"] as String) }.forEach { includeTestsMatching(it) }
         auditOnlyClasses.forEach { excludeTestsMatching(it) }
         isFailOnNoMatchingTests = !(rootProject.extra["deepStagesLimited"] as Boolean)
     }

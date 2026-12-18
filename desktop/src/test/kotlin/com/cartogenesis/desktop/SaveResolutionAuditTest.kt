@@ -76,10 +76,9 @@ class SaveResolutionAuditTest {
     private fun measure(make: () -> WorldMap) {
         val folder = Files.createTempDirectory("cartogenesis-large-save").toFile()
         try {
-            // Opened under the limit of a desktop that makes 4096 rows, handed in. The store's own
-            // limit is taken from the heap it runs under, and this tier's is below the least it
-            // opens the larger save under: the save does open here, with the collector at work
-            // throughout, and what is measured is the codec at that size.
+            // Opened as a desktop that is offered 4096 rows opens it. This tier's heap is smaller
+            // than that desktop's, so the store's own limit, taken from the heap it runs under,
+            // would refuse the larger save; what is measured here is the codec at that size.
             val store = DesktopWorldStore(
                 folder, GzipCompressor, "an audit",
                 WorldCeilings.desktopOpeningLimit(WorldCeilings.HEAP_FOR_LARGEST_DESKTOP_BYTES)

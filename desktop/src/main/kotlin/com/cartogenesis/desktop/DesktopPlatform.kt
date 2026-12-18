@@ -78,7 +78,7 @@ class DesktopPlatform(
 
     /**
      * The store over [directory], or over the default folder for null, opening saves up to the
-     * largest this platform's heap holds once opened ([WorldCeilings.desktopOpeningLimit]).
+     * largest world this platform's heap makes ([WorldCeilings.desktopOpeningLimit]).
      */
     private fun storeIn(directory: File?): DesktopWorldStore {
         val openingLimit = WorldCeilings.desktopOpeningLimit(heapBytes)

@@ -260,9 +260,6 @@ internal object WorldSections {
             SECTIONS.map { entry(it.name, it.type, cells) }
     }
 
-    /** What one cell costs across every per-cell section, in bytes: one element of each. */
-    val bytesPerCell: Int get() = SECTIONS.sumOf { it.type.bytesPerElement }
-
     /** The expanded payload's whole length, from its directory. */
     fun payloadBytes(directory: List<SectionInfo>): Long =
         directory.sumOf { RECORD_PREFIX_BYTES + it.name.length + it.bytes }

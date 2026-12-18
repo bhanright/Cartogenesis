@@ -303,31 +303,26 @@ class DesktopWorldStoreTest {
     }
 
     /**
-     * The limit by the heap: the largest size the heap holds once opened with a third of it left
-     * free, and never less than the size every desktop makes.
+     * The desktop opens the sizes it makes and no larger, whatever its heap would hold.
      *
-     * The largest save is 4096 rows. A 16 GB machine, whose packaged heap is 12 GiB, opens it
-     * though it cannot make it; a 12 GB machine, with 9 GiB, does not, and is told the memory that
-     * does. Nor does a 10 GiB heap, where the save was measured to open with the collector at work
-     * throughout: the limit asks for room that run did not have.
+     * An opened world is drawn by the effect that makes worlds, and that effect refuses a size
+     * above the ceiling before it draws. A limit above the ceiling therefore lists a save as one
+     * that opens, reads all of its arrays, and shows the reader the refusal over the map that was
+     * there before. A 16 GB machine's 12 GiB heap holds a 4096-row world once it is read, and is
+     * the case that went wrong.
      */
     @Test
-    fun `a desktop opens the largest save its heap holds with room to spare`() {
+    fun `the desktop opens no save larger than the worlds it makes`() {
         val gibibyte = 1L shl 30
-        assertEquals(4096, WorldCeilings.desktopOpeningLimit(12 * gibibyte).largestRows, "a 16 GB machine's heap")
+        assertEquals(2048, WorldCeilings.desktopOpeningLimit(12 * gibibyte).largestRows, "a 16 GB machine's heap")
         assertEquals(4096, WorldCeilings.desktopOpeningLimit(24 * gibibyte).largestRows, "a 32 GB machine's heap")
-        assertEquals(2048, WorldCeilings.desktopOpeningLimit(10 * gibibyte).largestRows, "the heap the largest world filled seven tenths of")
-
-        val twelveGigabyteMachine = WorldCeilings.desktopOpeningLimit(9 * gibibyte)
-        assertEquals(2048, twelveGigabyteMachine.largestRows, "a 12 GB machine's heap")
-        assertTrue(
-            "15 GB" in twelveGigabyteMachine.because && "4096" in twelveGigabyteMachine.because,
-            "the reason does not say what opens the next size: ${twelveGigabyteMachine.because}"
-        )
-        assertEquals(
-            WorldCeilings.DESKTOP, WorldCeilings.desktopOpeningLimit(gibibyte).largestRows,
-            "a small heap"
-        )
+        for (heap in listOf(gibibyte, 9 * gibibyte, 12 * gibibyte, 16 * gibibyte, WorldCeilings.HEAP_FOR_LARGEST_DESKTOP_BYTES)) {
+            val opens = WorldCeilings.desktopOpeningLimit(heap).largestRows
+            assertNull(
+                WorldCeilings.whyOutOfReach(opens, WorldCeilings.forDesktopHeap(heap), heap),
+                "a heap of $heap bytes opens a $opens-row save and then refuses to draw it"
+            )
+        }
     }
 
     /**

@@ -378,9 +378,8 @@ override path and a line in `WorldSections` or it will not survive a save.
 The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or in the folder
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
 and opens as itself, whatever it is called, so a save downloaded from the browser preview can
-simply be dropped in. A file that will not open is listed with the reason, one too large for the
-memory the app is given among them: a 4096 save opens on a machine with 15 GB of memory or more,
-though only a larger one makes that world. A world brought in from a file is
+simply be dropped in. A file that will not open is listed with the reason, one larger than the
+largest world this machine makes among them. A world brought in from a file is
 a new document, so its first Save lands beside any copy already in the library rather than over
 it, and two Saves of one world always leave the later one on disk.
 

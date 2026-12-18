@@ -61,6 +61,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The browser preview, as stored. Everything a Pages upload does not carry is taken off the
+      # site, so a deploy without it would take /app/ down: a missing release or asset fails here.
+      - name: Download the stored browser application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download web-frozen --pattern web-frozen.zip --dir build/web-frozen
+
+      # Assembles desktop/build/site, then checks the tree that is about to be uploaded: two .wasm
+      # files and no third left over, the six bundled fonts, no source map, and a loader stamp
+      # that is a commit rather than the placeholder. A bad tree deploys perfectly happily and is
+      # only discovered by a visitor, so it is checked here rather than after.
+      #
+      # Before any signing secret is touched: this step runs the build scripts of whatever ref was
+      # dispatched, and the apt signing key must not be in the keyring, nor its passphrase in an
+      # agent, while code from that ref runs.
+      - name: Assemble the site
+        run: ./gradlew :desktop:assembleSite :desktop:siteTest --no-daemon --console=plain
+
       # ---------------------------------------------------------------------------------------
       # The apt repository, rebuilt from scratch into the assembled tree, at /apt.
       #
@@ -103,54 +121,46 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y reprepro
 
-      # gpg-agent has to be able to take the passphrase from this script rather than from a
-      # terminal, and reprepro calls gpg itself, in its own process, where nothing can hand it
-      # one. So loopback pinentry is allowed, the passphrase is cached by making one throwaway
-      # signature, and reprepro's own call finds the agent already holding it.
-      - name: Import the signing key
+      # Built into desktop/build/site *after* the assembly rather than into site/ before it, for a
+      # reason that is easy to miss: every :desktop: test task declares the whole of site/ as an
+      # input, so a pool of 100 MB packages dropped in there would be hashed by Gradle on every
+      # run. The assembled tree is nobody's input.
+      #
+      # The signing key lives only inside this step. gpg-agent has to be able to take the
+      # passphrase from this script rather than from a terminal, and reprepro calls gpg itself, in
+      # its own process, where nothing can hand it one. So loopback pinentry is allowed, the
+      # passphrase is cached by making one throwaway signature, and reprepro's own call finds the
+      # agent already holding it. On the way out, whether the step succeeds or not, the agent is
+      # stopped and the keyring deleted, so nothing later in the job can sign with it.
+      - name: Rebuild the apt repository from every release
         if: steps.apt.outputs.sign == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
           APT_SIGNING_KEY_ID: ${{ secrets.APT_SIGNING_KEY_ID }}
         run: |
           set -euo pipefail
+
+          forget_the_key() {
+            gpgconf --kill gpg-agent || true
+            rm -rf ~/.gnupg
+          }
+          trap forget_the_key EXIT
+
           mkdir -p ~/.gnupg
           chmod 700 ~/.gnupg
           printf 'allow-loopback-pinentry\ndefault-cache-ttl 7200\nmax-cache-ttl 7200\n' > ~/.gnupg/gpg-agent.conf
           printf 'pinentry-mode loopback\n' > ~/.gnupg/gpg.conf
           gpgconf --kill gpg-agent || true
           printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --quiet --import
+          # The passphrase on a descriptor rather than the command line, where any process on the
+          # runner could read it from the process table.
           printf 'priming the agent' | gpg --batch --yes --quiet \
-            --pinentry-mode loopback --passphrase "$APT_SIGNING_PASSPHRASE" \
-            --local-user "$APT_SIGNING_KEY_ID" --detach-sign --output /dev/null
+            --pinentry-mode loopback --passphrase-fd 3 \
+            --local-user "$APT_SIGNING_KEY_ID" --detach-sign --output /dev/null \
+            3< <(printf '%s\n' "$APT_SIGNING_PASSPHRASE")
           echo "Imported and signed with $APT_SIGNING_KEY_ID."
-
-      # The browser preview, as stored. Everything a Pages upload does not carry is taken off the
-      # site, so a deploy without it would take /app/ down: a missing release or asset fails here.
-      - name: Download the stored browser application
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download web-frozen --pattern web-frozen.zip --dir build/web-frozen
-
-      # Assembles desktop/build/site, then checks the tree that is about to be uploaded: two .wasm
-      # files and no third left over, the six bundled fonts, no source map, and a loader stamp
-      # that is a commit rather than the placeholder. A bad tree deploys perfectly happily and is
-      # only discovered by a visitor, so it is checked here rather than after.
-      - name: Assemble the site
-        run: ./gradlew :desktop:assembleSite :desktop:siteTest --no-daemon --console=plain
-
-      # Built into desktop/build/site *after* the assembly rather than into site/ before it, for a
-      # reason that is easy to miss: every :desktop: test task declares the whole of site/ as an
-      # input, so a pool of 100 MB packages dropped in there would be hashed by Gradle on every
-      # run. The assembled tree is nobody's input.
-      - name: Rebuild the apt repository from every release
-        if: steps.apt.outputs.sign == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APT_SIGNING_KEY_ID: ${{ secrets.APT_SIGNING_KEY_ID }}
-        run: |
-          set -euo pipefail
 
           # reprepro's basedir: the committed conf/, with the signing key's id put in, and
           # nothing else. Everything under it from here on is reprepro's to write.

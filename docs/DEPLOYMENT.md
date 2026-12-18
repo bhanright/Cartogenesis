@@ -119,7 +119,9 @@ Two mechanics that are easy to get wrong:
 
 - **`reprepro` signs through `gpg-agent`, in its own process**, where nothing can hand it a
   passphrase. So the deploy allows loopback pinentry, makes one throwaway signature to put the
-  passphrase in the agent's cache, and lets reprepro's own call find it there.
+  passphrase in the agent's cache, and lets reprepro's own call find it there. The key is imported
+  in the same step as reprepro, after the site is built, so no code from the deployed ref runs
+  while it is loaded; the step stops the agent and deletes the keyring when it ends.
 - **The pool is not uploaded.** Cloudflare Pages refuses files over 25 MiB and a package is about 90, so after reprepro writes the index the deploy deletes `pool/` and appends one `_redirects` rule per package, sending the pool path apt asks for to the same file on its GitHub release. apt follows the redirect and the index's checksums, being of the file's content, still verify. Each deploy keeps one version per package in the index, the newest, which is what apt installs; older versions stay on the release page.
 The size of the browser preview's download is measured rather than typed: the assembly measures
 the loader and the two wasm modules it is about to publish and writes the figure into both pages,

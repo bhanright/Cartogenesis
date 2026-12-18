@@ -1,5 +1,21 @@
 # To do
 
+- **The ice dome's height is six passes of an iteration that does not always settle in six (P1f, reported
+  now; fixing it moves worlds).** `IceSheet.dome` runs `DOME_PASSES` passes with no test, and since P1f
+  the stage says when a dome's last pass still moved it by 2% or more. No standard world's does: the
+  farthest read is 1.76%, on seed 42 at 128 rows. But the last pass understates what is left, the
+  iteration alone leaves a large cold body 9 to 40% short of the height 400 passes give it while its
+  sixth pass moves it by 3 to 5%, and at surfaces near -70 C it alternates between two heights and
+  never settles (the figures are in `docs/DESIGN_LEDGER.md`, P1f). What would settle it is a test in
+  place of the count, and a damped or bracketed step where the plain one cycles; either changes the
+  ice of any world whose domes are not yet at their fixed point, so it belongs to a chunk that
+  re-records the pins. 2026-12-18, P1f.
+- **A generation's notices reach the process's output and nothing else (P1f).** The interface hands
+  the engine no `GenerationNotices`, so an unsettled loop is a printed line a reader of the application
+  never sees; and a save does not carry them, so a world opened again says nothing. Separately, a
+  device's ocean solve that fails the processor's check is solved again on the processor with no
+  line at all (`OceanStage.generate`), where the moisture march's same fallback prints one
+  (`ClimateStage`). 2026-12-18, P1f.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

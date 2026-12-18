@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.Acceleration
@@ -298,10 +299,16 @@ object GlaciationStage {
          * only when [WorldGenConfig.erosion]'s acceleration is [Acceleration.GPU], so a host may
          * hand its device over whatever the setting says.
          */
-        accelerator: IceSheetAccelerator? = null
-    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, onBudget = null)
+        accelerator: IceSheetAccelerator? = null,
+        /**
+         * Where the sheets' domes say their iteration's last pass still moved them
+         * ([IceSheet.DOME_SETTLED_SHARE]); the ice is the same either way.
+         */
+        notices: StageNotices? = null
+    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, notices, onBudget = null)
 
     /**
+     * @param notices see the public [apply].
      * @param onBudget handed this stage's mass tally on the way out. An observer, like erosion's:
      *   passing it changes nothing about the world.
      */
@@ -310,6 +317,7 @@ object GlaciationStage {
         sea: SeaLevelResult,
         snowBalance: FloatField?,
         accelerator: IceSheetAccelerator?,
+        notices: StageNotices? = null,
         onBudget: ((GlacialMass) -> Unit)?
     ): SeaLevelResult {
         val carving = Carving(config)
@@ -587,7 +595,7 @@ object GlaciationStage {
         // The geometric distance, for the tally and for each body's divide: what reads it asks
         // how big a body of ice is.
         val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
-        val domes = bodyDomes(config, sea, field, frozen, marginDistanceKm, snowBalance)
+        val domes = bodyDomes(config, sea, field, frozen, marginDistanceKm, snowBalance, notices)
         val domeMetresOfMargin = FloatArray(cellCount)
         val divideKmOfMargin = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
@@ -1799,6 +1807,10 @@ object GlaciationStage {
      * surface the annual air over the divide in the glacial maximum's climate the mask was frozen
      * in, [GlaciationConfig.glacialMaximumC] colder than today's: the climate's own temperature
      * field, lapse rate and all, read before the dome lifts it.
+     *
+     * The domes whose iteration's last pass still moved their height by
+     * [IceSheet.DOME_SETTLED_SHARE] or more are told to [notices] as one notice, with how many
+     * they were and the farthest any moved.
      */
     private fun bodyDomes(
         config: WorldGenConfig,
@@ -1806,7 +1818,8 @@ object GlaciationStage {
         field: FrozenFields,
         frozen: BooleanArray,
         marginDistanceKm: FloatArray,
-        snowBalance: FloatField?
+        snowBalance: FloatField?,
+        notices: StageNotices?
     ): BodyDomes {
         val divideKm = FloatArray(field.count)
         val divideCell = IntArray(field.count) { -1 }
@@ -1821,14 +1834,32 @@ object GlaciationStage {
             snowSum[body] += (snowBalance?.data?.get(cell) ?: IceSheet.EARTH_SHEET_ACCUMULATION_MM).coerceAtLeast(0f)
         }
         val temperature = ClimateStage.buildTemperature(config, sea).data
+        var domesStillMoving = 0
+        var farthestLastPassShare = 0.0
         val domeMetres = FloatArray(field.count) { body ->
-            if (divideCell[body] < 0) 0f else IceSheet.domeMetres(
-                divideKm[body],
-                (snowSum[body] / field.size[body]).toFloat(),
-                temperature[divideCell[body]] - config.glaciation.glacialMaximumC,
-                config.climate.lapseRateCPerKm,
-                config.isostasy.iceDensity,
-                config.isostasy.gravity
+            if (divideCell[body] < 0) 0f else {
+                val dome = IceSheet.dome(
+                    divideKm[body],
+                    (snowSum[body] / field.size[body]).toFloat(),
+                    temperature[divideCell[body]] - config.glaciation.glacialMaximumC,
+                    config.climate.lapseRateCPerKm,
+                    config.isostasy.iceDensity,
+                    config.isostasy.gravity
+                )
+                if (dome.lastPassShare >= IceSheet.DOME_SETTLED_SHARE) domesStillMoving++
+                farthestLastPassShare = maxOf(farthestLastPassShare, dome.lastPassShare)
+                dome.metres
+            }
+        }
+        if (domesStillMoving > 0) {
+            notices?.unsettled(
+                loop = "the ice domes' height",
+                cap = IceSheet.DOME_PASSES,
+                capUnit = "passes",
+                measure = "the farthest the last pass moved a dome's height, as a share of the height",
+                reached = farthestLastPassShare,
+                settledBelow = IceSheet.DOME_SETTLED_SHARE,
+                also = "$domesStillMoving of the ${field.count} bodies' domes stood at or over it"
             )
         }
         return BodyDomes(domeMetres, divideKm)

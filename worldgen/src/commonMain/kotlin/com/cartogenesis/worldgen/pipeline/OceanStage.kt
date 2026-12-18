@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.FastMarchingDistance
 import com.cartogenesis.worldgen.model.Acceleration
@@ -158,7 +159,7 @@ object OceanStage {
      * truer to fall back to.
      */
     fun generate(config: WorldGenConfig, sea: SeaLevelResult): OceanResult =
-        generateOcean(config, sea) { zonal, base, anomaly, start -> processorRound(config, sea, zonal, base, anomaly, start) }
+        generateOcean(config, sea, notices = null) { zonal, base, anomaly, start -> processorRound(config, sea, zonal, base, anomaly, start) }
 
     /**
      * The same ocean, relaxed on [accelerator] when the reader has graphics acceleration on.
@@ -171,23 +172,27 @@ object OceanStage {
      * A solve relaxed on the device that fails the processor's own check (see [generate]) is solved
      * again on the processor from the start, as a device that declines is: the device's passes are a
      * way to the reference answer, and when they do not reach it the reference is still there.
+     *
+     * A sea and air that run their [MAX_AIR_SEA_ROUNDS] and stop with the anomaly still moving say
+     * so to [notices] when handed them; the ocean is the same either way.
      */
     suspend fun generate(
         config: WorldGenConfig,
         sea: SeaLevelResult,
-        accelerator: OceanAccelerator?
+        accelerator: OceanAccelerator?,
+        notices: StageNotices? = null
     ): OceanResult {
         // The one graphics switch the interface offers lives in the erosion section, and governs
         // every stage that can leave the processor rather than erosion alone.
         val device = if (config.erosion.acceleration == Acceleration.GPU) accelerator else null
         if (device != null) {
             try {
-                return generateOcean(config, sea) { zonal, base, anomaly, start -> deviceRound(config, sea, zonal, base, anomaly, start, device) }
+                return generateOcean(config, sea, notices) { zonal, base, anomaly, start -> deviceRound(config, sea, zonal, base, anomaly, start, device) }
             } catch (failure: OceanCirculation.OceanSolveFailure) {
                 // Falls through to the processor's solve below.
             }
         }
-        return generateOcean(config, sea) { zonal, base, anomaly, start -> cancellableRound(config, sea, zonal, base, anomaly, start) }
+        return generateOcean(config, sea, notices) { zonal, base, anomaly, start -> cancellableRound(config, sea, zonal, base, anomaly, start) }
     }
 
     /**
@@ -288,6 +293,7 @@ object OceanStage {
     private inline fun generateOcean(
         config: WorldGenConfig,
         sea: SeaLevelResult,
+        notices: StageNotices?,
         round: (ZonalClimate, FloatField, FloatArray?, SolveStart?) -> Round
     ): OceanResult {
         val cellsAcross = config.width
@@ -324,6 +330,19 @@ object OceanStage {
             seaSurfaceAnomalyC = result.anomaly.data
             if (change != null && change < AIR_SEA_SETTLED_SHARE) break
         }
+        // Reported after the last round's solves, so a round that fails reports nothing and the
+        // solve that replaces it speaks for itself.
+        val lastChange = changes.lastOrNull()
+        if (lastChange == null || lastChange >= AIR_SEA_SETTLED_SHARE) {
+            notices?.unsettled(
+                loop = "the sea and the air over it",
+                cap = MAX_AIR_SEA_ROUNDS,
+                capUnit = "rounds",
+                measure = "the sea surface anomaly's change over the last round, as a share of its size",
+                reached = lastChange ?: Double.NaN,
+                settledBelow = AIR_SEA_SETTLED_SHARE
+            )
+        }
         roundListener?.invoke(changes)
         return checkNotNull(made)
     }
@@ -334,7 +353,8 @@ object OceanStage {
 
     /**
      * The most rounds of the sea and the air over it a world solves: a ceiling and not a count,
-     * twice the four the slowest standard world takes (`AirSeaEarthTest`).
+     * twice the four the slowest standard world takes (`AirSeaEarthTest`). A world that takes them
+     * all and has not settled keeps the last round's sea and says so to the stage's notices.
      */
     internal const val MAX_AIR_SEA_ROUNDS = 8
 

@@ -6,7 +6,6 @@ import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
-import com.cartogenesis.worldgen.pipeline.BoundaryType
 import com.cartogenesis.worldgen.pipeline.ClimateResult
 import com.cartogenesis.worldgen.pipeline.CultureResult
 import com.cartogenesis.worldgen.pipeline.ErosionResult
@@ -88,12 +87,6 @@ internal enum class ByteMeaning(val valuesBelow: Int) {
  */
 internal class IdBounds(val cells: Int, val lists: WorldLists)
 
-/**
- * The bound a terrane id is checked against: the history numbers cratons from 0, microcontinents
- * from 10,000 and island arcs from 20,000 plus their plate, all far inside this.
- */
-private const val TERRANE_ID_LIMIT = 1 shl 24
-
 /** One per-cell array of a [WorldMap]: its wire name, its type, and how it is read and checked. */
 internal sealed class SectionSpec(val name: String, val type: SectionType)
 
@@ -148,9 +141,6 @@ internal object WorldSections {
         IntSection("plates.plateId", { 0 until it.lists.plates.size }) { it.plates.plateId },
         FloatSection("plates.boundaryDistance") { it.plates.boundaryDistance.data },
         // -1 where a cell has no boundary to be nearest to, which a one-plate partition has.
-        IntSection("plates.nearestBoundaryType", { -1 until BoundaryType.entries.size }) {
-            it.plates.nearestBoundaryType
-        },
         IntSection("plates.nearestBoundaryClass", { -1 until BoundaryClass.entries.size }) {
             it.plates.nearestBoundaryClass
         },
@@ -162,14 +152,12 @@ internal object WorldSections {
         FloatSection("plates.seafloorAgeMyr") { it.plates.seafloorAgeMyr.data },
         FloatSection("plates.upliftRateMmPerYear") { it.plates.upliftRateMmPerYear.data },
         // What the tectonic history made of each cell's crust: how long ago it was last built, how
-        // thick it is and how much of that orogeny piled on, what last deformed it, which piece of
-        // continent it began as and when it was stretched. None of it can be recovered from the
-        // height field, which isostasy made out of it.
+        // thick it is and how much of that orogeny piled on, what last deformed it and when it was
+        // stretched. None of it can be recovered from the height field, which isostasy made out of it.
         FloatSection("plates.crustAgeMyr") { it.plates.crustAgeMyr.data },
         FloatSection("plates.crustThicknessKm") { it.plates.crustThicknessKm.data },
         FloatSection("plates.orogenicExcessKm") { it.plates.orogenicExcessKm.data },
         IntSection("plates.orogenyKind", { 0 until OrogenyKind.entries.size }) { it.plates.orogenyKind },
-        IntSection("plates.terraneId", { -1 until TERRANE_ID_LIMIT }) { it.plates.terraneId },
         FloatSection("plates.riftAgeMyr") { it.plates.riftAgeMyr.data },
         // How readily the rock is cut, and the belts' recent history the erosion replays: the
         // first is drawn from the crust's kind and age with noise along the belts, the second is
@@ -345,18 +333,15 @@ internal object WorldSections {
                 plates = lists.plates,
                 plateId = ints("plates.plateId"),
                 boundaryDistance = field("plates.boundaryDistance"),
-                nearestBoundaryType = ints("plates.nearestBoundaryType"),
                 nearestBoundaryClass = ints("plates.nearestBoundaryClass"),
                 height = field("plates.height"),
                 continentalShare = field("plates.continentalShare"),
                 seafloorAgeMyr = field("plates.seafloorAgeMyr"),
-                seafloorHalfSpreadingRateKmPerMyr = lists.seafloorHalfSpreadingRateKmPerMyr,
                 upliftRateMmPerYear = field("plates.upliftRateMmPerYear"),
                 crustAgeMyr = field("plates.crustAgeMyr"),
                 crustThicknessKm = field("plates.crustThicknessKm"),
                 orogenicExcessKm = field("plates.orogenicExcessKm"),
                 orogenyKind = ints("plates.orogenyKind"),
-                terraneId = ints("plates.terraneId"),
                 riftAgeMyr = field("plates.riftAgeMyr"),
                 rockErodibility = field("plates.rockErodibility"),
                 windowTectonicKm = field("plates.windowTectonicKm"),
@@ -444,9 +429,6 @@ internal fun WorldLists.checkAgainst(width: Int, height: Int) {
     }
 
     if (!shorelineHeight.isFinite()) damaged("the shoreline height is $shorelineHeight")
-    if (!seafloorHalfSpreadingRateKmPerMyr.isFinite()) {
-        damaged("the spreading rate is $seafloorHalfSpreadingRateKmPerMyr")
-    }
     if (landCellCount !in 0..cells) damaged("$landCellCount land cells on a grid of $cells")
 
     checkIds("plate", plates.map { it.id })

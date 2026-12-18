@@ -394,7 +394,7 @@ edited header, or a header put in front of another save's chunks, is found. `Wor
 `:cartography` is the whole format, with serializers generated from the config classes so a new
 setting cannot go missing from a save.
 
-The format is version 14, and only that version opens. A save carries its whole world or it does not
+The format is version 29, and only that version opens. A save carries its whole world or it does not
 open: an older or newer file, a truncated one, one whose directory or payload disagrees with this
 build's layout, or one holding an id, a reference, a number or a flag it could not have been written
 with is refused with the reason, never opened as whatever its settings would regenerate. Its

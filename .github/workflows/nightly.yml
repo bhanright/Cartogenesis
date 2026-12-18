@@ -69,12 +69,28 @@ jobs:
   # The generator's tier: its 2048 and 4096 reports, the stage profile and the render harnesses.
   # Measured at 118 min on the sixteen-thread development machine beside the other two tiers (the
   # T5 run); at the hosted runner's 1.6 times that is about 190 min. 300 gives it half again, and
-  # stays an hour under the six-hour ceiling on a hosted job.
+  # stays an hour under the six-hour ceiling on a hosted job. That figure predates the Earth-sized
+  # planet, the atmosphere and the tectonic history, and the job reached 300 minutes unfinished in
+  # every run read from 2026-10-05 on; see docs/TODO.md, "The nightly's generator job does not
+  # finish".
+  #
+  # Several of its classes read the same worlds of 2,048 rows: 718106 on the author's settings
+  # seven of them, 59758 on those settings three, and the four standard seeds and 718106, 59758 and
+  # 969495 at their defaults two to four each. Each asks `SharedWorlds.world` for those worlds, and
+  # the world cache on this runner's disk hands every request after the first the world the first
+  # made. The cache is this job's alone: each job is a runner of its own, so the desktop's tier
+  # makes its own worlds again, the few it shares with this one among them.
   worldgen:
     name: Audit tier, the generator
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    env:
+      # What the job writes to the runner's disk besides the world cache, kept free from it: the
+      # build's outputs and the dependencies Gradle fetches, a gigabyte or two, and the tier's
+      # pictures and reports, a few hundred megabytes. Neither has been measured on the runner, so
+      # this is an allowance with room in it, not a sum.
+      BUILD_ALLOWANCE_GIGABYTES: 4
     steps:
       - uses: actions/checkout@v5
 
@@ -85,9 +101,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Size the world cache to the runner's disk
+        id: world-cache
+        run: |
+          argument=$(bash .github/scripts/world_cache_argument.sh "$BUILD_ALLOWANCE_GIGABYTES")
+          echo "argument=$argument" >> "$GITHUB_OUTPUT"
+
       - name: Audit tier
         id: tier
-        run: ./gradlew :worldgen:audit --console=plain
+        run: ./gradlew :worldgen:audit ${{ steps.world-cache.outputs.argument }} --console=plain
 
       # How the task ended, written beside the results so that the summary reads it from the
       # same place: a worker that died in the tier's last class leaves results that look finished,
@@ -158,12 +180,23 @@ jobs:
           if-no-files-found: ignore
 
   # The desktop's tier: the 2048 and 4096 exports and the galleries. 63 min on the development
-  # machine in the T5 run, so about 100 min on the hosted runner; 180 is most of twice that.
+  # machine in the T5 run, so about 100 min on the hosted runner; 180 is most of twice that. Like
+  # the generator's, the figure predates the tier's growth, and the job reached 180 minutes
+  # unfinished in every run read from 2026-10-19 on (docs/TODO.md, as above).
+  #
+  # Its galleries and render reviews read 718106 on the author's settings and at its defaults,
+  # 59758, the site's world and the site's opening band, two to four classes each; as in the
+  # generator's job, each is made once and read from the world cache after.
   desktop:
     name: Audit tier, the desktop
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      # As the generator's job. `SaveResolutionAuditTest` also writes a save of 2,048 rows and one
+      # of 4,096 to the temporary folder, each deleted when its case ends; the case prints their
+      # size on disk, which has not been read from a run on the runner.
+      BUILD_ALLOWANCE_GIGABYTES: 4
     steps:
       - uses: actions/checkout@v5
 
@@ -174,9 +207,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Size the world cache to the runner's disk
+        id: world-cache
+        run: |
+          argument=$(bash .github/scripts/world_cache_argument.sh "$BUILD_ALLOWANCE_GIGABYTES")
+          echo "argument=$argument" >> "$GITHUB_OUTPUT"
+
       - name: Audit tier
         id: tier
-        run: ./gradlew :desktop:audit --console=plain
+        run: ./gradlew :desktop:audit ${{ steps.world-cache.outputs.argument }} --console=plain
 
       - name: Record how the tier ended
         if: always()

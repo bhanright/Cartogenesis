@@ -104,6 +104,23 @@ class SatelliteStyleTest {
          */
         const val CRATON_AGE_MYR = 1_500f
         const val YOUNG_CRUST_AGE_MYR = 180f
+
+        /** The rows of the grid the application makes every world on (docs/CONVENTIONS.md, 14). */
+        const val APPLICATION_ROWS = 1024
+
+        /**
+         * The least weight a salt pan's softening gives a cell's neighbor against the cell itself:
+         * a tenth, below which the cell beside a pan takes too little of its white to show and the
+         * pan is a block of cells again. The softening of 4 km this replaced gave six millionths.
+         */
+        const val LEAST_NEIGHBOR_SHARE = 0.1
+
+        /**
+         * The least of its white a pan one cell across keeps at its center: a half. Most pans are
+         * one cell, and under the softening of 20 km tried before this one they kept 0.15 and
+         * could not be found on the map.
+         */
+        const val LEAST_WHITE_KEPT_BY_A_ONE_CELL_PAN = 0.5
     }
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
@@ -244,6 +261,34 @@ class SatelliteStyleTest {
         // worlds, on which 16 cells draw less green (docs/DESIGN_LEDGER.md, TH1-1). Armed at TH1-2c,
         // on whose world none does (docs/DESIGN_LEDGER.md, TH1-2c).
         assertEquals(0, notGreener, "$notGreener cells less green under more cover")
+    }
+
+    /**
+     * The salt pan's softening is a distance on the ground, held from both sides on the
+     * application's grid. A Gaussian much narrower than a cell weighs the neighbors at nothing and
+     * draws every pan as a block of cells; one as wide as a cell spreads a pan of one cell, which
+     * most pans are, until it cannot be seen. So the cell beside a pan takes a share that shows,
+     * and a pan of one cell keeps at least half its white.
+     */
+    @Test
+    fun `a salt pan is softened into the cells beside it and a pan of one cell stays white`() {
+        val cellWidthKm = WorldGenConfig.forRows(seed = WORLD.seed, rows = APPLICATION_ROWS).cellWidthKm
+        val taps = GaussianBlur.weights(SatelliteGround.SALT_PAN_SOFTENING_KM / cellWidthKm)
+        val middle = taps.size / 2
+        val neighborShare = taps[middle + 1] / taps[middle]
+        // The blur runs along the rows and then down the columns, so a lone cell keeps its own
+        // tap of each pass.
+        val keptByOneCell = taps[middle] * taps[middle]
+        println("SATELLITE salt pan: a Gaussian of %.1f km on cells of %.2f km weighs a neighbor at %.3g of the cell, and a pan of one cell keeps %.3f of its white"
+            .format(SatelliteGround.SALT_PAN_SOFTENING_KM, cellWidthKm, neighborShare, keptByOneCell))
+        assertTrue(
+            neighborShare >= LEAST_NEIGHBOR_SHARE,
+            "a salt pan's neighbor takes %.3g of the pan's weight on the application's grid".format(neighborShare)
+        )
+        assertTrue(
+            keptByOneCell >= LEAST_WHITE_KEPT_BY_A_ONE_CELL_PAN,
+            "a salt pan of one cell keeps %.3f of its white on the application's grid".format(keptByOneCell)
+        )
     }
 
     @Test

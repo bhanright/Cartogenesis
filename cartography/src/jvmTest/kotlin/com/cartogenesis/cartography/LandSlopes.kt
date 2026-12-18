@@ -24,12 +24,16 @@ internal object LandSlopes {
             if (!world.sea.isLand[cell]) continue
             val column = cell % width
             val row = cell / width
+            val land = world.sea.isLand
             val gradientX =
-                (elevation.sample(column + reachColumns, row) -
-                    elevation.sample(column - reachColumns, row)) * plan.gradientScaleAcross
-            val gradientY =
-                (elevation.sample(column, row + reachRows) -
-                    elevation.sample(column, row - reachRows)) * plan.gradientScaleDown
+                (GroundDifference.groundAt(elevation, land, column + reachColumns, row, true) -
+                    GroundDifference.groundAt(elevation, land, column - reachColumns, row, true)) *
+                    plan.gradientScaleAcross
+            val gradientY = GroundDifference.acrossTheRows(
+                GroundDifference.groundAt(elevation, land, column, row + reachRows, true) -
+                    GroundDifference.groundAt(elevation, land, column, row - reachRows, true),
+                row, reachRows, world.height
+            ) * plan.gradientScaleDown
             slopes.add(groundSlope(gradientX, gradientY, world))
         }
         slopes.sort()

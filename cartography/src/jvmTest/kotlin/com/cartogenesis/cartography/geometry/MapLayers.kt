@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography.geometry
 
+import com.cartogenesis.cartography.GroundDifference
 import com.cartogenesis.cartography.Isobaths
 import com.cartogenesis.cartography.MapRasterizer
 import com.cartogenesis.cartography.MapSheet
@@ -362,8 +363,15 @@ internal object MapLayers {
             if (world.sea.isLand[cell]) return@BooleanArray false
             val column = cell % world.width
             val row = cell / world.width
-            val eastward = (elevation.sample(column + stencil, row) - elevation.sample(column - stencil, row)) * perCell
-            val southward = (elevation.sample(column, row + stencil) - elevation.sample(column, row - stencil)) * perCell
+            // Land read at the waterline and the poles' short span carried, as `seaContour` reads them.
+            val land = world.sea.isLand
+            val eastward = (GroundDifference.groundAt(elevation, land, column + stencil, row, false) -
+                GroundDifference.groundAt(elevation, land, column - stencil, row, false)) * perCell
+            val southward = GroundDifference.acrossTheRows(
+                GroundDifference.groundAt(elevation, land, column, row + stencil, false) -
+                    GroundDifference.groundAt(elevation, land, column, row - stencil, false),
+                row, stencil, world.height
+            ) * perCell
             val slope = sqrt(eastward * eastward + southward * southward)
             val southwardOnTheGround = southward / rowScale
             val slopeOnTheGround = sqrt(eastward * eastward + southwardOnTheGround * southwardOnTheGround)

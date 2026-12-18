@@ -1,6 +1,7 @@
 package com.cartogenesis.cartography
 
 import com.cartogenesis.worldgen.model.FloatField
+import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.LandmarkKind
@@ -372,14 +373,19 @@ object MapRasterizer {
                     // Ink rather than shading: the paper is left alone and strokes are laid down
                     // the slope, heavier where the ground is steeper, which is how a pen draws a
                     // mountain when it has no colour to draw it with.
+                    // Read across the shore and at the poles as the shading is ([GroundDifference]).
                     val reachColumns = plan.gradientStencilColumns
                     val reachRows = plan.gradientStencilRows
+                    val land = world.sea.isLand
                     val gradientX =
-                        (elevation.sample(column + reachColumns, row) -
-                            elevation.sample(column - reachColumns, row)) * plan.gradientScaleAcross
-                    val gradientY =
-                        (elevation.sample(column, row + reachRows) -
-                            elevation.sample(column, row - reachRows)) * plan.gradientScaleDown
+                        (GroundDifference.groundAt(elevation, land, column + reachColumns, row, true) -
+                            GroundDifference.groundAt(elevation, land, column - reachColumns, row, true)) *
+                            plan.gradientScaleAcross
+                    val gradientY = GroundDifference.acrossTheRows(
+                        GroundDifference.groundAt(elevation, land, column, row + reachRows, true) -
+                            GroundDifference.groundAt(elevation, land, column, row - reachRows, true),
+                        row, reachRows, cellsDown
+                    ) * plan.gradientScaleDown
                     color = MapPalette.blend(
                         color,
                         style.coastline,
@@ -573,9 +579,25 @@ object MapRasterizer {
                         // lines. Drawn as one arrow, so the three circulation cells read as the
                         // cells they are — trades spiralling in toward the equator, westerlies
                         // carrying poleward — rather than as three stripes of east and west.
-                        val eastward = world.climate.windDirection[cell].toFloat()
-                        val southward = world.climate.windMeridional.data[cell]
-                        val ink = if (eastward > 0) WESTERLY_ARROW_INK else EASTERLY_ARROW_INK
+                        //
+                        // Drawn from the unclamped wind, converted per axis as the currents are:
+                        // the march's slant is clamped to one row a column, which would set every
+                        // arrow where the clamp binds on the grid's diagonal. A cell with no wind
+                        // at all has no direction there, and takes the march's.
+                        val eastwardMps = world.climate.windEastwardMps.data[cell]
+                        val southwardMps = world.climate.windSouthwardMps.data[cell]
+                        val calm = eastwardMps == 0f && southwardMps == 0f
+                        val eastward =
+                            if (calm) world.climate.windDirection[cell].toFloat()
+                            else (eastwardMps / cellWidthMetres).toFloat()
+                        val southward =
+                            if (calm) world.climate.windMeridional.data[cell]
+                            else (southwardMps / cellHeightMetres).toFloat()
+                        // Inked by the march's zonal direction, which is the wind's own sign and
+                        // calls a wind with no zonal part westerly, as the arrows always have.
+                        val ink =
+                            if (world.climate.windDirection[cell] > 0) WESTERLY_ARROW_INK
+                            else EASTERLY_ARROW_INK
                         flow.add(
                             arrowOnTheSheet(
                                 column, row, eastward, southward, geometry, WIND_ARROW_STRENGTH,
@@ -674,9 +696,9 @@ object MapRasterizer {
      * A flow arrow at the centre of the cell at [column], [row], pointing where a flow of
      * [eastward] columns and [southward] rows goes on the sheet.
      *
-     * Both flows are handed over in the grid's own units — the currents in cells a second along
-     * each axis, the wind's slant in rows per column — so a step of the flow is that many columns
-     * and rows, and on the sheet it is that many of each axis's pixels.
+     * Both flows are handed over in the grid's own units — cells a second along each axis, or for
+     * a calm cell's wind the march's slant in rows per column — so a step of the flow is that many
+     * columns and rows, and on the sheet it is that many of each axis's pixels.
      */
     private fun arrowOnTheSheet(
         column: Int,
@@ -863,12 +885,22 @@ object MapRasterizer {
     internal const val REALM_RELIEF_BLEED = 0.3f
 
     /**
-     * Over how many cells the plate colour gives way to what its nearest boundary builds.
-     *
-     * Twelve, which is about the width of the belts the tectonics stage raises, so the view says
-     * which pair of crusts met rather than only where they met.
+     * Over how many cell widths of [config]'s grid the Plates view's color gives way to what the
+     * nearest boundary builds: [PLATE_BOUNDARY_FADE_KM] on the ground, so the fade covers the same
+     * country on every grid. Read by both rasters, the device's as a uniform.
      */
-    private const val PLATE_BOUNDARY_FADE_CELLS = 12f
+    internal fun plateBoundaryFadeCells(config: WorldGenConfig): Float =
+        config.cellsFor(PLATE_BOUNDARY_FADE_KM)
+
+    /**
+     * How far from a plate boundary the Plates view is still colored by what the boundary builds,
+     * in kilometers on the ground, so the view says which pair of crusts met rather than only
+     * where they met.
+     *
+     * The twelve cells the view faded over while the fade was counted in cells, as the ground they
+     * cover on the application's grid: twelve cells of 19.6 km.
+     */
+    private const val PLATE_BOUNDARY_FADE_KM = 235.0
 
     /** How firmly a realm border is inked over the ground it crosses, where the style has no pen. */
     private const val BORDER_INK_STRENGTH = 0.75f
@@ -1130,7 +1162,7 @@ object MapRasterizer {
                 // Toward the boundaries the plate colour gives way to what that boundary builds,
                 // so the view says which pair of crusts met rather than only where they met.
                 val awayFromBoundary = (world.plates.boundaryDistance.data[cell] /
-                    PLATE_BOUNDARY_FADE_CELLS).coerceIn(0f, 1f)
+                    plateBoundaryFadeCells(world.config)).coerceIn(0f, 1f)
                 MapPalette.blend(
                     MapPalette.boundaryClass(world.plates.nearestBoundaryClass[cell]),
                     plateColor,
@@ -1191,13 +1223,14 @@ object MapRasterizer {
         stencil: Int
     ): Float = seaContour(
         world.sea.relativeElevation, world.config.cellHeightInCellWidths,
-        sheet.pixelsPerCellAcross, cell, depth, interval, flattestSlope, stencil
+        sheet.pixelsPerCellAcross, cell, depth, interval, flattestSlope, stencil, world.sea.isLand
     )
 
     /**
      * [seaContour] on a bare [elevation] field whose rows are [cellHeightInCellWidths] as tall as
      * its columns are wide, and whose columns are [pixelsPerCellAcross] pixels of the sheet wide:
-     * what the raster draws, on a sea floor `IsobathTest` can make.
+     * what the raster draws, on a sea floor `IsobathTest` can make. The floor reads [isLand]'s land
+     * at the waterline ([GroundDifference]); a null [isLand] is a floor with no shore.
      */
     internal fun seaContour(
         elevation: FloatField,
@@ -1207,18 +1240,21 @@ object MapRasterizer {
         depth: Float,
         interval: Float,
         flattestSlope: Float,
-        stencil: Int
+        stencil: Int,
+        isLand: BooleanArray? = null
     ): Float {
         val cellsAcross = elevation.width
         val column = cell % cellsAcross
         val row = cell / cellsAcross
         val perCell = 1f / (2f * stencil)
         val eastward =
-            (elevation.sample(column + stencil, row) -
-                elevation.sample(column - stencil, row)) * perCell
-        val southward =
-            (elevation.sample(column, row + stencil) -
-                elevation.sample(column, row - stencil)) * perCell
+            (GroundDifference.groundAt(elevation, isLand, column + stencil, row, false) -
+                GroundDifference.groundAt(elevation, isLand, column - stencil, row, false)) * perCell
+        val southward = GroundDifference.acrossTheRows(
+            GroundDifference.groundAt(elevation, isLand, column, row + stencil, false) -
+                GroundDifference.groundAt(elevation, isLand, column, row - stencil, false),
+            row, stencil, elevation.height
+        ) * perCell
         // Per cell width of ground, both for whether the floor is a plain and, over the pixels a
         // cell width spans on the true-shape sheet, for the line's width there: a pixel of the
         // sheet is the same ground either way, so one slope on the ground serves both.

@@ -722,9 +722,24 @@
   look).** `ClimateResult.windMeridional` is held to one row a column (`maxSlantRowsPerCell`), and
   at 1,024 rows the dry land's |slant| reaches that clamp from its seventh or eighth decile on seeds
   969495, 7 and 42: wherever the meridional wind outruns the zonal one, the march carries its
-  moisture along the grid's diagonal. The satellite style reads the unclamped annual wind
-  (`windEastwardMps`, `windSouthwardMps`) and is clear of it; whether the march's diagonal shows in
-  the rain was not measured. 2026-10-13, S1 Satellite look.
+  moisture along the grid's diagonal. The satellite style and the Winds view's arrows read the
+  unclamped annual wind (`windEastwardMps`, `windSouthwardMps`) and are clear of it; whether the
+  march's diagonal shows in the rain was not measured. 2026-10-13, S1 Satellite look.
+- **The salt pans are a cell wide, and nearly all of them lie under the snow (the drawing audit).**
+  `SALT_PAN_SOFTENING_KM` is 10 km, chosen from pictures of seed 42 at 1,024 rows: a pan of one
+  cell keeps 0.60 of its white and each cell beside it takes 0.09, where 4 km gave the cells beside
+  a pan nothing and 20 km left a pan of one cell 0.17. Three things that comparison found outlive
+  the choice. **The style is one color a cell**, and on the application's grid a cell is one pixel
+  of the sheet, so a pan drawn as a shape finer than a cell can only show as each cell's share of
+  salt: an outline of a one-cell pan's own area puts 0.94 of it in that cell, and the picture is
+  the 4 km one. **The pans are a cell wide**: 372 of that world's 530 are a single cell and 123 are
+  two or three, and only 5 hold any cell with pan on all four sides; the rest of the larger ones
+  are chains along a valley floor, which no softening makes into a flat. **Only 19 of the 530 lie
+  clear of the snow** (5 of one cell, 7 of two or three, 7 of four to eight), taking clear as a
+  warmest month above 12 C and a coldest above -5 C; the largest, 28 cells, is among the 511 that
+  are white on white. A salt pan is a desert's feature, so that share wants looking at in the
+  generator: where `LakeResult.playa` is marked, and whether a basin under snow or ice is dry
+  for want of rain or only frozen. Not measured on another seed at 1,024 rows. 2026-12-18.
 - **Volcanic ground is not told apart in the satellite style (S1 Satellite look).** The world keeps
   no volcanic field; the nearest boundary's class (`nearestBoundaryClass`) is a nearest-boundary
   partition whose class lines would cut across a belt, so dark volcanic ground is drawn only where

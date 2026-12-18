@@ -488,12 +488,16 @@ class PenAndInkTest : BorrowsSharedWorlds() {
         while (row < height - windowRows - reachRows) {
             var column = windowColumns + reachColumns
             while (column < width - windowColumns - reachColumns) {
+                // Across the shore as the hachures read it ([GroundDifference]); the rows held
+                // clear of the poles above need no carrying.
                 val gradientX =
-                    (elevation.sample(column + reachColumns, row) -
-                        elevation.sample(column - reachColumns, row)) * plan.gradientScaleAcross
+                    (GroundDifference.groundAt(elevation, land, column + reachColumns, row, true) -
+                        GroundDifference.groundAt(elevation, land, column - reachColumns, row, true)) *
+                        plan.gradientScaleAcross
                 val gradientY =
-                    (elevation.sample(column, row + reachRows) -
-                        elevation.sample(column, row - reachRows)) * plan.gradientScaleDown
+                    (GroundDifference.groundAt(elevation, land, column, row + reachRows, true) -
+                        GroundDifference.groundAt(elevation, land, column, row - reachRows, true)) *
+                        plan.gradientScaleDown
                 val slope = LandSlopes.groundSlope(gradientX, gradientY, world)
                 if (slope >= MEASURED_SLOPE_FLOOR &&
                     allLand(land, width, column, row, windowColumns, windowRows)
@@ -682,8 +686,9 @@ class PenAndInkTest : BorrowsSharedWorlds() {
         val seventyFifth = LandSlopes.hundredths(LandSlopes.percentile(slopes, 0.75))
         val widest = LandSlopes.hundredths(EngravingPlan.SLOPE_FLOOR + 1f / MapStyle.PEN_AND_INK.inkGain)
         println("PENINK the seventy-fifth percentile of the land slope rounds to $seventyFifth; the widest stroke is at $widest")
-        // Re-recorded at L1, whose rifts moved the gallery world's slopes (docs/DESIGN_LEDGER.md, L1).
-        KnownFailures.expect(INK_GAIN_STALE, "the seventy-fifth percentile rounds to 0.78, the widest stroke is at 0.39") {
+        // Re-recorded at L1, whose rifts moved the gallery world's slopes (docs/DESIGN_LEDGER.md, L1),
+        // and where the hachures read the sea at the waterline ([GroundDifference]).
+        KnownFailures.expect(INK_GAIN_STALE, "the seventy-fifth percentile rounds to 0.77, the widest stroke is at 0.39") {
             if (seventyFifth != widest) {
                 throw RecordedViolation(
                     "the seventy-fifth percentile of seed 234475's land slope is ${LandSlopes.percentile(slopes, 0.75)}; " +

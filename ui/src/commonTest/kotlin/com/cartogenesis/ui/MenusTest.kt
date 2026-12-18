@@ -128,6 +128,32 @@ class MenusTest {
         assertTrue(saveAs.shift)
     }
 
+    /**
+     * Windows reports AltGr as Ctrl and Alt together, and a layout that types a letter with it
+     * sends that letter's key: AltGr+Q is @ on a German keyboard, AltGr+N is ń on a Polish one.
+     * Neither may reach Quit or Random world.
+     */
+    @Test
+    fun `a keystroke with Alt held is no shortcut, so AltGr types its letter`() {
+        val available = Menus.shortcuts(FakePlatform(canQuit = true))
+        fun pressed(key: Key, alt: Boolean, shift: Boolean = false) =
+            Menus.match(key, ctrlOrCommand = true, alt = alt, shift = shift, available = available)
+
+        assertEquals(MenuCommand.QUIT, pressed(Key.Q, alt = false))
+        assertEquals(MenuCommand.SAVE_AS, pressed(Key.S, alt = false, shift = true))
+        available.forEach { command ->
+            val shortcut = requireNotNull(command.shortcut)
+            assertNull(
+                pressed(shortcut.key, alt = true, shift = shortcut.shift),
+                "${shortcut.label} with Alt held still fires ${command.label}"
+            )
+        }
+        assertNull(
+            Menus.match(Key.S, ctrlOrCommand = false, alt = false, shift = false, available = available),
+            "a bare letter fires a command"
+        )
+    }
+
     @Test
     fun `the keyboard is the desktop's, and it is the File menu's`() {
         val desktop = FakePlatform(canQuit = true)

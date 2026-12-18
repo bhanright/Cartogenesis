@@ -1,7 +1,6 @@
 package com.cartogenesis.cartography
 
 import com.cartogenesis.worldgen.model.FloatField
-import com.cartogenesis.worldgen.model.TectonicsConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -886,20 +885,22 @@ object MapRasterizer {
     internal const val REALM_RELIEF_BLEED = 0.3f
 
     /**
-     * Over how many cell widths of [config]'s grid the Plates view's colour gives way to what the
-     * nearest boundary builds: [PLATE_BOUNDARY_FADE_SHARE_OF_BELT_REACH] of the belts' reach on the
-     * ground, [TectonicsConfig.boundaryFalloffKm], so the fade covers the same ground on every
-     * grid. Read by both rasters, the device's as a uniform.
+     * Over how many cell widths of [config]'s grid the Plates view's color gives way to what the
+     * nearest boundary builds: [PLATE_BOUNDARY_FADE_KM] on the ground, so the fade covers the same
+     * country on every grid. Read by both rasters, the device's as a uniform.
      */
     internal fun plateBoundaryFadeCells(config: WorldGenConfig): Float =
-        config.cellsFor(config.tectonics.boundaryFalloffKm * PLATE_BOUNDARY_FADE_SHARE_OF_BELT_REACH)
+        config.cellsFor(PLATE_BOUNDARY_FADE_KM)
 
     /**
-     * How much of the belts' reach the Plates view draws in the colour of what the boundary
-     * builds: the half nearer the boundary, so the view says which pair of crusts met rather than
-     * only where they met, and the plate's own colour holds the half nearer its interior.
+     * How far from a plate boundary the Plates view is still colored by what the boundary builds,
+     * in kilometers on the ground, so the view says which pair of crusts met rather than only
+     * where they met.
+     *
+     * The twelve cells the view faded over while the fade was counted in cells, as the ground they
+     * cover on the application's grid: twelve cells of 19.6 km.
      */
-    private const val PLATE_BOUNDARY_FADE_SHARE_OF_BELT_REACH = 0.5
+    private const val PLATE_BOUNDARY_FADE_KM = 235.0
 
     /** How firmly a realm border is inked over the ground it crosses, where the style has no pen. */
     private const val BORDER_INK_STRENGTH = 0.75f

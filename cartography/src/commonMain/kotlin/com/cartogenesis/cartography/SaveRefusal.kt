@@ -24,7 +24,7 @@ enum class SaveProblem(private val sentence: String) {
     /** The bytes are all there and disagree with themselves or with this build's format. */
     DAMAGED("it is damaged"),
 
-    /** A save from an older or a newer build, refused by name rather than misread. */
+    /** A save from another build, older or newer, refused by name rather than misread. */
     WRONG_VERSION("it was written by a different version of Cartogenesis"),
 
     /** Larger than this build can hold, refused before anything that size is allocated. */
@@ -44,6 +44,50 @@ enum class SaveProblem(private val sentence: String) {
 
     /** The whole sentence for a reader, with [detail] saying which part of the file it was. */
     fun describe(detail: String): String = if (detail.isBlank()) sentence else "$sentence ($detail)"
+}
+
+/**
+ * Which published release wrote each save format, for the sentence a reader gets when a save from
+ * another build is refused.
+ *
+ * A save belongs to the build that wrote it. The codec opens one format, its own
+ * ([WorldCodec.FORMAT_VERSION]), and no build reads another's; every release stays available to
+ * download, so the build that wrote a file is the one that opens it. That is the whole of what the
+ * refusal has to say, and naming the release is what makes it something a reader can act on.
+ *
+ * The figures are read from the release tags: each one is the `FORMAT_VERSION` in the tagged source.
+ * A format that is not here was written between releases, by a build of the development line, and
+ * no release opens it. Releases 1.0.0 and 1.0.1 wrote format 2, which is plain JSON with no number
+ * to read, so the codec knows it by its first byte instead and it is not in this table.
+ *
+ * A release adds its own format here in the commit that numbers it (`gradle.properties`). The build
+ * being released never reads the entry, since its own format opens; it is for every build after it.
+ */
+internal object ReleasedFormats {
+
+    private val releasesByFormat: Map<Int, String> = mapOf(
+        3 to "a version from 1.1.0 to 2.0.7",
+        10 to "a version from 3.0.0 to 3.0.3",
+        12 to "version 3.1.0",
+        13 to "version 3.2.0",
+        26 to "version 3.3.0"
+    )
+
+    /**
+     * Why a save in [format] does not open in a build that reads [readable], as the detail of a
+     * [SaveProblem.WRONG_VERSION] refusal: who wrote the file, in which format, and what to do.
+     *
+     * Who wrote it is the release when [format] is one a release wrote, "a newer build" when the
+     * number is past this build's own, and "another build" for anything else. [format] and
+     * [readable] are format numbers, and they differ: a save in this build's own format is not
+     * refused for its version.
+     */
+    fun refusalOf(format: Int, readable: Int): String {
+        val writer = releasesByFormat[format]
+            ?: if (format > readable) "a newer build" else "another build"
+        return "$writer wrote it, in format $format, and this build reads only format $readable; " +
+            "a save opens in the build that wrote it, and every release remains available to download"
+    }
 }
 
 /**

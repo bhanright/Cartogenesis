@@ -297,6 +297,32 @@ class WorldCodecTest {
     }
 
     @Test
+    fun `a save from another build is refused with the build that wrote it`() = runTest {
+        val writers = listOf(
+            3 to "a version from 1.1.0 to 2.0.7",
+            10 to "a version from 3.0.0 to 3.0.3",
+            12 to "version 3.1.0",
+            13 to "version 3.2.0",
+            26 to "version 3.3.0",
+            // Between 3.0.3 and 3.1.0, so a format the development line wrote and no release did.
+            11 to "another build",
+            WorldCodec.FORMAT_VERSION + 1 to "a newer build"
+        )
+        for ((format, writer) in writers) {
+            // A release lists its own format, and in that build the format opens.
+            if (format == WorldCodec.FORMAT_VERSION) continue
+            val save = rawSave().also { putInt(it, WorldCodec.VERSION_OFFSET, format) }
+            assertRefused(
+                save,
+                SaveProblem.WRONG_VERSION,
+                "$writer wrote it, in format $format, and this build reads only format " +
+                    "${WorldCodec.FORMAT_VERSION}; a save opens in the build that wrote it, and every " +
+                    "release remains available to download"
+            )
+        }
+    }
+
+    @Test
     fun `bytes that are not a save are refused as not a save`() = runTest {
         assertRefused("this is not json".encodeToByteArray(), SaveProblem.NOT_A_SAVE, "")
     }

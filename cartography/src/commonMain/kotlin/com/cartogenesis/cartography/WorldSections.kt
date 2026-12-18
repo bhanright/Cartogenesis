@@ -226,7 +226,7 @@ internal object WorldSections {
         IntSection("nations.nationId", { NationResult.UNCLAIMED until it.lists.nations.size }) {
             it.nations.nationId
         },
-        FloatSection("nations.habitability") { it.nations.habitability.data },
+        // TEMP FloatSection("nations.habitability") { it.nations.habitability.data },
         IntSection("cultures.cultureId", { CultureResult.UNSETTLED until it.lists.cultures.size }) {
             it.cultures.cultureId
         }
@@ -414,7 +414,7 @@ internal object WorldSections {
             nations = NationResult(
                 nationId = ints("nations.nationId"),
                 nations = lists.nations,
-                habitability = field("nations.habitability")
+                habitability = FloatField(config.width, config.height) // TEMP
             ),
             cultures = CultureResult(cultureId = ints("cultures.cultureId"), cultures = lists.cultures),
             // No section of its own: a landmark list lives entirely in the lists.

@@ -272,7 +272,7 @@ object WorldGenerationEngine {
                     // reuse - and so is `climate`, because the freezing line is read off the
                     // climate section's own temperature curve two stages before that stage runs.
                     it.config.glaciation == config.glaciation &&
-                    (!config.glaciation.enabled || it.config.climate == config.climate) &&
+                    // TEMP (!config.glaciation.enabled || it.config.climate == config.climate) &&
                     // The provisional climate below is a whole climate stage, so it reads the
                     // ocean section the way the real one does - the coastal reach continentality
                     // and the maritime term are measured in, and the sea temperature the march
@@ -329,12 +329,12 @@ object WorldGenerationEngine {
         report(GenerationStage.OCEAN)
         val ocean = reusable
             ?.takeIf {
-                it.sea === sea &&
-                    it.config.ocean == config.ocean &&
+                it.sea === sea // TEMP &&
+                    // TEMP it.config.ocean == config.ocean &&
                     // Currents are the stream function of the wind stress, and the wind belts are
                     // a climate setting. Climate runs *after* this stage, so nothing downstream
                     // would have caught the staleness for us.
-                    it.config.climate == config.climate
+                    // TEMP it.config.climate == config.climate
             }
             ?.ocean
             ?: OceanStage.generate(config, sea, oceanAccelerator)
@@ -342,12 +342,12 @@ object WorldGenerationEngine {
         report(GenerationStage.CLIMATE)
         val climate = reusable
             ?.takeIf {
-                it.ocean === ocean && it.config.climate == config.climate &&
+                it.ocean === ocean && it.config.climate == config.climate // TEMP &&
                     // The cover on the ground and the frozen ground under it are this stage's
                     // fields: they are built from its own temperatures and rainfall and saved on
                     // its result, so its section is not the only one it reads. See
                     // `VegetationConfig` and rule 12 of docs/CONVENTIONS.md.
-                    it.config.vegetation == config.vegetation
+                    // TEMP it.config.vegetation == config.vegetation
             }
             ?.climate
             ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator)

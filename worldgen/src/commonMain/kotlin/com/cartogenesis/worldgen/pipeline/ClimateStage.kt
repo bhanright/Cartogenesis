@@ -72,9 +72,9 @@ data class ClimateResult(
      * Rainfall, normalized to 0..1 for every downstream consumer that was built against that
      * scale — rendering, [ClimateStage.classify]'s seasonal-shape checks, `CultureStage`'s climate
      * distance, `RiverStage`'s and `NationStage`'s runoff weighting. Defined as
-     * `precipitationMm / 3000` clamped to 1, so a world's wettest coasts still read close to 1 and
-     * an ordinary temperate total (roughly 800-1200mm) reads as a third to a half — the same shape
-     * this field always had, just anchored to a real unit instead of a per-world percentile. See
+     * `precipitationMm / ClimateStage.REFERENCE_MM` (1,200mm) clamped to 1, so a wet temperate
+     * total and everything wetter read 1 and an 800mm year reads two thirds — anchored to a real
+     * unit instead of a per-world percentile; [ClimateStage.REFERENCE_MM] says why 1,200mm. See
      * [precipitationMm] for the field [ClimateStage.classify] actually reads for its moisture
      * bands, which does not share this clamp.
      */
@@ -95,7 +95,7 @@ data class ClimateResult(
      * conversion and no per-world rescale (see [MoistureMarch]). This is the field
      * [ClimateStage.classify] reads for its moisture bands — deserts, steppe, forest, rainforest —
      * so an arid world and a lush one classify differently, the way real worlds do. Unclamped:
-     * nothing above 3000mm is thrown away here, only in [precipitation]'s rendering-friendly copy.
+     * nothing above 1,200mm is thrown away here, only in [precipitation]'s rendering-friendly copy.
      */
     val precipitationMm: FloatField,
     /** Prevailing wind direction along X: +1 blows east, -1 blows west. */
@@ -266,7 +266,8 @@ object ClimateStage {
 
     /**
      * [koppenAridityThresholdMm]'s concentration terms, in millimetres: what a summer-concentrated
-     * and an evenly-spread year add to the aridity line. A fifth of Koppen's own `280`/`140`. The
+     * and an evenly-spread year add to the aridity line: about a ninth of Koppen's own `280`/`140`
+     * (`32/280 = 16/140 = 4/35`; this comment said a fifth until 2026-12-18, which is 56/28). The
      * winter-concentrated case keeps Koppen's `0` and is not a constant here, because winter rain
      * is the most effective kind and should take no credit at all to escape aridity.
      *
@@ -280,7 +281,7 @@ object ClimateStage {
      * ordinary continental interiors merely for being cold and seasonal, and desert swallows the
      * 45-50 degree rain-shadow country out of all proportion to horse-latitude desert.
      *
-     * A fifth is where `GeographyAuditTest`'s desert-in-band guard clears its bar on every audited
+     * This value is where `GeographyAuditTest`'s desert-in-band guard clears its bar on every audited
      * seed, and it is a search rather than a derivation: the guard does not move monotonically
      * with the constant, because the cells at issue are a genuine compact rain-shadow region and
      * not noise. A later chunk may find a cleaner justification. See docs/DESIGN_LEDGER.md, A4, for the
@@ -2011,8 +2012,9 @@ object ClimateStage {
      * and on when the rain falls, since the same total concentrated in the hot half of the year
      * evaporates more eagerly than one concentrated in the cool half. Real Koppen's own figures are
      * `2T+28`/`2T+14`/`2T` centimetres (`280`/`140`/`0` millimetres); this model uses
-     * [KOPPEN_SUMMER_CONCENTRATED_MM] and [KOPPEN_EVEN_MM] instead of those two, scaled down to a
-     * fifth, for a reason specific to this march rather than to Koppen's formula, documented there.
+     * [KOPPEN_SUMMER_CONCENTRATED_MM] and [KOPPEN_EVEN_MM] instead of those two, scaled down to
+     * about a ninth, for a reason specific to this march rather than to Koppen's formula,
+     * documented there.
      *
      * The concentration term needs a floor as well as a ratio, which is why this reads
      * [summerShare]/[winterShare] *and* [summerMm]/[winterMm] rather than the ratio alone. Cold

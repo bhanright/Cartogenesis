@@ -1721,10 +1721,11 @@ regardless of whether either season actually brought meaningful rain. Applying K
 unguarded put desert as far as 70°+ and dropped desert-in-band to 76/73/94/80% on seeds
 7/42/1234/99. Fixed in two steps, both measured against the same guard: a floor requiring the wetter
 season to have brought a real amount of rain (500mm) before its ratio is trusted, and the
-concentration constants scaled to `32`/`16`/`0` millimetres — a fifth of Köppen's own figures, the
-first value found past a straight halving (which measured worse on one seed, confirming the
-remaining shortfall was a genuine compact rain-shadow region rather than a value to tune past) that
-cleared 85% on every seed. Desert-in-band is 86/90/92/85% on seeds 7/42/1234/99 — see
+concentration constants scaled to `32`/`16`/`0` millimetres — about a ninth of Köppen's own
+figures. The ledger's A4 row records `40`/`20` (a seventh, which it calls a fifth) as the first value
+past a straight halving (which measured worse on one seed, confirming the remaining shortfall was a
+genuine compact rain-shadow region rather than a value to tune past) to clear 85% on every seed, and
+`32`/`16` as the value that shipped. Desert-in-band is 86/90/92/85% on seeds 7/42/1234/99 — see
 `AbsoluteRainfallTest` and `GeographyAuditTest` for the full figures, and `DesertCauseTest` for the
 per-cell diagnostic this was checked against.
 

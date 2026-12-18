@@ -13,7 +13,9 @@ import com.cartogenesis.worldgen.model.WorldScale
  * difference between a cell on land and one at sea, read off the raw field, is on neither, so each
  * half reads the other at the waterline, 0: the water's surface is what the land meets and what
  * the floor rises to. Which half a cell is on is the land mask's answer and not the sign's, since a
- * basin below the shoreline that holds no sea is land.
+ * basin below the shoreline that holds no sea is land. Such a basin's floor still carries the sea's
+ * ruler by its sign, so a difference between it and the land above the shoreline round it is read
+ * off both (docs/TODO.md).
  *
  * **At the poles.** [FloatField.sample] clamps a row past the grid onto its first or last row, so a
  * difference there spans fewer rows than its stencil does; it is carried to the stencil's span, so

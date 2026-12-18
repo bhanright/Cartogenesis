@@ -1012,7 +1012,9 @@ object OceanStage {
      * whole source depth whatever the floor beneath the cell; farther than that, the reach falls off
      * with the same length as an exponential, toward the cell's own floor. The bottom flow that
      * feeds the rise comes through connected water, so the distance is measured through the map's
-     * water alone, in kilometers on the ground ([FastMarchingDistance]): a sea behind an isthmus
+     * water alone, in kilometers at the equator's cell width ([FastMarchingDistance]; east-west it
+     * overstates the ground by `1 / cos(latitude)`, and the latitude correction is missing): a sea
+     * behind an isthmus
      * however narrow is as far from the deep water as the way round it by sea. A sea that holds no
      * deep water within a shelf's width of it by water, an inland sea or a shallow gulf, rises from
      * no deeper than its own floor, and a basin whose floor is within the mixed layer brings up

@@ -2139,7 +2139,9 @@ object GlaciationStage {
      * ground has no bearing of its own: a plateau's edge is an arc of the window's radius about the
      * summit that makes it, and a range's edge a chain of such arcs about its summits, which is the
      * terrain's shape and not the grid's. `ReliefWindowTest` holds the outline round and shows the
-     * octagon and the square failing.
+     * octagon and the square failing. Round on the ground at the equator only: the half-widths are
+     * in equatorial cell widths on every row, so where ice stands the disc is `cos(latitude)` as
+     * wide east-west as it is tall, a third at 70 degrees. The latitude correction is missing.
      *
      * The disc is the union of the rows it covers, each a run of cells as wide as the circle is at
      * that row's height on the ground, so its extremum is a sliding extremum along each row at
@@ -2196,8 +2198,9 @@ object GlaciationStage {
 
     /**
      * The largest (or smallest) value of [src] over every cell whose middle lies within
-     * [radiusCellWidths] of a cell's middle on the ground, rows being [cellHeightInCellWidths] of a
-     * cell width tall. [rowPass] is scratch of the grid's size; [into] is filled and returned.
+     * [radiusCellWidths] of a cell's middle, rows being [cellHeightInCellWidths] of a cell width
+     * tall and every column an equatorial cell width (on the ground at the equator only).
+     * [rowPass] is scratch of the grid's size; [into] is filled and returned.
      */
     private fun discExtreme(
         cellsAcross: Int,

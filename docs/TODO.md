@@ -633,6 +633,14 @@
   moisture along the grid's diagonal. The satellite style and the Winds view's arrows read the
   unclamped annual wind (`windEastwardMps`, `windSouthwardMps`) and are clear of it; whether the
   march's diagonal shows in the rain was not measured. 2026-10-13, S1 Satellite look.
+- **The salt pans' softening dims the small pans (the drawing audit).** `SALT_PAN_SOFTENING_KM`
+  is 20 km, a Gaussian about a cell wide on the application's grid, where the 4 km before it
+  reached no neighbor and drew every pan as a block of cells. A pan one cell across then keeps 0.15
+  of its white at its center and one two cells across 0.40. At 512 rows 115 of seed 969495's 144
+  pans and 230 of seed 42's 290 are a single cell, and the largest is 8 cells; the count at 1,024
+  rows was not measured. Whether the pans should be drawn softer and fainter, as now, or sharper
+  and whiter (10 km keeps 0.60 in a one-cell pan and gives each cell beside it 0.09) is undecided.
+  2026-12-18.
 - **Volcanic ground is not told apart in the satellite style (S1 Satellite look).** The world keeps
   no volcanic field; the nearest boundary's class (`nearestBoundaryClass`) is a nearest-boundary
   partition whose class lines would cut across a belt, so dark volcanic ground is drawn only where

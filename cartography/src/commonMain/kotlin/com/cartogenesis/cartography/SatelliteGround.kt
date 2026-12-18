@@ -614,7 +614,9 @@ internal object SatelliteGround {
      * 20 km gives a cell's neighbor 0.62 of the cell's own weight, so a pan's edge is a slope
      * across a cell and its outline is the Gaussian's rather than the cells'. Bounded above by the
      * pans: Uyuni, the largest, is over a hundred kilometers across, and under 20 km its middle
-     * keeps over nine tenths of its white.
+     * keeps over nine tenths of its white. The price is paid by the smallest: a pan one cell across
+     * on that grid keeps 0.15 of its white at its center and one two cells across 0.40, and most
+     * of a world's pans are a cell or two (docs/TODO.md).
      */
     internal const val SALT_PAN_SOFTENING_KM = 20.0
 

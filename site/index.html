@@ -2053,12 +2053,15 @@ sudo apt update &amp;&amp; sudo apt install cartogenesis</code></pre><button typ
       var picture = compare.querySelector(pair[1]);
       picker.addEventListener('change', function () {
         var label = picker.options[picker.selectedIndex].text;
-        var source = 'img/style-' + picker.value + '.webp';
+        var wanted = picker.value;
+        var source = 'img/style-' + wanted + '.webp';
         var next = new Image();
         next.src = source;
         var ready = next.decode ? next.decode().catch(function () {}) : Promise.resolve();
         ready.then(function () {
-          if (picker.value !== source.replace(/^img\/style-|\.webp$/g, '')) return;
+          /* A style picked again while this one decoded wins. Compared by the picker's value
+             and not read back out of the address, which the assembly roots on a translated page. */
+          if (picker.value !== wanted) return;
           crossfade(picture, function () {
             picture.src = source;
             picture.alt = siteText('coast', {style: label});

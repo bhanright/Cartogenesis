@@ -94,7 +94,11 @@ data class PlateResult(
     val plates: List<Plate>,
     /** Plate id per cell. */
     val plateId: IntArray,
-    /** Distance on the ground to the nearest plate boundary, in cell widths. */
+    /**
+     * Distance to the nearest plate boundary, in equatorial cell widths: on the ground at the
+     * equator only, since a column counts the equator's width on every row; the latitude
+     * correction is missing.
+     */
     val boundaryDistance: FloatField,
     /** [BoundaryType] ordinal of the nearest boundary, per cell. */
     val nearestBoundaryType: IntArray,
@@ -883,8 +887,9 @@ object PlateStage {
 
     /**
      * How far each cell lies from the nearest boundary between two terranes of continental crust,
-     * km on the ground, by jump flooding from the cells beside another terrane; -1 everywhere on a
-     * world with no such boundary.
+     * km at the equator's cell width (east-west it overstates the ground by `1 / cos(latitude)`;
+     * the latitude correction is missing), by jump flooding from the cells beside another terrane;
+     * -1 everywhere on a world with no such boundary.
      */
     private fun terraneBoundaryKm(config: WorldGenConfig, terrane: IntArray, continentalShare: FloatArray): FloatArray {
         val cellsAcross = config.width
@@ -1036,6 +1041,11 @@ object PlateStage {
      * kilometres where `TectonicsConfig.cratonReachKm` asks for four hundred — and every continent
      * comes out with its profile squashed into an ellipse lying east-west.
      *
+     * The flood still counts every column at the equator's width, so off the equator the reach
+     * westward is `cos(latitude)` of `cratonReachKm` on the ground, half at 60 degrees, while the
+     * reach northward is right: a length on the ground at the equator only. The latitude
+     * correction is missing.
+     *
      * Internal rather than private so `CratonReachTest` measures the profile the stage actually
      * draws on an edge it can put where it likes, instead of hunting for a straight coast in a
      * generated world.
@@ -1164,10 +1174,13 @@ object PlateStage {
      * [boundaryCells], Euclidean by jump flooding, so a metric whose contours are octagons does not
      * hand its facets to the plateau rims and the trench walls. See [JumpFloodDistance].
      *
-     * On the ground and in cell widths, told how tall a row is: every belt's half-width and offset
-     * in `TectonicsConfig` is a length on the ground, read here in cell widths ([BeltCellWidths]),
-     * so a belt reaches the same kilometers from a boundary running east-west as from one running
-     * north-south. Counted in plain cells it
+     * In cell widths, told how tall a row is: every belt's half-width and offset in
+     * `TectonicsConfig` is a length on the ground, read here in equatorial cell widths
+     * ([BeltCellWidths]), so at the equator a belt reaches the same kilometers from a boundary
+     * running east-west as from one running north-south. Off the equator it does not: a column
+     * counts at the equator's width on every row, so a belt measured east-west from a boundary
+     * running north-south is `cos(latitude)` of its stated width on the ground, half at 60
+     * degrees. The latitude correction is missing. Counted in plain cells it
      * reached half as far north and south, and every range was twice as broad east-west as the
      * same range turned through a right angle.
      *
@@ -1267,8 +1280,10 @@ object PlateStage {
         val rangeNoise = noise.range
         val widthNoise = noise.width
         val arcNoise = noise.arc
-        // Every belt noise on a lattice square on the ground, so a belt swells, pinches and breaks
-        // into massifs at the same spacing whichever way it runs.
+        // Every belt noise on a lattice square on the ground at the equator only. The lattice counts
+        // every column at the equator's width, so off the equator its spacing east-west is
+        // `cos(latitude)` of its spacing north-south (half at 60 degrees) and a belt swells, pinches
+        // and breaks faster along an east-west strike. The latitude correction is missing.
         val widthSwellLattice = GroundLattice(config, WIDTH_SWELL_WAVELENGTH_KM)
         val roughnessLattice = GroundLattice(config, ROUGHNESS_WAVELENGTH_KM)
         val rangeLattice = GroundLattice(config, tectonics.rangeVariationWavelengthKm)
@@ -1975,12 +1990,15 @@ object PlateStage {
     private const val VENT_SPACING_SALT = 0x5BAC1A6L
 
     /**
-     * One seamount: a smooth cone of [radius] cell widths on the ground, wrapping in x and clipped
+     * One seamount: a smooth cone of [radius] equatorial cell widths, wrapping in x and clipped
      * in y.
      *
-     * Round on the ground, so [radius] columns across and twice as many rows down on this map's
-     * cells; stamped round in cells, every cone was an ellipse twice as long east-west as
-     * north-south. The falloff is true Euclidean distance on the ground, so the eight-sided look a
+     * Round on the ground at the equator, so [radius] columns across and twice as many rows down on
+     * this map's cells; stamped round in cells, every cone was an ellipse twice as long east-west as
+     * north-south. Off the equator the columns are still counted at the equator's width, so a cone
+     * is `cos(latitude)` as wide east-west as it is long north-south on the ground, half at 60
+     * degrees; the latitude correction is missing. The falloff is Euclidean distance in those
+     * units, so the eight-sided look a
      * cone can have is not the metric's doing. It is rasterization: a stamp four or five cells
      * across has too little grid to draw a circle, and the bearings a grid hits exactly come out
      * measurably longer than the bearings between them however continuous the formula behind them

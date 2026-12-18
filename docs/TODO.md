@@ -85,6 +85,37 @@
   device's ocean solve that fails the processor's check is solved again on the processor with no
   line at all (`OceanStage.generate`), where the moisture march's same fallback prints one
   (`ClimateStage`). 2026-12-18, P1f.
+- **The craton flood drops live entries as stale (the 2026-12-18 audit, measured).**
+  `TectonicHistory.cratonDomains` packs each cost into its heap key as a 32-bit float (`floodKey`)
+  and skips a popped entry when it exceeds the 64-bit cost by more than an absolute `1e-6`; costs are
+  kilometers, where a float is good to about `6e-5` at a thousand. Measured on seeds 7, 42, 1234, 99,
+  5, 11, 2024 and 31337 at a6d5c379: about 44% of popped entries that were their point's current best
+  are discarded, 3.2 to 5.5% of the supercontinent's points are left with no craton where an exact
+  flood leaves none (one point on one seed), and 13 to 19% are given a different craton. The same
+  file's `shortestPath` uses a relative tolerance. 2026-12-18.
+- **The planar noise repeats every 256 lattice units, inside the map (the 2026-12-18 audit).**
+  `PerlinNoise.hashAt` masks lattice indices to 8 bits (`TABLE_MASK`), so a period over 256 repeats
+  at 256, and `fbm` doubles the period each octave. The terrain's base lattice on the Earth-sized
+  planet is 13 cycles round, so its three finest octaves (periods 416, 832 and 1,664) repeat at 61.5%,
+  31% and 15% of the map's width. Other lattices with periods over 256 (plate detail among them)
+  repeat the same way; not all counted here. Rule 13. 2026-12-18.
+- **The ice age's sheet is left standing on today's map (the 2026-12-18 audit, measured).**
+  `ClimateStage.provisionalSnowBalance` cools the world by `glacialMaximumC` by default;
+  `GlaciationStage` builds `frozen` from that balance and `sheet` from `frozen`, carves with it
+  (intended) and then adds the sheet's thickness to the elevation every later stage reads and its
+  weight to the flexure, so today's map carries the glacial maximum's domes. Measured on seeds 42,
+  99, 7 and 1234 at 256 rows and 42 and 7 at 512, shares of land by area: the standing dome covers 1.9
+  to 3.3 times the area today's climate would build, half to two-thirds of it on ground today's
+  climate leaves free of ice, at a mean of 0.8 to 1.6 km. 2026-12-18.
+- **A trunk river's load against its transport capacity depends on the grid (the 2026-12-18 audit,
+  measured).** In `HydraulicErosion` the load a river carries is a sum of per-cell cut depths, which
+  grows with the number of cells upstream, while `capacity` is written to be grid-independent. On seeds
+  42 and 7, the geometric mean of load over capacity on trunk rivers (cells draining at least a
+  thousandth of the land) is about 1 at 256 rows, 5 to 6 at 512 and 13 to 18 at 1,024, so at the
+  application's grid the capacity decides almost nothing on a trunk and where it deposits is set by the
+  headroom rule and `grade`. Over the twelve rounds total deposition per land cell falls about a quarter
+  per doubling (10.3, 7.8, 5.6 m on seed 42) and the rock incised per land cell 13 to 19% per doubling
+  (1,692, 1,368, 1,117 m), against the comment that a finer grid cuts the same valleys. 2026-12-18.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)
@@ -1389,11 +1420,12 @@
   convergence. Seed 969495's northern winter ridge stands at 24.9 degrees, a row inside the bar's
   25, and seed 42's southern jet moves from 40.7 to 50.7 degrees between its winter and its summer,
   just past the ten allowed (`MeanCirculationEarthTest`). The bare-ground control of the channel
-  heads no longer fails: on the wetter land its pooled curve is flat from the semi-arid class up
-  (0.0209, 0.0209 and 0.0207 per kilometer), so it peaks in the dry subhumid and falls on the wet
-  side by a hundredth, and the clauses it guards are met by the land's spread rather than by the
-  cover term (`ChannelInitiationControlTest`). The summer contrast across the west coasts stands
-  at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
+  heads stopped failing here (its pooled curve flat from the semi-arid class up, 0.0209, 0.0209 and
+  0.0207 per kilometer); that no longer holds. Measured 2026-12-18 at a6d5c379, 512 rows: both
+  tests of `ChannelInitiationControlTest` pass, and with the cover term off the drainage density
+  peaks in the humid class on all four seeds (humid over semi-arid 1.06, 1.87, 1.39 and 1.13 on
+  seeds 7, 42, 1234 and 99), so the control fails the clauses as it should. The summer contrast
+  across the west coasts stands at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
 - **The seasonal circulation against Earth (A1-6b).** `MeanCirculationEarthTest` on seeds 42,
   969495 and 7 at 1,024 rows: the ridges (July 32.4 to 33.7 N and 25.8 to 27.3 S, January 25.6 to
   27.0 N and 30.7 to 34.7 S), the ITCZ's seasonal range (18.3 to 22.3 degrees) and the eddy-driven

@@ -331,7 +331,10 @@ object IceSheet {
 
     /**
      * How far each frozen cell stands from the nearest margin in a straight line, kilometers, and
-     * zero off the ice: the plain jump flood over the margin's cells, on the ground.
+     * zero off the ice: the plain jump flood over the margin's cells, at the equator's cell width.
+     * Every column counts as the equator's width, so at the latitudes ice stands an east-west
+     * distance is overstated by `1 / cos(latitude)`, 2.9 times at 70 degrees; the latitude
+     * correction is missing.
      */
     fun nearestMarginKm(config: WorldGenConfig, frozen: BooleanArray, margin: BooleanArray): FloatArray {
         val cellCount = config.width * config.height

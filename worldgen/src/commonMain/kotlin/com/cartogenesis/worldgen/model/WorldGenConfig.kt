@@ -1630,8 +1630,10 @@ data class SeaConfig(
      * share of the map's cells, [WorldScale.worldAreaKm2], which give every cell the same ground
      * and so stand for `pi / 2` times the sphere: on the 12,000 km world it is 52,560 km² of
      * cells, the figure it was held at until K1, and on a world of Earth's size 586,000, the
-     * Caspian's 371,000 on the sphere drawn as the equirectangular map draws it (its share of the
-     * cells is its share of Earth).
+     * Caspian's 371,000 on the sphere times `pi / 2`. The cap is then a count of cells, each
+     * counted at the equator's area, and a body's share of the cells is its share of the sphere
+     * only at 50.5 degrees, where `cos(latitude) = 2 / pi`: poleward of that the cap admits less
+     * ground, equatorward more. The latitude correction is missing.
      * Whether a world smaller than Earth should cap at the Caspian's own area rather than its
      * share is a real question and not answered here: on the 12,000 km world seven times the cap
      * turns several more inland seas into land on every seed and moves coastlines. It is written

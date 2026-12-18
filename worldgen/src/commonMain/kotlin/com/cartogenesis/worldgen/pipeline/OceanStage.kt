@@ -523,8 +523,10 @@ object OceanStage {
     }
 
     /**
-     * The grid both problems are solved on, as columns and rows: square cells on the ground, two to
-     * the narrowest Stommel layer.
+     * The grid both problems are solved on, as columns and rows: square cells on the ground at the
+     * equator, two to the narrowest Stommel layer. The solve gives every row the equator's cell
+     * width (`widthMeters`), where on the ground a cell is `cos(latitude)` of it; the latitude
+     * correction is missing from the grid's metric.
      *
      * Sized by the physics and not by the map. The narrowest layer is `r/β` where β is largest, at
      * the equator, `2Ω/a`, so the rows are `π a / (r a / 4Ω)`, which is `4πΩ/r`: about 925 on any
@@ -1032,7 +1034,9 @@ object OceanStage {
      * whole source depth whatever the floor beneath the cell; farther than that, the reach falls off
      * with the same length as an exponential, toward the cell's own floor. The bottom flow that
      * feeds the rise comes through connected water, so the distance is measured through the map's
-     * water alone, in kilometers on the ground ([FastMarchingDistance]): a sea behind an isthmus
+     * water alone, in kilometers at the equator's cell width ([FastMarchingDistance]; east-west it
+     * overstates the ground by `1 / cos(latitude)`, and the latitude correction is missing): a sea
+     * behind an isthmus
      * however narrow is as far from the deep water as the way round it by sea. A sea that holds no
      * deep water within a shelf's width of it by water, an inland sea or a shallow gulf, rises from
      * no deeper than its own floor, and a basin whose floor is within the mixed layer brings up

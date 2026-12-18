@@ -221,6 +221,83 @@ class IncrementalReuseTest {
         )
     }
 
+    /**
+     * The guards after erosion, each reached by a change that only it can see.
+     *
+     * With `climateFeed` on, the default the case above runs on, erosion reads the climate, ocean
+     * and vegetation sections, so a change to any of them re-runs erosion and the `===` cascade
+     * re-runs everything after it: the sea, ocean and climate guards' own clauses for those
+     * sections are never what re-runs a stage there, and deleting one leaves that case green. Here
+     * the feed is off, so erosion is reused, and each case asserts that every stage before its
+     * guard was reused and that its guard's stage moved: then the clause is the one that decides,
+     * and a stale stage would be the very one the fresh world changed.
+     *
+     * Two bases, because the sea guard reads the climate section only while glaciation is on, and
+     * then decides before the ocean guard can: with the ice the sea guard's clause is the one
+     * reached, without it the ocean guard's. Two clauses have no case. The climate guard's own
+     * `climate` clause needs none while the ocean guard reads the whole climate section, which it
+     * does whatever the settings, so a climate change never reaches the climate guard with the
+     * ocean reused. And the sea guard's `ocean` clause has none to give it: the provisional
+     * climate the ice is decided from runs over a still ocean, whose velocities and anomaly are
+     * zero whatever the ocean section says, and every ocean setting reaches the climate through
+     * those two fields or through the gyres it solves. The clause re-runs the sea for nothing, and
+     * the ocean guard's own decides.
+     */
+    @Test
+    fun `with the climate feed off each guard after erosion decides on its own sections`() {
+        val withIce = base.copy(erosion = base.erosion.copy(climateFeed = false))
+        assertTrue(withIce.glaciation.enabled, "the sea guard reads the climate section only with glaciation on")
+        val withoutIce = withIce.copy(glaciation = withIce.glaciation.copy(enabled = false))
+
+        class GuardCase(val clause: String, val before: WorldGenConfig, val after: WorldGenConfig, val decidingStage: String)
+        val cases = listOf(
+            GuardCase(
+                "the sea guard's climate clause", withIce,
+                withIce.copy(climate = withIce.climate.copy(globalMeanShiftC = withIce.climate.globalMeanShiftC - 6f)), "sea"
+            ),
+            GuardCase(
+                "the ocean guard's climate clause", withoutIce,
+                withoutIce.copy(climate = withoutIce.climate.copy(meridionalWindShare = 0f)), "ocean"
+            ),
+            GuardCase(
+                "the ocean guard's ocean clause", withoutIce,
+                withoutIce.copy(ocean = withoutIce.ocean.copy(enabled = false)), "ocean"
+            ),
+            GuardCase(
+                "the climate guard's vegetation clause", withoutIce,
+                withoutIce.copy(vegetation = withoutIce.vegetation.copy(enabled = false)), "climate"
+            )
+        )
+        val stagesInOrder: List<Pair<String, (WorldMap) -> Any>> = listOf(
+            "terrain" to { it.terrain }, "plates" to { it.plates }, "erosion" to { it.erosion },
+            "sea" to { it.sea }, "ocean" to { it.ocean }, "climate" to { it.climate }
+        )
+        val previousByBase = HashMap<WorldGenConfig, WorldMap>()
+        val problems = ArrayList<String>()
+        cases.forEach { case ->
+            val previous = previousByBase.getOrPut(case.before) { WorldGenerationEngine.generateBlocking(case.before) }
+            val fresh = WorldGenerationEngine.generateBlocking(case.after)
+            val reused = WorldGenerationEngine.generateBlocking(case.after, previous = previous)
+            val upstream = stagesInOrder.takeWhile { it.first != case.decidingStage }
+            val regenerated = upstream.filter { (_, of) -> of(reused) !== of(previous) }.map { it.first }
+            val previousDigests = worldBranches(previous)
+            val freshDigests = worldBranches(fresh)
+            val reusedDigests = worldBranches(reused)
+            val disagreeing = freshDigests.keys.filter { freshDigests[it] != reusedDigests[it] }
+            val decidingMoved = freshDigests.keys.filter {
+                it.startsWith("${case.decidingStage}.") && freshDigests[it] != previousDigests[it]
+            }
+            println(
+                "REUSE GUARD ${case.clause}: regenerated before the guard $regenerated; the ${case.decidingStage} stage moved" +
+                    " ${decidingMoved.size} branches; reuse disagrees with fresh in $disagreeing"
+            )
+            if (regenerated.isNotEmpty()) problems.add("${case.clause}: $regenerated re-ran, so the guard under test did not decide")
+            if (decidingMoved.isEmpty()) problems.add("${case.clause}: the change moved nothing in the ${case.decidingStage} stage")
+            if (disagreeing.isNotEmpty()) problems.add("${case.clause}: reuse disagrees with fresh in $disagreeing")
+        }
+        assertEquals(emptyList(), problems, problems.joinToString("\n"))
+    }
+
     @Test
     fun `a world rebuilt from its parts reuses every stage and generates nothing`() {
         // What an opened save meets when a setting is next edited: the world arrives as freshly

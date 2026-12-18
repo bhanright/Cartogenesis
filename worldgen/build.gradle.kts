@@ -308,6 +308,7 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.GenerationStopTest",
         "com.cartogenesis.worldgen.ScaleFreeTest",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reusing stages gives the same world as generating afresh",
+        "com.cartogenesis.worldgen.IncrementalReuseTest.with the climate feed off each guard after erosion decides on its own sections",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reuse makes a late setting change much cheaper",
         "com.cartogenesis.worldgen.PipelineTest.sea level slider controls the land fraction",
         "com.cartogenesis.worldgen.PipelineTest.world keeps its character when regenerated at a larger resolution",

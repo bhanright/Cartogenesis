@@ -90,8 +90,16 @@ object WorldGenerationEngine {
      * That second half is the easy one to get wrong, and three stages had it wrong: erosion reads
      * `seaLevel`, ocean reads `climate`, and rivers read `lakes`, while each was guarded on its
      * own section alone. If you add a stage, or make an existing one read a new section, add it
-     * here too - `IncrementalReuseTest` compares reuse against a fresh generation for a change to
-     * every section in turn and will catch you.
+     * here too, and give `IncrementalReuseTest` a case that reaches the clause. That test compares
+     * reuse against a fresh generation for a change to every section in turn, but a clause is only
+     * tested by a change no earlier guard sees: with `erosion.climateFeed` on, erosion re-runs for
+     * any climate, ocean or vegetation change, so the clauses for those sections below it are
+     * reached only by its case with the feed off. Some clauses are never the first to see their
+     * section, and stay as a stage's own statement of what it reads: the `scale` clauses after the
+     * terrain's, the `seaLevel` and `isostasy` clauses after the plates', the routing clauses after
+     * erosion's, and the climate guard's `climate` clause, which the ocean guard always reads first.
+     * The sea guard's `ocean` clause is never decisive either: its provisional climate runs over a
+     * still ocean, which no ocean setting moves, so the clause only re-runs the sea.
      *
      * [previous] takes a [PartialWorld] rather than a [WorldMap] for one reason: a save can be
      * missing a stage a newer build added (see `WorldSections.rebuild`), and that stage's `null`

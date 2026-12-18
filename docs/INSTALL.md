@@ -46,8 +46,10 @@ where `%APPDATA%` is not set, is empty or is not an absolute path.
 > stack (Mesa) was tested. The proprietary NVIDIA driver was not. Saved worlds live in
 > `~/.cartogenesis/worlds`.
 
-Debian, Ubuntu and their relatives. There is no RPM repository; on other distributions use the
-portable tarball.
+Debian 13, Ubuntu 24.04 and later releases, and distributions built on them. The package names
+the libraries those releases renamed for 64-bit time (`libasound2t64`, `libpng16-16t64`), so apt
+cannot install it on Debian 12, Ubuntu 22.04 or older; there, as on distributions with no apt, use
+the portable tarball. There is no RPM repository.
 
 ### The apt repository, which is the route that keeps you up to date
 
@@ -59,8 +61,8 @@ sudo apt update && sudo apt install cartogenesis
 
 `apt upgrade` picks up later releases from then on.
 
-On a distribution older than Debian 12 or Ubuntu 22.04 the keyrings folder may not exist yet:
-`sudo install -m 0755 -d /etc/apt/keyrings` before the first command.
+If the keyrings folder does not exist yet, `sudo install -m 0755 -d /etc/apt/keyrings` before the
+first command.
 
 `signed-by` is what makes the key apply to this one source and nothing else. A key added to the
 system-wide trusted set would be allowed to sign packages from every repository on the machine,

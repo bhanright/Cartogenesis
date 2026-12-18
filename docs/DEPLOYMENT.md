@@ -119,7 +119,19 @@ Two mechanics that are easy to get wrong:
 
 - **`reprepro` signs through `gpg-agent`, in its own process**, where nothing can hand it a
   passphrase. So the deploy allows loopback pinentry, makes one throwaway signature to put the
-  passphrase in the agent's cache, and lets reprepro's own call find it there.
+  passphrase in the agent's cache, and lets reprepro's own call find it there. The key is imported
+  in the same step as reprepro, and the step stops the agent and deletes the keyring when it ends.
+- **The build and the signing are two jobs, on two machines.** The `build` job runs the build
+  scripts of whatever ref was asked for and names no secret; it hands `desktop/build/site` to the
+  `deploy` job as an artifact, and that job signs and uploads without running anything from the
+  ref. Putting the build before the key in one job would not be enough: a runner holds every
+  secret its job names from the moment the job starts, and a build can leave a process, a line in
+  `$GITHUB_PATH` or a file behind for a later step to trip over. For the same reason the deploy
+  job empties `apt/` in the tree it is handed before reprepro runs there (reprepro reads
+  `conf/options` from its base directory, which can name a program to run), and takes
+  `site/apt/conf/distributions` from the commit the workflow file was read from, not from the ref
+  that was built. On a tag push those are the same commit; on a run by hand for another ref they
+  differ, and the Cloudflare deployment is then labeled with the workflow's commit.
 - **The pool is not uploaded.** Cloudflare Pages refuses files over 25 MiB and a package is about 90, so after reprepro writes the index the deploy deletes `pool/` and appends one `_redirects` rule per package, sending the pool path apt asks for to the same file on its GitHub release. apt follows the redirect and the index's checksums, being of the file's content, still verify. Each deploy keeps one version per package in the index, the newest, which is what apt installs; older versions stay on the release page.
 The size of the browser preview's download is measured rather than typed: the assembly measures
 the loader and the two wasm modules it is about to publish and writes the figure into both pages,

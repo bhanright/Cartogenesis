@@ -70,6 +70,17 @@ class DesktopWorldStoreTest {
     }
 
     @Test
+    fun `a delete that cannot remove the file says so`() = runBlocking<Unit> {
+        // Something under a save's name that will not go: a folder with a file in it, which fails
+        // the same way on every system, where a file held open fails only on Windows. The library
+        // took File.delete's false for done and reported the world deleted.
+        val held = File(folder, "held.cgw").apply { mkdirs() }
+        File(held, "inside.txt").writeText("kept")
+        assertFailsWith<java.nio.file.FileSystemException> { store.delete("held.cgw") }
+        assertTrue(held.exists())
+    }
+
+    @Test
     fun `a sync client's copies of one world open as themselves and are saved separately`() = runBlocking<Unit> {
         store.save(document(title = "Here"), world)
         File(folder, "w1 (1).cgw").writeBytes(WorldCodec.encode(document(title = "There", savedAt = 2L), world, GzipCompressor))

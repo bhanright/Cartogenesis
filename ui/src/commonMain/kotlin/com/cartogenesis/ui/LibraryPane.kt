@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -54,7 +59,8 @@ fun LibraryPane(
     onUpload: () -> Unit,
     /** Opens the entry with this key. See [LibraryEntry.key]. */
     onOpen: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    /** Deletes the entry, once the reader has said yes to the question its Delete asks. */
+    onDelete: (LibraryEntry) -> Unit,
     modifier: Modifier = Modifier,
     /** Where the library is, where the host offers a choice of folder; null where it offers none. */
     place: LibraryPlace? = null,
@@ -69,6 +75,20 @@ fun LibraryPane(
     /** What the library is doing and last did, drawn first of all. See [LibraryActivity]. */
     activity: LibraryActivity? = null
 ) {
+    // A delete is permanent and nothing in the library can bring a world back, so the row's Delete
+    // asks first, naming the world. It used to delete at once, one click beside the row that opens.
+    var deleting by remember { mutableStateOf<LibraryEntry?>(null) }
+    deleting?.let { entry ->
+        ConfirmDeleteDialog(
+            entry,
+            onDismiss = { deleting = null },
+            onConfirm = {
+                deleting = null
+                onDelete(entry)
+            }
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(24.dp),
@@ -204,11 +224,36 @@ fun LibraryPane(
                             )
                         }
                     }
-                    TextButton(onClick = { onDelete(entry.key) }) { Text("Delete") }
+                    TextButton(onClick = { deleting = entry }) { Text("Delete") }
                 }
             }
         }
     }
+}
+
+/**
+ * What a library entry is called where the reader sees it: its world's title, or the file's name
+ * for a file whose header could not be read, which is how its row names it too.
+ */
+internal fun LibraryEntry.shownName(): String = document?.title ?: key
+
+/**
+ * The question a row's Delete asks: whether to delete this world, by its name, for good.
+ *
+ * The file's name is given beside the title, because two rows can carry the same title (a sync
+ * client's conflict copy keeps its world's), and the file is the one thing that tells them apart.
+ */
+@Composable
+private fun ConfirmDeleteDialog(entry: LibraryEntry, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val name = entry.shownName()
+    val file = if (entry.document == null) "" else " (${entry.key})"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete \"$name\"?") },
+        text = { Text("\"$name\"$file is removed from the library for good. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } }
+    )
 }
 
 /**

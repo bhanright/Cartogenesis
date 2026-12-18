@@ -157,9 +157,19 @@ object WorldGenerationEngine {
          * world. See [LayerCapture].
          */
         capture: LayerCapture? = null,
+        /**
+         * Filled in with every capped iteration that stopped at its cap unsettled, for a caller
+         * that wants to read them ([GenerationNotices]). With none, the default, each is printed
+         * as a line when the world is made, so a world whose loop did not settle never leaves
+         * here with nothing said. Either way the world is the same world to the last bit.
+         */
+        notices: GenerationNotices? = null,
         progress: GenerationProgress = NO_PROGRESS
     ): WorldMap {
         val reusable = previous?.takeIf { it.config.sameResolutionAndSeed(config) }
+        // This generation's own, whoever reads it: made here when the caller handed none, and let
+        // go when this call returns.
+        val gathered = notices ?: GenerationNotices()
 
         val stages = GenerationStage.entries
         /*
@@ -252,12 +262,16 @@ object WorldGenerationEngine {
             }
             ?.erosion
             ?: if (capture == null) {
-                ErosionStage.apply(config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator)
+                ErosionStage.apply(
+                    config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator,
+                    gathered.during(GenerationStage.EROSION)
+                )
             } else {
                 val log = DepositionLog(config.width * config.height)
                 ErosionStage.apply(
                     config, plates.height, ErosionTectonics.of(plates), accelerator,
-                    onRound = null, log = log, moistureAccelerator = moistureAccelerator
+                    onRound = null, log = log, moistureAccelerator = moistureAccelerator,
+                    notices = gathered.during(GenerationStage.EROSION)
                 ).also { capture.deposition = DepositionLayers(log.mechanism) }
             }
 
@@ -313,13 +327,14 @@ object WorldGenerationEngine {
                         cut.landCellCount > 0
                     ) {
                         ClimateStage.provisionalSnowBalance(
-                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator
+                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator,
+                            notices = gathered.during(GenerationStage.SEA_LEVEL)
                         )
                     } else null
                 if (capture == null) {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator)
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, gathered.during(GenerationStage.SEA_LEVEL))
                 } else {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator) { mass ->
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, gathered.during(GenerationStage.SEA_LEVEL)) { mass ->
                         capture.ice = IceLayers(
                             frozen = mass.frozen,
                             valleyGlacier = mass.valleyGlacier,
@@ -345,7 +360,7 @@ object WorldGenerationEngine {
                     it.config.climate == config.climate
             }
             ?.ocean
-            ?: OceanStage.generate(config, sea, oceanAccelerator)
+            ?: OceanStage.generate(config, sea, oceanAccelerator, gathered.during(GenerationStage.OCEAN))
 
         report(GenerationStage.CLIMATE)
         val climate = reusable
@@ -358,7 +373,7 @@ object WorldGenerationEngine {
                     it.config.vegetation == config.vegetation
             }
             ?.climate
-            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator)
+            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator, gathered.during(GenerationStage.CLIMATE))
 
         report(GenerationStage.RIVERS)
         val rivers = reusable
@@ -395,6 +410,8 @@ object WorldGenerationEngine {
             ?.takeIf { it.nations === nations && it.config.landmarks == config.landmarks }
             ?.landmarks
             ?: LandmarkStage.generate(config, sea, climate, rivers, plates, nations)
+
+        if (notices == null) gathered.unsettledLoops.forEach { println(it) }
 
         return WorldMap(
             config = config,

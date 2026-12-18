@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.Acceleration
@@ -113,8 +114,11 @@ object ErosionStage {
         tectonics: ErosionTectonics? = null,
         accelerator: ErosionAccelerator? = null,
         /** Where the hydraulic rounds' provisional weather marches its rain when the config asks for the card. */
-        moistureAccelerator: MoistureAccelerator? = null
-    ): ErosionResult = apply(config, height, tectonics, accelerator, onRound = null, moistureAccelerator = moistureAccelerator)
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the provisional weather's march says it stopped at its cap unsettled; the world is the same either way. */
+        notices: StageNotices? = null
+    ): ErosionResult =
+        apply(config, height, tectonics, accelerator, onRound = null, moistureAccelerator = moistureAccelerator, notices = notices)
 
     /**
      * @param tectonics what the plate stage hands the erosion ([ErosionTectonics.of]): the rock's
@@ -154,7 +158,9 @@ object ErosionStage {
         /** See the public [apply]. */
         moistureAccelerator: MoistureAccelerator? = null,
         /** See `HydraulicErosion.apply`: what the belts' replay did. */
-        onReplay: ((BeltReplay) -> Unit)? = null
+        onReplay: ((BeltReplay) -> Unit)? = null,
+        /** See the public [apply]. */
+        notices: StageNotices? = null
     ): ErosionResult {
         if (!config.erosion.enabled) return ErosionResult(height)
 
@@ -174,7 +180,7 @@ object ErosionStage {
         return ErosionResult(
             HydraulicErosion.apply(
                 config, weathered.height, config.seaLevel, tectonics, onRound, log,
-                receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay
+                receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, notices
             ) { field ->
                 thermalErosion(config, field, accelerator, sweepsPerRound).height
             },

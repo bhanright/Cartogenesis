@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.standAside
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.model.ErosionConfig
@@ -416,7 +417,9 @@ internal object HydraulicErosion {
         /** Where the last provisional climate of this world settled, or none for a cold start. */
         climateStart: ClimateStage.WarmStart? = null,
         /** Where the march's laps go when the config asks for the graphics card ([ClimateStage.generate]). */
-        moistureAccelerator: MoistureAccelerator? = null
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the march says it stopped at its cap unsettled ([ClimateStage.generate]). */
+        notices: StageNotices? = null
     ): Weather {
         val cellCount = config.width * config.height
         val cut = SeaLevelStage.percentileCut(
@@ -426,7 +429,8 @@ internal object HydraulicErosion {
         if (cut.landCellCount == 0) return Weather(rainfall, FloatArray(cellCount), climateStart)
 
         val generated = ClimateStage.generateWithSeasonalMm(
-            config, cut, OceanStage.withoutCurrents(config, cut), climateStart, moistureAccelerator = moistureAccelerator
+            config, cut, OceanStage.withoutCurrents(config, cut), climateStart, moistureAccelerator = moistureAccelerator,
+            notices = notices
         )
         val climate = generated.result
         val annualMm = climate.precipitationMm.data
@@ -623,6 +627,8 @@ internal object HydraulicErosion {
         moistureAccelerator: MoistureAccelerator? = null,
         /** Handed what the belts' replay did ([BeltErosion]), for the guards and the probes. Diagnostics only. */
         onReplay: ((BeltReplay) -> Unit)? = null,
+        /** Where the provisional weather's march says it stopped at its cap unsettled. An observer on the same terms. */
+        notices: StageNotices? = null,
         relax: suspend (FloatField) -> FloatField
     ): FloatField {
         val erosion = config.erosion
@@ -657,8 +663,9 @@ internal object HydraulicErosion {
             if (erosion.climateFeed && erosion.hydraulicRounds > 1) erosion.hydraulicRounds / 2
             else -1
         val opening =
-            if (erosion.climateFeed) provisionalWeather(config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator)
-            else Weather(FloatArray(cellsAcross * cellsDown) { 1f }, FloatArray(cellsAcross * cellsDown))
+            if (erosion.climateFeed) {
+                provisionalWeather(config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator, notices = notices)
+            } else Weather(FloatArray(cellsAcross * cellsDown) { 1f }, FloatArray(cellsAcross * cellsDown))
         // Held as the arrays rather than as the pair, because the accumulation reads one of them
         // once per land cell per round and a field load there is not free.
         var rainfallMm = opening.rainfallMm
@@ -807,7 +814,7 @@ internal object HydraulicErosion {
             // it and the sea as this round will take it, which is the same pair the march at the
             // top was given.
             if (round == refreshAtRound) {
-                val refreshed = provisionalWeather(config, working, provisionalSeaLevel, round, opening.climateStart, moistureAccelerator)
+                val refreshed = provisionalWeather(config, working, provisionalSeaLevel, round, opening.climateStart, moistureAccelerator, notices)
                 rainfallMm = refreshed.rainfallMm
                 vegetationDensity = refreshed.vegetationDensity
             }

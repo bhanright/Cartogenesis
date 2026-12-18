@@ -177,8 +177,10 @@ object IceSheet {
      * surface at [surfaceC] before the dome lifts it. The rate factor depends on how thick the ice
      * is and the thickness on the rate factor, and the surface cools by [lapseRateCPerKm] as the
      * dome rises, so the two are iterated together from the dome of ice at the reference
-     * temperature; each pass changes the height by the eighth root of the rate factor's change,
-     * and [DOME_PASSES] is where the last pass moves it by under a meter.
+     * temperature; each pass changes the height by the eighth root of the rate factor's change.
+     * [DOME_PASSES] is a count and not a test: the height is the last pass's however far that pass
+     * still moved it, which [dome] hands back beside it for the stage to report
+     * ([DOME_SETTLED_SHARE]).
      */
     fun domeMetres(
         divideKm: Float,
@@ -187,8 +189,29 @@ object IceSheet {
         lapseRateCPerKm: Float,
         iceDensityKgPerM3: Float,
         gravityMPerS2: Float
-    ): Float {
-        if (divideKm <= 0f) return 0f
+    ): Float = dome(divideKm, accumulationMmWater, surfaceC, lapseRateCPerKm, iceDensityKgPerM3, gravityMPerS2).metres
+
+    /** A body's dome ([domeMetres]) with how far its iteration's last pass still moved it. */
+    internal class Dome(
+        /** The dome's height over its margin, meters. */
+        val metres: Float,
+        /**
+         * The change of the height on the last of the [DOME_PASSES], as a share of the height; zero
+         * for no dome, and not a number where the height is not one.
+         */
+        val lastPassShare: Double
+    )
+
+    /** [domeMetres], its arguments and its height, with what the last pass did to it ([Dome]). */
+    internal fun dome(
+        divideKm: Float,
+        accumulationMmWater: Float,
+        surfaceC: Float,
+        lapseRateCPerKm: Float,
+        iceDensityKgPerM3: Float,
+        gravityMPerS2: Float
+    ): Dome {
+        if (divideKm <= 0f) return Dome(0f, 0.0)
         val accumulation = accumulationMmWater.coerceAtLeast(SnowBalance.SMALLEST_MEANINGFUL_BALANCE_MM) /
             WorldScale.METRES_PER_KM.toDouble() * WATER_DENSITY_KG_PER_M3 / iceDensityKgPerM3 / SECONDS_PER_YEAR
         val weight = iceDensityKgPerM3.toDouble() * gravityMPerS2
@@ -196,13 +219,15 @@ object IceSheet {
         val lengthM = divideKm * WorldScale.METRES_PER_KM.toDouble()
         var rateFactor = RATE_FACTOR_AT_REFERENCE_PER_PA3S
         var height = 0.0
+        var heightBeforeLastPass = 0.0
         for (pass in 0 until DOME_PASSES) {
+            heightBeforeLastPass = height
             val flux = (n + 2.0) * accumulation / (2.0 * rateFactor * weight.pow(n))
             height = 2.0.pow(n / (2.0 * n + 2.0)) * flux.pow(1.0 / (2.0 * n + 2.0)) * sqrt(lengthM)
             val domeSurfaceC = (surfaceC - height / WorldScale.METRES_PER_KM * lapseRateCPerKm).coerceAtLeast(COLDEST_SURFACE_C)
             rateFactor = effectiveRateFactorPerPa3s(height, domeSurfaceC, accumulation, iceDensityKgPerM3.toDouble(), gravityMPerS2.toDouble())
         }
-        return height.toFloat()
+        return Dome(height.toFloat(), if (height == 0.0) 0.0 else kotlin.math.abs(height - heightBeforeLastPass) / height)
     }
 
     /**
@@ -213,7 +238,20 @@ object IceSheet {
     private const val COLDEST_SURFACE_C = -89.2
 
     /** Passes of [domeMetres]'s iteration. */
-    private const val DOME_PASSES = 6
+    internal const val DOME_PASSES = 6
+
+    /**
+     * When a dome counts as settled for the stage's notice: its last pass moved its height by
+     * under a fiftieth. The height is the last pass's whatever this says.
+     *
+     * The last pass understates what is left, and by more the farther it moved: over the bodies
+     * probed, a dome it moved by under 1% stands within 1.3% of the height more passes give it,
+     * one under 2% within 4%, one under 3% within 9% and one under 5% within 40%. A fiftieth holds
+     * what is left to about a twenty-fifth, and it is over what the standard worlds' domes do, the
+     * farthest of which moved by 1.8%: a notice is a dome less settled than any of those, where a
+     * hundredth would report about one standard world in five. See docs/DESIGN_LEDGER.md, P1f.
+     */
+    internal const val DOME_SETTLED_SHARE = 0.02
 
     /**
      * Vialov's profile as a share of the dome's height, at a distance from the margin over the

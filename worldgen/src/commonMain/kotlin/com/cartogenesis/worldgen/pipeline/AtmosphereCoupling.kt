@@ -140,6 +140,8 @@ internal class AtmosphereCoupling(
         return residual < MoistureMarch.CONVERGED_SHARE
     }
 
+    override fun lastHeatingResidualShare(): Double = residuals.lastOrNull() ?: Double.NaN
+
     override fun nextSeasons(): Pair<MoistureMarch.Season, MoistureMarch.Season> {
         val solving = checkNotNull(solver) { "the coupling has been released" }
         val seasons = checkNotNull(seasonsOf) { "the coupling has been released" }

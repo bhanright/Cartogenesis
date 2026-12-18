@@ -3,12 +3,12 @@ package com.cartogenesis.worldgen.math
 import kotlin.math.sqrt
 
 /**
- * How far a step to each of a cell's eight neighbours goes on the ground at the equator, in cell
+ * How far a step to each of a cell's eight neighbors goes on the ground at the equator, in cell
  * widths.
  *
  * At the equator only: a step east or west is one equatorial cell width on every row, where on the
  * ground it is `cos(latitude)` of one, so off the equator an east-west step is overstated (twice at
- * 60 degrees) and a slope to an east or west neighbour understated by the same factor. The
+ * 60 degrees) and a slope to an east or west neighbor understated by the same factor. The
  * latitude correction is missing.
  *
  * A cell of this map is not square: on a grid as many cells tall as wide over a world twice as

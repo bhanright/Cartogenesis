@@ -246,7 +246,7 @@ internal object BasinPartition {
      * fits beside stays as it is. The border is measured in kilometers, a column's side being a
      * row's height and a row's side a column's width at the equator: off the equator a row's side
      * is `cos(latitude)` of that on the ground and the latitude correction is missing, so a border
-     * along a row counts for more than it is. A neighbour met only corner to corner comes
+     * along a row counts for more than it is. A neighbor met only corner to corner comes
      * last. Ties go to the lower unit id.
      */
     fun mergeSmall(

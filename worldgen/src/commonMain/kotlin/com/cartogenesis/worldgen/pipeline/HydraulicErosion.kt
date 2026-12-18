@@ -307,7 +307,7 @@ internal object HydraulicErosion {
         val outletReachCells: Int = config.wholeCellsFor(erosion.outletReachKm)
 
         /**
-         * How long a step to each neighbour is on the ground at the equator, in cell widths (a
+         * How long a step to each neighbor is on the ground at the equator, in cell widths (a
          * step along a row is the equator's width on every row; see [GroundSteps]): every slope this
          * stage takes to a neighbour divides by one of these, and every channel length it adds up
          * is a sum of them. The unit stays the cell width, so a slope along a row is what the

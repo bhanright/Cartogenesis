@@ -309,7 +309,7 @@ internal object Isostasy {
         // Angular wavenumbers, in radians per metre, per cycle across the transformed grid. The two
         // axes have their own cell size — an equirectangular map is twice as wide as it is tall and
         // its cells are only square when the grid is — so a load is not filtered isotropically in
-        // cells but is in kilometres at the equator. Every row's period across is the equator's
+        // cells but is in kilometers at the equator. Every row's period across is the equator's
         // circumference, where on the ground it is `cos(latitude)` of it, so off the equator a load
         // is felt too far east-west on the ground; the latitude correction is missing. Down, the
         // period is the padded

@@ -26,7 +26,10 @@ class EarthLikenessAuditTest {
     fun `every metric of the suite at 2048, on the author's own settings`() {
         val pool = EarthLikeness.Pool()
         val perSeed = seeds.map { seed ->
-            val world = WorldGenerationEngine.generateBlocking(authorConfig(seed))
+            // Through the world cache: `CoastalSpacingAuditTest` reads all six of these worlds,
+            // `ScaleFreeAuditTest` the four standard ones, and `StraightRunAuditTest` and
+            // `FlatCourseAuditTest` 718106's.
+            val world = SharedWorlds.world(authorConfig(seed))
             EarthLikeness.measure(world, "$seed@2048", pool).also { EarthLikeness.print(it) }
         }
         val pooled = pool.pooled("pooled@2048")

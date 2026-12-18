@@ -34,11 +34,11 @@ class W3RenderDump {
         outputDir.mkdirs()
         listOf(718106L, 59758L).forEach { seed ->
             val started = System.currentTimeMillis()
-            val world = WorldGenerationEngine.generateBlocking(
-                authorsConfig(seed).atResolution(4096, 2048)
-            )
+            // Through the world cache: W1's and S2b's renders draw the same two worlds.
+            val world = SharedWorlds.world(authorsConfig(seed).atResolution(4096, 2048))
             println(
-                "W3 RENDER $label seed $seed at 2048 in ${(System.currentTimeMillis() - started) / 1000}s"
+                "W3 RENDER $label seed $seed at 2048, generated or read from the world cache in " +
+                    "${(System.currentTimeMillis() - started) / 1000}s"
             )
             reportInterior(seed, world)
 

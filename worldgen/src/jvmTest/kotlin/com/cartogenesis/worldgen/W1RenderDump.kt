@@ -31,11 +31,11 @@ class W1RenderDump {
         outputDir.mkdirs()
         listOf(718106L, 59758L).forEach { seed ->
             val started = System.currentTimeMillis()
-            val world = WorldGenerationEngine.generateBlocking(
-                authorsConfig(seed).atResolution(4096, 2048)
-            )
+            // Through the world cache: W3's and S2b's renders draw the same two worlds.
+            val world = SharedWorlds.world(authorsConfig(seed).atResolution(4096, 2048))
             println(
-                "W1 RENDER seed $seed at 2048 in ${(System.currentTimeMillis() - started) / 1000}s, " +
+                "W1 RENDER seed $seed at 2048, generated or read from the world cache in " +
+                    "${(System.currentTimeMillis() - started) / 1000}s, " +
                     "${(world.landFraction() * 100).toInt()}% land"
             )
             reportZonalProfile(seed, world)

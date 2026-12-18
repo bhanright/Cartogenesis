@@ -630,9 +630,9 @@
   look).** `ClimateResult.windMeridional` is held to one row a column (`maxSlantRowsPerCell`), and
   at 1,024 rows the dry land's |slant| reaches that clamp from its seventh or eighth decile on seeds
   969495, 7 and 42: wherever the meridional wind outruns the zonal one, the march carries its
-  moisture along the grid's diagonal. The satellite style reads the unclamped annual wind
-  (`windEastwardMps`, `windSouthwardMps`) and is clear of it; whether the march's diagonal shows in
-  the rain was not measured. 2026-10-13, S1 Satellite look.
+  moisture along the grid's diagonal. The satellite style and the Winds view's arrows read the
+  unclamped annual wind (`windEastwardMps`, `windSouthwardMps`) and are clear of it; whether the
+  march's diagonal shows in the rain was not measured. 2026-10-13, S1 Satellite look.
 - **Volcanic ground is not told apart in the satellite style (S1 Satellite look).** The world keeps
   no volcanic field; the nearest boundary's class (`nearestBoundaryClass`) is a nearest-boundary
   partition whose class lines would cut across a belt, so dark volcanic ground is drawn only where

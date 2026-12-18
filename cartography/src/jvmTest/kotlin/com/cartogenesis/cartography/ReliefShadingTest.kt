@@ -426,8 +426,9 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         println("RELIEF under the declared sky ordinary ground sits at %.4f".format(declaredGround))
         // Recorded at K2: the gallery's world on the 12,000 km planet under K2's physics is other
         // ground than the one the declared figure was read off; it is the drawing's to re-derive,
-        // with its other constants, for the Earth-sized default (docs/TODO.md).
-        KnownFailures.expect("K2: the relief's ordinary ground was read off the gallery's ground before K2", "0.8788") {
+        // with its other constants, for the Earth-sized default (docs/TODO.md). Recorded again
+        // where the light reads the sea at the waterline ([GroundDifference]).
+        KnownFailures.expect("K2: the relief's ordinary ground was read off the gallery's ground before K2", "0.8802") {
             if (kotlin.math.abs(declaredGround - ReliefShading.ordinaryGround) > MAX_GROUND_DRIFT) {
                 val found = "%.4f".format(declaredGround)
                 throw RecordedViolation(
@@ -784,8 +785,10 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // Recorded at TH1-1, whose crust moved the gallery's ground to a tenth percentile of 0.091;
         // armed at TH1-2, whose ground reads the floor's hundredth (docs/DESIGN_LEDGER.md, TH1-2);
         // recorded again at TH1-2c, whose hot back-arcs move the gallery's ground to a tenth
-        // percentile of 0.051 (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: on the history's ground the land's slope floor moved", "0.05") {
+        // percentile of 0.051 (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md). Recorded again where
+        // the hachures read the sea at the waterline ([GroundDifference]): the coast's land no
+        // longer counts the drop to the sea floor as its slope, and the tenth percentile is 0.036.
+        KnownFailures.expect("TH1-2c: on the history's ground the land's slope floor moved", "0.04") {
             if (LandSlopes.hundredths(EngravingPlan.SLOPE_FLOOR) != LandSlopes.hundredths(tenth)) {
                 throw RecordedViolation(
                     "the tenth percentile of seed 234475's land slope at 512 rows is $tenth; the floor is ${EngravingPlan.SLOPE_FLOOR}",

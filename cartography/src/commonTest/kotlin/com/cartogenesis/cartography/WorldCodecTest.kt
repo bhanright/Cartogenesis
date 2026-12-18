@@ -619,7 +619,8 @@ class WorldCodecTest {
      *
      * Driven off the writer's own section list rather than a hand-written one, so an array added
      * to the format in future is compared the day it is added instead of the day someone
-     * remembers to add it here.
+     * remembers to add it here. For the same reason it cannot see a field the writer was never
+     * told about; `SaveCarriesEveryFieldTest`, on the JVM, compares every field the world holds.
      */
     private suspend fun assertArraysIdentical(expected: WorldMap, actual: WorldMap) {
         val sink = { world: WorldMap ->

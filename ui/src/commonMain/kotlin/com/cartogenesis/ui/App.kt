@@ -1621,6 +1621,9 @@ private fun MapPane(
                 paneWidth, paneHeight, measured.width.toFloat(), measured.height.toFloat()
             )
         LaunchedEffect(fitScale) { camera.fitScale = fitScale }
+        LaunchedEffect(paneWidth, paneHeight) {
+            camera.paneCenter = Offset(paneWidth / 2f, paneHeight / 2f)
+        }
 
         Canvas(
             Modifier.fillMaxSize()

@@ -465,6 +465,30 @@ class PanelKnobsTest {
         assertEquals(Offset.Zero, camera.pan)
     }
 
+    /**
+     * The buttons have no cursor to zoom about, so they zoom about the middle of the pane: zooming
+     * about the pane's corner instead moved whatever was being looked at toward the bottom right
+     * on every press of +, and out of the view within a few.
+     */
+    @Test
+    fun `the zoom buttons keep the middle of the view in the middle`() {
+        val camera = MapCamera()
+        camera.paneCenter = Offset(640f, 360f)
+        // Somewhere other than the fitted sheet, so the pan the buttons must correct is not zero.
+        camera.about(Offset(900f, 200f), 3f, panChange = Offset(-75f, 40f))
+
+        val inTheMiddle = (camera.paneCenter - camera.pan) / camera.zoom
+        camera.step(MapCamera.ZOOM_STEP)
+        val afterZoomingIn = (camera.paneCenter - camera.pan) / camera.zoom
+        assertEquals(inTheMiddle.x, afterZoomingIn.x, 0.01f)
+        assertEquals(inTheMiddle.y, afterZoomingIn.y, 0.01f)
+
+        repeat(4) { camera.step(1f / MapCamera.ZOOM_STEP) }
+        val afterZoomingOut = (camera.paneCenter - camera.pan) / camera.zoom
+        assertEquals(inTheMiddle.x, afterZoomingOut.x, 0.01f)
+        assertEquals(inTheMiddle.y, afterZoomingOut.y, 0.01f)
+    }
+
     // ---- the compact arrangement, and what it does and does not lose -------------------------
 
     /**

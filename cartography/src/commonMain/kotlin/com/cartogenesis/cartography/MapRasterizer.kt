@@ -594,7 +594,11 @@ object MapRasterizer {
                         val southward =
                             if (calm) world.climate.windMeridional.data[cell]
                             else (southwardMps / cellHeightMetres).toFloat()
-                        val ink = if (eastward > 0) WESTERLY_ARROW_INK else EASTERLY_ARROW_INK
+                        // Inked by the march's zonal direction, which is the wind's own sign and
+                        // calls a wind with no zonal part westerly, as the arrows always have.
+                        val ink =
+                            if (world.climate.windDirection[cell] > 0) WESTERLY_ARROW_INK
+                            else EASTERLY_ARROW_INK
                         flow.add(
                             arrowOnTheSheet(
                                 column, row, eastward, southward, geometry, WIND_ARROW_STRENGTH,

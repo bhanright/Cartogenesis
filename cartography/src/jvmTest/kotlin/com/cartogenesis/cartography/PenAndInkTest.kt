@@ -488,12 +488,16 @@ class PenAndInkTest : BorrowsSharedWorlds() {
         while (row < height - windowRows - reachRows) {
             var column = windowColumns + reachColumns
             while (column < width - windowColumns - reachColumns) {
+                // Across the shore as the hachures read it ([GroundDifference]); the rows held
+                // clear of the poles above need no carrying.
                 val gradientX =
-                    (elevation.sample(column + reachColumns, row) -
-                        elevation.sample(column - reachColumns, row)) * plan.gradientScaleAcross
+                    (GroundDifference.groundAt(elevation, land, column + reachColumns, row, true) -
+                        GroundDifference.groundAt(elevation, land, column - reachColumns, row, true)) *
+                        plan.gradientScaleAcross
                 val gradientY =
-                    (elevation.sample(column, row + reachRows) -
-                        elevation.sample(column, row - reachRows)) * plan.gradientScaleDown
+                    (GroundDifference.groundAt(elevation, land, column, row + reachRows, true) -
+                        GroundDifference.groundAt(elevation, land, column, row - reachRows, true)) *
+                        plan.gradientScaleDown
                 val slope = LandSlopes.groundSlope(gradientX, gradientY, world)
                 if (slope >= MEASURED_SLOPE_FLOOR &&
                     allLand(land, width, column, row, windowColumns, windowRows)

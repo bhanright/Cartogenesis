@@ -92,6 +92,16 @@ class GpuRasterTest {
 
         /** The plate stage's boundary class where no boundary is nearest. */
         const val NO_BOUNDARY_CLASS = -1
+
+        /**
+         * OpenGL 4.3's least storage blocks and bindings for a compute shader, and least bytes a
+         * block; the blocks and bindings a desktop card offers; and the cells of an export 8192
+         * by 4096.
+         */
+        const val GL43_MINIMUM_STORAGE_BLOCKS = 8
+        const val GL43_MINIMUM_BLOCK_BYTES = 1L shl 24
+        const val DESKTOP_STORAGE_BLOCKS = 16
+        const val LARGEST_EXPORT_CELLS = 8192 * 4096
     }
 
     /**
@@ -240,6 +250,24 @@ class GpuRasterTest {
     fun `no column is wrapped by a bare remainder`() {
         val bare = Regex("""%\s*u(Width|HachureColumns)\b""").findAll(GpuRaster.SOURCE).map { it.value }.toList()
         assertTrue(bare.isEmpty(), "the raster's shader wraps a column with a bare remainder: $bare")
+    }
+
+    /**
+     * A card at OpenGL 4.3's minimums is declined with the reason, rather than handed a shader it
+     * cannot link or a field larger than a storage block it can read: eight blocks and bindings
+     * where the shader declares sixteen, and 2^24 bytes a block where an export 8192 by 4096
+     * binds eight times that. Decided on the limits alone, so no card is needed.
+     */
+    @Test
+    fun `a card below the raster's storage needs is declined`() {
+        assertTrue(GpuRaster.storageShortfall(GL43_MINIMUM_STORAGE_BLOCKS, GL43_MINIMUM_STORAGE_BLOCKS) != null,
+            "a card with eight storage blocks and bindings was taken")
+        assertTrue(GpuRaster.storageShortfall(DESKTOP_STORAGE_BLOCKS, DESKTOP_STORAGE_BLOCKS) == null,
+            "a card with sixteen storage blocks and bindings was declined")
+        assertTrue(!GpuRaster.fitsOneBlock(LARGEST_EXPORT_CELLS, 1, 1, GL43_MINIMUM_BLOCK_BYTES),
+            "an export 8192 by 4096 was taken by a card whose blocks hold 2^24 bytes")
+        assertTrue(GpuRaster.fitsOneBlock(LARGEST_EXPORT_CELLS, 1, 1, Int.MAX_VALUE.toLong()),
+            "an export 8192 by 4096 was declined by a card whose blocks hold 2^31 bytes")
     }
 
     /** The same device, the same world, twice: the export must not change between runs. */

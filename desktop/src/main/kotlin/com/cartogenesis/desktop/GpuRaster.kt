@@ -46,6 +46,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
     private var program: Int = 0
     private val uniforms = HashMap<String, Int>()
 
+    /** The largest storage block the device allows, in bytes, as it reported when compiled. */
+    private var largestBlockBytes: Long = Long.MAX_VALUE
+
     override suspend fun rasterize(recipe: RasterRecipe): IntArray? = GlContext.run("The export raster") {
         val widthPixels = recipe.width
         val heightPixels = recipe.height
@@ -54,6 +57,13 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
 
         // Bands of a few million pixels: one dispatch for anything up to 2048, sixteen at 8192.
         val rowsPerTile = (TILE_PIXELS / widthPixels).coerceIn(1, heightPixels)
+        if (!fitsOneBlock(cells, rowsPerTile, widthPixels, largestBlockBytes)) {
+            System.err.println(
+                "The export raster's fields for ${widthPixels}x$heightPixels are larger than the " +
+                    "$largestBlockBytes bytes the device allows a storage block; drawing it on the processor instead"
+            )
+            return@run null
+        }
         val buffers = ArrayList<Int>()
 
         try {
@@ -416,20 +426,41 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 "Compiling the export raster",
                 timeoutSeconds = COMPILE_TIMEOUT_SECONDS
             ) {
-                // The shader declares STORAGE_BLOCKS, where OpenGL 4.3 promises a compute shader
-                // only eight blocks and eight bindings: a card at the minimum would refuse to link
-                // it, and the reason should say so rather than call it a compile failure.
-                val blocks = GL43C.glGetInteger(GL43C.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
-                val bindings = GL43C.glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS)
-                if (blocks < STORAGE_BLOCKS || bindings < STORAGE_BLOCKS) {
-                    shortfall = "the card offers $blocks storage blocks to a kernel and $bindings " +
-                        "bindings, and the raster needs $STORAGE_BLOCKS of each"
-                    return@run null
-                }
+                // A card at the minimum would refuse to link the shader, and the reason should say
+                // so rather than call it a compile failure. See [storageShortfall].
+                shortfall = storageShortfall(
+                    GL43C.glGetInteger(GL43C.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
+                    GL43C.glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+                )
+                if (shortfall != null) return@run null
+                raster.largestBlockBytes = GL43C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE)
                 GlContext.compileCompute(SOURCE)
             } ?: return Result(null, shortfall ?: "the raster shader would not compile")
             return Result(raster, null)
         }
+
+        /**
+         * Why a card offering [blocks] shader-storage blocks to a compute shader and [bindings]
+         * storage-buffer bindings cannot run the raster, or null if it can.
+         *
+         * The shader declares [STORAGE_BLOCKS], one a binding, where OpenGL 4.3 promises a compute
+         * shader only eight of each; the desktop cards this was written on offer sixteen or more.
+         */
+        internal fun storageShortfall(blocks: Int, bindings: Int): String? =
+            if (blocks >= STORAGE_BLOCKS && bindings >= STORAGE_BLOCKS) null
+            else "the card offers $blocks storage blocks to a kernel and $bindings bindings, " +
+                "and the raster needs $STORAGE_BLOCKS of each"
+
+        /**
+         * Whether every buffer a recipe [cells] cells in area binds, a word a cell or a band of
+         * [rowsPerTile] rows [widthPixels] wide coming back, fits one storage block of
+         * [largestBlockBytes]: OpenGL 4.3 promises only 2^24 bytes, the fields of an export 8192 by
+         * 4096 are eight times that, and a shader reading past the block's limit reads undefined
+         * values.
+         */
+        internal fun fitsOneBlock(cells: Int, rowsPerTile: Int, widthPixels: Int, largestBlockBytes: Long): Boolean =
+            maxOf(cells.toLong() * BYTES_PER_WORD, rowsPerTile.toLong() * widthPixels * BYTES_PER_PIXEL) <=
+                largestBlockBytes
 
         /** The raster's compute shader. Internal so `GpuRasterTest` can read it for a bare `%`. */
         internal val SOURCE = """

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -86,7 +87,6 @@ import com.cartogenesis.cartography.SaveProgress
 import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.cartography.resolve
-import com.cartogenesis.worldgen.GenerationStage
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import kotlin.coroutines.cancellation.CancellationException
@@ -94,7 +94,6 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -266,19 +265,13 @@ private fun Application(
      * under way is cancelled rather than landing on top of it. See the render effect below.
      */
     var generationsShown by remember { mutableStateOf(0) }
-    var stage by remember { mutableStateOf<String?>(null) }
     /**
-     * The generation now running, and the whole of what Stop cancels. Null when none is.
-     *
-     * Exports keep state of their own — see [exports] — and never set this, so a Stop button is
-     * never a button for something else, and an export's end never puts a running generation's
-     * controls back. See [stopGenerating].
+     * The generation now running and the stage it has reached, which is the whole of what Stop
+     * cancels and says. Exports keep state of their own — see [exports]. See [GenerationRuns].
      */
-    var generating by remember { mutableStateOf<Job?>(null) }
+    val runs = remember { GenerationRuns() }
     /** While a world is being made, the settings that would change it are held still. */
-    val busy = generating != null
-    /** Which stage the running generation has reached, so a stop can say where it was stopped. */
-    var reached by remember { mutableStateOf<GenerationStage?>(null) }
+    val busy = runs.running != null
     // Notices only, now: what an export or a save did. What used to be the status line — the seed,
     // the size, the realm count and the time — is the cartouche in the map's legend, and is read
     // off the world itself rather than accumulated into a sentence here.
@@ -327,11 +320,10 @@ private fun Application(
     // Probed once. A machine with no usable device gets the toggle disabled and told why, rather
     // than a switch that silently does nothing.
     val accelerator = platform.accelerator
-    var overrides by remember { mutableStateOf(WorldOverrides()) }
+    /** The labels and the realm and landmark edits of the world on screen. See [WorldEdits]. */
+    val edits = remember { WorldEdits() }
     var selectedNation by remember { mutableStateOf<Int?>(null) }
     var screen by remember { mutableStateOf(Screen.MAP) }
-    var labels by remember { mutableStateOf(listOf<MapLabel>()) }
-    var nextLabelId by remember { mutableStateOf(1L) }
     var pendingLabel by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var labelMode by remember { mutableStateOf(false) }
     /** Which document the world on screen is, and where Save writes it. See [DocumentIdentity]. */
@@ -393,9 +385,7 @@ private fun Application(
         val opened = save.document
         document.becomes(DocumentIdentity.opened(opened, key, from, ::randomId))
         naming.opened(opened.config.seed, opened.title)
-        overrides = opened.overrides
-        labels = opened.labels
-        nextLabelId = (opened.labels.maxOfOrNull { it.id } ?: 0L) + 1
+        edits.opened(opened.labels, opened.overrides)
         world = save.world
         config = opened.config
         // Nothing was generated, so there is no time to quote: the footnote stays off until this
@@ -407,7 +397,7 @@ private fun Application(
 
     /** The document [shown] is filed under, which is what Save and Download hand on. */
     fun documentOf(shown: WorldMap): WorldDocument =
-        documentFor(shown, document.identity, naming.title, overrides, labels, epochMillis())
+        documentFor(shown, document.identity, naming.title, edits.overrides, edits.labels, epochMillis())
 
     /**
      * A line saying [what] failed and why, and what became of the library if the failure was the
@@ -494,6 +484,35 @@ private fun Application(
                     failureLine("Could not save \"${filed.title}\"", failure, target)
                         .also { libraryActivity.end(work, it, failed = true) }
                 }
+            } finally {
+                libraryActivity.drop(work)
+            }
+        }
+    }
+
+    /**
+     * Deletes what [question] asked about, from the library it was asked of, and says what became
+     * of it by the world's title, as its row and the question name it: the file's name is the
+     * library's key, and says little to the reader who saved it.
+     */
+    fun deleteFromLibrary(question: DeleteQuestion) {
+        val target = question.library
+        val name = question.entry.shownName()
+        val work = libraryActivity.begin("Deleting \"$name\"")
+        scope.launch {
+            try {
+                var failed = true
+                status = try {
+                    target.delete(question.entry.key)
+                    failed = false
+                    "Deleted \"$name\""
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    failureLine("Could not delete \"$name\"", failure, target)
+                }
+                libraryActivity.end(work, status, failed)
+                refreshLibrary()
             } finally {
                 libraryActivity.drop(work)
             }
@@ -636,7 +655,7 @@ private fun Application(
                     platform,
                     shown.config,
                     options,
-                    hasEdits = labels.isNotEmpty() || overrides != WorldOverrides()
+                    hasEdits = edits.labels.isNotEmpty() || edits.overrides != WorldOverrides()
                 )
             }
 
@@ -687,8 +706,8 @@ private fun Application(
      * was stopped" answers less than "it was stopped while it was carving rivers".
      */
     fun stopGenerating() {
-        val running = generating ?: return
-        status = reached?.let { "Generation stopped while ${it.label.lowercase()}." }
+        val running = runs.running ?: return
+        status = runs.reached?.let { "Generation stopped while ${it.label.lowercase()}." }
             ?: "Generation stopped."
         running.cancel()
     }
@@ -709,73 +728,63 @@ private fun Application(
             return@LaunchedEffect
         }
         // This effect's own coroutine is what Stop cancels: cancelling it unwinds the pipeline
-        // wherever it has got to, and the engine notices between rounds rather than at the end.
-        val thisRun = coroutineContext[Job]
-        generating = thisRun
-        reached = null
-        val started = epochMillis()
-        // The world we already have, so the engine can skip any stage whose settings did not
-        // change. Most of what this panel adjusts sits late in the pipeline - realm count,
-        // wilderness, landmarks - and erosion is over half the work, so handing the old world back
-        // is the difference between a redraw and a full regeneration. The engine drops it entirely
-        // if the seed or resolution moved, so there is nothing to guard here.
-        val reusable = world
-        // Everything a stop has to undo is in here, and none of it is the world: [world] and
-        // [image] are written only where a generation finished, so a stopped one leaves the map
-        // that was on screen exactly as it was — and leaves nothing half-built for the next
-        // generation to reuse, since what the engine is handed to reuse is that same finished
-        // world. An empty canvas that was never filled simply stays empty.
+        // wherever it has got to, and the engine notices between rounds and passes rather than at
+        // the end. [GenerationRuns] holds it, waits for the run it replaces, and turns a failure
+        // into a sentence rather than an exception out of the effect.
+        //
+        // Everything a stop or a failure has to undo is in here, and none of it is the world:
+        // [world] and [image] are written only where a generation finished, so a stopped or failed
+        // one leaves the map that was on screen exactly as it was — and leaves nothing half-built
+        // for the next generation to reuse, since what the engine is handed to reuse is that same
+        // finished world. An empty canvas that was never filled simply stays empty.
         try {
-            val generated = withContext(Dispatchers.Default) {
-                // Through [Generation] rather than straight to the engine: in a browser the
-                // generator and the interface share one thread, so a stage name written here is
-                // invisible unless the thread is handed back to let a frame out. See that object
-                // for the whole of it.
-                Generation.run(
-                    config, reusable, accelerator, platform.oceanAccelerator,
-                    platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator
-                ) {
-                    reached = it
-                    stage = it.label
+            runs.run {
+                val started = epochMillis()
+                // The world we already have, so the engine can skip any stage whose settings did
+                // not change. Most of what this panel adjusts sits late in the pipeline - realm
+                // count, wilderness, landmarks - and erosion is over half the work, so handing the
+                // old world back is the difference between a redraw and a full regeneration. The
+                // engine drops it entirely if the seed or resolution moved, so there is nothing to
+                // guard here.
+                val reusable = world
+                val generated = withContext(Dispatchers.Default) {
+                    // Through [Generation] rather than straight to the engine: in a browser the
+                    // generator and the interface share one thread, so a stage name written here is
+                    // invisible unless the thread is handed back to let a frame out. See that
+                    // object for the whole of it.
+                    Generation.run(
+                        config, reusable, accelerator, platform.oceanAccelerator,
+                        platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator
+                    ) { reached(it) }
                 }
-            }
-            val sheet = MapSheet.onScreen(camera.pixelsPerSheetPixel)
-            val drawnOptions = options
-            val (drawnRaster, drawnImage) = withContext(Dispatchers.Default) {
-                val pixels = MapRasterizer.rasterize(generated, drawnOptions)
-                RasterSheet(generated, drawnOptions, pixels) to
-                    MapImage.render(generated, drawnOptions, pixels, sheet)
-            }
-            world = generated
-            raster = drawnRaster
-            image = drawnImage
-            imageShows = DrawnSheet(generated, drawnOptions, sheet)
-            generationsShown++
-            generationMillis = epochMillis() - started
-            // A world nobody has named yet, or a world at a seed this name was not given to, takes
-            // the name its largest people would give it. A settings edit at the same seed keeps
-            // whatever is in the field.
-            naming.generated(config.seed, Cartouches.suggest(generated))
-            // And by the same rule a world at another seed is another document, so the next Save
-            // writes a new file rather than over the last world's.
-            document.afterGenerating(generated.config.seed, ::randomId)
-            // Any notice from an earlier export or save is about a world no longer on screen. What
-            // a link said about the world it named is about this one, and stays.
-            status = linkNoticeAfterGenerating.orEmpty()
+                drawing()
+                val sheet = MapSheet.onScreen(camera.pixelsPerSheetPixel)
+                val drawnOptions = options
+                val (drawnRaster, drawnImage) = withContext(Dispatchers.Default) {
+                    val pixels = MapRasterizer.rasterize(generated, drawnOptions)
+                    RasterSheet(generated, drawnOptions, pixels) to
+                        MapImage.render(generated, drawnOptions, pixels, sheet)
+                }
+                world = generated
+                raster = drawnRaster
+                image = drawnImage
+                imageShows = DrawnSheet(generated, drawnOptions, sheet)
+                generationsShown++
+                generationMillis = epochMillis() - started
+                // A world nobody has named yet, or a world at a seed this name was not given to,
+                // takes the name its largest people would give it. A settings edit at the same seed
+                // keeps whatever is in the field.
+                naming.generated(config.seed, Cartouches.suggest(generated))
+                // And by the same rule a world at another seed is another document, so the next
+                // Save writes a new file rather than over the last world's, and without the last
+                // world's labels and realm names.
+                document.afterGenerating(generated.config.seed, ::randomId, edits)
+                // Any notice from an earlier export or save is about a world no longer on screen.
+                // What a link said about the world it named is about this one, and stays.
+                status = linkNoticeAfterGenerating.orEmpty()
+            }?.let { failed -> status = failed }
         } finally {
             linkNoticeAfterGenerating = null
-            // In a `finally` because the settings have to come back whichever way this ended, and
-            // the way that matters is the throw a cancelled coroutine unwinds with. Writing a
-            // snapshot value is not a suspending call, so it still works after the cancellation.
-            //
-            // Guarded on this run still being the current one: a settings change cancels this
-            // effect and starts the next before this one's unwinding gets the thread back, and
-            // clearing then would put the interface back to idle over a generation still running.
-            if (generating === thisRun) {
-                stage = null
-                reached = null
-                generating = null
-            }
         }
     }
 
@@ -878,8 +887,7 @@ private fun Application(
         NameLabelDialog(
             onDismiss = { pendingLabel = null },
             onConfirm = { text, kind ->
-                labels = labels + MapLabel(nextLabelId, text, x, y, kind)
-                nextLabelId += 1
+                edits.place(text, x, y, kind)
                 pendingLabel = null
             }
         )
@@ -939,6 +947,21 @@ private fun Application(
     val paneContents: @Composable () -> Unit = {
         val current = world
         if (screen == Screen.LIBRARY) {
+            // The question a row's Delete is waiting on. Remembered for the library in use and
+            // only while this pane is up, so it goes the moment the library moves or the pane is
+            // left: a question asked of one place stayed up over the next place's worlds, and its
+            // yes deleted the file of the same name there.
+            var deleting by remember(places.library) { mutableStateOf<DeleteQuestion?>(null) }
+            deleting?.let { question ->
+                ConfirmDeleteDialog(
+                    question.entry,
+                    onDismiss = { deleting = null },
+                    onConfirm = {
+                        deleting = null
+                        deleteFromLibrary(question)
+                    }
+                )
+            }
             LibraryPane(
                 title = naming.name,
                 worlds = shelf.entries.takeIf { shelf.library === places.library }.orEmpty(),
@@ -991,30 +1014,10 @@ private fun Application(
                 // the generation the settings change kicks off finds every stage already matching
                 // its config and computes none of them.
                 onOpen = { key -> openFromLibrary(key, shelf.library) },
-                onDelete = { key ->
-                    val target = shelf.library
-                    if (target != null) {
-                        val work = libraryActivity.begin("Deleting $key")
-                        scope.launch {
-                            try {
-                                var failed = true
-                                status = try {
-                                    target.delete(key)
-                                    failed = false
-                                    "Deleted $key"
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Throwable) {
-                                    failureLine("Could not delete $key", failure, target)
-                                }
-                                libraryActivity.end(work, status, failed)
-                                refreshLibrary()
-                            } finally {
-                                libraryActivity.drop(work)
-                            }
-                        }
-                    }
-                },
+                // The library is read here, at the press on a row, which is drawn only while the
+                // shelf's library is the one in use: so the question holds the library that listed
+                // the row it was asked on.
+                onDelete = { entry -> shelf.library?.let { listedFrom -> deleting = DeleteQuestion(entry, listedFrom) } },
                 // The picker and the permission prompt are allowed only while the browser is
                 // still handling the click, so both coroutines start undispatched: the call that
                 // opens either runs inside this handler, before anything else can suspend.
@@ -1054,18 +1057,18 @@ private fun Application(
             )
         } else if (screen == Screen.ATLAS && current != null) {
             AtlasPane(
-                nations = current.nations.nations.map { it.resolve(overrides.forNation(it.id)) },
+                nations = current.nations.nations.map { it.resolve(edits.overrides.forNation(it.id)) },
                 landmarks = current.landmarks.landmarks.map {
-                    it.resolve(overrides.forLandmark(it.id))
+                    it.resolve(edits.overrides.forLandmark(it.id))
                 },
                 selected = selectedNation,
                 onSelect = { selectedNation = it },
                 onEditNation = { id, transform ->
-                    overrides = overrides.withNation(id, transform(overrides.forNation(id)))
+                    edits.overrides = edits.overrides.withNation(id, transform(edits.overrides.forNation(id)))
                 },
-                onResetNation = { id -> overrides = overrides.withNation(id, NationOverride()) },
+                onResetNation = { id -> edits.overrides = edits.overrides.withNation(id, NationOverride()) },
                 onEditLandmark = { id, transform ->
-                    overrides = overrides.withLandmark(id, transform(overrides.forLandmark(id)))
+                    edits.overrides = edits.overrides.withLandmark(id, transform(edits.overrides.forLandmark(id)))
                 },
                 config = config,
                 onConfig = { config = it },
@@ -1086,7 +1089,7 @@ private fun Application(
         } else {
             MapPane(
                 image = image,
-                labels = labels,
+                labels = edits.labels,
                 labelMode = labelMode,
                 camera = camera,
                 // Only where there is no wheel and no Fit button within a thumb's reach. A
@@ -1095,7 +1098,7 @@ private fun Application(
                 // happening after a click is a worse trade than the gesture is worth there.
                 doubleTapToFit = compact,
                 onPlace = { x, y -> pendingLabel = x to y },
-                onLabelClick = { label -> labels = labels.filterNot { it.id == label.id } }
+                onLabelClick = edits::remove
             )
         }
     }
@@ -1106,7 +1109,7 @@ private fun Application(
     }
 
     /** What is under way, if anything: the generation's stage, or else the running export. */
-    val underWay: String? = if (generating != null) stage ?: "Generating" else exports.running?.stage
+    val underWay: String? = if (runs.running != null) runs.stage ?: "Generating" else exports.running?.stage
         // A save asked for from the menu over the map, where the library pane that would show it is
         // not on screen. Over the library the pane says it itself.
         ?: libraryActivity.underWay.firstOrNull()?.doing?.takeIf { screen != Screen.LIBRARY }
@@ -1126,7 +1129,7 @@ private fun Application(
                         strokeWidth = 2.dp
                     )
                     Text(
-                        if (generating != null) stage ?: "Generating…" else underWay,
+                        if (runs.running != null) runs.stage ?: "Generating…" else underWay,
                         color = OverMap.Parchment,
                         style = MaterialTheme.typography.labelLarge
                     )
@@ -1142,10 +1145,20 @@ private fun Application(
                 color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    "Click the map to place a label. Click an existing one to remove it.",
-                    Modifier.padding(12.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Click the map to place a label. Click an existing one to remove it.",
+                        Modifier.weight(1f).padding(12.dp)
+                    )
+                    // Here because label mode is the only mode a label can be removed in, so the
+                    // way back is beside the sentence that says how it went.
+                    edits.lastRemoved?.let { removed ->
+                        TextButton(
+                            onClick = edits::undoRemoval,
+                            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
+                        ) { Text("Undo removing \"${removed.text}\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
             }
         }
         ChartLegend(
@@ -1168,7 +1181,7 @@ private fun Application(
         PanelHeader(
             config = config,
             busy = busy,
-            generating = generating != null,
+            generating = runs.running != null,
             status = status,
             hasWorld = world != null,
             worldOnScreen = world?.config,
@@ -1354,7 +1367,7 @@ private fun Application(
                 open = sheetOpen,
                 onOpen = { sheetOpen = it },
                 expandedHeight = windowHeight * SHEET_SHARE,
-                summary = if (busy) stage ?: "Generating…" else "Seed ${config.seed}"
+                summary = if (busy) runs.stage ?: "Generating…" else "Seed ${config.seed}"
             ) {
                 header()
                 settingsBody()
@@ -1660,25 +1673,23 @@ private fun MapPane(
                         val sheetWidth = drawn.width.toFloat()
                         val sheetHeight = drawn.height.toFloat()
 
-                        val struck = labels.firstOrNull {
-                            val pin = camera.screenAt(
-                                it.x, it.y, paneWidth, paneHeight, sheetWidth, sheetHeight
-                            )
-                            (pin - tap).getDistance() < LABEL_HIT_RADIUS_PIXELS
+                        val decided = LabelTaps.of(labelMode, labels, tap) {
+                            camera.screenAt(it.x, it.y, paneWidth, paneHeight, sheetWidth, sheetHeight)
                         }
-                        if (struck != null) {
-                            onLabelClick(struck)
-                            return@detectTapGestures
+                        when (decided) {
+                            is LabelTap.Remove -> onLabelClick(decided.label)
+                            LabelTap.Place -> {
+                                // A fraction of the sheet — which is how a label is stored, so that
+                                // it stays on the same piece of coast at any zoom and at any export
+                                // size, and is the same fraction of the grid whatever shape the
+                                // sheet is drawn at.
+                                val placed = camera.sheetFractionAt(
+                                    tap, paneWidth, paneHeight, sheetWidth, sheetHeight
+                                ) ?: return@detectTapGestures
+                                onPlace(placed.x, placed.y)
+                            }
+                            LabelTap.Ignored -> Unit
                         }
-                        if (!labelMode) return@detectTapGestures
-
-                        // A fraction of the sheet — which is how a label is stored, so that it
-                        // stays on the same piece of coast at any zoom and at any export size, and
-                        // is the same fraction of the grid whatever shape the sheet is drawn at.
-                        val placed = camera.sheetFractionAt(
-                            tap, paneWidth, paneHeight, sheetWidth, sheetHeight
-                        ) ?: return@detectTapGestures
-                        onPlace(placed.x, placed.y)
                     }
                 }
         ) {
@@ -1730,15 +1741,6 @@ private fun MapPane(
     // legend along the map's foot, rather than floating over its bottom-right corner. See
     // [ChartLegend].
 }
-
-/**
- * How near a tap has to land, in screen pixels, to count as a tap on a label.
- *
- * The pin itself is [LABEL_PIN_RADIUS_PIXELS] across, which nobody can hit; this is roughly a
- * fingertip, and it is in screen pixels rather than map pixels so that removing a label is no
- * harder when the map is zoomed out.
- */
-private const val LABEL_HIT_RADIUS_PIXELS = 24f
 
 /** The ink pin marking a placed label, in screen pixels: a dot, not a marker. */
 private const val LABEL_PIN_RADIUS_PIXELS = 4f

@@ -536,6 +536,12 @@ object MoistureMarch {
         /** Where a march that stops at [MAX_LAPS] unsettled says so; an observer, as [ledger] is. */
         notices: StageNotices? = null,
         /**
+         * Asked between laps, where the year's rain is whole, and throws once the generation has
+         * been stopped (`stopCheck`). Never inside a lap, so a march that is not stopped is the same
+         * march to the last bit.
+         */
+        stopIfAsked: () -> Unit = {},
+        /**
          * The two seasons the first lap reads, April to September about July and October to March
          * about January: built inside the march and held by no frame of it or its caller once the
          * marches are set up, so a coupled run's first seasons are let go after its first lap.
@@ -651,6 +657,9 @@ object MoistureMarch {
                     heatingSettledAtTheStop = heatingSettled
                     break
                 }
+                // Between whole laps, once the march has decided to go round again: a lap is the
+                // unit the march repeats, and asking anywhere inside one could leave nothing whole.
+                stopIfAsked()
                 val nextSeasons = coupling?.nextSeasons()
                 val returnStarted = TimeSource.Monotonic.markNow()
                 nextSeasons?.let { (nextJuly, nextJanuary) ->

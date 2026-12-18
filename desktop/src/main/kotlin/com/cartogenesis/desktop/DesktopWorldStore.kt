@@ -16,6 +16,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -122,7 +123,7 @@ class DesktopWorldStore(
     }
 
     override suspend fun remove(name: String) {
-        withContext(Dispatchers.IO) { fileFor(name).delete() }
+        withContext(Dispatchers.IO) { deleteOrSayWhy(fileFor(name)) }
     }
 
     /**
@@ -187,6 +188,32 @@ internal suspend fun replaceAtomically(temporary: File, target: File) {
             return
         } catch (unsupported: AtomicMoveNotSupportedException) {
             throw unsupported
+        } catch (held: FileSystemException) {
+            if (attempt == REPLACE_ATTEMPTS) throw held
+            attempt++
+            delay(REPLACE_RETRY_MILLIS)
+        }
+    }
+}
+
+/**
+ * Deletes [file], or throws the reason it could not be: the file held open, the folder read-only,
+ * something other than a save under its name. A file already gone is deleted.
+ *
+ * `File.delete` answers only false, which the library took for done, so a delete that failed said
+ * it had deleted the world while its file stayed in the folder. Tried as often as
+ * [replaceAtomically] tries, for the same reason: a sync client reading a file it has just seen
+ * change holds it open for a moment, and on Windows a file held open cannot be deleted.
+ */
+internal suspend fun deleteOrSayWhy(file: File) {
+    var attempt = 1
+    while (true) {
+        try {
+            Files.deleteIfExists(file.toPath())
+            return
+        } catch (notAFile: DirectoryNotEmptyException) {
+            // Not a hold that time releases: a folder with something in it is not a save.
+            throw notAFile
         } catch (held: FileSystemException) {
             if (attempt == REPLACE_ATTEMPTS) throw held
             attempt++

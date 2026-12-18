@@ -43,8 +43,10 @@ Run the desktop app:
 ```
 
 While a world is generating, the Generate button reads **Stop**. Selecting it cancels within a
-round of erosion, keeps the previous map on screen, and shows which stage was interrupted. Partially
-generated worlds are discarded.
+round of erosion, a step of the tectonic history, a lap of the climate or a pass of the rivers,
+keeps the previous map on screen, and shows which stage was interrupted. Partially generated worlds
+are discarded. A generation that fails says which stage it failed at and keeps the previous map in
+the same way.
 
 ## How a world is made
 

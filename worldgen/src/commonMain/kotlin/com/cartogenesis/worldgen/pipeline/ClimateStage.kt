@@ -558,9 +558,13 @@ object ClimateStage {
         sea: SeaLevelResult,
         ocean: OceanResult,
         moistureAccelerator: MoistureAccelerator?,
-        notices: StageNotices? = null
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; throws once the generation has been stopped (`stopCheck`). */
+        stopIfAsked: () -> Unit = {}
     ): ClimateResult =
-        generateWithSeasonalMm(config, sea, ocean, moistureAccelerator = moistureAccelerator, notices = notices).result
+        generateWithSeasonalMm(
+            config, sea, ocean, moistureAccelerator = moistureAccelerator, notices = notices, stopIfAsked = stopIfAsked
+        ).result
 
     /**
      * Everything this stage computes before the biomes: the three temperature fields, the two
@@ -631,9 +635,14 @@ object ClimateStage {
         /** Where the march's laps go when the config asks for the card; see [generate]. */
         moistureAccelerator: MoistureAccelerator? = null,
         /** Where the march says it stopped at its cap unsettled; see [generate]. */
-        notices: StageNotices? = null
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): FloatField {
-        val fields = seasonalFields(config, sea, ocean, globalCoolingC, moistureAccelerator = moistureAccelerator, notices = notices)
+        val fields = seasonalFields(
+            config, sea, ocean, globalCoolingC, moistureAccelerator = moistureAccelerator, notices = notices,
+            stopIfAsked = stopIfAsked
+        )
         return SnowBalance.field(
             sea.isLand,
             fields.julyHalfTemperature,
@@ -654,14 +663,17 @@ object ClimateStage {
         /** Where the march's laps go when the config asks for the card; see [generate]. */
         moistureAccelerator: MoistureAccelerator? = null,
         /** Where the march says it stopped at its cap unsettled; see [generate]. */
-        notices: StageNotices? = null
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): Generated {
         val cellsAcross = config.width
         val cellsDown = config.height
         val cellCount = cellsAcross * cellsDown
 
         val fields = seasonalFields(
-            config, sea, ocean, warmStart = warmStart, ledger = ledger, moistureAccelerator = moistureAccelerator, notices = notices
+            config, sea, ocean, warmStart = warmStart, ledger = ledger, moistureAccelerator = moistureAccelerator, notices = notices,
+            stopIfAsked = stopIfAsked
         )
         val temperature = fields.temperature
         val summerTemperature = fields.summerTemperature
@@ -795,7 +807,9 @@ object ClimateStage {
         /** Where the march's laps go when the config asks for the card; see [generate]. */
         moistureAccelerator: MoistureAccelerator? = null,
         /** Where the march says it stopped at its cap unsettled; see [generate]. */
-        notices: StageNotices? = null
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): SeasonalFields {
         val runStarted = TimeSource.Monotonic.markNow()
         val cellsAcross = config.width
@@ -991,7 +1005,8 @@ object ClimateStage {
             coupling,
             start?.march,
             device,
-            notices
+            notices,
+            stopIfAsked
         ) { coupling?.firstSeasons() ?: seasonsUnder(null) }
         val device = moistureAccelerator?.takeIf { config.erosion.acceleration == Acceleration.GPU }
         var coupling = startCoupling()

@@ -190,16 +190,24 @@ object RiverStage {
     fun generate(
         config: WorldGenConfig,
         sea: SeaLevelResult,
-        climate: ClimateResult
+        climate: ClimateResult,
+        /**
+         * Asked between the stage's four passes, and throws once the generation has been stopped
+         * (`stopCheck`). Never inside a pass, so a stage that is not stopped computes the same rivers.
+         */
+        stopIfAsked: () -> Unit = {}
     ): RiverResult {
         val routed = routeAndSizeLakes(config, sea, climate, solved = null)
+        stopIfAsked()
         val flow = accumulateFlow(
             config.width, config.height, sea, climate, routed.filled, routed.flowTarget
         )
+        stopIfAsked()
         val isChannel = ChannelInitiation.channelMask(
             config, sea.isLand, sea.landCellCount, sea.relativeElevation, routed.filled,
             routed.flowTarget, climate
         ) { routed.lakes.isOpenWater(it) }
+        stopIfAsked()
         val rivers = traceRivers(config, sea, flow, routed.flowTarget, routed.lakes, isChannel)
 
         return RiverResult(routed.filled, flow, routed.flowTarget, rivers, routed.lakes)

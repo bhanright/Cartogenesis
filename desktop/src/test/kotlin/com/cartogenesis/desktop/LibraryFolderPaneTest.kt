@@ -8,11 +8,13 @@ import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import com.cartogenesis.cartography.LibraryEntry
@@ -163,6 +165,12 @@ class LibraryFolderPaneTest {
             if (rowOutlivedItsPlace) {
                 onAllNodesWithText("Delete").onFirst().performClick()
                 waitForIdle()
+                // The row's Delete asks first, so the press alone deletes nothing anywhere and the
+                // assertion below would hold whatever the delete did: say yes to the question.
+                if (deleteQuestion().fetchSemanticsNodes().isNotEmpty()) {
+                    deleteQuestion().onFirst().performClick()
+                    waitUntil(timeoutMillis = WAIT_MS) { anyText { it.startsWith("Deleted") || it.startsWith("Could not delete") } }
+                }
             }
             listed.complete(Unit)
             waitUntil(timeoutMillis = WAIT_MS) { anyText { it == "Kept in the folder" || it == "Nothing saved yet" } }
@@ -170,6 +178,50 @@ class LibraryFolderPaneTest {
         assertTrue(File(root, "Maps/w1.cgw").exists(), "a Delete on a row of this browser's storage removed the folder's file")
         assertTrue(!rowOutlivedItsPlace, "this browser's rows stayed on screen under the folder's name")
     }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `a Delete asked of one place is not answered in another`() {
+        // Delete asks before it deletes, and the question stayed up while the library moved under
+        // it: the yes then went to whichever library was in use by then, and removed the folder's
+        // w1.cgw for a question asked about this browser's. The library moves here the way it does
+        // in a browser, on the answer to a permission prompt the reader was shown a moment before.
+        runBlocking {
+            browserStorage.save(document("Kept in the browser"), world)
+            folderStore.save(document("Kept in the folder"), world)
+        }
+        val answered = CompletableDeferred<Unit>()
+        val folder = TestFolder("Maps", folderStore, FolderPermission.GRANTED, whenAnswered = answered)
+        val platform = FolderHostPlatform(browserStorage, TestChooser(RememberedPlace(folder, inFolder = false)))
+        var questionOutlivedItsPlace = false
+        runDesktopComposeUiTest(width = 1440, height = 900) {
+            setContent { CartogenesisTheme(dark = false) { CartogenesisApp(platform) } }
+            onNodeWithText("Library").performClick()
+            waitUntil(timeoutMillis = WAIT_MS) { anyText { it == "Kept in the browser" } }
+
+            onNodeWithText("Use \"Maps\" again").performClick()
+            waitUntil(timeoutMillis = WAIT_MS) { folder.requests == 1 }
+            onAllNodesWithText("Delete").onFirst().performClick()
+            waitUntil(timeoutMillis = WAIT_MS) { deleteQuestion().fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(anyText { it == "Delete \"Kept in the browser\"?" }, "the question did not name the world it was asked about")
+
+            answered.complete(Unit)
+            waitUntil(timeoutMillis = WAIT_MS) { anyText { it == "Kept in the folder" } }
+            waitForIdle()
+            questionOutlivedItsPlace = deleteQuestion().fetchSemanticsNodes().isNotEmpty()
+            if (questionOutlivedItsPlace) {
+                deleteQuestion().onFirst().performClick()
+                waitUntil(timeoutMillis = WAIT_MS) { anyText { it.startsWith("Deleted") || it.startsWith("Could not delete") } }
+            }
+        }
+        assertTrue(File(root, "Maps/w1.cgw").exists(), "a Delete asked of this browser's storage removed the folder's file")
+        assertTrue(!questionOutlivedItsPlace, "the question about this browser's world stayed up over the folder's worlds")
+        assertTrue(File(root, "browser/w1.cgw").exists(), "a question that went with its place deleted the world it asked about")
+    }
+
+    /** The Delete that says yes in the question a row's Delete asks. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun DesktopComposeUiTest.deleteQuestion() = onAllNodes(hasText("Delete") and hasAnyAncestor(isDialog()))
 
     @OptIn(ExperimentalTestApi::class)
     @Test
@@ -191,7 +243,8 @@ class LibraryFolderPaneTest {
             node.config.getOrNull(SemanticsProperties.Text)?.forEach { if (predicate(it.text)) found = true }
             node.children.forEach(::walk)
         }
-        walk(onRoot().fetchSemanticsNode())
+        // Every root, not the one: a question up is a second root over the window's.
+        onAllNodes(isRoot()).fetchSemanticsNodes().forEach(::walk)
         return found
     }
 
@@ -217,13 +270,18 @@ private class FolderHostPlatform(
     }
 }
 
-/** A folder over [library] whose permission, and the answer when asked, the test sets. */
+/**
+ * A folder over [library] whose permission, and the answer when asked, the test sets; and, with
+ * [whenAnswered], the moment the answer comes, as a browser's prompt answers when the reader does.
+ */
 private class TestFolder(
     override val name: String,
     override val library: WorldLibrary,
     private var permission: FolderPermission,
-    private val answer: FolderPermission = permission
+    private val answer: FolderPermission = permission,
+    private val whenAnswered: CompletableDeferred<Unit>? = null
 ) : LibraryFolder {
+    @Volatile
     var requests = 0
         private set
 
@@ -231,6 +289,7 @@ private class TestFolder(
 
     override suspend fun requestPermission(): FolderPermission {
         requests++
+        whenAnswered?.await()
         permission = answer
         return answer
     }

@@ -605,8 +605,10 @@ class GeometryControlTest {
             setOf(Detector.FACETS), setOf(Detector.CREASES))
         expect("square window mask", read("window", Controls.squareWindowMask(FRAME, 4L, 9, 40 * FRAME.cellWidthKm), FRAME),
             setOf(Detector.RIGHT_ANGLES), setOf(Detector.RECTANGLE, Detector.ALIGNED_SIDE, Detector.ISOTROPY, Detector.FACETS, Detector.CREASES, Detector.CORNER_RATE))
+        // Its rows and columns hold every chord but the staircase's own, in just enough blocks for
+        // the bearing count to bind, which reads it as the grid's too.
         expect("chessboard staircase, steps of 8", read("stairs", Controls.chessboardStaircase(SQUARE, 8, 120, 60, 60), SQUARE),
-            setOf(Detector.RIGHT_ANGLES), setOf(Detector.ALIGNED_SIDE, Detector.COMBS, Detector.RECTANGLE, Detector.FACETS, Detector.CREASES, Detector.CORNER_RATE))
+            setOf(Detector.RIGHT_ANGLES), setOf(Detector.ALIGNED_SIDE, Detector.COMBS, Detector.RECTANGLE, Detector.FACETS, Detector.CREASES, Detector.CORNER_RATE, Detector.ISOTROPY))
         expect("half-disc on the sheet", read("half disc", Controls.halfDisc(SQUARE, 40.0, centreColumn, centreRow, 30.0, inCells = true), SQUARE),
             setOf(Detector.ARCS), setOf(Detector.FACETS, Detector.ALIGNED_SIDE, Detector.CREASES))
         expect("half-disc on the ground", read("half disc km", Controls.halfDisc(SQUARE, 40.0 * SQUARE.cellWidthKm,
@@ -781,6 +783,55 @@ class GeometryControlTest {
         expect("ruled comb fixed in cells, at two grids", cellComb, setOf(Detector.COMBS), combCompanions)
 
         println(lines.joinToString("\n", prefix = "GEOMETRY MATRIX\n"))
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /**
+     * The layer-wide tests' two floors, each in its place. Below the power floor a clean reading
+     * says nothing, since a stamp at the effect size could not be told from the null there; but a
+     * reading already past the effect size and the corrected bound is a violation however few
+     * blocks, rings or events hold it. Below the binding floor no reading can clear the bound at
+     * all, so one that seems to is the bootstrap's spread taken over too few blocks, and the
+     * layer is too small to measure.
+     */
+    @Test
+    fun `a reading past the bar is a violation however small the layer, and one too small to bind is not`() {
+        val failures = ArrayList<String>()
+        // The 12-cell blocks the matrix reads on its larger square, over a sixteenth of the ground.
+        val blocks = read("a few 12-cell blocks", Controls.blockUnion(SQUARE, 21L, 12, 0.35, 90 * SQUARE.cellWidthKm), SQUARE)
+        println("GEOMETRY FLOORS a few 12-cell blocks: ${blocks.outcome(Detector.ISOTROPY)} ${blocks.describe(Detector.ISOTROPY)}")
+        if (blocks.isotropy.none { it.blocks < BearingIsotropy.minimumBlocks(JUDGE.z) }) {
+            failures.add("the few blocks reach the power floor on every bearing, so they do not show the order")
+        }
+        if (blocks.outcome(Detector.ISOTROPY) != Outcome.VIOLATION) failures.add("a few 12-cell blocks: ${blocks.outcome(Detector.ISOTROPY)}")
+
+        // The matrix's lobes facing the grid's eight steps, on the smaller square: 121 of them.
+        val lobes = read("a few lobes", Controls.lobeField(SQUARE, 41L, 22, 10.0 * SQUARE.cellWidthKm) { random ->
+            doubleArrayOf(0.0, SQUARE.diagonalDegrees, 90.0, 180.0 - SQUARE.diagonalDegrees)[random.nextInt(4)] +
+                if (random.nextBoolean()) 180.0 else 0.0
+        }, SQUARE)
+        println("GEOMETRY FLOORS a few lobes facing the grid's steps: ${lobes.outcome(Detector.ORIENTATION)} ${lobes.describe(Detector.ORIENTATION)}")
+        if (lobes.outcome(Detector.ORIENTATION) != Outcome.VIOLATION) failures.add("a few lobes: ${lobes.outcome(Detector.ORIENTATION)}")
+
+        // Six corners in 55 cell widths of line, each corner taking ten: a cell width short of the
+        // line the rate's floor asks for, and fifty times the natural rate.
+        val rate = RateTest.of(listOf(6 to 55.0), 1, 0.1, JUDGE.z, 10.0, 3L)
+        println("GEOMETRY FLOORS six corners in 55 cell widths: ${rate.outcome} $rate")
+        if (rate.cellWidths >= rate.minimumCellWidths) failures.add("the corners' line reaches the rate's floor, so it does not show the order")
+        if (rate.outcome != Outcome.VIOLATION) failures.add("six corners in 55 cell widths: ${rate.outcome}")
+
+        // One square of 48 cells: its chords along a row or a column but at its corners, in fewer
+        // blocks than any reading can bind with, so its bootstrap bound clears the null on nothing
+        // but its own few blocks' agreement.
+        val square = read("one square", Controls.chebyshevSquare(SQUARE, 24.0, SQUARE.cellsAcross / 2.0, SQUARE.cellsDown / 2.0), SQUARE)
+        println("GEOMETRY FLOORS one square: ${square.outcome(Detector.ISOTROPY)} ${square.describe(Detector.ISOTROPY)}")
+        if (square.isotropy.none {
+                it.ratio >= BearingIsotropy.EFFECT_RATIO && it.lowerRatio > 1.0 && it.blocks < BearingIsotropy.fewestBlocksToBind(JUDGE.z)
+            }) {
+            failures.add("the square's bootstrap clears the null on no bearing, so it does not show the binding floor")
+        }
+        if (square.outcome(Detector.ISOTROPY) != Outcome.INSUFFICIENT) failures.add("one square: ${square.outcome(Detector.ISOTROPY)}")
+
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
 

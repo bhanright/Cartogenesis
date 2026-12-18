@@ -103,10 +103,14 @@ internal class RateTest(
     val ratePer1000: Double get() = if (cellWidths > 0) count * 1000 / cellWidths else 0.0
     val barPer1000: Double get() = naturalPer1000 * BearingIsotropy.EFFECT_RATIO
 
+    /**
+     * Past the bar however little line holds the count, since the bound already carries the
+     * count's own spread; insufficient only where a clean reading could not have been otherwise.
+     */
     val outcome: Outcome
         get() = when {
-            cellWidths < minimumCellWidths -> Outcome.INSUFFICIENT
             lowerPer1000 > barPer1000 -> Outcome.VIOLATION
+            cellWidths < minimumCellWidths -> Outcome.INSUFFICIENT
             else -> Outcome.CLEAN
         }
 
@@ -398,12 +402,7 @@ internal object GeometryGuard {
         run {
             val nulls = if (layer.followsLatitude) ZonalFigures.of(frame).ratios else DoubleArray(4) { 1.0 }
             val outcomes = isotropy.map { result ->
-                val minimum = BearingIsotropy.minimumBlocks(judge.z, nulls[result.bearingIndex])
-                when {
-                    result.blocks < minimum -> Outcome.INSUFFICIENT
-                    result.ratio >= BearingIsotropy.EFFECT_RATIO * nulls[result.bearingIndex] && result.lowerRatio > nulls[result.bearingIndex] -> Outcome.VIOLATION
-                    else -> Outcome.CLEAN
-                }
+                BearingIsotropy.outcomeOf(result.ratio, result.lowerRatio, result.blocks, judge.z, nulls[result.bearingIndex])
             }
             val text = isotropy.joinToString("; ") { it.toString() } +
                 if (layer.followsLatitude) " | against the zonal control's ratios " + nulls.joinToString("/") { "%.2f".format(it) } else ""

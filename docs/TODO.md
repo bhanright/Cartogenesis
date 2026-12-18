@@ -1,5 +1,28 @@
 # To do
 
+- **The plate guard does not read the acceleration switch (P1e, recorded as a known failure; the
+  guard is a later phase's to change).** `PlateStage.generate` reads `erosion.acceleration` where it
+  would call the crust device, and the engine's plate guard names `tectonics`, `isostasy`, `seaLevel`
+  and `scale` only. Turning graphics acceleration on therefore keeps the crust the processor read
+  under every stage the card then re-runs, and turning it off keeps the card's crust in a world whose
+  settings say the processor made it, which is not the world that seed and those settings make on
+  another machine. `IncrementalReuseTest`, "turning acceleration on reads the crust again rather than
+  reusing the plates", hands the engine a crust device that counts what it is asked and declines it,
+  and records that it is never asked; with `it.config.erosion.acceleration ==
+  config.erosion.acceleration` added to the guard the clause passes and `KnownFailures` asks for it
+  to be armed. 2026-12-18, P1e.
+- **An ocean edit re-runs erosion and the sea for the answer they had (P1e, recorded; whether to
+  drop the two clauses is not decided).** The erosion guard holds the `ocean` section while the
+  climate feed is on, which is the default, and the sea guard holds it while the ice and its snow
+  balance are on. Both stages read that section only through a provisional climate over
+  `OceanStage.withoutCurrents`, whose anomaly is zero whatever the section says: `enabled` gates terms
+  that add the anomaly, `coastalReachKm` and `coastalInfluence` scale it, and `upwelling` is read by
+  the ocean stage alone. On seed 99 at 128 rows none of the four moves a branch of the erosion or
+  the sea result, with the feed on or off. So moving an ocean slider costs twelve hydraulic rounds
+  and an ice sheet that come out as they were. `IncrementalReuseTest` now fails if an ocean change
+  moves a stage before the ocean's, which is the day the clauses begin to decide; until then
+  dropping them would make an ocean edit as cheap as a climate edit with the feed off, at the price
+  of the guards no longer stating everything the two stages read. 2026-12-18, P1e.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

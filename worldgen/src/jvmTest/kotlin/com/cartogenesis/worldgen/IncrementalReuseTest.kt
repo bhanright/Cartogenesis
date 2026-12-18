@@ -1,11 +1,15 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.LoadedWorld
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ClimateResult
+import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
+import com.cartogenesis.worldgen.pipeline.CrustMapInputs
+import com.cartogenesis.worldgen.pipeline.CrustMapOutputs
 import com.cartogenesis.worldgen.pipeline.CultureResult
 import com.cartogenesis.worldgen.pipeline.ErosionResult
 import com.cartogenesis.worldgen.pipeline.LakeResult
@@ -197,6 +201,7 @@ class IncrementalReuseTest {
         val baseWorld = worldBranches(previous)
         val disagreed = ArrayList<String>()
         val inert = ArrayList<String>()
+        val groundMovedByTheOcean = ArrayList<String>()
         variants.forEach { (name, config) ->
             val freshWorld = WorldGenerationEngine.generateBlocking(config)
             val fresh = fingerprint(freshWorld)
@@ -204,6 +209,9 @@ class IncrementalReuseTest {
             val moved = worldBranches(freshWorld).filter { (branch, digest) -> baseWorld[branch] != digest }.keys
             if (moved.isEmpty()) inert.add(name)
             val stages = moved.map { it.substringBefore('.') }.distinct()
+            if (config.ocean != base.ocean && stages.any { it in STAGES_BEFORE_THE_OCEAN }) {
+                groundMovedByTheOcean.add("$name moved $stages")
+            }
             if (fresh != reused) {
                 disagreed.add(name)
                 println("REUSE $name DIFFERS\n  fresh  $fresh\n  reused $reused")
@@ -218,6 +226,16 @@ class IncrementalReuseTest {
         assertEquals(
             emptyList(), inert,
             "these settings moved nothing in the world, so a stale stage would agree with a fresh one: $inert"
+        )
+        // The erosion and sea guards each carry an `ocean` clause that no case reaches, here or
+        // below, because an ocean setting has never moved what those stages make: the weather the
+        // rounds cut with and the snow balance the ice is taken from both run over a still ocean.
+        // This holds that to be so; the day it fails, a clause has begun to decide, and is owed a
+        // case of its own and a corrected comment in the engine.
+        assertEquals(
+            emptyList(), groundMovedByTheOcean,
+            "an ocean setting moved a stage before the ocean's, so the erosion guard's or the sea guard's `ocean` clause " +
+                "now decides and needs a case that reaches it (the sea guard's, in the feed-off case): $groundMovedByTheOcean"
         )
     }
 
@@ -240,8 +258,10 @@ class IncrementalReuseTest {
      * ocean reused. And the sea guard's `ocean` clause has none to give it: the provisional
      * climate the ice is decided from runs over a still ocean, whose velocities and anomaly are
      * zero whatever the ocean section says, and every ocean setting reaches the climate through
-     * those two fields or through the gyres it solves. The clause re-runs the sea for nothing, and
-     * the ocean guard's own decides.
+     * those two fields or through the gyres it solves. The clause re-runs the sea for the same
+     * answer, as the erosion guard's `ocean` clause re-runs the rounds with the feed on, and the
+     * ocean guard's own decides. The case above holds every ocean change to moving nothing
+     * before the ocean stage, which is what leaves those two clauses without a case.
      */
     @Test
     fun `with the climate feed off each guard after erosion decides on its own sections`() {
@@ -296,6 +316,51 @@ class IncrementalReuseTest {
             if (disagreeing.isNotEmpty()) problems.add("${case.clause}: reuse disagrees with fresh in $disagreeing")
         }
         assertEquals(emptyList(), problems, problems.joinToString("\n"))
+    }
+
+    /**
+     * Rule 12 for the one graphics switch, at the plate stage: it reads `erosion.acceleration`
+     * where it would call its device, so turning the switch on has to read the crust again rather
+     * than hand back plates read under the other answer. The device here counts what it is asked
+     * and declines it, so the world is the processor's either way and the count alone says
+     * whether the stage ran; `IceAcceleratorSwitchTest` holds the ice to the same.
+     *
+     * A known failure: the plate guard does not name the switch, so the plates are reused and the
+     * device is never asked (docs/TODO.md). The day the guard reads the switch this case fails as
+     * fixed, and is armed by taking the record off the clause.
+     */
+    @Test
+    fun `turning acceleration on reads the crust again rather than reusing the plates`() {
+        val device = DecliningCrustDevice()
+        val onTheProcessor = WorldGenerationEngine.generateBlocking(base, crustAccelerator = device)
+        assertEquals(0, device.reads, "the processor's world asked the crust device")
+
+        val accelerated = base.copy(erosion = base.erosion.copy(acceleration = Acceleration.GPU))
+        val turnedOn = WorldGenerationEngine.generateBlocking(accelerated, previous = onTheProcessor, crustAccelerator = device)
+        // The switch itself was seen: erosion's guard reads its whole section, and the terrain,
+        // which has no device, is the one handed in.
+        assertSame(onTheProcessor.terrain, turnedOn.terrain, "terrain was regenerated")
+        assertNotSame(onTheProcessor.erosion, turnedOn.erosion, "erosion was reused across the switch")
+
+        KnownFailures.expect("P1e: the plate guard does not read the acceleration switch", "0 reads") {
+            if (device.reads == 0) {
+                throw RecordedViolation(
+                    "turning acceleration on reused the processor's plates instead of asking the crust device",
+                    "${device.reads} reads"
+                )
+            }
+        }
+    }
+
+    /** A crust device that counts the readings it is asked for and declines each, which leaves the reading to the processor. */
+    private class DecliningCrustDevice : CrustMapAccelerator {
+        override val name = "declining test device"
+        var reads = 0
+
+        override suspend fun read(inputs: CrustMapInputs): CrustMapOutputs? {
+            reads++
+            return null
+        }
     }
 
     @Test
@@ -528,6 +593,9 @@ class IncrementalReuseTest {
         }
 
     private companion object {
+        /** The stages an ocean setting has never moved, by the first part of their branches' names. */
+        val STAGES_BEFORE_THE_OCEAN = setOf("terrain", "plates", "erosion", "sea")
+
         /**
          * The rows the equality and identity cases are built at: 128, a world 256 by 128 of cells
          * 46.9 km across. Whether two routes agree, and whether a stage is reused, hold or fail on

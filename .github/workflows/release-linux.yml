@@ -68,6 +68,11 @@ jobs:
       # from it rather than from the tag. A tag that disagrees with it is worth saying out loud —
       # it usually means the property was not bumped — but it is not worth failing a release for,
       # since the release the files land on is chosen by the tag either way.
+      #
+      # A development suffix is the exception, and it stops the run. Between releases the property
+      # reads `<next>-dev`, and the packager drops the suffix where this step does not: the .deb
+      # would say 3.4.0 inside and be uploaded as Cartogenesis-3.4.0-dev-linux-amd64.deb, a name
+      # neither the download page nor the apt redirect the site deploy writes will ever ask for.
       - name: Read the version
         id: version
         run: |
@@ -77,6 +82,12 @@ jobs:
             echo "::error::gradle.properties declares no cartogenesisVersion."
             exit 1
           fi
+          case "$version" in
+            *-*)
+              echo "::error::gradle.properties says $version, which is a development version. A release is cut from the commit that removes the suffix."
+              exit 1
+              ;;
+          esac
           tag="${{ inputs.ref || github.ref_name }}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"

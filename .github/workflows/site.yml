@@ -40,9 +40,18 @@ defaults:
   run:
     shell: bash
 
+# Two jobs, on two machines, and the split is the security of the signing key.
+#
+# `build` runs the build scripts of whatever ref was dispatched, and names no secret at all. A
+# step order is not enough to keep a secret from code that runs earlier in the same job: the
+# runner holds every secret the job names from the moment the job starts, the build runs as a
+# user who may become root, and whatever it leaves behind (a process, a line in $GITHUB_PATH, a
+# file in the tree that a later tool reads as configuration) is still there when the key is
+# loaded. So the tree the build makes is handed over as an artifact, and `deploy` signs and
+# uploads it on a machine that has never run a line from the ref.
 jobs:
-  deploy:
-    name: Build and upload
+  build:
+    name: Build
     runs-on: ubuntu-latest
     steps:
       # An empty `ref` checks out whatever triggered the run, which is what a tag push wants and
@@ -53,6 +62,9 @@ jobs:
           # The loader's cache-buster is the short commit, read with `git rev-parse`, so the
           # checkout needs to be a git repository — which it is — but not its history.
           fetch-depth: 1
+          # Nothing below pushes or fetches, so the job's token is not left in .git/config for
+          # the build to read.
+          persist-credentials: false
 
       - uses: actions/setup-java@v5
         with:
@@ -72,12 +84,40 @@ jobs:
       # files and no third left over, the six bundled fonts, no source map, and a loader stamp
       # that is a commit rather than the placeholder. A bad tree deploys perfectly happily and is
       # only discovered by a visitor, so it is checked here rather than after.
-      #
-      # Before any signing secret is touched: this step runs the build scripts of whatever ref was
-      # dispatched, and the apt signing key must not be in the keyring, nor its passphrase in an
-      # agent, while code from that ref runs.
       - name: Assemble the site
         run: ./gradlew :desktop:assembleSite :desktop:siteTest --no-daemon --console=plain
+
+      # The assembled tree, and nothing else, crosses to the job that holds the secrets. Hidden
+      # files are carried so that the tree published is the tree assembled, whatever it comes to
+      # hold; a day is as long as the copy is needed.
+      - name: Hand the assembled site to the deploy job
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: desktop/build/site
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Sign and upload
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      # reprepro's configuration, from the commit this workflow file itself was read from and not
+      # from the ref that was built: reprepro runs with the key loaded, and its configuration can
+      # name programs for it to run. On a tag push the two commits are the same one.
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: site/apt/conf/distributions
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Fetch the assembled site
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: desktop/build/site
 
       # ---------------------------------------------------------------------------------------
       # The apt repository, rebuilt from scratch into the assembled tree, at /apt.
@@ -121,10 +161,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y reprepro
 
-      # Built into desktop/build/site *after* the assembly rather than into site/ before it, for a
-      # reason that is easy to miss: every :desktop: test task declares the whole of site/ as an
-      # input, so a pool of 100 MB packages dropped in there would be hashed by Gradle on every
-      # run. The assembled tree is nobody's input.
+      # Built into the assembled tree rather than into site/ before the assembly, for a reason that
+      # is easy to miss: every :desktop: test task declares the whole of site/ as an input, so a
+      # pool of 100 MB packages dropped in there would be hashed by Gradle on every run. The
+      # assembled tree is nobody's input.
       #
       # The signing key lives only inside this step. gpg-agent has to be able to take the
       # passphrase from this script rather than from a terminal, and reprepro calls gpg itself, in
@@ -142,8 +182,22 @@ jobs:
         run: |
           set -euo pipefail
 
+          # reprepro's basedir, empty before the key is loaded. The assembly publishes nothing
+          # under apt/, so anything the fetched tree holds there is not the site's: reprepro
+          # reads conf/options from its basedir, which can name a program for it to run, and
+          # that file must be nobody's but this step's.
+          apt=desktop/build/site/apt
+          rm -rf "$apt"
+
           forget_the_key() {
-            gpgconf --kill gpg-agent || true
+            gpgconf --kill all || true
+            # The agent takes about a second to act on that and holds the passphrase until it
+            # has: the step waits for it to go, and stops it outright if it has not gone.
+            for _ in $(seq 25); do
+              pgrep -u "$(id -u)" -x gpg-agent > /dev/null || break
+              sleep 0.2
+            done
+            pkill -KILL -u "$(id -u)" -x gpg-agent || true
             rm -rf ~/.gnupg
           }
           trap forget_the_key EXIT
@@ -158,13 +212,12 @@ jobs:
           # runner could read it from the process table.
           printf 'priming the agent' | gpg --batch --yes --quiet \
             --pinentry-mode loopback --passphrase-fd 3 \
-            --local-user "$APT_SIGNING_KEY_ID" --detach-sign --output /dev/null \
-            3< <(printf '%s\n' "$APT_SIGNING_PASSPHRASE")
+            --local-user "$APT_SIGNING_KEY_ID" --detach-sign \
+            3< <(printf '%s\n' "$APT_SIGNING_PASSPHRASE") > /dev/null
           echo "Imported and signed with $APT_SIGNING_KEY_ID."
 
-          # reprepro's basedir: the committed conf/, with the signing key's id put in, and
-          # nothing else. Everything under it from here on is reprepro's to write.
-          apt=desktop/build/site/apt
+          # The committed conf/, with the signing key's id put in, and nothing else. Everything
+          # under the basedir from here on is reprepro's to write.
           mkdir -p "$apt/conf"
           sed "s/__APT_SIGNING_KEY_ID__/$APT_SIGNING_KEY_ID/" \
             site/apt/conf/distributions > "$apt/conf/distributions"

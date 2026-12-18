@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -43,14 +44,26 @@ class GenerationRunsTest {
         assertNull(runs.running, "a failed generation left Stop on screen")
         assertNull(runs.reached)
 
+        // The message is `require`'s own, full stop and all: the sentence ends in one, not two.
         launch {
             line = runs.run {
                 reached(GenerationStage.LANDMARKS)
                 drawing()
-                throw IllegalArgumentException("no room for the sheet")
+                throw IllegalArgumentException("Failed requirement.")
             }
         }.join()
-        assertEquals("The world was made but could not be drawn: no room for the sheet.", line)
+        assertEquals("The world was made but could not be drawn: Failed requirement.", line)
+
+        // A cancellation that is not this generation's stop is a failure by another name, and said.
+        line = "not ended"
+        launch {
+            line = runs.run {
+                reached(GenerationStage.OCEAN)
+                throw CancellationException("the device gave up waiting")
+            }
+        }.join()
+        assertEquals("Generation failed at ocean currents: the device gave up waiting.", line)
+        assertNull(runs.running)
     }
 
     @Test

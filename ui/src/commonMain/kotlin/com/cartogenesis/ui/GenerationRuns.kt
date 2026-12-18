@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cartogenesis.worldgen.GenerationStage
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -72,7 +71,10 @@ internal class GenerationRuns {
     /**
      * Runs [work] as the generation, once the one begun before it has unwound, and returns null when
      * it finished or the sentence saying where and why it failed. A generation stopped or replaced
-     * unwinds as a cancellation, which is thrown on.
+     * unwinds as its own cancellation, which is thrown on.
+     *
+     * Called from the coroutine that is the generation: its job is what [running] holds and Stop
+     * cancels, and the job the next call waits for.
      */
     suspend fun run(work: suspend Run.() -> Unit): String? {
         val job = currentCoroutineContext().job
@@ -84,19 +86,21 @@ internal class GenerationRuns {
         try {
             if (before != null && before !== job) {
                 // Cancelled already when a settings change replaced it, and cancelled here for any
-                // other way in. The wait is not itself cancellable: a generation cancelled while it
+                // other way in. The wait cannot itself be cancelled: a generation cancelled while it
                 // waits must still not end before the one it waits for, or the one after it would
-                // wait for nothing.
+                // wait for a job that is over and begin beside the one still running.
                 before.cancel()
-                before.join()
+                withContext(NonCancellable) { before.join() }
                 currentCoroutineContext().ensureActive()
             }
             run.work()
             return null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (failure: Throwable) {
-            // A failure met while the generation was being stopped is the stop's, and says nothing.
+            // A failure met while the generation was being stopped is the stop's, and says nothing:
+            // this throws the generation's own cancellation on. A cancellation that reaches here
+            // while the generation is still wanted is not a stop, whatever it is called (a device's
+            // own timeout is one), and is reported like any other failure rather than ending the
+            // generation with nothing said.
             currentCoroutineContext().ensureActive()
             // The status line has room for the reason; the stack is for whoever reads the log.
             failure.printStackTrace()
@@ -120,7 +124,9 @@ internal class GenerationRuns {
 
         /** What the status line says of a generation that threw [failure] at [stage], or while [drawing] what it made. */
         internal fun failureLine(failure: Throwable, stage: GenerationStage?, drawing: Boolean): String {
-            val why = failure.message ?: failure::class.simpleName
+            // Without the full stop a `require` or a `check` ends its own message with: the line
+            // ends in one either way.
+            val why = (failure.message?.takeIf { it.isNotBlank() } ?: failure::class.simpleName.orEmpty()).trimEnd('.')
             return when {
                 drawing -> "The world was made but could not be drawn: $why."
                 stage != null -> "Generation failed at ${stage.shortLabel}: $why."

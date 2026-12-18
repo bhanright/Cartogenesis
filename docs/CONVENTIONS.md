@@ -143,13 +143,14 @@ So these names are swept like any others rather than frozen behind `@SerialName`
 written for an older format. The price is paid once, in the open: **when a serialized name moves,
 `WorldCodec.FORMAT_VERSION` is bumped in the same commit**, and the codec refuses every other
 format by name instead of misreading it. The refusal tells the reader which release wrote the file,
-where the format is one a release wrote, and that the release is still there to download;
-`ReleasedFormats` holds the formats, and a release adds its own in the commit that numbers it. The
-checked-in gzip fixture is a whole save, so it goes stale with the format and is regenerated in the
-same commit too. The save the browser's folder library wrote, which `FolderInteropTest` in
-`:desktop` opened, could not be made again once the browser build was no longer built, so that test
-and its fixture went with format 21, and the older browser preview's saves stopped opening in the
-desktop then.
+where the format is one a release wrote, and that the release is still there to download; a save
+from the browser preview, which is not a release, is named as the preview's and the reader is told
+the preview still opens it. `ReleasedFormats` holds the formats, and a release adds its own in the
+commit that numbers it. The checked-in gzip fixture is a whole save, so it goes stale with the
+format and is regenerated in the same commit too. The save the browser's folder library wrote,
+which `FolderInteropTest` in `:desktop` opened, could not be made again once the browser build was
+no longer built, so that test and its fixture went with format 21, and the older browser preview's
+saves stopped opening in the desktop then.
 
 Enforced by `WorldCodecTest`, whose cases *a save from an older format is refused rather than
 misread*, *a save from another build is refused with the build that wrote it* and *every per-cell

@@ -298,17 +298,21 @@ class WorldCodecTest {
 
     @Test
     fun `a save from another build is refused with the build that wrote it`() = runTest {
+        val releasesRemain = "every release remains available to download"
+        // The format, who wrote it, and where the reader is told such a save still opens.
         val writers = listOf(
-            3 to "a version from 1.1.0 to 2.0.7",
-            10 to "a version from 3.0.0 to 3.0.3",
-            12 to "version 3.1.0",
-            13 to "version 3.2.0",
-            26 to "version 3.3.0",
+            Triple(3, "a version from 1.1.0 to 2.0.7", releasesRemain),
+            Triple(10, "a version from 3.0.0 to 3.0.3", releasesRemain),
+            Triple(12, "version 3.1.0", releasesRemain),
+            Triple(13, "version 3.2.0", releasesRemain),
+            Triple(26, "version 3.3.0", releasesRemain),
+            // The preview is not a release and no release opens its saves, so it is not sent to them.
+            Triple(20, "the browser preview", "the preview still opens the saves it wrote"),
             // Between 3.0.3 and 3.1.0, so a format the development line wrote and no release did.
-            11 to "another build",
-            WorldCodec.FORMAT_VERSION + 1 to "a newer build"
+            Triple(11, "another build", releasesRemain),
+            Triple(WorldCodec.FORMAT_VERSION + 1, "a newer build", releasesRemain)
         )
-        for ((format, writer) in writers) {
+        for ((format, writer, whereItOpens) in writers) {
             // A release lists its own format, and in that build the format opens.
             if (format == WorldCodec.FORMAT_VERSION) continue
             val save = rawSave().also { putInt(it, WorldCodec.VERSION_OFFSET, format) }
@@ -316,8 +320,7 @@ class WorldCodecTest {
                 save,
                 SaveProblem.WRONG_VERSION,
                 "$writer wrote it, in format $format, and this build reads only format " +
-                    "${WorldCodec.FORMAT_VERSION}; a save opens in the build that wrote it, and every " +
-                    "release remains available to download"
+                    "${WorldCodec.FORMAT_VERSION}; a save opens in the build that wrote it, and $whereItOpens"
             )
         }
     }

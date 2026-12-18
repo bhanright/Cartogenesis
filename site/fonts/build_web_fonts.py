@@ -3,14 +3,14 @@
 
 The page sets its type in the same five faces the application bundles, under
 ui/src/commonMain/composeResources/font. Served as they are, those TrueType files are about 1.1 MB,
-most of what the page fetches as it loads. This writes each one as a WOFF2 cut to the characters a
-Latin-script page can use, which is about an eighth of that, and records in faces.json which
-application file each was built from and which characters it keeps. SiteFontsTest reads the record:
-it fails when an application face changes and this has not been run again, and when the page or
-the roadmap uses a character a subset has dropped. The four downloaded Noto faces are cut from
-sources under site/fonts/sources, which the repository does not hold; for them faces.json also
-records, as absentFromSource, the page's characters the source has no glyph for, so the test can
-still check coverage on a machine that has only the subsets.
+most of what the page fetches as it loads. This writes each one as a WOFF2 cut to the characters the
+nine pages can use, in capitals and small letters both, which is about an eighth of that, and
+records in faces.json which application file each was built from and which characters it keeps.
+SiteFontsTest reads the record: it fails when an application face changes and this has not been
+run again, and when the page or the roadmap uses a character a subset has dropped. The four
+downloaded Noto faces are cut from sources under site/fonts/sources, which the repository does not
+hold; for them faces.json also records, as absentFromSource, the page's characters the source has
+no glyph for, so the test can still check coverage on a machine that has only the subsets.
 
 Two families are renamed, because a subset is a Modified Version under the SIL Open Font License
 and IBM Plex reserves the name "Plex": a Modified Version may not carry a Reserved Font Name without
@@ -120,6 +120,11 @@ def build():
                 texts.append(release)
                 texts.extend(rows)
         plain = html.unescape(re.sub(r"<[^>]*>", "", " ".join(texts)))
+        # The page's style sheet sets some labels in capitals (text-transform: uppercase), which
+        # draws characters the text as written never uses, such as the X of the "Export" heading
+        # or the Й of a Russian label. Both cases of every character are kept, so a transformed
+        # label stays in its own face instead of borrowing a fallback's letter mid-word.
+        plain = plain + plain.upper() + plain.lower()
         return sorted({ord(character) for character in plain if ord(character) >= 32})
 
     record = {}

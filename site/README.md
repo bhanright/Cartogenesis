@@ -32,7 +32,8 @@ here, because keeping a second copy of any of them is how a copy goes stale:
 
 The typefaces themselves are here, under `fonts/`, as WOFF2: the five faces the page sets its type
 in, cut from the application's own TrueType files in `ui/src/commonMain/composeResources/font` to
-the characters a Latin-script page uses. As TrueType the five are 1,093,056 bytes, which was most of
+the characters the nine pages use, in capitals and small letters both, since the style sheet sets
+some labels in capitals. As TrueType the five are 1,093,056 bytes, which was most of
 what the page fetched as it loaded; cut and compressed they are 149,456. `fonts/build_web_fonts.py`
 makes them (it needs `pip install fonttools brotli`) and writes `fonts/faces.json`, the record of
 which application file each was cut from and which characters it keeps; neither of those two is

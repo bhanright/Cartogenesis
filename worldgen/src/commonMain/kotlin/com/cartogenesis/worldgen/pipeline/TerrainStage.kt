@@ -141,13 +141,15 @@ object TerrainStage {
         val southwardNoise = PerlinNoise(southwardNoiseSeed(config.seed))
 
         // The noise lattice tiles whole cycles round the map east to west, which is what makes the
-        // world wrap, and is square on the ground, so down a world half as tall as it is wide it
-        // covers half as many cycles. A lattice with as many cycles down the map as across it is
-        // square in cells, and on this map's cells that drew every landform twice as long
-        // east-west as north-south: the land's own outlines projected twice as far east-west on
-        // the ground (docs/GEOGRAPHY.md, and docs/DESIGN_LEDGER.md, Fix 2). Down the map the field
-        // is transformed as a periodic one like any other, so the lattice's period there is the
-        // one that joins the poles when it can.
+        // world wrap, and is square on the ground at the equator, so down a world half as tall as
+        // it is wide it covers half as many cycles. Off the equator it is not: every column is
+        // counted at the equator's width, so a landform is `cos(latitude)` as wide east-west as it
+        // is long north-south on the ground, and the latitude correction is missing. A lattice
+        // with as many cycles down the map as across it is square in cells, and on this map's
+        // cells that drew every landform twice as long east-west as north-south: the land's own
+        // outlines projected twice as far east-west on the ground (docs/GEOGRAPHY.md, and
+        // docs/DESIGN_LEDGER.md, Fix 2). Down the map the field is transformed as a periodic one
+        // like any other, so the lattice's period there is the one that joins the poles when it can.
         val lattice = GroundLattice(config, terrain.baseWavelengthKm)
         val latticePeriodY = lattice.periodDownJoiningPoles
         // A slope along a row is a rise per cell width and one down a column a rise per row, and a

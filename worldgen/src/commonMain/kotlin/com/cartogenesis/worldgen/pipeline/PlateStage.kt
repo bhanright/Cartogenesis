@@ -1162,10 +1162,13 @@ object PlateStage {
      * [boundaryCells], Euclidean by jump flooding, so a metric whose contours are octagons does not
      * hand its facets to the plateau rims and the trench walls. See [JumpFloodDistance].
      *
-     * On the ground and in cell widths, told how tall a row is: every belt's half-width and offset
-     * in `TectonicsConfig` is a length on the ground, read here in cell widths ([BeltCellWidths]),
-     * so a belt reaches the same kilometers from a boundary running east-west as from one running
-     * north-south. Counted in plain cells it
+     * In cell widths, told how tall a row is: every belt's half-width and offset in
+     * `TectonicsConfig` is a length on the ground, read here in equatorial cell widths
+     * ([BeltCellWidths]), so at the equator a belt reaches the same kilometers from a boundary
+     * running east-west as from one running north-south. Off the equator it does not: a column
+     * counts at the equator's width on every row, so a belt measured east-west from a boundary
+     * running north-south is `cos(latitude)` of its stated width on the ground, half at 60
+     * degrees. The latitude correction is missing. Counted in plain cells it
      * reached half as far north and south, and every range was twice as broad east-west as the
      * same range turned through a right angle.
      *
@@ -1265,8 +1268,10 @@ object PlateStage {
         val rangeNoise = noise.range
         val widthNoise = noise.width
         val arcNoise = noise.arc
-        // Every belt noise on a lattice square on the ground, so a belt swells, pinches and breaks
-        // into massifs at the same spacing whichever way it runs.
+        // Every belt noise on a lattice square on the ground at the equator only. The lattice counts
+        // every column at the equator's width, so off the equator its spacing east-west is
+        // `cos(latitude)` of its spacing north-south (half at 60 degrees) and a belt swells, pinches
+        // and breaks faster along an east-west strike. The latitude correction is missing.
         val widthSwellLattice = GroundLattice(config, WIDTH_SWELL_WAVELENGTH_KM)
         val roughnessLattice = GroundLattice(config, ROUGHNESS_WAVELENGTH_KM)
         val rangeLattice = GroundLattice(config, tectonics.rangeVariationWavelengthKm)

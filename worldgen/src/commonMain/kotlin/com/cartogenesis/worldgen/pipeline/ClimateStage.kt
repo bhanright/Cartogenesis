@@ -347,7 +347,10 @@ object ClimateStage {
      * the 12,000 km world it was set as, read as whole cycles round the planet so the pattern meets
      * itself at the map's east-west seam instead of showing a join.
      *
-     * The same wavelength north-south, on a lattice square on the ground. The noise used to cover
+     * The same wavelength north-south, on a lattice square on the ground at the equator only: the
+     * lattice counts every column at the equator's width, so a weather cell is `cos(latitude)` as
+     * wide as it is long on the ground, and the latitude correction is missing ([GroundLattice]).
+     * The noise used to cover
      * as many cycles from pole to pole as round the equator, which on a map twice as wide as it is
      * tall drew every weather cell twice as long east-west as north-south, so isotherms and the
      * tints that follow them ran along the rows (docs/DESIGN_LEDGER.md, K1).

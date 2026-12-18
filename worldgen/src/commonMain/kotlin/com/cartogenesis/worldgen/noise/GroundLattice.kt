@@ -22,9 +22,11 @@ import kotlin.math.round
  *
  * North-south the map does not wrap, and a row advances the lattice by its own height on the
  * ground, [WorldGenConfig.cellHeightInCellWidths] of what a column advances it by, so a lattice
- * cell is as tall in kilometers as it is wide on any grid. A grid of square cells, `forRows`'s, and
- * a grid of 512 by 512, whose cells are twice as wide as they are tall, draw the same lattice on
- * the ground. Down the map the lattice covers [cyclesDown], half of [period] on an equirectangular
+ * cell is as tall in kilometers as it is wide *at the equator* on any grid. A column advances the
+ * lattice by the same amount on every row, so it counts every cell at the equator's width: on the
+ * ground a lattice cell is `cos(latitude)` as wide as it is tall, half at 60 degrees, and every
+ * field drawn from it is squeezed east-west by that factor. The latitude correction is missing
+ * (SphereNoise samples on the sphere and has none of this). Down the map the lattice covers [cyclesDown], half of [period] on an equirectangular
  * world, which is not whole in general; the same [period] is handed to [PerlinNoise] on both axes,
  * and the lattice never reaches it north-south, so no row meets the lattice's own seam.
  */
@@ -44,7 +46,8 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
 
     /**
      * How many cycles the lattice covers from pole to pole: as many as [period] covers of the
-     * same length east to west, so the lattice is square on the ground.
+     * same length east to west at the equator, so the lattice is square on the ground there and
+     * `cos(latitude)` as wide as tall elsewhere (see the class comment).
      */
     val cyclesDown: Double = period * config.cellHeightInCellWidths * config.height / config.width
 

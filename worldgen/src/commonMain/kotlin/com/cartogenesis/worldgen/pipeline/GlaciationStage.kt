@@ -2441,7 +2441,10 @@ object GlaciationStage {
         // any platform that runs the same arithmetic.
         val basinNoise = PerlinNoise(config.seed * 31L + 0x91E5L)
         val hummockNoise = PerlinNoise(config.seed * 31L + 0x27C3L)
-        // On lattices square on the ground, so a basin is as likely to run north-south as east-west.
+        // On lattices square in kilometers at the equator only: a lattice counts every column at the
+        // equator's width, so at the latitudes ice stands a basin is `cos(latitude)` as wide
+        // east-west as it is long north-south, a third at 70 degrees. The latitude correction is
+        // missing (GroundLattice).
         // The basins' lattice used to cover as many cycles from pole to pole as round the equator,
         // which on a map twice as wide as it is tall drew every basin twice as long east-west as
         // north-south (the Earth-size audit's D2; docs/DESIGN_LEDGER.md, K1).

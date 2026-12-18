@@ -8,11 +8,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -22,11 +26,14 @@ import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.cartography.resolve
 import com.cartogenesis.ui.AtlasPane
 import com.cartogenesis.ui.CartogenesisTheme
+import com.cartogenesis.ui.ThemeChoice
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.Nation
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * That a realm's page can be typed into: a list takes a comma as it is typed, a field can be
@@ -39,6 +46,9 @@ import kotlin.test.assertEquals
  * field shows while it is being typed in and not about what it writes, so they are asked of a real
  * composition: the atlas pane itself, over two realms made by hand, with the edits kept and applied
  * the way the application keeps and applies them. No world is generated.
+ *
+ * The last case is about the list beside the page, and is here because the same hand-made realms
+ * serve it: the chosen realm's row, read off the pixels.
  */
 class RealmEditorTest {
 
@@ -52,9 +62,9 @@ class RealmEditorTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun DesktopComposeUiTest.showTheAtlas(realms: Realms) {
+    private fun DesktopComposeUiTest.showTheAtlas(realms: Realms, chrome: ThemeChoice = ThemeChoice.LIGHT) {
         setContent {
-            CartogenesisTheme(dark = false) {
+            CartogenesisTheme(dark = false, choice = chrome) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     AtlasPane(
                         nations = listOf(INLAND, COASTAL).map { it.resolve(realms.overrides.forNation(it.id)) },
@@ -148,9 +158,40 @@ class RealmEditorTest {
         }
     }
 
+    /**
+     * The chosen realm's row is a block of the chip's stain, and its second line is read on that
+     * stain: measured off the drawn pixels, in a chrome whose stain is dark and whose muted ink is
+     * dark too. Allied's olive drab under its faded navy was 1.21:1.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the chosen realm's second line is legible on its own row`() {
+        val realms = Realms()
+        runDesktopComposeUiTest(width = WIDTH, height = HEIGHT) {
+            showTheAtlas(realms, chrome = ThemeChoice.ALLIED)
+            val line = onNodeWithText("Kingdom · 48k", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val pixels = onRoot().captureToImage().toPixelMap()
+            var lightest = 0.0
+            var darkest = 1.0
+            for (y in line.top.toInt() until line.bottom.toInt()) {
+                for (x in line.left.toInt() until line.right.toInt()) {
+                    val luminance = relativeLuminance(pixels[x, y])
+                    if (luminance > lightest) lightest = luminance
+                    if (luminance < darkest) darkest = luminance
+                }
+            }
+            val ratio = (lightest + 0.05) / (darkest + 0.05)
+            println("REALM the chosen row's second line reads ${(ratio * 100).toInt() / 100.0}:1 in Allied")
+            assertTrue(ratio >= LEGIBLE, "the chosen realm's second line is $ratio:1 on its row, short of $LEGIBLE:1")
+        }
+    }
+
     private companion object {
         const val WIDTH = 1280
         const val HEIGHT = 900
+
+        /** WCAG AA for body text, the bar `ChromeContrastTest` holds the schemes to. */
+        const val LEGIBLE = 4.5
 
         val INLAND = realm(id = 1, name = "Ostmark", exports = listOf("grain", "wool"), population = 48_000L)
         val COASTAL = realm(id = 2, name = "Harrowmere", exports = listOf("fish", "salt"), population = 2_300_000L)
@@ -175,4 +216,13 @@ class RealmEditorTest {
             lore = "A realm made by hand for a test."
         )
     }
+}
+
+/** sRGB relative luminance, WCAG 2.1's definition. */
+private fun relativeLuminance(colour: Color): Double {
+    fun channel(value: Float): Double {
+        val v = value.toDouble()
+        return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    }
+    return 0.2126 * channel(colour.red) + 0.7152 * channel(colour.green) + 0.0722 * channel(colour.blue)
 }

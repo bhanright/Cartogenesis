@@ -392,6 +392,24 @@ internal class ChromeDetail(
      * so the chrome says so here rather than the frame changing its mind for all seventeen.
      */
     val windowGround: Color? = null,
+    /**
+     * Whether the atlas and the library are laid on the panel's paper, `surface`, rather than on
+     * the scheme's `background`.
+     *
+     * Those two panes are painted straight onto a ground and draw most of what they hold bare: a
+     * text field, a ruled button, a second line under a heading, the reason a save failed. Each of
+     * those is in the ink the scheme chose for a panel. In most chromes `background` is a paper
+     * within a shade of the panel's, so a panel's inks read on it and the panes stay on it. In
+     * five it is the ground the panels are set *against* (olive drab, lapis, walnut, a Pompeian
+     * wall, burlap), which no panel ink was chosen for: a field's text measured 1.14:1 to 1.87:1
+     * on four of them and its label 1.04:1 to 1.63:1, and on burlap the second lines, the accent
+     * and a failure sat at 3.0:1 to 3.5:1. Those five say so here, and their panes are one more
+     * panel.
+     *
+     * Read through [paneGround] and [paneInk], which are a pair. `ChromeContrastTest` measures
+     * every ink the panes draw against the ground this names, in every chrome.
+     */
+    val panesOnPanelPaper: Boolean = false,
     /** What shape the cartouche is, the way a map margin decides about its title block. */
     val cartouche: CartoucheStyle = CartoucheStyle.PLAIN,
     /** Anything drawn into a panel behind its content. Hessian's weave, and nothing else. */
@@ -413,6 +431,17 @@ internal class ChromeDetail(
 
     /** The ground the window itself is painted in. */
     fun ground(scheme: ColorScheme): Color = windowGround ?: scheme.surface
+
+    /** The ground the atlas and the library are painted in. See [panesOnPanelPaper]. */
+    fun paneGround(scheme: ColorScheme): Color =
+        if (panesOnPanelPaper) scheme.surface else scheme.background
+
+    /**
+     * The ink for whatever the atlas and the library draw without naming a color: the one the
+     * scheme pairs with [paneGround].
+     */
+    fun paneInk(scheme: ColorScheme): Color =
+        if (panesOnPanelPaper) scheme.onSurface else scheme.onBackground
 
     /**
      * A heading, lettered the way this chrome letters one.
@@ -1058,6 +1087,8 @@ private val AlliedChrome: ColorScheme = lightColorScheme(
 
 private val AlliedDetail = ChromeDetail(
     headings = HeadingCase.PANEL_CAPITALS,
+    // The olive drab is the margin the sheet is mounted in; what is read is printed on the buff.
+    panesOnPanelPaper = true,
     cartouche = CartoucheStyle.BOXED
 )
 
@@ -1126,7 +1157,9 @@ private val HallowedChrome: ColorScheme = lightColorScheme(
 
 private val HallowedDetail = ChromeDetail(
     sectionRule = SectionRuleStyle.DOUBLED,
-    ruleAccent = GoldLeaf
+    ruleAccent = GoldLeaf,
+    // Lapis is the ground the page lies on, and the page is where the ink goes.
+    panesOnPanelPaper = true
 )
 
 // BAROQUE: a gilt-and-walnut room.
@@ -1190,7 +1223,9 @@ private val BaroqueChrome: ColorScheme = lightColorScheme(
 
 private val BaroqueDetail = ChromeDetail(
     sectionRule = SectionRuleStyle.DOUBLED_WITH_DIAMONDS,
-    ruleAccent = Gilt
+    ruleAccent = Gilt,
+    // The walnut is the panelling; anything lettered is set on the marble.
+    panesOnPanelPaper = true
 )
 
 // ---- Four rooms that are typography rather than palette. ----
@@ -1383,6 +1418,8 @@ private val HessianDetail = ChromeDetail(
     cartouche = CartoucheStyle.STITCHED,
     // The cloth itself, with the linen labels sewn onto it. Woven like everything else here.
     windowGround = Burlap,
+    // And the atlas and the library are two more labels: their second lines are 3.5:1 on burlap.
+    panesOnPanelPaper = true,
     panelTexture = PanelTexture.CROSSHATCH,
     textureInk = ClothInk.copy(alpha = 0.08f)
 )
@@ -1462,6 +1499,8 @@ private val RomanDetail = ChromeDetail(
     buttonLabel = Color(0xFFFFFFFF),
     // The wall the marble is set into.
     windowGround = Pompeian,
+    // An inscription is cut in the marble, not painted on the wall.
+    panesOnPanelPaper = true,
     cartouche = CartoucheStyle.DOUBLE_RULE
 )
 

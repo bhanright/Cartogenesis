@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -112,19 +113,26 @@ fun AtlasPane(
                                     Modifier.size(14.dp)
                                         .background(Color(MapPalette.nation(nation.id)), CircleShape)
                                 )
+                                // The chosen row is a block of the chip's stain, and its second
+                                // line and its mark take the ink that block is lettered in. The
+                                // muted ink and the accent were chosen for the panel the other rows
+                                // lie on, and on the stain they measured as little as 1.04:1.
+                                val chosenInk = LocalContentColor.current
                                 Column(Modifier.weight(1f)) {
                                     Text(nation.name, style = MaterialTheme.typography.bodyLarge)
                                     Text(
                                         "${nation.government} · " +
                                             populationLabel(nation.population),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (active) chosenInk
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (nation.edited) {
                                     Text(
                                         "•",
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (active) chosenInk
+                                        else MaterialTheme.colorScheme.primary,
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }

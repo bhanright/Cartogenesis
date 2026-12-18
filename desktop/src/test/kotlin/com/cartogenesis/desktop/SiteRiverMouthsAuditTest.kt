@@ -2,8 +2,7 @@ package com.cartogenesis.desktop
 
 import com.cartogenesis.cartography.MapSheet
 import com.cartogenesis.cartography.RiverSelection
-import com.cartogenesis.worldgen.WorldGenerationEngine
-import com.cartogenesis.worldgen.generateBlocking
+import com.cartogenesis.worldgen.SharedWorlds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,7 +22,8 @@ class SiteRiverMouthsAuditTest {
 
     @Test
     fun `every river the site's opening draws ends on drawn water, its trunk, or a closed basin`() {
-        val world = WorldGenerationEngine.generateBlocking(SiteImagery.bandConfig())
+        // Through the world cache: `WaterDrawnAsWaterTest` reads the same world for the band's water.
+        val world = SharedWorlds.world(SiteImagery.bandConfig())
         val selection = RiverSelection.select(world, MapSheet.UNGENERALISED)
         val endings = RiverSelection.endings(world, selection)
         val counts = RiverSelection.Ending.entries.associateWith { ending -> endings.count { it == ending } }

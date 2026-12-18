@@ -64,11 +64,12 @@ import kotlin.test.assertTrue
  * reads much as the grid would in both directions, and the finder, isotropic in kilometres on a
  * world that is not, finds few north-south coasts. See docs/DESIGN_LEDGER.md, X1d.
  *
- * In the audit tier: twenty-one whole worlds, seven of them at 2048, generated once each and each
- * reduced to reports — which carry no grid array — before the next is made, which is T4's rule
- * after the nightly machine went down under three retained 2048 worlds; six more for the
- * instrument's sensitivity; ten controlled worlds at 512 and fourteen at 2048; and three more at
- * 512 for the floor and the rulers.
+ * In the audit tier: twenty-one whole worlds, seven of them at 2048, each reduced to reports —
+ * which carry no grid array — before the next is made, which is T4's rule after the nightly
+ * machine went down under three retained 2048 worlds. The six for the instrument's sensitivity,
+ * the controlled runs' stock worlds and the three at 512 for the floor and the rulers are the same
+ * worlds again, read from the world cache while it still holds them; the controlled runs add eight
+ * worlds with a setting moved at 512 and twelve at 2048.
  */
 class CoastalSpacingAuditTest {
 
@@ -129,8 +130,14 @@ class CoastalSpacingAuditTest {
         edit(WorldGenConfig.forRows(seed, 512).atResolution(2 * side, side))
 
     /**
-     * Generates one world, hands it to [use], and lets it go before anything else is generated:
-     * whatever [use] returns must hold no grid-sized array of the world's.
+     * Makes one world, hands it to [use], and lets it go before anything else is made: whatever
+     * [use] returns must hold no grid-sized array of the world's.
+     *
+     * A seed at its default settings comes through the world cache, because three cases here and
+     * `ScaleFreeAuditTest`, `EarthLikenessAuditTest`, `OceanCurrentAuditTest`, `StraightRunAuditTest`
+     * and `FlatCourseAuditTest` read those worlds too. A world with a setting moved is read by this
+     * case alone, so it is generated for it and kept out of the cache, where it would only push out
+     * the worlds that are read again.
      */
     private fun <T> withWorld(
         seed: Long,
@@ -139,14 +146,20 @@ class CoastalSpacingAuditTest {
         use: (WorldMap) -> T
     ): T {
         val beforeGeneration = System.nanoTime()
-        var held: WorldMap? = WorldGenerationEngine.generateBlocking(config(seed, side, edit))
+        val requested = config(seed, side, edit)
+        var held: WorldMap? = if (requested == config(seed, side)) {
+            SharedWorlds.world(requested)
+        } else {
+            WorldGenerationEngine.generateBlocking(requested)
+        }
         val beforeUse = System.nanoTime()
         val result = use(held!!)
         val after = System.nanoTime()
         held = null
         System.gc()
         println(
-            "X1d COST seed %d at %d: %.1f s to generate, %.1f s to measure".format(
+            ("X1d COST seed %d at %d: %.1f s to generate or read from the world cache, " +
+                "%.1f s to measure").format(
                 seed, side, (beforeUse - beforeGeneration) / 1e9, (after - beforeUse) / 1e9
             )
         )

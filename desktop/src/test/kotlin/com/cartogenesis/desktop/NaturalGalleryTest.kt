@@ -5,8 +5,7 @@ import com.cartogenesis.cartography.MapStyle
 import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.ui.MapImage
-import com.cartogenesis.worldgen.WorldGenerationEngine
-import com.cartogenesis.worldgen.generateBlocking
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -55,7 +54,9 @@ class NaturalGalleryTest {
         val options = RenderOptions(view = MapView.FANTASY, style = MapStyle.NATURAL)
 
         WORLDS.forEach { (name, config) ->
-            val world = WorldGenerationEngine.generateBlocking(config)
+            // Through the world cache: the climate-relief gallery draws the same two worlds, and
+            // four more classes of this tier read one or the other.
+            val world = SharedWorlds.world(config)
             println("F23 $name ${fieldSpread(world)}")
 
             // The same world in Atlas, as the control a reviewer needs: Atlas is the style everyone

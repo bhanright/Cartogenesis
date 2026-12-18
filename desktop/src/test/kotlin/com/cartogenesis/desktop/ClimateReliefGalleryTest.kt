@@ -6,8 +6,7 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.ui.MapImage
-import com.cartogenesis.worldgen.WorldGenerationEngine
-import com.cartogenesis.worldgen.generateBlocking
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -49,7 +48,9 @@ class ClimateReliefGalleryTest {
         val styles = listOf(MapStyle.ATLAS, MapStyle.VELLUM, MapStyle.PEN_AND_INK)
 
         WORLDS.forEach { (name, config) ->
-            val world = WorldGenerationEngine.generateBlocking(config)
+            // Through the world cache: the Natural style's gallery draws the same two worlds, and
+            // four more classes of this tier read one or the other.
+            val world = SharedWorlds.world(config)
             val windows = DETAILS.associate { detail ->
                 detail.name to densestWindow(world, detail)
             }

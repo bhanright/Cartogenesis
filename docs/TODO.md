@@ -1,5 +1,31 @@
 # To do
 
+- **The nightly's generator job does not finish (read from the runs, not fixed).** Every run of
+  `.github/workflows/nightly.yml` read, from 2026-10-05 to 2026-12-04, cancelled the generator's
+  audit job at its 300 minutes; the desktop's job finished on 2026-10-05 (151 min) and 2026-10-11
+  (133 min) and has reached its 180 unfinished in every run read since 2026-10-19. Two causes are in
+  the logs. The first is the same worlds made again, which the audit classes now ask the world
+  cache for where they ask for the same settings. Where the cache holds every world the tier stores,
+  in the generator's tier an estimated 55 generations at 2,048 rows become about 28, and in the
+  desktop's 16 become 6 (estimates from reading the classes, not measured). The generator's tier
+  stores about 24 GB, and its job caps the cache at the runner's free disk less 6 GB, so all of
+  that saving needs about 30 GB free, which has not been read from a runner; with less, the
+  author's worlds are deleted first and the saving depends on the order the classes run in. The
+  second is not touched: under the
+  8 GB heap `:worldgen`'s build script gives its test tasks, cases that make a 2,048-row world ran
+  out of memory on the runner, each after minutes of work (`BayHeadDeltaAuditTest`,
+  `ChannelInitiationCostTest`, `ClimateFedErosionMeasurementTest`, `CoastVarietyAuditTest` and
+  `CoastalSpacingAuditTest`'s three cases on 2026-11-20 and 2026-12-04, and on 2026-11-20
+  `EarthLikenessAuditTest`, `FlatCourseAuditTest`'s two and `GlaciationAuditTest`'s two besides).
+  `renderSiteImagery` gives the site's two worlds of 2,048 rows 11 GB for the reason its comment
+  states, the two-layer climate and the atmosphere's second solve, so 8 GB is likely short for a
+  whole generation at 2,048 rows now; until a first generation fits, the cache has nothing to hand
+  on. What would settle it: the heap one generation at 2,048 rows peaks at on the runner, the
+  runner's free disk, and the tier split across jobs if it still runs past 300 minutes once its
+  worlds are made once. Of the drawing job's eleven scheduled runs from 2026-11-23 to 2026-12-04,
+  three were cancelled at the 60 min it then had, so its length is not known; the other eight
+  finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
+  to be enough. 2026-12-18.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

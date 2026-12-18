@@ -57,12 +57,17 @@ class StraightRunAuditTest {
         const val TIMED_PASSES = 5
     }
 
-    private fun world(seed: Long, side: Int, byFacet: Boolean): WorldMap =
-        WorldGenerationEngine.generateBlocking(
-            WorldGenConfig.forRows(seed, 512)
-                .atResolution(2 * side, side)
-                .copy(facetRouting = byFacet)
-        )
+    /**
+     * The facet rule is the default, so a world routed by it is a seed at its default settings,
+     * which other classes of this tier read too (718106 at 2048 three more), and it comes through
+     * the world cache; the old rule's world is this class's alone and is generated for it.
+     */
+    private fun world(seed: Long, side: Int, byFacet: Boolean): WorldMap {
+        val config = WorldGenConfig.forRows(seed, 512)
+            .atResolution(2 * side, side)
+            .copy(facetRouting = byFacet)
+        return if (byFacet) SharedWorlds.world(config) else WorldGenerationEngine.generateBlocking(config)
+    }
 
     /**
      * Hack's exponent and the bifurcation ratio, on the four standard seeds, both ways.

@@ -72,7 +72,8 @@ class RiftDepthAuditTest {
     @Test
     fun `the author's trough, measured`() {
         val start = System.nanoTime()
-        val world = WorldGenerationEngine.generateBlocking(config())
+        // Through the world cache: the author's world is read by six more classes of this tier.
+        val world = SharedWorlds.world(config())
         val seconds = (System.nanoTime() - start) / 1e9
 
         troughFloor(world)
@@ -81,7 +82,7 @@ class RiftDepthAuditTest {
         val deepest = deepestRiftLake(world)
         println(
             ("E7 AUDIT 718106 at 2048: deepest rift lake %.0f m of water, Earth %.0f-%.0f m " +
-                "(Malawi to Baikal); generation %.1f s")
+                "(Malawi to Baikal); generated or read from the world cache in %.1f s")
                 .format(deepest, deepestRiftLakeMinMetres, deepestRiftLakeMaxMetres, seconds)
         )
         // Earth's envelope did not move; the world under it did. See [RIFT_LAKES_SHALLOW].

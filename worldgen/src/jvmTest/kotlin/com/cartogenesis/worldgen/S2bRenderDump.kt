@@ -32,11 +32,11 @@ class S2bRenderDump {
         val dump = DebugMapDump()
         listOf(718106L, 59758L).forEach { seed ->
             val started = System.currentTimeMillis()
-            val world = WorldGenerationEngine.generateBlocking(
-                authorsConfig(seed).atResolution(2 * SIDE, SIDE)
-            )
+            // Through the world cache: W1's and W3's renders draw the same two worlds.
+            val world = SharedWorlds.world(authorsConfig(seed).atResolution(2 * SIDE, SIDE))
             println(
-                "S2B RENDER seed $seed at $SIDE in ${(System.currentTimeMillis() - started) / 1000}s," +
+                "S2B RENDER seed $seed at $SIDE, generated or read from the world cache in " +
+                    "${(System.currentTimeMillis() - started) / 1000}s," +
                     " ${"%.1f".format(world.landFraction() * 100)}% land"
             )
             val whole = dump.render(world, DebugMapDump.Mode.FANTASY)

@@ -219,10 +219,10 @@ class RealmEditorTest {
 }
 
 /** sRGB relative luminance, WCAG 2.1's definition. */
-private fun relativeLuminance(colour: Color): Double {
+private fun relativeLuminance(color: Color): Double {
     fun channel(value: Float): Double {
         val v = value.toDouble()
         return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
     }
-    return 0.2126 * channel(colour.red) + 0.7152 * channel(colour.green) + 0.0722 * channel(colour.blue)
+    return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
 }

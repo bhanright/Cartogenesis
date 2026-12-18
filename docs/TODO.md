@@ -22,9 +22,10 @@
   whole generation at 2,048 rows now; until a first generation fits, the cache has nothing to hand
   on. What would settle it: the heap one generation at 2,048 rows peaks at on the runner, the
   runner's free disk, and the tier split across jobs if it still runs past 300 minutes once its
-  worlds are made once. The drawing's job ran its whole tier in 45 to 58 min of the 60 it then had
-  in the runs from 2026-11-23 to 2026-12-04, ending on `GeometryGuardAuditTest`'s failure; it now
-  has 120. 2026-12-18.
+  worlds are made once. Of the drawing job's eleven scheduled runs from 2026-11-23 to 2026-12-04,
+  three were cancelled at the 60 min it then had, so its length is not known; the other eight
+  finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
+  to be enough. 2026-12-18.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

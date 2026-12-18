@@ -88,9 +88,10 @@ jobs:
   # beside them (0.9 GB); the reports' smaller worlds add to that. So every repeat is read back
   # only with a cap of about 24 GB, which the step below sets where about 30 GB is free under the
   # home directory; how much a hosted runner has free there has not been read. With a smaller cap,
-  # once the cache is full the author's worlds go at the next store of any world, so a repeat of
-  # one is read back only when nothing was stored since it was last read; and which default worlds
-  # are still there depends on the order the classes run in, which Gradle does not fix. The cache
+  # once the cache is full each store deletes the author's worlds least recently read first and
+  # stops once the rest fit, so one store of 1.8 GB usually costs one of them, and a repeat is read
+  # back only if the stores since its last read have not reached it; and which default worlds are
+  # still there depends on the order the classes run in, which Gradle does not fix. The cache
   # is this job's alone: each job is a runner of its own, so the desktop's tier makes its own
   # worlds again, the few it shares with this one among them.
   worldgen:
@@ -154,10 +155,12 @@ jobs:
   # The drawing's tier: the render harnesses and the geometry census at 2048, seven worlds and a
   # 1024 twin wherever a comb is found. 7.5 min for the harnesses in the T5 run and 11 min for the
   # census on the development machine put it at about 30 min on the hosted runner, which no longer
-  # holds: in the runs read from 2026-11-23 to 2026-12-04 the tier took 45 to 58 min on the runner
-  # (57 min 42 s on 2026-12-04, where `GeometryGuardAuditTest` was the last case to finish, and
-  # failed), against the 60 it was given then. 120 is about twice the longest of those; see
-  # docs/TODO.md, "The nightly's generator job does not finish".
+  # holds. Of the eleven scheduled runs from 2026-11-23 to 2026-12-04, against the 60 min the job
+  # then had, three (2026-11-24, 11-25 and 12-01) were cancelled at that limit with the tier still
+  # running, so how long it takes is not known; in the other eight it finished, failing, in 45 to
+  # 58 min (58 min 13 s on 2026-12-03; 57 min 43 s on 2026-12-04, where `GeometryGuardAuditTest`
+  # was the last case to finish). 120 is about twice the longest run that finished, and has not
+  # been shown to be enough; see docs/TODO.md, "The nightly's generator job does not finish".
   cartography:
     name: Audit tier, the drawing
     needs: plan

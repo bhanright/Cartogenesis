@@ -12,6 +12,12 @@ downloaded Noto faces are cut from sources under site/fonts/sources, which the r
 hold; for them faces.json also records, as absentFromSource, the page's characters the source has
 no glyph for, so the test can still check coverage on a machine that has only the subsets.
 
+On a machine without a downloaded source, that face's subset and its record are left as they were
+and the rest are cut. That is enough for a change to Latin or Cyrillic text or to the capitals: the
+four scripts those faces are for have no capitals, and on their pages the application's faces come
+first in the font stack and draw every Latin and Cyrillic letter. Only a change to the Chinese,
+Hindi, Bengali or Arabic text itself needs its source, at the sourceUrl faces.json records.
+
 Two families are renamed, because a subset is a Modified Version under the SIL Open Font License
 and IBM Plex reserves the name "Plex": a Modified Version may not carry a Reserved Font Name without
 the copyright holder's written permission. Spectral reserves none and keeps its name. The copyright
@@ -136,6 +142,13 @@ def build():
                      for face, entry in previous.items() if "languages" in entry)
     for face, family, source, languages in all_faces:
         output = os.path.join(OUTPUT_DIRECTORY, face + ".woff2")
+        if not os.path.isfile(source):
+            # Only a downloaded source may be absent: the application's faces are tracked.
+            if "languages" not in previous.get(face + ".woff2", {}):
+                raise SystemExit(f"{source} is missing, and it is one of the application's own faces")
+            record[face + ".woff2"] = previous[face + ".woff2"]
+            print(f"{face}: {source} is not on this machine, so the subset and its record stay as they were")
+            continue
         # The source's own timestamps are kept, so the same face always cuts to the same bytes.
         font = TTFont(source, recalcTimestamp=False)
         subsetter = subset.Subsetter(options)

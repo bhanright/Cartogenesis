@@ -23,6 +23,18 @@
   moves a stage before the ocean's, which is the day the clauses begin to decide; until then
   dropping them would make an ocean edit as cheap as a climate edit with the feed off, at the price
   of the guards no longer stating everything the two stages read. 2026-12-18, P1e.
+- **An opened save restores the belts' exposure window without the clamp generation applies (P1e,
+  recorded; not fixed).** The tectonic history holds the window to its own length,
+  `tectonics.exposureWindowMyr.coerceIn(0.0, historyLengthMyr)`, and that is what
+  `PlateResult.exposureWindowMyr` carries; `WorldSections.assemble` rebuilds the field from the
+  settings as they stand, with no clamp, since the save writes no such field. The two agree wherever
+  the window lies inside the history, which is every world the interface can make (40 against 200,
+  neither a control), so no save in use is wrong. They part on settings made in code: seed 99 at 128
+  rows with a history of 20 Myr generates a window of 20 and opens with 40, which
+  `SaveCarriesEveryFieldTest` reports as `world.plates.exposureWindowMyr` when it is pointed at that
+  world, and erosion re-run from the opened plates would replay the belts over a window the history
+  never booked. What settles it is one function both sides call for the clamp, which changes no
+  byte of the format, or the field written with the lists, which bumps it. 2026-12-18, P1e.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)

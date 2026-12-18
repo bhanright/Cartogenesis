@@ -590,18 +590,13 @@ object WorldCodec {
             throw WorldFormatException(SaveProblem.INCOMPLETE, "it ends after $available bytes")
         }
         val version = getInt(prefix, VERSION_OFFSET)
-        if (version > FORMAT_VERSION) {
+        // One format opens, this build's own. An older header carries settings under names this
+        // build no longer knows and would open as a different world from the one that was saved, so
+        // the reader is told which build wrote the file instead (docs/CONVENTIONS.md, rule 11).
+        if (version != FORMAT_VERSION) {
             throw WorldFormatException(
                 SaveProblem.WRONG_VERSION,
-                "a newer build wrote it, in format $version; this one reads $FORMAT_VERSION"
-            )
-        }
-        if (version < FORMAT_VERSION) {
-            throw WorldFormatException(
-                SaveProblem.WRONG_VERSION,
-                "it is format $version and this build reads $FORMAT_VERSION; the settings in an older " +
-                    "header are written under names this build no longer knows, so it would open as a " +
-                    "different world rather than as the one that was saved"
+                ReleasedFormats.refusalOf(format = version, readable = FORMAT_VERSION)
             )
         }
         val headerLength = getInt(prefix, HEADER_LENGTH_OFFSET)

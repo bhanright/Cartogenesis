@@ -132,24 +132,45 @@ header is parsed with unknown keys ignored, so an older file would not fail to o
 with this build's *defaults* wherever a name has moved, which is a world quietly unlike the one
 that was saved.
 
-Nothing is distributed and there are no saves anyone needs to keep, so these names are swept like
-any others rather than frozen behind `@SerialName`. The price is paid once, in the open: **when a
-serialised name moves, `WorldCodec.FORMAT_VERSION` is bumped in the same commit**, and the codec
-refuses every older file by name instead of misreading it. The checked-in gzip fixture is a whole
-save, so it goes stale with the format and is regenerated in the same commit too. The save the
-browser's folder library wrote, which `FolderInteropTest` in `:desktop` opened, could not be made
-again once the browser build was no longer built, so that test and its fixture went with format 21,
-and the older browser preview's saves stopped opening in the desktop then.
+Releases are distributed, and the rule they are distributed under is the maintainer's decision: **a
+save belongs to the build that wrote it.** The codec opens one format, its own; no build reads
+another's, in either direction; and every release stays available to download, so the build that
+wrote a file is always there to open it. That holds between a release and the development line as
+much as between two releases, which is why the development line carries a version number no
+release does (`gradle.properties`).
+
+So these names are swept like any others rather than frozen behind `@SerialName`, and no reader is
+written for an older format. The price is paid once, in the open: **when a serialized name moves,
+`WorldCodec.FORMAT_VERSION` is bumped in the same commit**, and the codec refuses every other
+format by name instead of misreading it. The refusal tells the reader which release wrote the file,
+where the format is one a release wrote, and that the release is still there to download; a save
+from the browser preview, which is not a release, is named as the preview's and the reader is told
+the preview still opens it. `ReleasedFormats` holds the formats, and a release adds its own in the
+commit that numbers it. The checked-in gzip fixture is a whole save, so it goes stale with the
+format and is regenerated in the same commit too. The save the browser's folder library wrote,
+which `FolderInteropTest` in `:desktop` opened, could not be made again once the browser build was
+no longer built, so that test and its fixture went with format 21, and the older browser preview's
+saves stopped opening in the desktop then.
 
 Enforced by `WorldCodecTest`, whose cases *a save from an older format is refused rather than
-misread* and *every per-cell array and every list comes back identical* both bind here, by
-`SaveCarriesEveryFieldTest`, which holds an opened save to the saved world in every field the world
-holds rather than in the writer's own list, and by `GzipInteroperabilityTest`, which reads the
-fixture.
+misread*, *a save from another build is refused with the build that wrote it* and *every per-cell
+array and every list comes back identical* all bind here, by `SaveCarriesEveryFieldTest`, which
+holds an opened save to the saved world in every field the world holds rather than in the writer's
+own list, and by `GzipInteroperabilityTest`, which reads the fixture.
 
-This rule is what changes if the program is ever distributed. From that point a wire name is
-frozen, `@SerialName` holds the old one when the Kotlin name moves, and the version bump gives way
-to a migration.
+**A settings key is a wire name too, and it moves the same way at a smaller price.** The keys of the
+settings file are the `@SerialName`s on `AppSettings`. That file is read with unknown keys ignored
+and missing ones defaulted, so a renamed key may reset its own preference to the default and
+nothing else: every other preference in the file is kept, the file still opens, and nothing is
+migrated. There is no version to bump, because nothing is misread; the old key is simply no longer
+looked for. A rename that would do more than that, by resetting a second preference or by making an
+old value mean something new, is not a rename and is not made this way. `SettingsTest`'s case *an
+absent, empty or nonsensical document opens as the defaults* holds the half that matters, that a
+key this build does not know costs none of the ones it does.
+
+What would change this rule is a decision that saves keep opening across releases. From that point
+a wire name is frozen, `@SerialName` holds the old one when the Kotlin name moves, and the version
+bump gives way to a migration.
 
 ## 12. A new config section is declared to the reuse chain
 

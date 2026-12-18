@@ -695,6 +695,15 @@ internal class MapCamera {
     val pixelsPerSheetPixel: Float get() = fitScale * zoom
 
     /**
+     * The middle of the map pane, in the pane's own pixels from its top-left corner: the point a
+     * press of − or + zooms about.
+     *
+     * Written by the map pane as it measures, as [fitScale] is and for the same reason. Zero until
+     * the pane has been laid out once, which is the corner the pan and the zoom are measured from.
+     */
+    var paneCenter: Offset = Offset.Zero
+
+    /**
      * Where on the screen a point of the sheet is drawn, given as fractions of the sheet — how a
      * label is stored — for a sheet [sheetWidth] by [sheetHeight] pixels fitted into a pane
      * [paneWidth] by [paneHeight] and then zoomed and panned by this camera.
@@ -754,10 +763,12 @@ internal class MapCamera {
         zoom = next
     }
 
-    /** A press of − or +. No anchor to work from down in the legend, so the pan is left alone. */
-    fun step(factor: Float) {
-        zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
-    }
+    /**
+     * A press of − or +. The buttons are down in the legend and have no cursor over the map to
+     * work from, so the zoom is taken about [paneCenter]: what is in the middle of the view stays
+     * there, where zooming about the pane's corner slid it away toward the bottom right.
+     */
+    fun step(factor: Float) = about(paneCenter, factor)
 
     fun fit() {
         zoom = 1f

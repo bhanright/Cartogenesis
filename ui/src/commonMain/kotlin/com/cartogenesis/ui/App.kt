@@ -925,7 +925,7 @@ private fun Application(
     // near-black and becomes invisible.
     val backdrop =
         if (screen == Screen.MAP) Color(options.style.backdrop)
-        else MaterialTheme.colorScheme.background
+        else LocalChromeDetail.current.paneGround(MaterialTheme.colorScheme)
 
     /**
      * The ink for anything the pane draws without naming a colour, which is most of its words.
@@ -946,7 +946,7 @@ private fun Application(
      */
     val paneInk =
         if (screen == Screen.MAP) OverMap.Parchment
-        else MaterialTheme.colorScheme.onBackground
+        else LocalChromeDetail.current.paneInk(MaterialTheme.colorScheme)
 
     /** Whichever of the three screens is up, drawn to fill whatever it is given. */
     val paneContents: @Composable () -> Unit = {
@@ -1639,6 +1639,9 @@ private fun MapPane(
                 paneWidth, paneHeight, measured.width.toFloat(), measured.height.toFloat()
             )
         LaunchedEffect(fitScale) { camera.fitScale = fitScale }
+        LaunchedEffect(paneWidth, paneHeight) {
+            camera.paneCenter = Offset(paneWidth / 2f, paneHeight / 2f)
+        }
 
         Canvas(
             Modifier.fillMaxSize()

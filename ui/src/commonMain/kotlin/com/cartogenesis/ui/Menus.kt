@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -164,10 +165,36 @@ internal object Menus {
      */
     fun match(event: KeyEvent, available: List<MenuCommand>): MenuCommand? {
         if (event.type != KeyEventType.KeyDown) return null
-        if (!event.isCtrlPressed && !event.isMetaPressed) return null
+        return match(
+            key = event.key,
+            ctrlOrCommand = event.isCtrlPressed || event.isMetaPressed,
+            alt = event.isAltPressed,
+            shift = event.isShiftPressed,
+            available = available
+        )
+    }
+
+    /**
+     * The command a key means with these modifiers held, or null: [match] with the keystroke taken
+     * apart, so the rule can be asked without a host's key event.
+     *
+     * No shortcut here is spelled with Alt, so one pressed with [alt] held is never a command. That
+     * is what keeps AltGr out: Windows reports AltGr as Ctrl and Alt held together, so on the
+     * keyboards that type a letter with it — @ on AltGr+Q in the German layout, € on AltGr+E, ń, ó,
+     * ś and ł in the Polish — the letter arrives looking like Ctrl+Q, Ctrl+E, Ctrl+N, Ctrl+O,
+     * Ctrl+S and Ctrl+L, and typing a name would quit, export or throw the world away.
+     */
+    fun match(
+        key: Key,
+        ctrlOrCommand: Boolean,
+        alt: Boolean,
+        shift: Boolean,
+        available: List<MenuCommand>
+    ): MenuCommand? {
+        if (!ctrlOrCommand || alt) return null
         return available.firstOrNull { command ->
             val shortcut = command.shortcut ?: return@firstOrNull false
-            shortcut.key == event.key && shortcut.shift == event.isShiftPressed
+            shortcut.key == key && shortcut.shift == shift
         }
     }
 }

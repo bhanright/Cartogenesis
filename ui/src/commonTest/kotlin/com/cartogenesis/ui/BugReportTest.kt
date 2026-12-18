@@ -80,7 +80,7 @@ class BugReportTest {
     fun `every knob that was moved is named with its value, and no other`() {
         val changed = BugReport.changedFromDefaults(world(), RenderOptions())
         assertEquals(
-            listOf("Plates 18", "Seasonal tilt 25°", "Ice sheets and glaciers off"),
+            listOf("Plates 18", "Axial tilt 59°", "Ice sheets and glaciers off"),
             changed,
             "the report's list of changed settings is not the three that were changed"
         )
@@ -118,7 +118,7 @@ class BugReportTest {
         assertEquals("Desktop", fields["platform"])
         assertEquals("3.0.1", fields["version"])
         assertEquals("71%", fields["ocean"])
-        assertEquals("Plates 18; Seasonal tilt 25°; Ice sheets and glaciers off", fields["knobs"])
+        assertEquals("Plates 18; Axial tilt 59°; Ice sheets and glaciers off", fields["knobs"])
         assertTrue(
             fields.getValue("title").contains("718106"),
             "the issue's own title does not name the seed: ${fields["title"]}"

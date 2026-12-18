@@ -8,8 +8,10 @@ import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.RiverSelection
 import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.worldgen.model.Acceleration
+import com.cartogenesis.worldgen.model.TectonicsConfig
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.EnergyBalance
 import kotlin.math.roundToInt
 
 /**
@@ -303,7 +305,11 @@ internal object Knobs {
      * 34 million km² by default, so the count shown is the planet's sphere over that area and a
      * count chosen here is written back as the area that gives it on this planet. The count the
      * setting already makes is written back as the setting itself, so a world nobody touched keeps
-     * Earth's area to the last digit rather than the area its rounded count implies.
+     * Earth's area to the last digit rather than the area its rounded count implies. The count the
+     * generator's own area makes is written back as that area for the same reason, coming the
+     * other way: stepping away from it and back is then the untouched world again, to the last
+     * digit, where the planet's sphere over the count is an area 0.2% larger that no link can
+     * carry, since a link leaves out a count that reads as the default.
      */
     val plates = Stepper(
         section = PanelSection.TERRAIN,
@@ -311,8 +317,18 @@ internal object Knobs {
         range = 3..40,
         read = { it.tectonics.plateCount(it.scale) },
         write = { config, plateCount ->
-            if (plateCount == config.tectonics.plateCount(config.scale)) config
-            else config.copy(tectonics = config.tectonics.withPlateCount(plateCount, config.scale))
+            val generatorsOwn = TectonicsConfig()
+            when (plateCount) {
+                config.tectonics.plateCount(config.scale) -> config
+                generatorsOwn.plateCount(config.scale) -> config.copy(
+                    tectonics = config.tectonics.copy(
+                        meanPlateAreaKm2 = generatorsOwn.meanPlateAreaKm2
+                    )
+                )
+                else -> config.copy(
+                    tectonics = config.tectonics.withPlateCount(plateCount, config.scale)
+                )
+            }
         }
     )
 
@@ -337,15 +353,23 @@ internal object Knobs {
     )
 
     /**
-     * How far the thermal equator swings toward the summer hemisphere, in degrees. Everything
-     * seasonal follows from it: the wind belts and the rain belts ride on it, so it is also the
-     * monsoon dial. Zero is a world with no seasons at all; 25 is past Earth's own obliquity.
+     * The planet's axial tilt, in degrees, as the dial shows it. Everything seasonal follows from
+     * it: the wind belts and the rain belts ride on it, so it is also the monsoon dial.
+     *
+     * The setting behind it is not the tilt. It is how far the thermal equator moves toward the
+     * summer hemisphere, in degrees of latitude, and the generator reads the tilt off that in
+     * Earth's proportion, 23.44° of tilt to 10° of shift ([EnergyBalance.obliquityDegrees]). The
+     * dial shows the tilt by the same conversion, since a shift of ten degrees printed as "10°"
+     * reads as an axis less than half as tilted as Earth's. So the default reads 23°, Earth's own;
+     * zero is an upright axis and a world with no seasons at all; and the range's end, a shift of
+     * 25, reads 59°. The range, the default and what a link or a save carries are the setting's,
+     * in degrees of shift: `tilt=10` in a link is the world this dial shows at 23°.
      */
     val seasonalTiltDegrees = Dial(
         section = PanelSection.CLIMATE,
-        label = "Seasonal tilt",
+        label = "Axial tilt",
         range = 0f..25f,
-        show = { "${it.roundToInt()}°" },
+        show = { "${EnergyBalance.obliquityDegrees(it).roundToInt()}°" },
         read = { it.climate.seasonalTiltDegrees },
         write = { config, degrees ->
             config.copy(climate = config.climate.copy(seasonalTiltDegrees = degrees))

@@ -19,13 +19,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,19 +113,26 @@ fun AtlasPane(
                                     Modifier.size(14.dp)
                                         .background(Color(MapPalette.nation(nation.id)), CircleShape)
                                 )
+                                // The chosen row is a block of the chip's stain, and its second
+                                // line and its mark take the ink that block is lettered in. The
+                                // muted ink and the accent were chosen for the panel the other rows
+                                // lie on, and on the stain they measured as little as 1.04:1.
+                                val chosenInk = LocalContentColor.current
                                 Column(Modifier.weight(1f)) {
                                     Text(nation.name, style = MaterialTheme.typography.bodyLarge)
                                     Text(
                                         "${nation.government} · " +
                                             populationLabel(nation.population),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (active) chosenInk
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (nation.edited) {
                                     Text(
                                         "•",
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (active) chosenInk
+                                        else MaterialTheme.colorScheme.primary,
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }
@@ -257,10 +270,14 @@ private fun NationDetail(
             Field("Capital", nation.capitalName, Modifier.weight(1f)) { typed ->
                 onEdit(nation.id) { it.copy(capitalName = typed) }
             }
-            Field("Population", nation.population.toString(), Modifier.weight(1f)) { typed ->
-                onEdit(nation.id) {
-                    it.copy(population = typed.filter(Char::isDigit).toLongOrNull())
-                }
+            Field(
+                "Population",
+                nation.population.toString(),
+                Modifier.weight(1f),
+                keep = { typed -> typed.filter(Char::isDigit) }
+            ) { digits ->
+                // No digits is no figure of the reader's, which the realm answers with its own.
+                onEdit(nation.id) { it.copy(population = digits.toLongOrNull()) }
             }
         }
 
@@ -300,21 +317,45 @@ private fun NationDetail(
     }
 }
 
+/**
+ * One of a realm's fields.
+ *
+ * [value] is the realm's own, as its page prints it, and [onChange] writes what is typed to the
+ * realm at every keystroke, so a save taken with the cursor still in the field holds what was
+ * typed. What the field shows while it has the cursor is the text as typed, and not [value] read
+ * back. A list is parsed into its items and printed again from them, which took a trailing comma
+ * away the moment it was typed, so a second export could only be added by typing it first and the
+ * comma into the middle; and an emptied population is no figure at all, which the realm answers
+ * with the generated one, so the field could not be cleared to type another. Once the cursor
+ * leaves, the field shows [value] again: what was typed, as the realm read it.
+ *
+ * [keep] is what of a typed text the field will hold at all: the population's digits.
+ */
 @Composable
 private fun Field(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
     minLines: Int = 1,
+    keep: (String) -> String = { it },
     onChange: (String) -> Unit
 ) {
+    var hasCursor by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf<String?>(null) }
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed?.takeIf { hasCursor } ?: value,
+        onValueChange = { text ->
+            val kept = keep(text)
+            if (hasCursor) typed = kept
+            onChange(kept)
+        },
         label = { Text(label) },
         minLines = minLines,
         singleLine = minLines == 1,
-        modifier = modifier.padding(top = 8.dp)
+        modifier = modifier.padding(top = 8.dp).onFocusChanged { state ->
+            hasCursor = state.isFocused
+            if (!state.isFocused) typed = null
+        }
     )
 }
 

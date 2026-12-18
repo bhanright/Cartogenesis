@@ -1,12 +1,10 @@
 package com.cartogenesis.cartography
 
-import com.cartogenesis.cartography.geometry.Contours
 import com.cartogenesis.cartography.geometry.Detector
 import com.cartogenesis.cartography.geometry.GeometryGuard
 import com.cartogenesis.cartography.geometry.GridFrame
 import com.cartogenesis.cartography.geometry.Judge
 import com.cartogenesis.cartography.geometry.KnownFailures
-import com.cartogenesis.cartography.geometry.Layer
 import com.cartogenesis.cartography.geometry.LayerReading
 import com.cartogenesis.cartography.geometry.MapLayers
 import com.cartogenesis.cartography.geometry.Outcome
@@ -47,7 +45,7 @@ class SatelliteStyleTest {
         val WORLD: WorldGenConfig = WorldGenConfig.forRows(seed = 969495L, rows = 512)
 
         /** A cell is desert for these clauses where its drought is over this and its cover under. */
-        const val DESERT_DROUGHT = 0.5f
+        const val DESERT_DROUGHT = MapLayers.SATELLITE_DESERT_DROUGHT
         const val DESERT_COVER = 0.2f
 
         /** The fewest desert cells a clause is believed on. */
@@ -99,9 +97,6 @@ class SatelliteStyleTest {
         /** The counterfactual summer: every warmest month eight degrees colder. */
         const val ALPINE_COOLING_C = 8f
 
-        /** Where a streak's level lines are traced: a streak this far from none, either way. */
-        const val STREAK_LEVEL = 0.5f
-
         /**
          * A craton's crust age and a young crust's, in Myr: the history's youngest craton is 1,500 Myr
          * old, and 180 is the 0.2 of the epochs' scale this test read before, restated
@@ -109,6 +104,23 @@ class SatelliteStyleTest {
          */
         const val CRATON_AGE_MYR = 1_500f
         const val YOUNG_CRUST_AGE_MYR = 180f
+
+        /** The rows of the grid the application makes every world on (docs/CONVENTIONS.md, 14). */
+        const val APPLICATION_ROWS = 1024
+
+        /**
+         * The least weight a salt pan's softening gives a cell's neighbor against the cell itself:
+         * a tenth, below which the cell beside a pan takes too little of its white to show and the
+         * pan is a block of cells again. The softening of 4 km this replaced gave six millionths.
+         */
+        const val LEAST_NEIGHBOR_SHARE = 0.1
+
+        /**
+         * The least of its white a pan one cell across keeps at its center: a half. Most pans are
+         * one cell, and under the softening of 20 km tried before this one they kept 0.15 and
+         * could not be found on the map.
+         */
+        const val LEAST_WHITE_KEPT_BY_A_ONE_CELL_PAN = 0.5
     }
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
@@ -251,6 +263,34 @@ class SatelliteStyleTest {
         assertEquals(0, notGreener, "$notGreener cells less green under more cover")
     }
 
+    /**
+     * The salt pan's softening is a distance on the ground, held from both sides on the
+     * application's grid. A Gaussian much narrower than a cell weighs the neighbors at nothing and
+     * draws every pan as a block of cells; one as wide as a cell spreads a pan of one cell, which
+     * most pans are, until it cannot be seen. So the cell beside a pan takes a share that shows,
+     * and a pan of one cell keeps at least half its white.
+     */
+    @Test
+    fun `a salt pan is softened into the cells beside it and a pan of one cell stays white`() {
+        val cellWidthKm = WorldGenConfig.forRows(seed = WORLD.seed, rows = APPLICATION_ROWS).cellWidthKm
+        val taps = GaussianBlur.weights(SatelliteGround.SALT_PAN_SOFTENING_KM / cellWidthKm)
+        val middle = taps.size / 2
+        val neighborShare = taps[middle + 1] / taps[middle]
+        // The blur runs along the rows and then down the columns, so a lone cell keeps its own
+        // tap of each pass.
+        val keptByOneCell = taps[middle] * taps[middle]
+        println("SATELLITE salt pan: a Gaussian of %.1f km on cells of %.2f km weighs a neighbor at %.3g of the cell, and a pan of one cell keeps %.3f of its white"
+            .format(SatelliteGround.SALT_PAN_SOFTENING_KM, cellWidthKm, neighborShare, keptByOneCell))
+        assertTrue(
+            neighborShare >= LEAST_NEIGHBOR_SHARE,
+            "a salt pan's neighbor takes %.3g of the pan's weight on the application's grid".format(neighborShare)
+        )
+        assertTrue(
+            keptByOneCell >= LEAST_WHITE_KEPT_BY_A_ONE_CELL_PAN,
+            "a salt pan of one cell keeps %.3f of its white on the application's grid".format(keptByOneCell)
+        )
+    }
+
     @Test
     fun `the same world draws the same picture`() {
         val first = MapRasterizer.rasterize(world, RenderOptions(style = MapStyle.SATELLITE))
@@ -274,7 +314,20 @@ class SatelliteStyleTest {
                 failures.add("${reading.layer} ${it.label}: ${reading.describe(it)}")
             }
         }
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+        // Recorded at P1d, whose bearing count calls a reading past its bar a violation however few
+        // blocks hold it: the rock's level line prefers the rows' bearing on this world, 1.52 times
+        // its neighbors (lower bound 1.13) over 291 blocks of chords, short of the 479 a clean
+        // reading needs, so it read too small to measure before (docs/DESIGN_LEDGER.md, P1d). The
+        // signature keeps the reading up to its first semicolon: the rows' bearing's ratio without
+        // the other three bearings.
+        KnownFailures.expect(
+            "the satellite's rock prefers the rows' bearing",
+            "satellite rock straight runs by bearing: 0.0 deg: 1.52x (lower 1.13x) over 291 blocks of 1 chords, central 24629 km, flanks 31943 km"
+        ) {
+            if (failures.isNotEmpty()) {
+                throw RecordedViolation(failures.joinToString("\n"), failures.joinToString("; ") { it.substringBefore("; ") })
+            }
+        }
         val streaks = readings.first { it.layer == "satellite streaks" }
         assertTrue(
             streaks.outcome(Detector.ALIGNED_SIDE) != Outcome.INSUFFICIENT,
@@ -283,8 +336,10 @@ class SatelliteStyleTest {
     }
 
     /**
-     * The streaks' bearing, which the census's own isotropy test cannot read on one world's
-     * deserts (it asks for 456 blocks of chords and a desert's streaks fill fewer than a hundred).
+     * The streaks' bearing, which the census's own isotropy test cannot clear on one world's
+     * deserts: a desert's streaks fill fewer than a hundred blocks of chords, enough to flag a
+     * stamp but far short of the [com.cartogenesis.cartography.geometry.BearingIsotropy.minimumBlocks]
+     * at which a clean reading means anything.
      *
      * Read as how fast the streak field changes along a bearing. A streak is long along the wind
      * and narrow across it, so the field changes more slowly along the wind than across it; and
@@ -414,33 +469,13 @@ class SatelliteStyleTest {
 
 
     /**
-     * The layers the satellite style adds, as the census reads them: the level sets of its four
-     * bare surfaces and of the rivers' green, each a smooth field's, and the streaks' level lines
-     * over all the dry ground, which is wider than the sand they are drawn on and so the stricter.
+     * The layers the satellite style adds, as the census reads them ([MapLayers.satellite]): the
+     * level sets of its surfaces, its snow, its drought and its cover, each a smooth field's, and
+     * the streaks' level lines over all the dry ground, which is wider than the sand they are drawn
+     * on and so the stricter.
      */
     private fun layersOf(world: WorldMap, surface: SatelliteSurface): List<LayerReading> {
         val frame = GridFrame.of(world.config)
-        val land = world.sea.isLand
-        fun share(packed: IntArray, index: Int) = FloatArray(land.size) { if (land[it]) byteOf(packed[it], index) else 0f }
-        fun level(name: String, field: FloatArray, at: Float) =
-            Layer(name, Contours.ofField(field, at, frame, land), smoothField = true)
-        val sand = share(surface.composition, 2)
-        val dry = BooleanArray(land.size) { land[it] && byteOf(surface.climate[it], 3) > DESERT_DROUGHT }
-        val streak = FloatArray(land.size) {
-            (((surface.climate[it] and 0xFF) - SatelliteGround.STREAK_ZERO_BYTE) * SatelliteGround.UNIT_PER_STREAK_BYTE)
-        }
-        val layers = listOf(
-            level("satellite iron red", share(surface.composition, 0), 0.25f),
-            level("satellite rock", share(surface.composition, 1), 0.5f),
-            level("satellite sand", sand, 0.5f),
-            level("satellite salt", share(surface.composition, 3), 0.5f),
-            level("satellite riverbank green", share(surface.climate, 1), 0.2f),
-            level("satellite stone", share(surface.terrain, 0), 0.35f),
-            level("satellite wash", share(surface.terrain, 1), 0.2f),
-            level("satellite blush", share(surface.terrain, 2), 0.35f),
-            level("satellite rock through the cover", share(surface.terrain, 3), 0.5f),
-            Layer("satellite streaks", MapLayers.levelLines(streak, floatArrayOf(-STREAK_LEVEL, STREAK_LEVEL), frame, dry))
-        )
-        return layers.map { GeometryGuard.read(it, frame, JUDGE) }
+        return MapLayers.satellite(world, surface, frame).map { GeometryGuard.read(it, frame, JUDGE) }
     }
 }

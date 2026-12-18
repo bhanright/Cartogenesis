@@ -40,9 +40,10 @@ class ClimateTintTest : BorrowsSharedWorlds() {
 
     private companion object {
         /**
-         * The known failure the steppe clause records since Fix 3b. On the gallery world as the
-         * implicit incision cuts it, the Scroll style draws the steppe 80 to 81% of the way from
-         * its desert to its forest, past the 75% the clause allows; the other strongly tinted
+         * The known failure the steppe clause records, armed and recorded again by turns since
+         * Fix 3b (the comment at the clause carries each figure; 88% at TH1-2c). At Fix 3b, on the
+         * gallery world as the implicit incision cuts it, the Scroll style drew the steppe 80 to 81%
+         * of the way from its desert to its forest, past the 75% the clause allows; the other strongly tinted
          * styles stay between. The steppe's colour is a mean over the grassland's rendered pixels,
          * shading and all, and the grassland moved with the terrain; which of the two carries the
          * figure is not diagnosed (docs/DESIGN_LEDGER.md, Fix 3b).

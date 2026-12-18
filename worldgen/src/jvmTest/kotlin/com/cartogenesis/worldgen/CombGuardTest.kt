@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
  *
  * **Neither axis carries more comb than the router makes on its own.** The same control's parallel
  * reaches with a [RIDGE_METRES] ridge between them come to 0.0068 to 0.0201 km per 1,000 km², so
- * [COMB_FLOOR_KM_PER_1000_KM2] is the most either axis may carry. The worlds carry seven to ten
+ * [COMB_FLOOR_KM_PER_1000_KM2] is the most either axis may carry. The worlds carry three to eight
  * times it on both axes, a comb no longer one-sided but not gone, and that runs as a known failure,
  * [SYMMETRIC_COMB], with the bearing census ([BearingCensus]) printed beside it as its second
  * instrument.
@@ -102,7 +102,8 @@ class CombGuardTest : BorrowsSharedWorlds() {
         // just over it, 0.221 against 0.145 down a column and along a row; armed again at K2, whose
         // physics brought them back under it, 0.137 against 0.182 (docs/DESIGN_LEDGER.md, K1 and K2).
         // Recorded again at TH1-1, whose crust moved both seeds' flanks over the factor down the
-        // columns, 0.20 against 0.08 and 0.44 against 0.12 (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        // columns, 0.20 against 0.08 and 0.44 against 0.12 (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md);
+        // on TH1-2c's worlds only seed 42's are over it, as the signature says.
         KnownFailures.expect(
             "TH1-1: on the history's worlds the flanks are combed down the columns past the factor",
             "seed 42 0.18 down a column and 0.11 along a row"
@@ -232,7 +233,7 @@ class CombGuardTest : BorrowsSharedWorlds() {
          * reads 1.6 to 1.8 times as much. See docs/DESIGN_LEDGER.md, Q2.
          */
         const val SYMMETRIC_COMB =
-            "the square cell: the flanks carry a comb of straight parallel gullies on both axes alike, seven to ten times the router's own"
+            "the square cell: the flanks carry a comb of straight parallel gullies on both axes alike, three to eight times the router's own"
 
         /**
          * Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid, and at K2
@@ -242,9 +243,10 @@ class CombGuardTest : BorrowsSharedWorlds() {
          * Re-recorded again on TH1-2c's worlds, each lattice turned by its seed, where the record
          * above this one had been re-taken and this one had not, so the two named different
          * worlds and the guard could not pass (the per-merge build failed on it from 2026-10-26).
-         * The comb is no longer seven to ten times the floor on both axes, as [SYMMETRIC_COMB]'s
-         * name still says: seed 7 reads 0.093 and 0.077, seed 42 0.180 and 0.110, which is three
-         * to eight times [COMB_FLOOR_KM_PER_1000_KM2]. A record of what is wrong, not a repair.
+         * The comb is no longer the seven to ten times the floor on both axes it was when
+         * [SYMMETRIC_COMB] was named: seed 7 reads 0.093 and 0.077, seed 42 0.180 and 0.110, which
+         * is three to eight times [COMB_FLOOR_KM_PER_1000_KM2], and the name says so now. A record
+         * of what is wrong, not a repair.
          */
         const val RECORDED = "seed 7 0.09 down a column and 0.08 along a row; seed 42 0.18 down a column and 0.11 along a row"
 

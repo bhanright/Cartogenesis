@@ -47,12 +47,10 @@ data class LandmarkOverride(
 @Serializable
 data class WorldOverrides(
     val nations: Map<Int, NationOverride> = emptyMap(),
-    val landmarks: Map<Int, LandmarkOverride> = emptyMap(),
-    /** Cells the user reassigned by hand: cell index to realm id (or UNCLAIMED). */
-    val territory: Map<Int, Int> = emptyMap()
+    val landmarks: Map<Int, LandmarkOverride> = emptyMap()
 ) {
     val isEmpty: Boolean
-        get() = nations.isEmpty() && landmarks.isEmpty() && territory.isEmpty()
+        get() = nations.isEmpty() && landmarks.isEmpty()
 
     fun forNation(id: Int): NationOverride = nations[id] ?: NationOverride()
 

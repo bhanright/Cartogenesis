@@ -91,10 +91,20 @@ internal class OpenDocument(initial: DocumentIdentity) {
         session++
     }
 
-    /** After a generation made [madeSeed]'s world: the same session while it is the same document. */
-    fun afterGenerating(madeSeed: Long, freshId: () -> String) {
+    /**
+     * After a generation made [madeSeed]'s world: the same session while it is the same document,
+     * and when it is another, [edits] are dropped with the last one, whose they were. A world at
+     * another seed has none of the last world's realms and coasts, and its first Save filed the
+     * last world's labels and realm names on it.
+     */
+    fun afterGenerating(madeSeed: Long, freshId: () -> String, edits: WorldEdits) {
         val next = identity.afterGenerating(madeSeed, freshId)
-        if (next.id == identity.id) identity = next else becomes(next)
+        if (next.id == identity.id) {
+            identity = next
+        } else {
+            becomes(next)
+            edits.clear()
+        }
     }
 
     /** What a save asked for now carries with it to the end. */

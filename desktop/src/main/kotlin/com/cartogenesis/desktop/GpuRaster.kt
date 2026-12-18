@@ -46,6 +46,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
     private var program: Int = 0
     private val uniforms = HashMap<String, Int>()
 
+    /** The largest storage block the device allows, in bytes, as it reported when compiled. */
+    private var largestBlockBytes: Long = Long.MAX_VALUE
+
     override suspend fun rasterize(recipe: RasterRecipe): IntArray? = GlContext.run("The export raster") {
         val widthPixels = recipe.width
         val heightPixels = recipe.height
@@ -54,6 +57,13 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
 
         // Bands of a few million pixels: one dispatch for anything up to 2048, sixteen at 8192.
         val rowsPerTile = (TILE_PIXELS / widthPixels).coerceIn(1, heightPixels)
+        if (!fitsOneBlock(cells, rowsPerTile, widthPixels, largestBlockBytes)) {
+            System.err.println(
+                "The export raster's fields for ${widthPixels}x$heightPixels are larger than the " +
+                    "$largestBlockBytes bytes the device allows a storage block; drawing it on the processor instead"
+            )
+            return@run null
+        }
         val buffers = ArrayList<Int>()
 
         try {
@@ -138,12 +148,27 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     (rows + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE,
                     1
                 )
-                GL43C.glMemoryBarrier(GL43C.GL_SHADER_STORAGE_BARRIER_BIT)
+                // The readback is a buffer update, which sees the shader's writes only past the
+                // update barrier.
+                GL43C.glMemoryBarrier(
+                    GL43C.GL_SHADER_STORAGE_BARRIER_BIT or GL43C.GL_BUFFER_UPDATE_BARRIER_BIT
+                )
 
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, output)
                 GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, tile)
                 tile.copyInto(pixels, rowStart * widthPixels, 0, rows * widthPixels)
                 rowStart += rows
+            }
+            // A band the card failed to draw or to read back leaves [tile] holding the band before
+            // it, and the error flag is the only thing that says so: a picture with a band repeated
+            // would otherwise go out as a finished export. Declined, the processor draws it all.
+            val drawError = GL43C.glGetError()
+            if (drawError != GL43C.GL_NO_ERROR) {
+                System.err.println(
+                    "The export raster failed on the device (GL error $drawError); " +
+                        "drawing it on the processor instead"
+                )
+                return@run null
             }
             pixels
         } finally {
@@ -277,6 +302,8 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         colour("uAnomalyMid", recipe.anomalyMid)
         colour("uAnomalyWarm", recipe.anomalyWarm)
         colour("uAnomalyCold", recipe.anomalyCold)
+        colour("uNoBoundary", recipe.noBoundary)
+        GL43C.glUniform1f(uniform("uPlateFadeCells"), recipe.plateBoundaryFadeCells)
     }
 
     /**
@@ -381,6 +408,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
         private const val BINDING_SCALAR_C = 14
         private const val BINDING_OUTPUT = 15
 
+        /** The storage blocks [SOURCE] declares, one at each binding from 0 to [BINDING_OUTPUT]. */
+        private const val STORAGE_BLOCKS = BINDING_OUTPUT + 1
+
         /**
          * Takes the shared offscreen context and compiles the raster, or returns null with a reason
          * if this machine cannot offer what is needed.
@@ -391,16 +421,49 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 ?: return Result(null, context.unavailableBecause ?: "unknown failure")
 
             val raster = GpuRaster(device)
+            var shortfall: String? = null
             raster.program = GlContext.run(
                 "Compiling the export raster",
                 timeoutSeconds = COMPILE_TIMEOUT_SECONDS
             ) {
+                // A card at the minimum would refuse to link the shader, and the reason should say
+                // so rather than call it a compile failure. See [storageShortfall].
+                shortfall = storageShortfall(
+                    GL43C.glGetInteger(GL43C.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
+                    GL43C.glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+                )
+                if (shortfall != null) return@run null
+                raster.largestBlockBytes = GL43C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE)
                 GlContext.compileCompute(SOURCE)
-            } ?: return Result(null, "the raster shader would not compile")
+            } ?: return Result(null, shortfall ?: "the raster shader would not compile")
             return Result(raster, null)
         }
 
-        private val SOURCE = """
+        /**
+         * Why a card offering [blocks] shader-storage blocks to a compute shader and [bindings]
+         * storage-buffer bindings cannot run the raster, or null if it can.
+         *
+         * The shader declares [STORAGE_BLOCKS], one a binding, where OpenGL 4.3 promises a compute
+         * shader only eight of each; the desktop cards this was written on offer sixteen or more.
+         */
+        internal fun storageShortfall(blocks: Int, bindings: Int): String? =
+            if (blocks >= STORAGE_BLOCKS && bindings >= STORAGE_BLOCKS) null
+            else "the card offers $blocks storage blocks to a kernel and $bindings bindings, " +
+                "and the raster needs $STORAGE_BLOCKS of each"
+
+        /**
+         * Whether every buffer a recipe [cells] cells in area binds, a word a cell or a band of
+         * [rowsPerTile] rows [widthPixels] wide coming back, fits one storage block of
+         * [largestBlockBytes]: OpenGL 4.3 promises only 2^24 bytes, the fields of an export 8192 by
+         * 4096 are eight times that, and the device promises nothing of a block past its limit. The
+         * moisture march declines on the same figure.
+         */
+        internal fun fitsOneBlock(cells: Int, rowsPerTile: Int, widthPixels: Int, largestBlockBytes: Long): Boolean =
+            maxOf(cells.toLong() * BYTES_PER_WORD, rowsPerTile.toLong() * widthPixels * BYTES_PER_PIXEL) <=
+                largestBlockBytes
+
+        /** The raster's compute shader. Internal so `GpuRasterTest` can read it for a bare `%`. */
+        internal val SOURCE = """
             #version 430
             layout(local_size_x = 16, local_size_y = 16) in;
 
@@ -482,6 +545,10 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             uniform vec3 uAnomalyMid;
             uniform vec3 uAnomalyWarm;
             uniform vec3 uAnomalyCold;
+            // The Plates view: the boundary color where no boundary is nearest, whose class (-1)
+            // has no entry in the table, and the fade's reach in cells, both the processor's.
+            uniform vec3 uNoBoundary;
+            uniform float uPlateFadeCells;
             uniform int uRealmSet;
             uniform float uHatchStrength;
             // The satellite surface (SatelliteGround): whether the fantasy view's land is painted
@@ -718,6 +785,18 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             }
 
             /*
+             * A column wrapped onto 0..period-1 east-west. GLSL leaves `%` undefined when an
+             * operand is negative (4.30, section 5.9), and a column west of the seam is one, so it
+             * is first lifted by whole periods; every column count is wrapped here, so a reader
+             * finds no `%` of a column anywhere else.
+             */
+            int wrapIndex(int value, int period) {
+                int lifted = value;
+                if (lifted < 0) lifted += period * ((period - 1 - lifted) / period);
+                return lifted % period;
+            }
+
+            /*
              * CoastLine.inkAt: the ink a cell takes from the distance on the sheet between its
              * center and the shoreline, over the blocks of four cells that can hold a piece of it
              * within uCoastReach, wrapping east-west and stopping at the northern and southern rows.
@@ -732,8 +811,8 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 for (int blockRow = y - 1 - extraRows; blockRow <= y + extraRows; blockRow++) {
                     if (blockRow < 0 || blockRow >= uHeight - 1) continue;
                     for (int blockColumn = x - 1 - extraColumns; blockColumn <= x + extraColumns; blockColumn++) {
-                        int west = ((blockColumn % uWidth) + uWidth) % uWidth;
-                        int east = (((blockColumn + 1) % uWidth) + uWidth) % uWidth;
+                        int west = wrapIndex(blockColumn, uWidth);
+                        int east = wrapIndex(blockColumn + 1, uWidth);
                         ivec4 corners = ivec4(
                             blockRow * uWidth + west,
                             blockRow * uWidth + east,
@@ -763,9 +842,34 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
             }
 
             float elevationAt(int x, int y) {
-                int wrapped = x % uWidth;
-                if (wrapped < 0) wrapped += uWidth;
+                int wrapped = wrapIndex(x, uWidth);
                 return elevation[clamp(y, 0, uHeight - 1) * uWidth + wrapped];
+            }
+
+            bool landAt(int x, int y) {
+                return isLand(clamp(y, 0, uHeight - 1) * uWidth + wrapIndex(x, uWidth));
+            }
+
+            /*
+             * GroundDifference.groundAt: the elevation as a cell on land, or at sea, reads it in a
+             * difference, with the other side of the shore at the waterline, 0, because the field's
+             * two halves are on different rulers.
+             */
+            float groundAt(int x, int y, bool fromLand) {
+                int index = clamp(y, 0, uHeight - 1) * uWidth + wrapIndex(x, uWidth);
+                return isLand(index) == fromLand ? elevation[index] : 0.0;
+            }
+
+            /*
+             * GroundDifference.acrossTheRows: a difference down a column, reach rows either way of
+             * y, carried to the 2 * reach rows its scale assumes where the clamp at a pole has
+             * shortened the span.
+             */
+            float acrossTheRows(float difference, int y, int reach) {
+                int spanned = min(y + reach, uHeight - 1) - max(y - reach, 0);
+                if (spanned <= 0 || spanned == 2 * reach) return difference;
+                precise float carried = difference * float(2 * reach) / float(spanned);
+                return carried;
             }
 
             /*
@@ -775,6 +879,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
              * taken away.
              */
             float openness(int x, int y) {
+                bool fromLand = landAt(x, y);
                 float here = elevationAt(x, y);
                 precise float blocked = 0.0;
                 for (int bearing = 0; bearing < HORIZON_BEARINGS; bearing++) {
@@ -782,7 +887,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     for (int further = 0; further < HORIZON_STEPS; further++) {
                         int reading = bearing * HORIZON_STEPS + further;
                         ivec2 offset = uHorizonOffset[reading];
-                        precise float rise = (elevationAt(x + offset.x, y + offset.y) - here) *
+                        precise float rise = (groundAt(x + offset.x, y + offset.y, fromLand) - here) *
                             (uSlopeScale * CENTRAL_DIFFERENCE_SPAN_CELL_WIDTHS);
                         precise float tangent = rise / uHorizonStride[reading];
                         if (tangent > steepest) steepest = tangent;
@@ -797,10 +902,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
 
             /* ReliefShading.at: the single lamp, or four lamps weighted by aspect plus the sky. */
             float reliefAt(int x, int y) {
+                bool fromLand = landAt(x, y);
                 precise float eastward =
-                    (elevationAt(x + 1, y) - elevationAt(x - 1, y)) * uSlopeScale;
-                precise float southward =
-                    (elevationAt(x, y + 1) - elevationAt(x, y - 1)) * uSlopeScale / uRowScale;
+                    (groundAt(x + 1, y, fromLand) - groundAt(x - 1, y, fromLand)) * uSlopeScale;
+                precise float southDifference = groundAt(x, y + 1, fromLand) - groundAt(x, y - 1, fromLand);
+                precise float southward = acrossTheRows(southDifference, y, 1) * uSlopeScale / uRowScale;
                 precise float normalLength =
                     sqrt(eastward * eastward + southward * southward + 1.0);
 
@@ -864,11 +970,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 int reachColumns = uHachureStencilColumns;
                 int reachRows = uHachureStencilRows;
                 precise float gradX =
-                    (elevationAt(x + reachColumns, y) - elevationAt(x - reachColumns, y)) *
+                    (groundAt(x + reachColumns, y, true) - groundAt(x - reachColumns, y, true)) *
                     uGradientScaleAcross;
-                precise float gradY =
-                    (elevationAt(x, y + reachRows) - elevationAt(x, y - reachRows)) *
-                    uGradientScaleDown;
+                precise float southDifference =
+                    groundAt(x, y + reachRows, true) - groundAt(x, y - reachRows, true);
+                precise float gradY = acrossTheRows(southDifference, y, reachRows) * uGradientScaleDown;
                 // The ground's slope for the stroke's weight, and the ground's fall line for its
                 // direction, which on the true-shape sheet is its direction as drawn:
                 // Engraving.hachure.
@@ -896,8 +1002,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     for (int offsetX = -1; offsetX <= 1; offsetX++) {
                         int column = cellX + offsetX;
                         int row = cellY + offsetY;
-                        int wrapped = column % uHachureColumns;
-                        if (wrapped < 0) wrapped += uHachureColumns;
+                        int wrapped = wrapIndex(column, uHachureColumns);
                         uint bits = hashBits(wrapped, row);
                         precise float seedX =
                             float(column * pitch) + float(pitch) * (0.25 + 0.5 * unitFrom(bits, 8u));
@@ -1069,9 +1174,9 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 int reach = uIsobathStencil;
                 precise float span = 1.0 / (2.0 * float(reach));
                 precise float eastward =
-                    (elevationAt(x + reach, y) - elevationAt(x - reach, y)) * span;
-                precise float southward =
-                    (elevationAt(x, y + reach) - elevationAt(x, y - reach)) * span;
+                    (groundAt(x + reach, y, false) - groundAt(x - reach, y, false)) * span;
+                precise float southDifference = groundAt(x, y + reach, false) - groundAt(x, y - reach, false);
+                precise float southward = acrossTheRows(southDifference, y, reach) * span;
                 // A contour is a line only where the floor slopes; on a plain the level set is a
                 // region, and the drawing stains a basin instead of tracing a line through it.
                 // Whether it slopes is a question about the ground, so it is asked per cell width;
@@ -1163,8 +1268,11 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                     return rampAt(RAMP_PRECIPITATION, clamp(scalarA[i], 0.0, 1.0));
                 }
                 if (uView == V_PLATES) {
-                    precise float edge = clamp(scalarA[i] / 12.0, 0.0, 1.0);
-                    return blend(unpack(colorsB[indexB[i]]), unpack(colorsA[indexA[i]]), edge);
+                    precise float edge = clamp(scalarA[i] / uPlateFadeCells, 0.0, 1.0);
+                    int boundary = indexB[i];
+                    vec3 nearest = uNoBoundary;
+                    if (boundary >= 0) nearest = unpack(colorsB[boundary]);
+                    return blend(nearest, unpack(colorsA[indexA[i]]), edge);
                 }
                 if (uView == V_CURRENTS) {
                     if (land) return uCurrentsLand;
@@ -1243,7 +1351,7 @@ class GpuRaster private constructor(private val deviceName: String) : RasterAcce
                 }
 
                 if (uShowBorders != 0 && land) {
-                    int right = y * uWidth + (x + 1) % uWidth;
+                    int right = y * uWidth + wrapIndex(x + 1, uWidth);
                     int down = y + 1 < uHeight ? (y + 1) * uWidth + x : i;
                     bool differs =
                         (isLand(right) && nationId[right] != nationId[i]) ||

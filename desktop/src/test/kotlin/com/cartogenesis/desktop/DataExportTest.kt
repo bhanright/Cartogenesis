@@ -5,13 +5,18 @@ import com.cartogenesis.cartography.DataFiles
 import com.cartogenesis.cartography.DataLayer
 import com.cartogenesis.cartography.MapPalette
 import com.cartogenesis.cartography.MapRasterizer
+import com.cartogenesis.cartography.NationOverride
 import com.cartogenesis.cartography.NoCompression
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldCodec
+import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.ui.BuildInfo
 import com.cartogenesis.ui.ExportFormat
+import com.cartogenesis.ui.ExportedLabels
 import com.cartogenesis.ui.MapImage
 import com.cartogenesis.worldgen.SharedWorlds
+import com.cartogenesis.worldgen.model.LabelKind
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -272,7 +277,7 @@ class DataExportTest {
         // its shoreline whose cause was never traced; armed at K2, whose worlds have none
         // (docs/DESIGN_LEDGER.md, Q4, L1 and K2). Recorded again at C1b, whose rain moved the
         // ground: four sea cells over it, the cause still untraced (docs/TODO.md); four again on
-        // TH1-2's ground (docs/DESIGN_LEDGER.md, TH1-2).
+        // TH1-2's ground (docs/DESIGN_LEDGER.md, TH1-2), and six since.
         KnownFailures.expect("C1b: sea cells come back above the stated sea level", "6") {
             if (waterAbove != 0) {
                 throw RecordedViolation("open sea came back above sea level: $waterAbove", "$waterAbove")
@@ -577,6 +582,180 @@ class DataExportTest {
         )
     }
 
+    /**
+     * A reader may type any name into the save dialog, a `.json` one included. The sidecar's name
+     * is made from the image's, and made from that one it was the image's own name: the JSON was
+     * written over the picture and one file came out of an export of two.
+     */
+    @Test
+    fun `an image named as a JSON is not overwritten by its sidecar`() {
+        val directory = File("build/exports/data").apply { mkdirs() }
+        val destination = File(directory, "typed-name.json")
+        val sidecar = File(directory, Exporter.sidecarNameFor(destination.name))
+        destination.delete()
+        sidecar.delete()
+
+        val result = runBlocking {
+            Exporter.exportData(world, destination, DataLayer.BIOMES)
+        }
+
+        assertTrue(sidecar.name != destination.name, "the sidecar takes the image's own name, ${sidecar.name}")
+        assertTrue(
+            destination.readBytes().take(PNG_SIGNATURE.size) == PNG_SIGNATURE,
+            "${destination.name} is not the image that was exported"
+        )
+        assertTrue(sidecar.isFile && sidecar.readText().startsWith("{"), "no sidecar at ${sidecar.name}")
+        assertEquals(destination.length() + sidecar.length(), result.bytes)
+        // And on a file system that does not tell the two cases apart.
+        assertTrue(!Exporter.sidecarNameFor("TYPED.JSON").equals("TYPED.JSON", ignoreCase = true))
+    }
+
+    // ---- The reader's own: renames and labels ---------------------------------------------------
+
+    /**
+     * A realm the reader has renamed is that name on the screen, and a label is on the map; neither
+     * is in the world, so an export that reads only the world writes the generator's name and no
+     * label. The realm layer's legend has a name for every realm and takes the reader's; every
+     * sidecar lists the labels, each with the sample it falls on. A world nobody has written on
+     * keeps the sidecar it had, byte for byte.
+     */
+    @Test
+    fun `the data exports carry the reader's realm names and labels`() {
+        val renamed = world.nations.nations.first()
+        val overrides = WorldOverrides().withNation(renamed.id, NationOverride(name = READERS_REALM_NAME))
+        val label = MapLabel(7L, READERS_LABEL, LABEL_X, LABEL_Y, LabelKind.WATER)
+
+        val realms = parse(
+            runBlocking {
+                DataExports.write(
+                    world, DataLayer.REALMS, GzipCompressor, BuildInfo.VERSION,
+                    overrides = overrides, labels = listOf(label)
+                )
+            }.sidecar
+        )
+        // Sea and unclaimed land come before the realms.
+        val entry = realms.legend().first { it.index == renamed.id + 2 }
+        assertEquals(READERS_REALM_NAME, entry.name, "the legend names the realm as the generator did")
+        val others = realms.legend().filter { it.index >= 2 && it.index != renamed.id + 2 }
+        assertTrue(
+            others.all { it.name == world.nations.nations[it.index - 2].name },
+            "a realm the reader did not rename lost its generated name"
+        )
+
+        DataLayer.entries.forEach { layer ->
+            val sidecar = parse(
+                runBlocking {
+                    DataExports.write(world, layer, GzipCompressor, BuildInfo.VERSION, labels = listOf(label))
+                }.sidecar
+            )
+            val listed = sidecar.getValue("labels").jsonArray.map { it.jsonObject }
+            assertEquals(1, listed.size, "the ${layer.label} sidecar lists ${listed.size} labels")
+            assertEquals(READERS_LABEL, listed[0].text("text"))
+            assertEquals("Water", listed[0].text("kind"))
+            assertClose(LABEL_X.toDouble(), listed[0].number("x"))
+            assertClose(LABEL_Y.toDouble(), listed[0].number("y"))
+            assertEquals((LABEL_X * world.width).toInt(), listed[0].int("column"))
+            assertEquals((LABEL_Y * world.height).toInt(), listed[0].int("row"))
+        }
+
+        // A world nobody has written on keeps the sidecar it had: it names neither of the two
+        // fields the labels add, and those two fields are all a label adds, so the labeled
+        // sidecar with them taken out is the unlabeled one to the byte. Held against the labeled
+        // sidecar and not against a second unlabeled write, which would move with the first.
+        DataLayer.entries.forEach { layer ->
+            val unlabeled = write(layer).sidecar
+            val keys = parse(unlabeled).keys
+            assertTrue(
+                LABEL_FIELDS.none { it in keys },
+                "the ${layer.label} sidecar of a world with no labels carries ${LABEL_FIELDS.filter { it in keys }}"
+            )
+            val labeled = runBlocking {
+                DataExports.write(world, layer, GzipCompressor, BuildInfo.VERSION, labels = listOf(label))
+            }.sidecar.decodeToString()
+            val withoutTheLabels = labeled.replace(LABEL_POSITIONS_FIELD, "").replace(LABELS_FIELD, "")
+            assertTrue(withoutTheLabels != labeled, "the ${layer.label} sidecar's label fields were not found to take out")
+            assertEquals(
+                unlabeled.decodeToString(), withoutTheLabels,
+                "a label changed more of the ${layer.label} sidecar than its own two fields"
+            )
+        }
+    }
+
+    /**
+     * A picture export is the sheet the pane shows, and the pane shows the reader's labels on it.
+     * The same world is exported with a label and without: the two pictures differ in a chip round
+     * the label's point and nowhere else, and the chip holds the name in ink, not an empty plate
+     * (a face that failed to load would leave one).
+     */
+    @Test
+    fun `a picture export carries the reader's labels where the pane shows them`() {
+        val directory = File("build/exports/labels").apply { mkdirs() }
+        val plain = File(directory, "plain.png")
+        val labeled = File(directory, "labeled.png")
+        val label = MapLabel(7L, READERS_LABEL, LABEL_X, LABEL_Y, LabelKind.WATER)
+        runBlocking {
+            Exporter.export(world, RenderOptions(), plain)
+            Exporter.export(world, RenderOptions(), labeled, labels = listOf(label))
+        }
+        val before = decode(plain.readBytes())
+        val after = decode(labeled.readBytes())
+        val centerX = (LABEL_X * before.width).toInt()
+        val centerY = (LABEL_Y * before.height).toInt()
+        var changedInTheChip = 0
+        var changedElsewhere = 0
+        var inked = 0
+        for (y in 0 until before.height) {
+            for (x in 0 until before.width) {
+                val now = after.getRGB(x, y)
+                if (now == before.getRGB(x, y)) continue
+                if (abs(x - centerX) > CHIP_REACH_ACROSS_PIXELS || abs(y - centerY) > CHIP_REACH_DOWN_PIXELS) {
+                    changedElsewhere++
+                    continue
+                }
+                changedInTheChip++
+                val darkest = maxOf((now shr 16) and 0xFF, (now shr 8) and 0xFF, now and 0xFF)
+                if (darkest <= INK_CHANNEL_CEILING) inked++
+            }
+        }
+        println("EXPORT a label changes $changedInTheChip pixels round its point, $inked of them ink, and $changedElsewhere elsewhere")
+        assertTrue(changedInTheChip >= SMALLEST_CHIP_PIXELS, "the label drew $changedInTheChip pixels: no chip")
+        assertTrue(inked >= FEWEST_INK_PIXELS, "the chip holds $inked pixels of ink: no name on it")
+        assertEquals(0, changedElsewhere, "a label moved pixels away from its own chip")
+    }
+
+    /**
+     * The switch beside the export's formats: with it off, a world the reader has labeled exports
+     * the picture it would with no labels at all, to the byte, and with it on the labels are drawn.
+     * Through [ExportedLabels.forPicture], which is what the interface hands the export.
+     */
+    @Test
+    fun `with labels switched off a labeled world's picture is the unlabeled one, byte for byte`() {
+        val directory = File("build/exports/labels").apply { mkdirs() }
+        val unlabeled = File(directory, "unlabeled.png")
+        val switchedOff = File(directory, "switched-off.png")
+        val switchedOn = File(directory, "switched-on.png")
+        val placed = listOf(MapLabel(7L, READERS_LABEL, LABEL_X, LABEL_Y, LabelKind.WATER))
+        try {
+            runBlocking {
+                Exporter.export(world, RenderOptions(), unlabeled)
+                ExportedLabels.drawn = false
+                Exporter.export(world, RenderOptions(), switchedOff, labels = ExportedLabels.forPicture(placed))
+                ExportedLabels.drawn = true
+                Exporter.export(world, RenderOptions(), switchedOn, labels = ExportedLabels.forPicture(placed))
+            }
+        } finally {
+            ExportedLabels.drawn = true
+        }
+        assertTrue(
+            unlabeled.readBytes().contentEquals(switchedOff.readBytes()),
+            "with the labels switched off the picture is not the unlabeled one"
+        )
+        assertFalse(
+            unlabeled.readBytes().contentEquals(switchedOn.readBytes()),
+            "with the labels switched on the picture carries none"
+        )
+    }
+
     // ---- JPEG ------------------------------------------------------------------------------------
 
     /**
@@ -660,6 +839,38 @@ class DataExportTest {
     }
 
     private companion object {
+        /** A realm name and a label as a reader might type them, the name with quotation marks the sidecar has to escape. */
+        const val READERS_REALM_NAME = "The \"Old\" Marches"
+        const val READERS_LABEL = "Cape Wrath"
+
+        /** Where the label stands, as fractions of the map: clear of every edge. */
+        const val LABEL_X = 0.25f
+        const val LABEL_Y = 0.75f
+
+        /**
+         * How far from its point a label's chip may reach on a sheet 1,024 pixels wide, each way:
+         * ten letters at the sheet's nine-pixel type are about fifty pixels wide and a line of
+         * them about twelve tall, so half of each with the chip's padding, doubled for room.
+         */
+        const val CHIP_REACH_ACROSS_PIXELS = 70
+        const val CHIP_REACH_DOWN_PIXELS = 18
+
+        /** The fewest pixels a chip that size can cover, and the fewest of ink ten letters lay down. */
+        const val SMALLEST_CHIP_PIXELS = 300
+        const val FEWEST_INK_PIXELS = 40
+
+        /** The two fields a world's labels add to a sidecar, and each as the sidecar writes it: a line, and a block. */
+        val LABEL_FIELDS = listOf("labels", "labelPositions")
+        val LABEL_POSITIONS_FIELD = Regex(""",\n  "labelPositions": "[^\n]*"""")
+        val LABELS_FIELD = Regex(""",\n  "labels": \[\n(?:    \{[^\n]*\n)*  ]""")
+
+        /** A pixel is ink where no channel is brighter than this: the over-map ink is 0x15, 0x11, 0x0F, thinned at a stroke's edge, and the chip's parchment never falls below 0xC0. */
+        const val INK_CHANNEL_CEILING = 0x80
+
+        /** The eight bytes every PNG begins with. */
+        val PNG_SIGNATURE: List<Byte> =
+            listOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A).map { it.toByte() }
+
         /**
          * How far a colour channel may drift at the 99th percentile before the JPEG chip's small
          * print stops being honest.

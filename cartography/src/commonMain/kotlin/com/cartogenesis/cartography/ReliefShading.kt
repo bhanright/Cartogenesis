@@ -113,7 +113,7 @@ internal object ReliefShading {
             for (column in 0 until cellsAcross) {
                 if (!isLand[rowStart + column]) continue
                 shade[rowStart + column] =
-                    at(column, row, elevation, scale, rowScale, horizon, singleLamp, DAYLIGHT)
+                    at(column, row, elevation, isLand, scale, rowScale, horizon, singleLamp, DAYLIGHT)
             }
         }
         return shade
@@ -143,7 +143,8 @@ internal object ReliefShading {
      *
      * [scale] comes from [slopeScale] and [step] from [opennessStep]; both are properties of the
      * grid rather than of the cell, so they are worked out once and handed in, with how tall a row
-     * is against a column's width.
+     * is against a column's width. [isLand] is the shore every difference is read across
+     * ([GroundDifference]), or null for a field with none.
      */
     fun at(
         x: Int,
@@ -153,16 +154,18 @@ internal object ReliefShading {
         step: Int,
         singleLamp: Boolean,
         cellHeightInCellWidths: Double,
-        sky: Sky = DAYLIGHT
+        sky: Sky = DAYLIGHT,
+        isLand: BooleanArray? = null
     ): Float = at(
-        x, y, elevation, scale, cellHeightInCellWidths.toFloat(), ReliefHorizon.of(step, cellHeightInCellWidths),
-        singleLamp, sky
+        x, y, elevation, isLand, scale, cellHeightInCellWidths.toFloat(),
+        ReliefHorizon.of(step, cellHeightInCellWidths), singleLamp, sky
     )
 
     private fun at(
         x: Int,
         y: Int,
         elevation: FloatField,
+        isLand: BooleanArray?,
         scale: Float,
         rowScale: Float,
         horizon: ReliefHorizon,
@@ -170,15 +173,36 @@ internal object ReliefShading {
         sky: Sky
     ): Float {
         if (singleLamp) {
-            val eastward = (elevation.sample(x + 1, y) - elevation.sample(x - 1, y)) * scale
-            val southward = (elevation.sample(x, y + 1) - elevation.sample(x, y - 1)) * scale / rowScale
+            val eastward = eastwardDifference(x, y, elevation, isLand) * scale
+            val southward = southwardDifference(x, y, elevation, isLand) * scale / rowScale
             val normalLength = sqrt(eastward * eastward + southward * southward + 1f)
             val lambert =
                 (-eastward * LAMP_EAST - southward * LAMP_SOUTH + LAMP_HEIGHT) / normalLength
             return (LAMP_AMBIENT + LAMP_SWING * lambert).coerceIn(DARKEST, BRIGHTEST)
         }
-        return (illumination(x, y, elevation, scale, rowScale, horizon, sky) / ORDINARY_GROUND)
+        return (illumination(x, y, elevation, isLand, scale, rowScale, horizon, sky) / ORDINARY_GROUND)
             .coerceIn(DARKEST, BRIGHTEST)
+    }
+
+    /** Whether the cell at [x], [y] is on land, as [isLand] says, and land where there is none. */
+    private fun onLand(x: Int, y: Int, elevation: FloatField, isLand: BooleanArray?): Boolean =
+        isLand == null || isLand[elevation.clampY(y) * elevation.width + elevation.wrapX(x)]
+
+    /** The central difference along the row through [x], [y], one cell either way. */
+    private fun eastwardDifference(x: Int, y: Int, elevation: FloatField, isLand: BooleanArray?): Float {
+        val fromLand = onLand(x, y, elevation, isLand)
+        return GroundDifference.groundAt(elevation, isLand, x + 1, y, fromLand) -
+            GroundDifference.groundAt(elevation, isLand, x - 1, y, fromLand)
+    }
+
+    /** The central difference down the column through [x], [y], one row either way. */
+    private fun southwardDifference(x: Int, y: Int, elevation: FloatField, isLand: BooleanArray?): Float {
+        val fromLand = onLand(x, y, elevation, isLand)
+        return GroundDifference.acrossTheRows(
+            GroundDifference.groundAt(elevation, isLand, x, y + 1, fromLand) -
+                GroundDifference.groundAt(elevation, isLand, x, y - 1, fromLand),
+            y, 1, elevation.height
+        )
     }
 
     /**
@@ -186,7 +210,7 @@ internal object ReliefShading {
      *
      * Before [ORDINARY_GROUND], which is the median of this over a world's land — so this is the
      * quantity `ReliefShadingTest` sweeps the haze over, and [at] is this divided by that median
-     * and clamped.
+     * and clamped. [isLand] is as [at] takes it.
      */
     fun illumination(
         x: Int,
@@ -195,15 +219,18 @@ internal object ReliefShading {
         scale: Float,
         step: Int,
         cellHeightInCellWidths: Double,
-        sky: Sky = DAYLIGHT
+        sky: Sky = DAYLIGHT,
+        isLand: BooleanArray? = null
     ): Float = illumination(
-        x, y, elevation, scale, cellHeightInCellWidths.toFloat(), ReliefHorizon.of(step, cellHeightInCellWidths), sky
+        x, y, elevation, isLand, scale, cellHeightInCellWidths.toFloat(),
+        ReliefHorizon.of(step, cellHeightInCellWidths), sky
     )
 
     private fun illumination(
         x: Int,
         y: Int,
         elevation: FloatField,
+        isLand: BooleanArray?,
         scale: Float,
         rowScale: Float,
         horizon: ReliefHorizon,
@@ -211,14 +238,14 @@ internal object ReliefShading {
     ): Float {
         // Rises per cell width of ground: the difference down a column is over two rows, which
         // are [rowScale] of a cell width each.
-        val eastward = (elevation.sample(x + 1, y) - elevation.sample(x - 1, y)) * scale
-        val southward = (elevation.sample(x, y + 1) - elevation.sample(x, y - 1)) * scale / rowScale
+        val eastward = eastwardDifference(x, y, elevation, isLand) * scale
+        val southward = southwardDifference(x, y, elevation, isLand) * scale / rowScale
         val normalLength = sqrt(eastward * eastward + southward * southward + 1f)
         val direct = directLight(eastward, southward, normalLength, sky)
         // The horizon reads the rise over its run, a gradient once, so it takes the whole
         // exaggeration where the central differences above take half of it for each of the two
         // cell widths they span: one surface, lit and shaded at one steepness.
-        val open = openness(x, y, elevation, scale * CENTRAL_DIFFERENCE_SPAN_CELL_WIDTHS, horizon, sky)
+        val open = openness(x, y, elevation, scale * CENTRAL_DIFFERENCE_SPAN_CELL_WIDTHS, horizon, sky, isLand)
         val share = sky.diffuseShare
         return share * open + (1f - share) * (direct / LAMP_HEIGHT)
     }
@@ -269,7 +296,8 @@ internal object ReliefShading {
      *
      * This is a horizon over a few cells rather than the full sky-view factor, which would integrate
      * to the true horizon in every direction: at map scale the difference is invisible and the cost
-     * is the whole of it.
+     * is the whole of it. Over the sea the horizon is the water's surface ([GroundDifference]),
+     * where [isLand] gives the shore.
      */
     fun openness(
         x: Int,
@@ -277,8 +305,10 @@ internal object ReliefShading {
         elevation: FloatField,
         exaggeration: Float,
         horizon: ReliefHorizon,
-        sky: Sky = DAYLIGHT
+        sky: Sky = DAYLIGHT,
+        isLand: BooleanArray? = null
     ): Float {
+        val fromLand = onLand(x, y, elevation, isLand)
         val here = elevation.sample(x, y)
         val brightness = sky.brightness
         var blocked = 0f
@@ -286,8 +316,10 @@ internal object ReliefShading {
             var steepest = 0f
             for (further in 0 until HORIZON_STEPS) {
                 val sample = bearing * HORIZON_STEPS + further
-                val rise = (elevation.sample(x + horizon.columns[sample], y + horizon.rows[sample]) - here) *
-                    exaggeration
+                val seen = GroundDifference.groundAt(
+                    elevation, isLand, x + horizon.columns[sample], y + horizon.rows[sample], fromLand
+                )
+                val rise = (seen - here) * exaggeration
                 val tangent = rise / horizon.strides[sample]
                 if (tangent > steepest) steepest = tangent
             }

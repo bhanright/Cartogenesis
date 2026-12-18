@@ -151,13 +151,18 @@ internal object FlatRouting {
 
     /**
      * The weights of [solvePotential]'s Laplacian on cells [cellHeightInCellWidths] as tall as they
-     * are wide: isotropic on the ground, and every one of them positive whatever shape the cells are.
+     * are wide: isotropic on the ground at the equator, and every one of them positive whatever
+     * shape the cells are. The width is the equator's on every row, where on the ground a cell is
+     * `cos(latitude)` of it, so off the equator the operator conducts too weakly east-west (a
+     * quarter as hard at 60 degrees) and its level lines stretch toward the meridian. The latitude
+     * correction is missing.
      *
      * The derivation. Measure the ground in cell widths, so a neighbour east or west is one away,
      * one north or south `r` away and a diagonal one `(±1, ±r)`. The second-order Taylor expansion
      * of `sum w (u_neighbour - u)` over the eight is `(e + 2d) u_xx + r^2 (n + 2d) u_yy`, the cross
      * terms cancelling between the diagonals, for weights `e` east-west, `n` north-south and `d`
-     * on each diagonal. The operator is isotropic on the ground when the two coefficients agree,
+     * on each diagonal. The operator is isotropic on that ground (the equator's) when the two
+     * coefficients agree,
      * `e + 2d = r^2 (n + 2d)`, which leaves one weight free once the scale is fixed.
      *
      * On cells no taller than they are wide (`r <= 1`, this map's) the east-west weight is the unit

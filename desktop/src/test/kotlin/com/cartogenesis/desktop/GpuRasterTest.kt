@@ -7,6 +7,7 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RasterRecipe
 import com.cartogenesis.cartography.RasterView
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -37,8 +38,9 @@ import kotlinx.coroutines.runBlocking
  * on the style that rakes the light hardest. Two of 255, on well under a thousandth of the
  * pixels, is therefore the floor of what is achievable and the bound below is set there.
  *
- * On a machine with no usable device every case here is skipped, as `GpuErosionTest`'s are: a
- * headless CI runner is not a broken build, and it has not checked the raster either.
+ * On a machine with no graphics context every case here is skipped, as `GpuErosionTest`'s are: a
+ * headless CI runner is not a broken build, and it has not checked the raster either. A machine
+ * with a context whose driver will not compile the raster fails.
  */
 class GpuRasterTest {
 
@@ -88,6 +90,19 @@ class GpuRasterTest {
             0xFFC8B072.toInt(), 0xFFEDEDE8.toInt()
         )
         val WORLD: WorldMap by lazy { WorldGenerationEngine.generateBlocking(CONFIG) }
+
+        /** The plate stage's boundary class where no boundary is nearest. */
+        const val NO_BOUNDARY_CLASS = -1
+
+        /**
+         * OpenGL 4.3's least storage blocks and bindings for a compute shader, and least bytes a
+         * block; the blocks and bindings a desktop card offers; and the cells of an export 8192
+         * by 4096.
+         */
+        const val GL43_MINIMUM_STORAGE_BLOCKS = 8
+        const val GL43_MINIMUM_BLOCK_BYTES = 1L shl 24
+        const val DESKTOP_STORAGE_BLOCKS = 16
+        const val LARGEST_EXPORT_CELLS = 8192 * 4096
     }
 
     /**
@@ -98,7 +113,7 @@ class GpuRasterTest {
     @Test
     fun `cells two pixels wide still match the cpu raster`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         val world = WorldGenerationEngine.generateBlocking(HALF_HEIGHT_CONFIG)
         listOf(MapStyle.PEN_AND_INK, MapStyle.ATLAS, MapStyle.VELLUM).forEach { style ->
             val options = RenderOptions(view = MapView.FANTASY, style = style, showBorders = true)
@@ -114,7 +129,7 @@ class GpuRasterTest {
     @Test
     fun `every view and style matches the cpu raster`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         println("RASTER GPU device: ${gpu.name}")
 
         val world = WORLD
@@ -168,7 +183,7 @@ class GpuRasterTest {
     @Test
     fun `every pass can be switched off and still matches`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val cases = listOf(
@@ -202,11 +217,65 @@ class GpuRasterTest {
         }
     }
 
+    /**
+     * The Plates view where no boundary is nearest. The plate stage leaves the boundary class at
+     * -1 there and the processor draws `RasterRecipe.noBoundary`; the color table has no entry for
+     * -1, so a device that indexed it would read outside the table. A world's own plates leave few
+     * such cells, so the northern third of this one is made into them; the fade's reach, a
+     * distance on the ground, is held to the processor's across the rest.
+     */
+    @Test
+    fun `the plates view matches where no boundary is nearest`() {
+        val found = GpuRaster.createOrNull()
+        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val shared = SharedWorlds.world(CONFIG)
+        val classes = shared.plates.nearestBoundaryClass.copyOf()
+        classes.fill(NO_BOUNDARY_CLASS, 0, classes.size / 3)
+        val world = shared.copy(plates = shared.plates.copy(nearestBoundaryClass = classes))
+        val difference = compare(world, RenderOptions(view = MapView.PLATES), gpu)
+        println("RASTER plates, a third of the map with no boundary nearest: $difference")
+        assertTrue(
+            difference.percentile999 <= MAX_PERCENTILE_DRIFT && difference.worst <= MAX_WORST_DRIFT,
+            "the plates view with no boundary nearest: $difference"
+        )
+    }
+
+    /**
+     * GLSL leaves `%` undefined when an operand is negative (4.30, section 5.9), and a column west
+     * of the seam is one: a driver free to answer anything there drew the seam's coast, relief
+     * and hachures wrong on one card and right on another, which no comparison on this machine's
+     * card can see. So every column is wrapped by `wrapIndex`, and the shader is read for a
+     * remainder of a column count anywhere else.
+     */
+    @Test
+    fun `no column is wrapped by a bare remainder`() {
+        val bare = Regex("""%\s*u(Width|HachureColumns)\b""").findAll(GpuRaster.SOURCE).map { it.value }.toList()
+        assertTrue(bare.isEmpty(), "the raster's shader wraps a column with a bare remainder: $bare")
+    }
+
+    /**
+     * A card at OpenGL 4.3's minimums is declined with the reason, rather than handed a shader it
+     * cannot link or a field larger than a storage block it can read: eight blocks and bindings
+     * where the shader declares sixteen, and 2^24 bytes a block where an export 8192 by 4096
+     * binds eight times that. Decided on the limits alone, so no card is needed.
+     */
+    @Test
+    fun `a card below the raster's storage needs is declined`() {
+        assertTrue(GpuRaster.storageShortfall(GL43_MINIMUM_STORAGE_BLOCKS, GL43_MINIMUM_STORAGE_BLOCKS) != null,
+            "a card with eight storage blocks and bindings was taken")
+        assertTrue(GpuRaster.storageShortfall(DESKTOP_STORAGE_BLOCKS, DESKTOP_STORAGE_BLOCKS) == null,
+            "a card with sixteen storage blocks and bindings was declined")
+        assertTrue(!GpuRaster.fitsOneBlock(LARGEST_EXPORT_CELLS, 1, 1, GL43_MINIMUM_BLOCK_BYTES),
+            "an export 8192 by 4096 was taken by a card whose blocks hold 2^24 bytes")
+        assertTrue(GpuRaster.fitsOneBlock(LARGEST_EXPORT_CELLS, 1, 1, Int.MAX_VALUE.toLong()),
+            "an export 8192 by 4096 was declined by a card whose blocks hold 2^31 bytes")
+    }
+
     /** The same device, the same world, twice: the export must not change between runs. */
     @Test
     fun `the same world renders identically twice`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val options = RenderOptions(view = MapView.FANTASY, style = MapStyle.ATLAS)
@@ -220,7 +289,7 @@ class GpuRasterTest {
     @Test
     fun `how much faster the raster is`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val options = RenderOptions()
@@ -251,7 +320,7 @@ class GpuRasterTest {
     @Test
     fun `an 8192 by 4096 raster, on fields made up for the purpose`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val across = 8192
         val down = 4096
@@ -335,6 +404,8 @@ class GpuRasterTest {
         anomalyMid = 0xFF20384C.toInt(),
         anomalyWarm = 0xFFC4442E.toInt(),
         anomalyCold = 0xFF3E86C4.toInt(),
+        // Read by the Plates view only, which this recipe is not.
+        plateBoundaryFadeCells = 1f,
         hillshade = true,
         singleLamp = false,
         slopeScale = RasterRecipe.slopeScale(WorldScale().cellWidthKm(across)),

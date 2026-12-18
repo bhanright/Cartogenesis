@@ -38,7 +38,7 @@ built and uploaded by hand.
 |---|---|---|
 | `Cartogenesis-<version>-windows-portable.zip` | <n> MB | Unzip and run `Cartogenesis.exe`. No installation. |
 | `Cartogenesis-<version>.msi` | <n> MB | Windows installer. Unsigned, so SmartScreen will warn. |
-| `Cartogenesis-<version>-linux-amd64.deb` | <n> MB | Debian package for Debian, Ubuntu and relatives. |
+| `Cartogenesis-<version>-linux-amd64.deb` | <n> MB | Debian package for Debian 13, Ubuntu 24.04 and later. |
 | `Cartogenesis-<version>-linux-portable.tar.gz` | <n> MB | Untar and run `bin/Cartogenesis`. No installation. |
 
 ## Installing

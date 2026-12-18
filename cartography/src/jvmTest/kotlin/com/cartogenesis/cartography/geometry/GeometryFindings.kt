@@ -272,4 +272,13 @@ internal object GeometryFindings {
      * mapped so that a return is named.
      */
     const val ANOMALY_ALONG_ROWS = "the sea temperature anomaly runs straight along rows"
+
+    /**
+     * The outline of the satellite view's desert streaks doubles back in a straight hairpin: seed 42
+     * at 512 rows, a 176 degree turn at (442, 230), 6.56 against the rough natural controls' bar of
+     * 6.27, first read once the census read the satellite's layers (P1d). A streak is long and
+     * narrow by design, so its outline turns back at each end; whether this one turns sharper than
+     * a natural streak's end because of the grid is not separated.
+     */
+    const val SATELLITE_STREAK_HAIRPIN = "a satellite streak's outline doubles back in a straight hairpin"
 }

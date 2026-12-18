@@ -103,11 +103,11 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         // stretched about 185 Myr ago and cooled behind a trench that died about as long ago, lies
         // under the ocean at a margin, where its columns stand it above the sea (docs/DESIGN_LEDGER.md,
         // TH1-2c; docs/TODO.md).
-        KnownFailures.expect(OLD_PROVINCE_FINDING, OLD_PROVINCE_SIGNATURE) {
+        KnownFailures.expect(OLD_PROVINCE_FINDING, "0.89 land against 0.95") {
             if (share < expected - ROUNDS_TOLERANCE) {
                 throw RecordedViolation(
                     "the extended province lies under the sea its crust would lift it out of: %.3f land against %.3f".format(Locale.ROOT, share, expected),
-                    OLD_PROVINCE_SIGNATURE
+                    "%.2f land against %.2f".format(Locale.ROOT, share, expected)
                 )
             }
         }
@@ -419,8 +419,6 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         const val CONTROL_FIXTURE = "/th1-2b-site-inland-sea.bin.gz"
 
         const val OLD_PROVINCE_FINDING = "TH1-2c: the site world's oldest extended crust lies under the ocean its columns stand above"
-        const val OLD_PROVINCE_SIGNATURE = "the province under its columns' land"
-
 
         /** The Aegean on ETOPO5 averaged onto 1,024 rows, 34.5 to 41 N and 22.5 to 28.5 E: five islands under 10,000 km² in 274,032 km² of sea. */
         val EARTH_AEGEAN_ISLETS_PER_MKM2: Double = 5 / 0.274032

@@ -23,8 +23,8 @@ browser version was, how it was built and deployed, and how to bring it back.
 
 - Fifteen map views: the fantasy map, political borders, peoples, elevation, biomes, seasonal
   temperature and rainfall, tectonic plates, ocean currents and winds.
-- Twelve map styles, from a modern atlas to parchment, ink, a nautical chart, Mars and a
-  satellite-color Natural style, plus a color-blind-safe palette.
+- Thirteen map styles, from the ground as seen from orbit and a modern atlas to parchment, ink, a
+  nautical chart, Mars and a satellite-color Natural style, plus a color-blind-safe palette.
 - Interface themes grouped into Standard, Accessible and Styled.
 - Editing of generated names and borders, kept with the world.
 - Save files containing the generated world and your edits.
@@ -43,8 +43,10 @@ Run the desktop app:
 ```
 
 While a world is generating, the Generate button reads **Stop**. Selecting it cancels within a
-round of erosion, keeps the previous map on screen, and shows which stage was interrupted. Partially
-generated worlds are discarded.
+round of erosion, a step of the tectonic history, a lap of the climate or a pass of the rivers,
+keeps the previous map on screen, and shows which stage was interrupted. Partially generated worlds
+are discarded. A generation that fails says which stage it failed at and keeps the previous map in
+the same way.
 
 ## How a world is made
 
@@ -64,13 +66,16 @@ physics: fifteen plates and forty-nine hotspots on Earth's, as on Earth, fewer o
    roughly 400 km while keeping some variation across the whole map; these broad slopes are what let
    long river systems form. Below 200 km, roughness depends on the surrounding relief, so plains
    come out smooth and mountain ranges rough.
-2. **Plates.** The world splits into drifting Voronoi plates of continental or oceanic crust.
-   Boundaries are classified by relative motion and by which crusts meet, raising coastal ranges,
-   collision plateaus, island arcs, rifts or ridges. Three earlier epochs are stamped and aged first,
-   so old worn ranges can stand far from any present boundary. Isostasy then turns crust into
-   altitude: continental crust floats at Earth's mean land elevation, thicker and higher in the
-   interior and thinner toward its margins, so the edge of a continent drowns as a shelf; the sea
-   floor sits at the depth its age gives it (Parsons and Sclater).
+2. **Plates.** A tectonic history runs first, on the sphere: a supercontinent of cratons breaks up
+   along its old sutures, and its pieces drift apart as rigid plates, opening ocean floor between
+   them, going under one another at trenches, colliding, welding and splitting. The map's plates,
+   continents and boundaries are that history's present. The present boundaries are classified by
+   relative motion and by which crusts meet, raising coastal ranges, island arcs, trenches, rifts or
+   ridges, and a continent's mountain belts are the crust the history thickened, so old worn ranges
+   can stand far from any present boundary. Isostasy then turns crust into altitude: continental
+   crust floats at Earth's mean land elevation, thicker and higher in the interior and thinner
+   toward its margins, so the edge of a continent drowns as a shelf; the sea floor sits at the depth
+   its age gives it (Parsons and Sclater).
 3. **Erosion.** Thermal erosion moves material off slopes steeper than a critical gradient, and
    stream-power incision (`E = K A^0.5 S`) cuts channels in proportion to the water draining through
    them, round by round, solved implicitly (Braun and Willett 2013) from the outlets upstream, so the
@@ -127,18 +132,18 @@ it still deviates from Earth, is in [docs/GEOGRAPHY.md](docs/GEOGRAPHY.md).
 
 ## Map styles, views and colors
 
-The twelve styles are **Atlas** (elevation and climate tints), **Vellum** (aged parchment and
-sepia ink), **Ink wash** (sumi-e gray on pale paper), **Nautical** (an admiralty chart with
-depth-banded water), **Midnight** (moonlit, rivers left luminous), **Schoolroom** (a saturated
-classroom wall map, the land tinted by elevation alone), **Verdant** (illustrated fantasy: teal
-sea, cream land, deep woods), **Scroll** (painted parchment, jade sea, vermilion marks), **Pen and
-ink** (line art, relief hatched by slope), **Mars** (the same world as a dry planet), **Natural** (a palette sampled from a Blue
-Marble photograph of Earth) and **Color-blind** (a cividis land ramp over one flat sea, so nothing
-is told by hue alone).
+The thirteen styles are **Satellite** (the ground as seen from orbit), **Atlas** (elevation and
+climate tints), **Vellum** (aged parchment and sepia ink), **Ink wash** (sumi-e gray on pale paper),
+**Nautical** (an admiralty chart with depth-banded water), **Midnight** (moonlit, rivers left
+luminous), **Schoolroom** (a saturated classroom wall map, the land tinted by elevation alone),
+**Verdant** (illustrated fantasy: teal sea, cream land, deep woods), **Scroll** (painted parchment,
+jade sea, vermilion marks), **Pen and ink** (line art, relief hatched by slope), **Mars** (the same
+world as a dry planet), **Natural** (a palette sampled from a Blue Marble photograph of Earth) and
+**Color-blind** (a cividis land ramp over one flat sea, so nothing is told by hue alone).
 
 A style changes only appearance. The same seed gives the same world in every style, and the
 diagnostic views (elevation, biomes, climate and the rest) ignore styles, since their colors carry
-meaning. `StyleGalleryTest` renders all twelve and asserts that they differ from one another. Most
+meaning. `StyleGalleryTest` renders all thirteen and asserts that they differ from one another. Most
 of the difference between styles is four settings: how much vegetation color shows through, how far
 biome colors are pulled toward the paper, how far the height ramp follows the climate, and how
 strongly the relief is shaded.
@@ -171,7 +176,8 @@ affect how the map is drawn without changing the generated world.
 - **Scale bar.** In the legend and on exports, restating itself as you zoom; the cartouche gives
   the scale at the sheet's own size — one figure, since the map is drawn at the world's true shape
   and a pixel covers the same ground either way — quoted at the equator because east–west distance
-  on an equirectangular map shrinks with latitude.
+  on an equirectangular map shrinks with latitude. An export's bar says so in its own label
+  (`500 km at the equator`), since the cartouche does not leave with the picture.
 - **True shape.** The world is twice as wide as it is tall on the ground, and its grid is twice as
   many cells across as down, so a cell is square: 19.6 km a side on the grid of 1024 rows. Every
   picture — on screen and exported — draws a cell to a pixel, copying its color exactly, and lays
@@ -204,7 +210,12 @@ The measured trade-offs are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); `Expo
 |---|---|---|
 | Heightmap | 16-bit grayscale PNG, one cell per pixel | the meter scale, the sea-level gray value, the cell size |
 | Biomes | 8-bit palette PNG, one biome ordinal per pixel | index → biome name, color and cell count |
-| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name, color and cell count |
+| Realms | 8-bit palette PNG, sea 0, unclaimed land 1, realms from 2 | index → realm name (yours, where you renamed it), color and cell count |
+
+Labels you have placed on the map go out with it: a picture export draws each one where the map
+shows it, unless you switch "Labels on pictures" off beside the formats for a bare sheet, and every
+data sidecar lists them with their positions either way. Other edits to realms and
+landmarks have no place in either and stay in the save.
 
 Each data export is a PNG and a JSON sidecar of the same name. The sidecar carries the seed, the
 pixel dimensions (the grid's, one sample per cell, unlike the picture exports), the world's width
@@ -226,11 +237,12 @@ Why the PNGs come out of this project's own encoder is in [docs/DEPLOYMENT.md](d
 ## The grid, and acceleration
 
 Every world is made on one grid: 1024 rows and 2048 columns of square cells, 19.6 km a side, which
-generates in about fifty seconds on the processor. The interface offers no other; it used to offer
-512 to 4096 rows, and the browser version went to 1024 (docs/DESIGN_LEDGER.md, G1, for why that
-stopped). A save made at another grid while the grid was a choice still opens, and is drawn and
-exported at its own grid; `Platform.generationCeiling` and `WorldCeilings` still refuse a save the
-machine's memory cannot hold, with the reason.
+generates in about two minutes on the development machine's processor (docs/DESIGN_LEDGER.md,
+TH1-2c). The interface offers no other; it used to offer 512 to 4096 rows, and the browser version
+went to 1024 (docs/DESIGN_LEDGER.md, G1, for why that stopped). A save opens in the build that wrote
+it, so no save from those years opens, and a link to a world opens in the browser preview, not in
+the desktop app. `Platform.generationCeiling` and `WorldCeilings` remain the guard on a world that
+arrives at another grid, and refuse one the machine's memory cannot hold, with the reason.
 
 **Graphics acceleration** is an opt-in toggle in the header and in Settings (as *Graphics
 acceleration at launch*). It runs the erosion sweeps, the ocean-current solve, the ice sheet's
@@ -295,12 +307,30 @@ The audit tier, run nightly by `.github/workflows/nightly.yml` and on demand:
 It carries the slower checks: the `DebugMapDump` render harness (PNGs under `worldgen/build/maps/`),
 `StageProfileTest`, `GenerationSpeedTest`, `DesertCauseTest`, `ColdCapReportTest` and
 `ErosionConvergenceTest`, the 2048-scale cases of `GlaciationTest` and `RealmIdRangeTest` (split
-into `*AuditTest` siblings), `ExportSmokeTest`'s larger exports (split into `ExportAuditTest`; a
-1024 export stays per merge, and `DataExportTest` holds the data exports at 512), and every render
-harness and printed report that asserts nothing, `:cartography`'s `W4RenderDump` among them. Each
-module's build script lists its audit classes, and a few single reports by class and method. To
+into `*AuditTest` siblings), `ExportSmokeTest`'s larger exports (split into `ExportAuditTest`;
+its 1024 export is in the deep tier, and `DataExportTest` holds the data exports at 512), and every
+render harness and printed report that asserts nothing, `:cartography`'s `W4RenderDump` among them.
+Each module's build script lists its audit classes, and a few single reports by class and method. To
 regenerate the render PNGs alone: `./gradlew :worldgen:audit --tests '*DebugMapDump*' --rerun`
 (the per-merge task excludes the class, so asking it for the class finds nothing).
+
+The deep tier, run by `.github/workflows/nightly.yml` in jobs of its own and by hand:
+
+```bash
+./gradlew deepTest                          # every deep class
+./gradlew deepTest -Pstages=climate,ocean   # those stages and every stage they reach
+```
+
+It holds what the per-merge tier leaves out because it builds worlds of its own: the on/off
+controls that show a feature causes its effect, one seed compared on several grids, and worlds of
+1,024 rows or more. Each module's build script lists its deep classes by the pipeline stage they
+guard, and `docs/PIPELINE.md` says which stages a change to each part of the source calls for.
+`-PstagesAlone` runs only the stages named, which is how the nightly splits the tier between runners.
+
+Every test task in `:worldgen`, `:cartography` and `:desktop` first runs that module's
+`checkTestTiers`, which resolves each entry of the tier lists against the compiled tests and fails
+on one that names no test class or method, so a test renamed or deleted cannot leave an entry that
+quietly moves nothing.
 
 The per-merge JVM suites run in parallel workers, and a test that reads a standard world borrows
 it from `SharedWorlds` (in `worldgen/src/sharedTestSupport`) rather than generating its own; each
@@ -364,7 +394,7 @@ edited header, or a header put in front of another save's chunks, is found. `Wor
 `:cartography` is the whole format, with serializers generated from the config classes so a new
 setting cannot go missing from a save.
 
-The format is version 14, and only that version opens. A save carries its whole world or it does not
+The format is version 29, and only that version opens. A save carries its whole world or it does not
 open: an older or newer file, a truncated one, one whose directory or payload disagrees with this
 build's layout, or one holding an id, a reference, a number or a flag it could not have been written
 with is refused with the reason, never opened as whatever its settings would regenerate. Its
@@ -377,15 +407,19 @@ override path and a line in `WorldSections` or it will not survive a save.
 
 The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or in the folder
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
-and opens as itself, whatever it is called, so a save downloaded from the browser preview can
-simply be dropped in. A file that will not open is listed with the reason. A world brought in from a file is
-a new document, so its first Save lands beside any copy already in the library rather than over
-it, and two Saves of one world always leave the later one on disk.
+and opens as itself, whatever it is called, so a save this build wrote on another machine can
+simply be dropped in. A file that will not open is listed with the reason: one larger than the
+largest world this machine makes, and a save from the browser preview, or from a release whose
+save format is not this build's, since a save belongs to the build that wrote it. A world brought
+in from a file is a new document, so its first Save lands beside any copy already in the library
+rather than over it, and two Saves of one world always leave the later one on disk.
 
 To keep your worlds in the cloud, choose a folder that a file-sync client already keeps in step
 across your machines as the library folder. Cartogenesis never talks to the service itself; it only
 behaves well in a folder another program is syncing. Each save is written to a temporary file beside
-it and renamed into place, so the sync client never uploads half of one. A file the client has not
+it and renamed into place, so the sync client never uploads half of one; a new save takes its name
+only if nothing arrived under it meanwhile, and a temporary file left by a save that was cut short
+is removed by a later listing once it is an hour old. A file the client has not
 finished bringing down, or an online-only placeholder it cannot fetch, is refused as incomplete
 rather than opened as something else. And the copies a client makes when two machines edit one
 world (`world (1).cgw`, `world (conflicted copy).cgw` and the like) are listed as worlds of their
@@ -393,8 +427,8 @@ own, each of which opens, and saves, without touching the other.
 
 The older browser preview keeps its library in the browser's own storage or, in Chrome and Edge, in
 a folder on the device, as the same `.cgw` files; how it behaves there is as the browser version
-left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 14 and open in the desktop
-app.
+left it, and docs/DESIGN_LEDGER.md has the history. Its saves open in the preview, not in the
+desktop app: a save belongs to the build that wrote it.
 
 ## Menus, settings and themes
 
@@ -413,7 +447,8 @@ copied from (docs/TODO.md).
 
 Settings persist through the `Platform` seam as one JSON document
 (`%APPDATA%\Cartogenesis\settings.json` on Windows); a document from a different build, or a
-hand-edited typo, opens anyway rather than refusing to start.
+hand-edited typo, opens anyway rather than refusing to start, and a value that will not read costs
+its own preference and no other.
 
 Themes come in three groups. **Standard**: System, Light and Dark, on an off-white and a neutral
 charcoal with inks and an accent taken from a map style. **Accessible**: High contrast (black and

@@ -30,12 +30,6 @@ data class WorldLists(
      * already had this number subtracted out of it.
      */
     val shorelineHeight: Float,
-    /**
-     * How fast this world's ridges spread, in kilometres per million years — the tectonic history's
-     * own rate at its present ridges rather than a declared one, and so not derivable from the
-     * arrays either. See [com.cartogenesis.worldgen.pipeline.PlateResult.seafloorHalfSpreadingRateKmPerMyr].
-     */
-    val seafloorHalfSpreadingRateKmPerMyr: Double,
     val landCellCount: Int,
     val rivers: List<River>,
     val lakes: List<Lake>,
@@ -47,7 +41,6 @@ data class WorldLists(
         fun of(world: WorldMap): WorldLists = WorldLists(
             plates = world.plates.plates,
             shorelineHeight = world.sea.shorelineHeight,
-            seafloorHalfSpreadingRateKmPerMyr = world.plates.seafloorHalfSpreadingRateKmPerMyr,
             landCellCount = world.sea.landCellCount,
             rivers = world.rivers.rivers,
             lakes = world.rivers.lakes.lakes,
@@ -129,6 +122,15 @@ object WorldCodec {
 
     /**
      * The only version this build reads or writes.
+     *
+     * 29 because a save stopped carrying what nothing reads. `plates.nearestBoundaryType` and
+     * `plates.terraneId` are gone from the sections and `seafloorHalfSpreadingRateKmPerMyr` from the
+     * lists: no stage, drawing or export read any of the three, and the boundary's class, which the
+     * plate views draw, is set wherever its type was. The settings lost `nations.reach`,
+     * `seedSpacing`, `terrainResistance` and `slopeResistance`, which the realm stage does not
+     * read, and the overrides lost `territory`, which nothing wrote, applied or drew. No field that
+     * remains changed its value. A format-28 file's directory lists two sections this build's
+     * layout does not have.
      *
      * 28 because the mountains are made from the tectonic history (docs/DESIGN_LEDGER.md, TH1-2):
      * the plates gained `plates.rockErodibility` and the belts' window books the erosion replays,
@@ -335,7 +337,7 @@ object WorldCodec {
      * every cell-valued name took a `Cells` suffix. 3 was the container below with none of that, 2
      * the JSON text that preceded it; none of them opens.
      */
-    const val FORMAT_VERSION = 28
+    const val FORMAT_VERSION = 29
 
     private val MAGIC = byteArrayOf('C'.code.toByte(), 'G'.code.toByte(), 'W'.code.toByte(), 'D'.code.toByte())
 
@@ -590,18 +592,13 @@ object WorldCodec {
             throw WorldFormatException(SaveProblem.INCOMPLETE, "it ends after $available bytes")
         }
         val version = getInt(prefix, VERSION_OFFSET)
-        if (version > FORMAT_VERSION) {
+        // One format opens, this build's own. An older header carries settings under names this
+        // build no longer knows and would open as a different world from the one that was saved, so
+        // the reader is told which build wrote the file instead (docs/CONVENTIONS.md, rule 11).
+        if (version != FORMAT_VERSION) {
             throw WorldFormatException(
                 SaveProblem.WRONG_VERSION,
-                "a newer build wrote it, in format $version; this one reads $FORMAT_VERSION"
-            )
-        }
-        if (version < FORMAT_VERSION) {
-            throw WorldFormatException(
-                SaveProblem.WRONG_VERSION,
-                "it is format $version and this build reads $FORMAT_VERSION; the settings in an older " +
-                    "header are written under names this build no longer knows, so it would open as a " +
-                    "different world rather than as the one that was saved"
+                ReleasedFormats.refusalOf(format = version, readable = FORMAT_VERSION)
             )
         }
         val headerLength = getInt(prefix, HEADER_LENGTH_OFFSET)

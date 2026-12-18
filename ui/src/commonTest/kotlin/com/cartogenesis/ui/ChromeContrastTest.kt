@@ -127,18 +127,25 @@ class ChromeContrastTest {
         /**
          * The chromes under AA today, by the name the every-chrome clause gives them: the finding
          * each records and the pairs short of the bar with what they measure (Audit III, G-I5).
+         *
+         * Four of the five records gained a pair when the atlas's and the library's own were first
+         * measured ([panePairs]), and each is the ink its record already names, met again on those
+         * panes: the dark error ink is what the library letters a failed save in, 1.75:1 on the
+         * ground against 1.63:1 on a panel, and Allied's and Hallowed's accent is a field's label
+         * while it is typed in, on the same paper as their panels and so at the same figure.
          */
         val CHROMES_UNDER_AA: Map<String, Pair<String, String>> = mapOf(
             "Dark" to ("Audit III G-I5: Dark's error ink, which the seed field letters its label in, is under AA" to
-                "an error, on a panel 1.63"),
+                "an error, on a panel 1.63; an error, on a reading pane 1.75"),
             "System (dark host)" to ("Audit III G-I5: System's dark chrome letters the seed field's error label under AA" to
-                "an error, on a panel 1.63"),
+                "an error, on a panel 1.63; an error, on a reading pane 1.75"),
             "Mars" to ("Audit III G-I5: Mars's armed button and its error word are under AA" to
                 "the armed button's label 3.9; an error, on a panel 4.44"),
             "Allied" to ("Audit III G-I5: Allied's accent as a word is under AA" to
-                "the accent as a word, on a panel 4.14"),
+                "the accent as a word, on a panel 4.14; the accent as a word, on a reading pane 4.14"),
             "Hallowed" to ("Audit III G-I5: Hallowed's accent word, armed button and label on the accent are under AA" to
-                "the accent as a word, on a panel 4.17; the armed button's label 3.88; a label on the accent 4.17")
+                "the accent as a word, on a panel 4.17; the armed button's label 3.88; a label on the accent 4.17; " +
+                    "the accent as a word, on a reading pane 4.17")
         )
 
         /**
@@ -233,6 +240,37 @@ class ChromeContrastTest {
     }
 
     /**
+     * Every ink the atlas and the library draw bare, against the ground those two panes are
+     * painted in.
+     *
+     * The panes are the one part of the application painted straight onto a ground rather than
+     * laid inside a `Surface`, and most of what they hold is drawn in the inks a scheme chose for a
+     * panel: a field's text and a ruled button's label in `onSurface`; a field's resting label, the
+     * second line under a heading and a chip in `onSurfaceVariant`; a field's label while it is
+     * typed in and a text button in `primary`; and the reason a save failed in `error`. The ground
+     * was `background` in every chrome, which nothing here paired those inks with, and in the four
+     * chromes whose `background` is the ground their panels are set against a field's text
+     * measured 1.14:1 to 1.87:1 and its label 1.04:1 to 1.63:1 (off the drawn pixels, 1.07:1 to
+     * 1.61:1). So the ground and the ink the panes take are a declaration,
+     * [ChromeDetail.paneGround] and [ChromeDetail.paneInk], the application paints with exactly
+     * those, and these five pairs are measured against it wherever a chrome's text pairs are.
+     */
+    private fun panePairs(
+        scheme: ColorScheme,
+        detail: ChromeDetail,
+        ground: (Color) -> Color = { it }
+    ): List<Triple<String, Color, Color>> {
+        val pane = ground(detail.paneGround(scheme))
+        return listOf(
+            Triple("body text on a reading pane", detail.paneInk(scheme), pane),
+            Triple("a field's text on a reading pane", scheme.onSurface, pane),
+            Triple("secondary text on a reading pane", scheme.onSurfaceVariant, pane),
+            Triple("the accent as a word, on a reading pane", scheme.primary, pane),
+            Triple("an error, on a reading pane", scheme.error, pane)
+        )
+    }
+
+    /**
      * Every pair in the High contrast scheme that the application actually draws text with.
      *
      * Enumerated rather than derived, and each entry names where it is drawn, because Material
@@ -245,7 +283,10 @@ class ChromeContrastTest {
      *  - `primary` over `primary` is not a thing anyone draws; `onPrimary` is measured against it
      *    all the same, since Material's contract says that is what it is for.
      */
-    private fun highContrastPairs(s: ColorScheme): List<Triple<String, Color, Color>> = listOf(
+    private fun highContrastPairs(
+        s: ColorScheme,
+        detail: ChromeDetail
+    ): List<Triple<String, Color, Color>> = listOf(
         Triple("body text on the window", s.onBackground, s.background),
         Triple("body text on a panel", s.onSurface, s.surface),
         Triple("secondary text on a sunk panel", s.onSurfaceVariant, s.surfaceVariant),
@@ -262,14 +303,15 @@ class ChromeContrastTest {
         Triple("a label on an error", s.onError, s.error),
         Triple("an error block", s.onErrorContainer, s.errorContainer),
         Triple("an inverted strip", s.inverseOnSurface, s.inverseSurface)
-    )
+    ) + panePairs(s, detail)
 
     @Test
     fun `every text pair in the high contrast chrome clears WCAG AAA`() {
         val scheme = ThemeChoice.HIGH_CONTRAST.scheme(systemDark = true)
+        val pairs = highContrastPairs(scheme, ThemeChoice.HIGH_CONTRAST.detail())
         var worst = Double.MAX_VALUE
         var worstWhere = ""
-        highContrastPairs(scheme).forEach { (where, ink, ground) ->
+        pairs.forEach { (where, ink, ground) ->
             val ratio = ColorVision.contrast(ink.toArgb(), ground.toArgb())
             if (ratio < worst) {
                 worst = ratio
@@ -281,7 +323,7 @@ class ChromeContrastTest {
             )
         }
         println(
-            "CHROME high contrast: ${highContrastPairs(scheme).size} text pairs, " +
+            "CHROME high contrast: ${pairs.size} text pairs, " +
                 "worst ${worst.rounded()}:1 ($worstWhere), bar $AAA:1"
         )
     }
@@ -450,6 +492,8 @@ class ChromeContrastTest {
      *
      * [ground] is what turns a panel colour into the colour a word is really read against. It is the
      * identity for three of the four; for Hessian it composites the weave in.
+     *
+     * The last five are the atlas's and the library's, against their own ground: see [panePairs].
      */
     private fun textPairs(
         scheme: ColorScheme,
@@ -476,7 +520,7 @@ class ChromeContrastTest {
             Triple("a label on an error", onError, error),
             Triple("an error block", onErrorContainer, errorContainer),
             Triple("an inverted strip", inverseOnSurface, inverseSurface)
-        )
+        ) + panePairs(scheme, detail, ground)
     }
 
     /** Asserts every pair at AA and prints the worst, the way the two accessibility guards do. */

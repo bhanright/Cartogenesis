@@ -308,10 +308,11 @@ class SeaLevelHistoryTest : BorrowsSharedWorlds() {
          * cuts the lower valleys deep enough that the rising sea finds some without the lowstand's
          * help. The ceiling was set on the capped terrain and is not re-set here
          * (docs/DESIGN_LEDGER.md, Fix 3b). Re-recorded on square cells at Q2, where the control
-         * reaches 52 and 58 mouths on seeds 7 and 1234 and falls short only on seed 42's 27.
+         * reaches 52 and 58 mouths on seeds 7 and 1234 and falls short only on seed 42's 27; re-recorded
+         * since at none of the three short, the control reaching the ceiling on every seed.
          */
         const val CONTROL_REACHES_THE_CEILING =
-            "the erosion: on the law's terrain the sea held at today's level already drowns enough valleys to reach the estuary ceiling on one seed"
+            "the erosion: on the law's terrain the sea held at today's level already drowns enough valleys to reach the estuary ceiling"
     }
 }
 

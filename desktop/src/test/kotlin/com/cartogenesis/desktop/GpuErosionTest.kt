@@ -27,15 +27,16 @@ import kotlinx.coroutines.withTimeout
  * many times faster and makes the same world, and holds the kernel's own sweeps, with nothing
  * after them to add chaos, to the processor's within rounding.
  *
- * On a machine with no usable device the accelerator reports itself unavailable and every case here
- * is skipped: a headless CI runner is not a broken build, and it has not checked the kernel either.
+ * On a machine with no graphics context the accelerator reports itself unavailable and every case
+ * here is skipped: a headless CI runner is not a broken build, and it has not checked the kernel
+ * either. A machine with a context whose driver will not compile the sweeps fails.
  */
 class GpuErosionTest {
 
     @Test
     fun `gpu erosion matches the cpu closely and runs far faster`() {
         val result = GpuErosion.createOrNull()
-        val gpu = result.accelerator ?: skipWithoutDevice(result.unavailableBecause)
+        val gpu = acceleratorOrSkip("erosion accelerator", result.accelerator, result.unavailableBecause)
         println("GPU device: ${gpu.name}")
 
         val config = SQUARE_CELLS
@@ -178,7 +179,7 @@ class GpuErosionTest {
     @Test
     fun `a run stopped part-way frees its buffers and the next one still matches the cpu`() {
         val result = GpuErosion.createOrNull()
-        val gpu = result.accelerator ?: skipWithoutDevice(result.unavailableBecause)
+        val gpu = acceleratorOrSkip("erosion accelerator", result.accelerator, result.unavailableBecause)
 
         val config = SQUARE_CELLS
         val uplift = PlateStage.generate(config, TerrainStage.generate(config)).height
@@ -229,7 +230,7 @@ class GpuErosionTest {
     @Test
     fun `how far a world drifts when the gpu generates it`() {
         val result = GpuErosion.createOrNull()
-        val gpu = result.accelerator ?: skipWithoutDevice(result.unavailableBecause)
+        val gpu = acceleratorOrSkip("erosion accelerator", result.accelerator, result.unavailableBecause)
 
         // The terrain difference is tiny, but the stages after it are not smooth functions of it.
         // Sea level is a percentile, river routing picks a single steepest neighbour per cell, and

@@ -4,6 +4,7 @@ import com.cartogenesis.cartography.MapStyle
 import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.math.JumpFloodDistance
@@ -42,7 +43,9 @@ class SeaLevelHistoryAuditTest {
             val before = WorldGenerationEngine.generateBlocking(
                 base.copy(sea = base.sea.copy(lowstandMetres = 0f, enclosedSeaIsLand = false))
             )
-            val after = WorldGenerationEngine.generateBlocking(base)
+            // The world with its history is the seed's own, which other classes of this tier read
+            // too, so it comes through the world cache; the control is this class's alone.
+            val after = SharedWorlds.world(base)
             val was = Coast(before, "seed $seed at 2048 NO HISTORY")
             val now = Coast(after, "seed $seed at 2048 HISTORY   ")
             gains.add(

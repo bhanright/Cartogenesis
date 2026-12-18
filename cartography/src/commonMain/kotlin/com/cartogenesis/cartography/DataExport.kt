@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography
 
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -313,13 +314,20 @@ object DataExports {
      * applied to the data, and it is why a heightmap at 4096 carries 4096 cells of real terrain
      * rather than a 1024 world stretched. [source] says which of the two it was, and the sidecar
      * says so too.
+     *
+     * [overrides] and [labels] are the reader's own: what they have renamed and what they have
+     * written on the map, neither of which is in [world]. The realm layer's legend names each realm
+     * as [overrides] does, and every layer's sidecar lists [labels], each where it stands on the
+     * image, so the files say what the screen does. With neither, the files are the world's alone.
      */
     suspend fun write(
         world: WorldMap,
         layer: DataLayer,
         compressor: Compressor,
         appVersion: String,
-        source: ExportedWorld = ExportedWorld.OnScreen
+        source: ExportedWorld = ExportedWorld.OnScreen,
+        overrides: WorldOverrides = WorldOverrides(),
+        labels: List<MapLabel> = emptyList()
     ): DataFiles {
         val deflater = GzipRewrappingDeflater(compressor)
         // Named by rows, as a size is: a world of square cells is twice as many cells across,
@@ -330,21 +338,21 @@ object DataExports {
         when (layer) {
             DataLayer.HEIGHTMAP -> {
                 image = heightmapPng(world, deflater)
-                sidecar = heightmapSidecar(world, appVersion, source)
+                sidecar = heightmapSidecar(world, appVersion, source, labels)
             }
             DataLayer.BIOMES -> {
                 val painted = biomeIndices(world)
                 image = PngWriter.indexed8(
                     world.width, world.height, painted.indices, painted.palette, deflater
                 )
-                sidecar = layerSidecar(world, layer, painted, appVersion, source)
+                sidecar = layerSidecar(world, layer, painted, appVersion, source, labels)
             }
             DataLayer.REALMS -> {
-                val painted = realmIndices(world)
+                val painted = realmIndices(world, overrides)
                 image = PngWriter.indexed8(
                     world.width, world.height, painted.indices, painted.palette, deflater
                 )
-                sidecar = layerSidecar(world, layer, painted, appVersion, source)
+                sidecar = layerSidecar(world, layer, painted, appVersion, source, labels)
             }
         }
         return DataFiles("$base.png", image, "$base.json", sidecar.encodeToByteArray())
@@ -399,9 +407,10 @@ object DataExports {
      * for the generator and useless in an index map — the whole reason to export realms is to
      * select a country and fill it, and "everything that is not a country" being one index would
      * put the Atlantic and the Siberian interior in the same selection. So index 0 is water, index
-     * 1 is land no realm holds, and a realm's own id is offset past both.
+     * 1 is land no realm holds, and a realm's own id is offset past both. A realm is named as the
+     * reader has named it in [overrides], and as the generator did where they have not.
      */
-    private fun realmIndices(world: WorldMap): Painted {
+    private fun realmIndices(world: WorldMap, overrides: WorldOverrides): Painted {
         val realms = world.nations.nations
         val nationId = world.nations.nationId
         val indices = ByteArray(nationId.size)
@@ -427,7 +436,8 @@ object DataExports {
                     else -> MapPalette.nation(realms[index - INDICES_BEFORE_THE_REALMS].id)
                 }
             },
-            names = listOf("Sea", "Unclaimed land") + realms.map { it.name },
+            names = listOf("Sea", "Unclaimed land") +
+                realms.map { it.resolve(overrides.forNation(it.id)).name },
             cellCounts = counts
         )
     }
@@ -441,7 +451,12 @@ object DataExports {
     private fun readable(enumName: String): String =
         enumName.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-    private fun heightmapSidecar(world: WorldMap, appVersion: String, source: ExportedWorld): String {
+    private fun heightmapSidecar(
+        world: WorldMap,
+        appVersion: String,
+        source: ExportedWorld,
+        labels: List<MapLabel>
+    ): String {
         val config = world.config
         val range = heightmapScale(world)
         val metresPerLevel = range.metresPerGreyLevel
@@ -471,6 +486,7 @@ object DataExports {
             "(greyLevel - $SEA_LEVEL_GREY_LEVEL) * (greyLevel >= $SEA_LEVEL_GREY_LEVEL ?" +
                 " metresPerGreyLevel : metresPerGreyLevelBelowSeaLevel)"
         )
+        placedLabels(json, world, labels)
         return json.finish()
     }
 
@@ -479,14 +495,44 @@ object DataExports {
         layer: DataLayer,
         painted: Painted,
         appVersion: String,
-        source: ExportedWorld
+        source: ExportedWorld,
+        labels: List<MapLabel>
     ): String {
         val json = JsonLines()
         common(json, world, layer, appVersion, source)
         json.number("bitsPerSample", INDEXED_BITS_PER_SAMPLE)
         json.number("paletteSize", painted.palette.size)
         json.legend(painted.names, painted.palette, painted.cellCounts)
+        placedLabels(json, world, labels)
         return json.finish()
+    }
+
+    /**
+     * The reader's [labels] as the sidecar lists them, and nothing at all where there are none, so
+     * a world nobody has written on keeps the sidecar it always had.
+     *
+     * A label is stored as a fraction of the map each way, which is how it stays on its piece of
+     * coast at every size; the sidecar gives that and the sample of this image it falls on.
+     */
+    private fun placedLabels(json: JsonLines, world: WorldMap, labels: List<MapLabel>) {
+        if (labels.isEmpty()) return
+        json.text(
+            "labelPositions",
+            "x and y are fractions of the image's width and height from its left and top edges; " +
+                "column and row are the sample that point falls on"
+        )
+        json.labels(
+            labels.map { label ->
+                PlacedLabel(
+                    text = label.text,
+                    kind = readable(label.kind.name),
+                    x = label.x,
+                    y = label.y,
+                    column = (label.x * world.width).toInt().coerceIn(0, world.width - 1),
+                    row = (label.y * world.height).toInt().coerceIn(0, world.height - 1)
+                )
+            }
+        )
     }
 
     /**
@@ -564,12 +610,26 @@ object DataExports {
 }
 
 /**
+ * One of the reader's labels as a sidecar lists it: its [text] and [kind], where it stands as a
+ * fraction of the image ([x] from the left edge, [y] from the top), and the sample it falls on.
+ */
+private class PlacedLabel(
+    val text: String,
+    val kind: String,
+    val x: Float,
+    val y: Float,
+    val column: Int,
+    val row: Int
+)
+
+/**
  * A JSON document written a line at a time.
  *
  * By hand rather than through `kotlinx.serialization` because this document is read by people as
  * often as by programs — it is the file that explains the other file — and one field per line in a
  * declared order is worth more here than a serialiser's field order. There are five value shapes
- * and no nesting beyond the legend, so the escaping below covers everything that can appear.
+ * and no nesting beyond the legend and the labels, so the escaping below covers everything that
+ * can appear.
  */
 private class JsonLines {
 
@@ -597,6 +657,16 @@ private class JsonLines {
                 "\"colour\": ${quoted(hex(palette[i]))}, \"cells\": ${cellCounts[i]} }"
         }
         fields += "  \"legend\": [\n$entries\n  ]"
+    }
+
+    fun labels(labels: List<PlacedLabel>) {
+        val entries = labels.joinToString(",\n") { label ->
+            "    { \"text\": ${quoted(label.text)}, \"kind\": ${quoted(label.kind)}, " +
+                "\"x\": ${plain(label.x.toString().toDouble())}, " +
+                "\"y\": ${plain(label.y.toString().toDouble())}, " +
+                "\"column\": ${label.column}, \"row\": ${label.row} }"
+        }
+        fields += "  \"labels\": [\n$entries\n  ]"
     }
 
     fun finish(): String = "{\n" + fields.joinToString(",\n") + "\n}\n"

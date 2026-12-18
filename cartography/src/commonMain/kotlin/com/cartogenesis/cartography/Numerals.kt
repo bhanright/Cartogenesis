@@ -9,12 +9,16 @@ package com.cartogenesis.cartography
  * desktop window and a browser tab, and a typeface that resolves on one and not the other would
  * make the same map two different maps.
  *
- * So they are geometry, like everything else the overlay describes: fifteen glyphs written out as
- * polylines and stroked with the same pen as the graticule. It is a plotter's alphabet, which is
+ * So they are geometry, like everything else the overlay describes: twenty-five glyphs written out
+ * as polylines and stroked with the same pen as the graticule. It is a plotter's alphabet, which is
  * also what an engraved chart's margin figures look like, so the constraint and the style agree.
+ * The digits, the degree sign and the compass points are the graticule's; `k` and `m` are the
+ * scale bar's unit, and the eight small letters after them spell where its scale holds
+ * ([MapScale.AT_THE_EQUATOR]) and nothing else.
  *
  * Each glyph is drawn in a box one unit tall, with `y = 0` at the cap line and `y = 1` on the
- * baseline, and [Glyph.advance] wide. Only the characters [strokes] can draw are here; anything
+ * baseline, and [Glyph.advance] wide; a small letter's body starts at [X_HEIGHT_LINE], and the one
+ * descender, `q`'s, hangs below the baseline. Only the characters [strokes] can draw are here; anything
  * else takes a space's width and leaves the paper alone, because a margin figure with a hole in it
  * is easier to notice than one that has silently moved.
  */
@@ -126,6 +130,36 @@ object Numerals {
             floatArrayOf(0.52f, 0.38f, 0.12f, 0.74f, 0.54f, 1f)),
         'm' to glyph(0.86f, floatArrayOf(0.04f, 0.38f, 0.04f, 1f),
             floatArrayOf(0.04f, 0.46f, 0.24f, 0.36f, 0.42f, 0.48f, 0.42f, 1f),
-            floatArrayOf(0.42f, 0.48f, 0.62f, 0.36f, 0.82f, 0.48f, 0.82f, 1f))
+            floatArrayOf(0.42f, 0.48f, 0.62f, 0.36f, 0.82f, 0.48f, 0.82f, 1f)),
+        'a' to glyph(0.56f, SMALL_BOWL, floatArrayOf(0.5f, X_HEIGHT_LINE, 0.5f, 1f)),
+        'e' to glyph(0.56f, floatArrayOf(
+            0.05f, 0.68f, 0.52f, 0.68f, 0.52f, 0.54f, 0.4f, X_HEIGHT_LINE, 0.18f, X_HEIGHT_LINE,
+            0.05f, 0.54f, 0.05f, 0.84f, 0.18f, 1f, 0.4f, 1f, 0.52f, 0.9f
+        )),
+        'h' to glyph(0.56f, floatArrayOf(0.06f, 0f, 0.06f, 1f),
+            floatArrayOf(0.06f, 0.5f, 0.24f, X_HEIGHT_LINE, 0.4f, X_HEIGHT_LINE, 0.5f, 0.5f, 0.5f, 1f)),
+        'o' to glyph(0.56f, floatArrayOf(
+            0.05f, 0.54f, 0.18f, X_HEIGHT_LINE, 0.38f, X_HEIGHT_LINE, 0.52f, 0.54f,
+            0.52f, 0.84f, 0.38f, 1f, 0.18f, 1f, 0.05f, 0.84f, 0.05f, 0.54f
+        )),
+        'q' to glyph(0.56f, SMALL_BOWL, floatArrayOf(0.5f, X_HEIGHT_LINE, 0.5f, DESCENDER_LINE)),
+        'r' to glyph(0.4f, floatArrayOf(0.06f, X_HEIGHT_LINE, 0.06f, 1f),
+            floatArrayOf(0.06f, 0.52f, 0.2f, X_HEIGHT_LINE, 0.38f, 0.4f)),
+        't' to glyph(0.4f, floatArrayOf(0.16f, 0.08f, 0.16f, 0.86f, 0.26f, 1f, 0.4f, 1f),
+            floatArrayOf(0f, X_HEIGHT_LINE, 0.36f, X_HEIGHT_LINE)),
+        'u' to glyph(0.56f, floatArrayOf(0.06f, X_HEIGHT_LINE, 0.06f, 0.86f, 0.18f, 1f, 0.34f, 1f, 0.5f, 0.88f),
+            floatArrayOf(0.5f, X_HEIGHT_LINE, 0.5f, 1f))
     )
 }
+
+/** Where a small letter's body begins below the cap line: the height `m`'s arches were drawn to. */
+private const val X_HEIGHT_LINE = 0.38f
+
+/** How far below the cap line a descender ends: a little under a third of a figure past the baseline. */
+private const val DESCENDER_LINE = 1.28f
+
+/** The bowl `a` and `q` share, open on the right where each one's stem closes it. */
+private val SMALL_BOWL = floatArrayOf(
+    0.5f, 0.5f, 0.36f, X_HEIGHT_LINE, 0.18f, X_HEIGHT_LINE, 0.05f, 0.54f,
+    0.05f, 0.84f, 0.18f, 1f, 0.36f, 1f, 0.5f, 0.86f
+)

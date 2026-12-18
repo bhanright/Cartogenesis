@@ -1,5 +1,121 @@
 # To do
 
+- **The nightly's generator job does not finish (read from the runs, not fixed).** Every run of
+  `.github/workflows/nightly.yml` read, from 2026-10-05 to 2026-12-04, cancelled the generator's
+  audit job at its 300 minutes; the desktop's job finished on 2026-10-05 (151 min) and 2026-10-11
+  (133 min) and has reached its 180 unfinished in every run read since 2026-10-19. Two causes are in
+  the logs. The first is the same worlds made again, which the audit classes now ask the world
+  cache for where they ask for the same settings. Where the cache holds every world the tier stores,
+  in the generator's tier an estimated 55 generations at 2,048 rows become about 28, and in the
+  desktop's 16 become 6 (estimates from reading the classes, not measured). The generator's tier
+  stores about 24 GB, and its job caps the cache at the runner's free disk less 6 GB, so all of
+  that saving needs about 30 GB free, which has not been read from a runner; with less, the
+  author's worlds are deleted first and the saving depends on the order the classes run in. The
+  second is not touched: under the
+  8 GB heap `:worldgen`'s build script gives its test tasks, cases that make a 2,048-row world ran
+  out of memory on the runner, each after minutes of work (`BayHeadDeltaAuditTest`,
+  `ChannelInitiationCostTest`, `ClimateFedErosionMeasurementTest`, `CoastVarietyAuditTest` and
+  `CoastalSpacingAuditTest`'s three cases on 2026-11-20 and 2026-12-04, and on 2026-11-20
+  `EarthLikenessAuditTest`, `FlatCourseAuditTest`'s two and `GlaciationAuditTest`'s two besides).
+  `renderSiteImagery` gives the site's two worlds of 2,048 rows 11 GB for the reason its comment
+  states, the two-layer climate and the atmosphere's second solve, so 8 GB is likely short for a
+  whole generation at 2,048 rows now; until a first generation fits, the cache has nothing to hand
+  on. What would settle it: the heap one generation at 2,048 rows peaks at on the runner, the
+  runner's free disk, and the tier split across jobs if it still runs past 300 minutes once its
+  worlds are made once. Of the drawing job's eleven scheduled runs from 2026-11-23 to 2026-12-04,
+  three were cancelled at the 60 min it then had, so its length is not known; the other eight
+  finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
+  to be enough. 2026-12-18.
+- **The 2,048-column geometry table is stale (P1d; re-record it before the audit tier is read).**
+  P1d re-recorded the 512 census only. The census at 2048 now reads 46 layers, so
+  `GeometryGuardAuditTest` will find the seasonal views' and the satellite's clauses unlisted, every
+  bar set at the larger family's z, and bearing counts past their bars that it called too small to
+  measure before. Re-record with `./gradlew :cartography:audit --tests "*GeometryGuardAuditTest"
+  -Precord --no-daemon`, then `./gradlew :worldgen:applyPinRecords --no-daemon`, and read the
+  diff of `GeometryExpectations.at2048` by hand: record mode writes a new violation only where its
+  layer and detector name a finding. 2026-12-18, P1d.
+- **The plate guard does not read the acceleration switch (P1e, recorded as a known failure; the
+  guard is a later phase's to change).** `PlateStage.generate` reads `erosion.acceleration` where it
+  would call the crust device, and the engine's plate guard names `tectonics`, `isostasy`, `seaLevel`
+  and `scale` only. Turning graphics acceleration on therefore keeps the crust the processor read
+  under every stage the card then re-runs, and turning it off keeps the card's crust in a world whose
+  settings say the processor made it, which is not the world that seed and those settings make on
+  another machine. `IncrementalReuseTest`, "turning acceleration on reads the crust again rather than
+  reusing the plates", hands the engine a crust device that counts what it is asked and declines it,
+  and records that it is never asked; with `it.config.erosion.acceleration ==
+  config.erosion.acceleration` added to the guard the clause passes and `KnownFailures` asks for it
+  to be armed. 2026-12-18, P1e.
+- **An ocean edit re-runs erosion and the sea for the answer they had (P1e, recorded; whether to
+  drop the two clauses is not decided).** The erosion guard holds the `ocean` section while the
+  climate feed is on, which is the default, and the sea guard holds it while the ice and its snow
+  balance are on. Both stages read that section only through a provisional climate over
+  `OceanStage.withoutCurrents`, whose anomaly is zero whatever the section says: `enabled` gates terms
+  that add the anomaly, `coastalReachKm` and `coastalInfluence` scale it, and `upwelling` is read by
+  the ocean stage alone. On seed 99 at 128 rows none of the four moves a branch of the erosion or
+  the sea result, with the feed on or off. So moving an ocean slider costs twelve hydraulic rounds
+  and an ice sheet that come out as they were. `IncrementalReuseTest` now fails if an ocean change
+  moves a stage before the ocean's, which is the day the clauses begin to decide; until then
+  dropping them would make an ocean edit as cheap as a climate edit with the feed off, at the price
+  of the guards no longer stating everything the two stages read. 2026-12-18, P1e.
+- **An opened save restores the belts' exposure window without the clamp generation applies (P1e,
+  recorded; not fixed).** The tectonic history holds the window to its own length,
+  `tectonics.exposureWindowMyr.coerceIn(0.0, historyLengthMyr)`, and that is what
+  `PlateResult.exposureWindowMyr` carries; `WorldSections.assemble` rebuilds the field from the
+  settings as they stand, with no clamp, since the save writes no such field. The two agree wherever
+  the window lies inside the history, which is every world the interface can make (40 against 200,
+  neither a control), so no save in use is wrong. They part on settings made in code: seed 99 at 128
+  rows with a history of 20 Myr generates a window of 20 and opens with 40, which
+  `SaveCarriesEveryFieldTest` reports as `world.plates.exposureWindowMyr` when it is pointed at that
+  world, and erosion re-run from the opened plates would replay the belts over a window the history
+  never booked. What settles it is one function both sides call for the clamp, which changes no
+  byte of the format, or the field written with the lists, which bumps it. 2026-12-18, P1e.
+- **The ice dome's height is six passes of an iteration that does not always settle in six (P1f, reported
+  now; fixing it moves worlds).** `IceSheet.dome` runs `DOME_PASSES` passes with no test, and since P1f
+  the stage says when a dome's last pass still moved it by 2% or more. No standard world's does: the
+  farthest read is 1.76%, on seed 42 at 128 rows. But the last pass understates what is left, the
+  iteration alone leaves a large cold body 9 to 40% short of the height 400 passes give it while its
+  sixth pass moves it by 3 to 5%, and at surfaces near -70 C it alternates between two heights and
+  never settles (the figures are in `docs/DESIGN_LEDGER.md`, P1f). What would settle it is a test in
+  place of the count, and a damped or bracketed step where the plain one cycles; either changes the
+  ice of any world whose domes are not yet at their fixed point, so it belongs to a chunk that
+  re-records the pins. 2026-12-18, P1f.
+- **A generation's notices reach the process's output and nothing else (P1f).** The interface hands
+  the engine no `GenerationNotices`, so an unsettled loop is a printed line a reader of the application
+  never sees; and a save does not carry them, so a world opened again says nothing. Separately, a
+  device's ocean solve that fails the processor's check is solved again on the processor with no
+  line at all (`OceanStage.generate`), where the moisture march's same fallback prints one
+  (`ClimateStage`). 2026-12-18, P1f.
+- **The craton flood drops live entries as stale (the 2026-12-18 audit, measured).**
+  `TectonicHistory.cratonDomains` packs each cost into its heap key as a 32-bit float (`floodKey`)
+  and skips a popped entry when it exceeds the 64-bit cost by more than an absolute `1e-6`; costs are
+  kilometers, where a float is good to about `6e-5` at a thousand. Measured on seeds 7, 42, 1234, 99,
+  5, 11, 2024 and 31337 at a6d5c379: about 44% of popped entries that were their point's current best
+  are discarded, 3.2 to 5.5% of the supercontinent's points are left with no craton where an exact
+  flood leaves none (one point on one seed), and 13 to 19% are given a different craton. The same
+  file's `shortestPath` uses a relative tolerance. 2026-12-18.
+- **The planar noise repeats every 256 lattice units, inside the map (the 2026-12-18 audit).**
+  `PerlinNoise.hashAt` masks lattice indices to 8 bits (`TABLE_MASK`), so a period over 256 repeats
+  at 256, and `fbm` doubles the period each octave. The terrain's base lattice on the Earth-sized
+  planet is 13 cycles round, so its three finest octaves (periods 416, 832 and 1,664) repeat at 61.5%,
+  31% and 15% of the map's width. Other lattices with periods over 256 (plate detail among them)
+  repeat the same way; not all counted here. Rule 13. 2026-12-18.
+- **The ice age's sheet is left standing on today's map (the 2026-12-18 audit, measured).**
+  `ClimateStage.provisionalSnowBalance` cools the world by `glacialMaximumC` by default;
+  `GlaciationStage` builds `frozen` from that balance and `sheet` from `frozen`, carves with it
+  (intended) and then adds the sheet's thickness to the elevation every later stage reads and its
+  weight to the flexure, so today's map carries the glacial maximum's domes. Measured on seeds 42,
+  99, 7 and 1234 at 256 rows and 42 and 7 at 512, shares of land by area: the standing dome covers 1.9
+  to 3.3 times the area today's climate would build, half to two-thirds of it on ground today's
+  climate leaves free of ice, at a mean of 0.8 to 1.6 km. 2026-12-18.
+- **A trunk river's load against its transport capacity depends on the grid (the 2026-12-18 audit,
+  measured).** In `HydraulicErosion` the load a river carries is a sum of per-cell cut depths, which
+  grows with the number of cells upstream, while `capacity` is written to be grid-independent. On seeds
+  42 and 7, the geometric mean of load over capacity on trunk rivers (cells draining at least a
+  thousandth of the land) is about 1 at 256 rows, 5 to 6 at 512 and 13 to 18 at 1,024, so at the
+  application's grid the capacity decides almost nothing on a trunk and where it deposits is set by the
+  headroom rule and `grade`. Over the twelve rounds total deposition per land cell falls about a quarter
+  per doubling (10.3, 7.8, 5.6 m on seed 42) and the rock incised per land cell 13 to 19% per doubling
+  (1,692, 1,368, 1,117 m), against the comment that a finer grid cuts the same valleys. 2026-12-18.
 - **The unresolved relief breaks the erosion's ordering (TH1-2b, grown at TH1-2c; recorded as a known
   failure, TH1-1c fixes it first).** Two clauses read one defect. `ImplicitIncisionTest` (the bounds
   clause) finds, from round 0 on seed 42 at 256 rows, 19 cells of one row (cells 526 and 530 to 547)
@@ -258,8 +374,9 @@
   (`UnitsTest`), that seed's crust having lost an eighth of its area (the area entry above); seed
   1234's July boundary layer follows the drag balance at r = 0.305 against a bar of 0.50
   (`BoundaryLayerTest`); the site world 718106 carries a sheet again, 1,642 m thick over 509 km,
-  under Greenland's divide (`IceSheetTest`); seed 42's cold coasts settle 1.5% better than its warm
-  (`OceanCurrentTest`); one realm's piece is stranded in another at 256 rows (`RealmSpreadTest`);
+  under Greenland's divide (`IceSheetTest`; 1,948 m over 548 km on TH1-2c's worlds); seed 42's cold
+  coasts settle 1.5% better than its warm (`OceanCurrentTest`); one realm's piece is stranded in
+  another at 256 rows (`RealmSpreadTest`);
   and the crust edge's straight runs read 0.341 as the lattice lies and 0.273 turned, 0.068 apart
   against a bar of 0.067 (`CrustMapGeometryTest`, rule 13's turned lattice). Over ten seeds the
   turned and unturned lattices read 0.316 and 0.289, the paired difference 0.027 at 1.7 of its
@@ -294,15 +411,17 @@
   control, the old delta slab, the square-fan control, the comb of ice bars, the uniform-crust
   control's drowning, the ice cap's bed and moat, seed 42's foreland moat, the subtropical ridge's
   summer move, the cold dry interior's ice, the sheet's edge round the pole, the sheet's flow down
-  its own surface, seed 1's dry basin, and both of the Caspian clauses. Four classes ran out of
+  its own surface, seed 1's dry basin, and both of the Caspian clauses (the cap's bed, seed 42's
+  foreland moat and the ridge's summer move failed again at TH1-2c and run as known failures in
+  `IsostasyTest` and `MeanCirculationEarthTest`). Four classes ran out of
   heap together and passed alone (`GlaciationLatticeTest`, `IceSheetTest`, `LakeWaterBalanceTest`,
   `RealmIdRangeTest`), as at TH1-1b. In `:cartography`'s deep tier the relief's exaggeration
   sweep finds no clear exaggeration at all on the gallery ground, its first step already pinning a
   face of the cone (NaN, which the clause as written let pass and so read as fixed), the ground the
   replay dissects being steeper in its tail; `EarthSizeGeometryReport` ran out of heap with the rest
   and passed alone. In `:desktop`'s, seed 42's widest river stroke at 1,024 rows stands at 4.864 px
-  against the full pen's 4.915, and four sea cells come back above the stated sea level, as at C1b.
-  2026-10-25, TH1-2.
+  against the full pen's 4.915, and four sea cells come back above the stated sea level, as at C1b
+  (six on TH1-2c's worlds). 2026-10-25, TH1-2.
 - **`:ui`'s tier fails as it did on TH1-1b (measured at TH1-2).** Eleven of its 160 tests fail on
   both trees alike: `BugReportTest` expects the ocean coverage at 62% where the default has been 71%
   since TH1-1, and nine cases that generate worlds run out of the test task's heap in
@@ -371,7 +490,9 @@
   (`ColdWaterPlacementTest`), its sheet stands 4,803 m, 27 m past Earth's deepest sounding
   (`IceSheetTest`), and seed 99's planet stands at 13.04 C (`SeaSurfaceEarthTest`); on the 12,000
   km calibration planet two seeds' flanks are combed down the columns past the factor
-  (`CombGuardTest`). Each runs as a known failure under TH1-1; which part is the sea level and which
+  (`CombGuardTest`; on TH1-2c's worlds seed 42's alone, and both seeds' comb on both axes three to
+  eight times the router's own, against seven to ten when it was named). Each runs as a known
+  failure under TH1-1; which part is the sea level and which
   the history is not separated. Clauses recorded on main pass on the new worlds and are armed, some
   of them (the lakes' pieces and basins, the peoples' unsettled land, the land's rain against its
   potential) after failing on the history's first worlds: they sit at their margins and come and go
@@ -411,7 +532,8 @@
   shelves 0.15). On the plate stage's height the cut lands 77 to 404 m under the datum on four of the
   five seeds and 30 m over it on 718106; on the finished world, after erosion has lowered the land,
   `IsostasyTest` reads 144 to 644 m under it (seed 7 the furthest; TH1-1: 196 to 901), a known
-  failure. Drawing the crust for the history's own 0.36 lands the uneroded cut on the datum (the
+  failure then, armed again at TH1-2c, whose crust lands the cut inside the bar. Drawing the crust
+  for the history's own 0.36 lands the uneroded cut on the datum (the
   calibration mean 12 m under) but on 0.45 of the planet, and the extra crust, drowned, parts the
   land: the ensemble went to 7, 24 and 29 assembled, intermediate and dispersed, the land
   hemisphere's median to 0.76. Not done; the margins' sediment and a stretching that grows with the
@@ -428,7 +550,8 @@
   (`RiverWidthTest`). Each was set on main's worlds; whether to re-derive them is the drawing's
   question once the belts (TH1-2) and margins (TH1-3) settle the ground. 2026-10-21, TH1-1.
 - **What TH1-1b moved in the deep tier (recorded).** Lost their controls: the circulation's control
-  ocean is solved by its cycles alone in 14 and no longer stalls, so the rescue is not exercised
+  ocean is solved by its cycles alone in 14 (13 since) and no longer stalls, so the rescue is not
+  exercised
   (`CirculationRescueTest`); the old slab lobe lies flat on three seeds of four
   (`DeltaMouthTest`); the seam's control draws no seam past 235 km (`LocalCirculationEarthTest`); the
   uniform-crust control drowns 0.823 of its crust at the rim (`GroundTextureTest`); no standard world
@@ -630,9 +753,24 @@
   look).** `ClimateResult.windMeridional` is held to one row a column (`maxSlantRowsPerCell`), and
   at 1,024 rows the dry land's |slant| reaches that clamp from its seventh or eighth decile on seeds
   969495, 7 and 42: wherever the meridional wind outruns the zonal one, the march carries its
-  moisture along the grid's diagonal. The satellite style reads the unclamped annual wind
-  (`windEastwardMps`, `windSouthwardMps`) and is clear of it; whether the march's diagonal shows in
-  the rain was not measured. 2026-10-13, S1 Satellite look.
+  moisture along the grid's diagonal. The satellite style and the Winds view's arrows read the
+  unclamped annual wind (`windEastwardMps`, `windSouthwardMps`) and are clear of it; whether the
+  march's diagonal shows in the rain was not measured. 2026-10-13, S1 Satellite look.
+- **The salt pans are a cell wide, and nearly all of them lie under the snow (the drawing audit).**
+  `SALT_PAN_SOFTENING_KM` is 10 km, chosen from pictures of seed 42 at 1,024 rows: a pan of one
+  cell keeps 0.60 of its white and each cell beside it takes 0.09, where 4 km gave the cells beside
+  a pan nothing and 20 km left a pan of one cell 0.17. Three things that comparison found outlive
+  the choice. **The style is one color a cell**, and on the application's grid a cell is one pixel
+  of the sheet, so a pan drawn as a shape finer than a cell can only show as each cell's share of
+  salt: an outline of a one-cell pan's own area puts 0.94 of it in that cell, and the picture is
+  the 4 km one. **The pans are a cell wide**: 372 of that world's 530 are a single cell and 123 are
+  two or three, and only 5 hold any cell with pan on all four sides; the rest of the larger ones
+  are chains along a valley floor, which no softening makes into a flat. **Only 19 of the 530 lie
+  clear of the snow** (5 of one cell, 7 of two or three, 7 of four to eight), taking clear as a
+  warmest month above 12 C and a coldest above -5 C; the largest, 28 cells, is among the 511 that
+  are white on white. A salt pan is a desert's feature, so that share wants looking at in the
+  generator: where `LakeResult.playa` is marked, and whether a basin under snow or ice is dry
+  for want of rain or only frozen. Not measured on another seed at 1,024 rows. 2026-12-18.
 - **Volcanic ground is not told apart in the satellite style (S1 Satellite look).** The world keeps
   no volcanic field; the nearest boundary's class (`nearestBoundaryClass`) is a nearest-boundary
   partition whose class lines would cut across a belt, so dark volcanic ground is drawn only where
@@ -947,7 +1085,8 @@
   the ground's and the ice's answer to the rain; none traced further. 2026-10-17, W2e.
 - **The pressure term and the interiors' rain (W2e, recorded).** The subtropical continents' summer
   coasts draw the wind on at +0.09 m/s pooled, a hundredth under the bar, seed 1234's equatorial
-  continent blowing off its coasts in both halves (`PressureWindTest`, recorded; F1 read the same);
+  continent blowing off its coasts in both halves (`PressureWindTest`, recorded; F1 read the same;
+  -0.00 on TH1-2c's worlds, a tenth under);
   and the interiors' rain spreads as widely without the pressure term as with it, 1.433 against
   1.435, though its spread now stands within a factor of two of Earth's 0.853 (armed). Where the
   interiors rain is set more by the boundary layer's own return and climb than by the free
@@ -1015,7 +1154,8 @@
   0.5 C at 50 to 70 degrees on Earth's land, and seed 7's marginal band then falls under the
   thousand cells its claim needs, as seed 99's had, so two seeds carry one against three. July's
   convergence line stands 7.4 degrees inland pooled against Earth's 7.8, seed 7's over land at 16.1 N
-  (`LocalCirculationEarthTest`). The polar wind's control passes on the synthetic continent, 1.73
+  (`LocalCirculationEarthTest`; 3.7 on TH1-2c's worlds). The polar wind's control passes on the
+  synthetic continent, 1.73
   against 2.39 m/s (`PressureWindPoleTest`). In the drawing, 283 drawn courses end in narrow sea
   with no seaward step against W2b's 187 (`DrawnRiverMouthTest`), 34 cells of seed 969495 draw less
   green under more cover (`SatelliteStyleTest`, 26), and a steppe stands 15% of the way from the
@@ -1207,7 +1347,7 @@
   1.6%, and the equator's contrast moves from 0.10, 0.15 and 0.05 C to 0.12, 0.18 and 0.06 C on
   seeds 42, 969495 and 7 at 1,024 rows. The cause of the weak tongue is not the upwelling: on the
   standard worlds the solve grid's equator rows rise at 0.72 to 0.86 of the zonal stress's damped
-  Ekman figure (the 0.28 `OceanUpwellingTest` records is the belts' aquaplanet, 0.32 now), the rest
+  Ekman figure (the 0.28 `OceanUpwellingTest` records is the belts' aquaplanet, 0.27 as recorded now), the rest
   the convergence of the two halves' meridional stress, 0.15 to 0.27 m a day against 1.1 to 1.26.
   It is the thermocline's depth: the basins' -0.022 N/m² over 6,000 to 10,000 km tilts the
   equatorial thermocline from its 150 m mean to only 130 to 135 m in the east, short of the 100 m
@@ -1280,11 +1420,12 @@
   convergence. Seed 969495's northern winter ridge stands at 24.9 degrees, a row inside the bar's
   25, and seed 42's southern jet moves from 40.7 to 50.7 degrees between its winter and its summer,
   just past the ten allowed (`MeanCirculationEarthTest`). The bare-ground control of the channel
-  heads no longer fails: on the wetter land its pooled curve is flat from the semi-arid class up
-  (0.0209, 0.0209 and 0.0207 per kilometer), so it peaks in the dry subhumid and falls on the wet
-  side by a hundredth, and the clauses it guards are met by the land's spread rather than by the
-  cover term (`ChannelInitiationControlTest`). The summer contrast across the west coasts stands
-  at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
+  heads stopped failing here (its pooled curve flat from the semi-arid class up, 0.0209, 0.0209 and
+  0.0207 per kilometer); that no longer holds. Measured 2026-12-18 at a6d5c379, 512 rows: both
+  tests of `ChannelInitiationControlTest` pass, and with the cover term off the drainage density
+  peaks in the humid class on all four seeds (humid over semi-arid 1.06, 1.87, 1.39 and 1.13 on
+  seeds 7, 42, 1234 and 99), so the control fails the clauses as it should. The summer contrast
+  across the west coasts stands at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
 - **The seasonal circulation against Earth (A1-6b).** `MeanCirculationEarthTest` on seeds 42,
   969495 and 7 at 1,024 rows: the ridges (July 32.4 to 33.7 N and 25.8 to 27.3 S, January 25.6 to
   27.0 N and 30.7 to 34.7 S), the ITCZ's seasonal range (18.3 to 22.3 degrees) and the eddy-driven
@@ -1342,7 +1483,7 @@
   south on 1234 (`OceanCurrentTest`). All
   recorded. 2026-10-11, A1-6b. **At A1-6c** the zonal-mean easterly is not the shortfall: on the
   standard worlds the equator's rows rise at 0.72 to 0.86 of the damped Ekman divergence of their own
-  zonal stress, the 0.28 being the belts' aquaplanet's (0.32 now); the weak tongue is the
+  zonal stress, the 0.28 being the belts' aquaplanet's (0.27 as recorded now); the weak tongue is the
   thermocline's depth (the entry "The cold tongue under the closed loop"). 2026-10-12, A1-6c.
 - **The boundary layer's two convergences part in the subtropics (A1-6b).** `BoundaryLayerTest`'s
   one-layer clause reads seed 99's January half at 5 to 35 degrees outside its bar under the seasonal
@@ -1499,8 +1640,9 @@
   - **The ranks:** `Atlas.IMPERIAL_KM2` (1.65 Mkm²) and `CITY_STATE_KM2` (0.41 Mkm²) were set as
     shares of the 12,000 km world, so on the Earth-sized planet nearly every realm is an empire and
     none a free city.
-  - **D4 and D5 of the Earth-size audit:** `NationsConfig.reach` and `seedSpacing` are never read;
-    realms fall under their own floor at Earth's size (C-42 had one of 670 km²), cause not isolated.
+  - **D4 and D5 of the Earth-size audit:** `NationsConfig.reach` and `seedSpacing` were never read,
+    and left the settings with save format 29; realms fall under their own floor at Earth's size
+    (C-42 had one of 670 km²), cause not isolated.
   - **The realm known failures:** `ClearStyleTest`'s realm fills under the margin, and
     `OceanCurrentTest`'s warm coasts, which read the realms' habitability.
   2026-10-08, K2.
@@ -1716,10 +1858,6 @@
 - **`:desktop`'s comments on heap and export sizes (G1).** `desktop/build.gradle.kts` says exports
   at 4,096 and beyond are the point of the module, and the packaged application's
   `MaxRAMPercentage` comment reasons from 4,096 and 8,192 exports; neither is offered now.
-- **A deep-tier entry names a method that does not exist.** `worldgen/build.gradle.kts` lists
-  `RiftSegmentationTest.the unsegmented rift fails every one of those` under `plates`, and the class
-  has one test, `a flooded rift's gulfs, bridges and width are reported, segmented and plain`, which
-  therefore runs in the everyday tier. Found during G1.
 - **`--gpu-check` probes the erosion sweeps and the export raster only.** The ocean's and the ice
   sheet's shaders compile on the same context and are not reported; a driver that takes one and
   refuses another would be seen only as a world drawn on the processor.
@@ -2353,7 +2491,7 @@
 - **The ice after A1-1.** The calendar's halves and the sea surface's sunlight feed the sheets more snow: the ice-sheet biome covers 9.2, 8.2 and 8.8% of the land on seeds 42, 969495 and 7 at 1,024 rows (6.5, 6.1 and 6.5 before; Earth's 10.1), and `IceSheetTest`'s four worlds at 512 rows stand 5.3 to 6.6 km at their thickest against Earth's 4,776 m (4.8 to 5.5 before), the C1b known failure's signature re-recorded; the share of the land's *cells* at 256 rows is 24.5% (`SnowBalanceTest`, recorded again with C1b's note that a cell count weighs the polar land several times over), and the ice's comb, the share of the world's water it adds as parallel bars, reads 4.19% on seed 718106 and 2.07% on seed 42 where C1b2 recorded 2.04% on 718106 alone. The flow clause's control moved from seed 2, whose sheet filled 17.7% of its disc on A1-1's first pass, to seed 17 (99.1%); on that pass, of the eleven seeds from 1 to 25 that fill a third, four passed the flow clause, where five of seven did at C1b2, and four read an indifferent bearing's outward share or less (seeds 4, 6, 23 and 24). The reported world's sheet no longer fills a third of its disc, so its C1b2 known failure is not read and the clause is armed on seeds 42 and 17 alone. Not traced. 2026-10-09, A1-1.
 - **An ice-made lake drawn as a straight one-cell line (A1-1, rule 13).** With A1-1's larger ice, seed 718106 at 1,024 rows carries two lakes and seed 42 one that are a straight one-cell line along a D8 bearing (`GlaciationCombTest`), the defect K2 recorded and C1b2's ice had cleared: a trough cut down a flow path rather than a valley the ice found. The ice's comb grows with it: the share of the world's water the ice adds as parallel bars reads 5.33% on seed 718106 and 3.40% on seed 42, where C1b2 recorded 2.04% on 718106 alone (`GlaciationCombTest`'s known failure, re-recorded). Not traced; a known failure. 2026-10-09, A1-1.
 - **The lakes after A1-1's ground.** The provisional climate's new seasons moved the ground, and two lake clauses C1b2 had armed fail on it, each recorded as a known failure and neither traced: seed 99's world at 512 rows keeps 0.59 of its water when its over-large lake's outlet is cut (`OutletIncisionTest`), and seed 1234's lowstand leaves 109 estuary mouths against 112 without it (`SeaLevelHistoryTest`). On the same ground C1b2's lake in two pieces is gone (`LakeBodyTest`, armed), and so is C1b2's seed 1234, where the annual mean separated the marginal band's wet and dry quarters better than the snow balance (`SnowBalanceTest`, armed; seed 99's band now holds too little land to read, and the clause asks three seeds of four). 2026-10-09, A1-1.
-- **One world's coast projects further one way than its length allows (A1-1).** Seed 99 at 512 rows reads 0.94 against three of its own spreads, the four worlds 1.00 together (`GroundIsotropyTest`), as at K2 before C1b2 armed it; the ground moved with the provisional climate. A known failure. 2026-10-09, A1-1.
+- **One world's coast projects further one way than its length allows (A1-1).** Seed 99 at 512 rows reads 0.94 against three of its own spreads, the four worlds 1.00 together (`GroundIsotropyTest`), as at K2 before C1b2 armed it; the ground moved with the provisional climate. A known failure; on TH1-2c's worlds every seed's coast is past its spread, 1.24 to 1.44 and 1.32 together. 2026-10-09, A1-1.
 - **The biharmonic is not accurate within a few rows of a pole (A1-2).** `SphericalOperators.biharmonic` is the Laplacian twice. Equatorward of 80 degrees it converges at second order on the harmonics (l = 8, m = 0, 1, 3 and l = 12, m = 6: 1.9 to 2.0e-3 at 240 rows), but over the whole sphere the waves m = 1 and 3 stand 0.23 and 0.50 off at every grid and do not converge: a second-order Laplacian's first rows carry an error of the order of the field's own small value there for every zonal wave but the mean, and the second Laplacian multiplies it by `m^2 / cos^2(phi)`. It stays symmetric and never negative, so as the dry model's hyperdiffusion (Ting and Yu's 10^17 m^4/s) it only damps, and most where a pole cannot hold a wave; read as a tendency near a pole it is wrong. The dry model must either take it as dissipation only or regularize the polar rows (a polar filter, or a pole condition per zonal wave). 2026-10-09, A1-2. **Replaced at A1-3**: the dry model's scale-selective damping is a Laplacian of vorticity, divergence and temperature (`WaveDamping`), built from the operators that converge over the whole sphere, so the biharmonic is read nowhere; a fourth difference would also have coupled rows two apart, which the block-tridiagonal solve cannot hold. Fixing the biharmonic itself (a pole condition per zonal wave, `s = sin^m(theta) g` with `g` even) is open if a later model wants it. 2026-10-09, A1-3.
 - **The dry model must show its winds and vertical motion converge on the atmosphere's grid (A1-2).** The grid's rule (`SphericalGrid.rowsForAtmosphere`) is proved for the forcing scales the guards read: the operators and the forcing path carry a Gaussian of the storm track's deformation radius, 970 km, to 1% at 150 rows on Earth's planet. The review's point stands for what the model makes from that forcing: the third vertical mode's deformation radius in mid-latitudes is about 100 km, and a response sharper than its forcing (near a critical line, in the boundary layer) would need more rows. A1-3 repeats the ladder on its own winds and omega before any guard reads them. 2026-10-09, A1-2. **Shown at A1-3** (`StationaryWaveReport`): with forcing spread on the ground (`WaveForcing.fromGround`), the winds, the 500 hPa omega and the surface pressure stand within 0.66% of the exact answer at 150 rows (extrapolated from the ladder 60 to 240 at second order), and within 0.4 to 0.8% for Gill's, Hoskins and Karoly's jets and Rodwell and Hoskins' benchmarks; the rule stands. Hoskins and Karoly's sharp-edged mountain read unspread on super-rotation (no critical line, the weakest damping) wants 200 rows for 1%. This discretization's modes are faster than the design's `N H / (n pi)` (95, 42 and 23 m/s at four levels), so at four levels the third mode's deformation radius in mid-latitudes is about 220 km, not 100. 2026-10-09, A1-3.
 - **The atmosphere's grid is set by the coast's filter, not the operators (A1-2).** The four operators meet 1% on the storm track's scale at 4.2 rows per deformation radius (90 rows on Earth's planet); the forcing path needs 7.1 (150 rows), because the diffusion that holds a coast's step to 2% overshoot (0.8 coarse rows wide) costs a feature of 970 km a percent of itself unless the rows are finer. A looser bound on the overshoot, or a filter that rings less for its width, moves the grid; the bound's derivation (0.4 C on Earth's 18 to 20 C July contrast across a west coast) is the place to start. 2026-10-09, A1-2.
@@ -3318,12 +3456,11 @@
   basins. On Earth that is how the Bosphorus and the North Sea's Silver Pit work, so it is not
   obviously wrong — but it is the mechanism behind the one seed that now sits over the Caspian, and
   nothing measures it apart from this note. 2026-09-13, S1.
-- **`NationsConfig.slopeResistance` and `terrainResistance` are dead.** Nothing reads either. The
-  realm stage's cost surface was rewritten around catchments and the two were left behind, still
-  serialised, still rescaled by `atResolution` until S1 stopped doing that. They are not given
-  units, because inventing a unit for a knob nobody spends is worse than leaving it plain, and not
-  deleted, because deciding what a realm should pay for a climb is a change to the realm stage.
-  2026-09-13, S1.
+- **A realm pays nothing for a climb.** The realm stage's cost surface was rewritten around
+  catchments, and `NationsConfig.slopeResistance` and `terrainResistance`, which nothing read
+  afterwards, left the settings with save format 29. Deciding what a realm should pay for a climb,
+  which was what pinned borders onto mountain ranges, is still a change to the realm stage, and it
+  would bring its own setting with its own unit. 2026-09-13, S1.
 - **A drawn river begins at its biggest headwater, not at its farthest.** `RiverStage.traceRivers`
   sorts channel heads by the flow each already carries and traces the largest first, so the course a
   `River` holds runs from that head to the mouth and the longest watercourse in the same catchment
@@ -3910,8 +4047,10 @@
   stepping plates across several frames and accumulating the terrain each step, so a range records
   where a boundary *was* as well as where it is, and a coastline can carry a rifted margin that
   matches another continent's.
-- **Territory editing on the map.** `WorldOverrides.territory` is saved, applied and rendered, but
-  there is no gesture to reassign a cell. Realm statistics also would not recompute after an edit.
+- **Territory editing on the map.** Not started. `WorldOverrides.territory`, a map of cell to
+  realm that a save carried and nothing wrote, applied or drew, left with save format 29; the
+  feature needs the override again, a gesture to reassign a cell, the drawing of it, and realm
+  statistics that recompute after an edit.
 - **8192 exports.** Untested. 4096 peaks at 2.0GB, so 8192 would want roughly 8GB — inside the
   12GB heap, but the FFT buffers may not be.
 - **Landmark placement is single-threaded** at ~18% of generation time. Parallelising it means
@@ -4056,3 +4195,18 @@
   broken up the band's land is would close it.
 - **Nothing falls at the pole, so the ice edge there is a threshold cutting a field two to three orders of magnitude too small.** With `BoxBlur`'s arithmetic repaired (X1b) the frozen mask on 969495 at 2048 still flips 209 times over rows 1975-1995 and columns 0-299, and the reason is no longer rounding: the provisional accumulation over that strip is **0.005 to 0.16 mm of water a year**, against the 21-23 mm measured at Vostok and Dome A that `SnowBalance` cites as the driest accumulation on Earth that sustains a sheet: 130 to 4,600 times under, the strip's top against Vostok's bottom and its bottom against Vostok's top. `SMALLEST_MEANINGFUL_BALANCE_MM` is 0.01 mm, so it falls *inside* that distribution instead of under it, and which polar cell carries ice is decided by a hundredth of a millimetre either way. Raising the floor would be fitting a threshold to a field that is wrong, so it was not touched. Where to look: the march's cold cap floors a parcel at `MIN_COLD_CAP` 0.15 of saturation and the polar band factor multiplies the rain rate, and between them a polar land cell records a rain of order 0.1 mm a year where the raw cold-half march delivers 0 to 5.7e-13 mm, which is nothing — a half-year that rains nothing at all over a continent is the thing to explain first. Beside it, the `TODO` entry above on the march's water conservation, whose cold-cap leak is in the same expression. Whoever opens it should re-measure the strip with `X1b`'s own table (the field-by-field median-crossing count over rows 1975-1995) and the ice share of land on the six audited seeds, which is 7.6% pooled at 512 against Earth's 10.1%. 2026-09-22, X1b.
 - **The polar ice's surface is one circular profile per notch in its margin, and the notches are one cell wide.** Measured for X1a on the same strip of 969495 at 2048 after X1b's repair: 9,706 frozen cells are governed by **542 distinct margin sources**, one per eighteen cells, 27% of east-west ice pairs are governed by different sources, and 2,632 pairs carry a surface step over 50 m. On the governing-source overlay and the envelope's surface, the envelope is doing exactly what I3 built it to do — a lower envelope of profiles, creasing at ice divides rather than stepping — but on a margin fringed with one- and two-cell teeth every tooth is a separate profile origin, so the surface reads as a rank of semicircular fans rather than as a sheet, which is the "row of semicircular shapes" in the original report. X1b did not touch the envelope: repairing the blur took the sources from 758 to 542 and the 50 m steps from 3,818 to 2,632 and left the arcs. Whether the answer is a margin that is a body rather than a fringe (X1a's occupancy mask), a minimum body size before a frozen cell seeds a margin, or a profile whose datum is smoothed along the margin, is X1a's to decide and to guard. The nearest-margin distance and the raw `bed + thickness` were not overlaid, so that each arc's radius is its source's margin distance is inferred, not measured. 2026-09-22, X1b.
+- **A desktop that cannot make a 4096-row world cannot open one either, though its heap would hold it.**
+  The library's opening limit is the generation ceiling (`WorldCeilings.desktopOpeningLimit`), so a
+  16 GB machine refuses a 4096-row save. Its 12 GiB heap holds the opened world: measured under a
+  10 GiB heap, the largest save's 6,592 MiB of arrays open into 7,176 MiB and are read whole
+  (`docs/DESIGN_LEDGER.md`, P2a). What stands in the way is the application, not the store:
+  `openSave` in `App.kt` hands the world over and asks the generation effect to draw it, and that
+  effect's first act is `WorldCeilings.whyOutOfReach` against the ceiling, so a save above it is
+  read and then refused with the previous map still on screen. Before the limit can go by what the
+  heap holds, the application has to (1) draw an opened world without that gate, (2) refuse in a
+  sentence the settings change or Generate that would make the world again at a size the host does
+  not make, and (3) have the opened world drawn and exported measured on a 12 GiB heap, which
+  nothing has done: the two-thirds-of-heap bound that was tried leaves the drawing about 1 GiB
+  there. The bound itself is small: the largest size whose arrays (206 bytes a cell at format 28,
+  counted from the section table) times 1.09 fill no more than two thirds of the heap, 10,764 MiB
+  for 4096 rows. 2026-12-18, P2a.

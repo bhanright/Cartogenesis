@@ -52,6 +52,24 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
          */
         const val SQUARE_CELLS = 1.0
 
+        /**
+         * The shore's made field: a strip of land rising eastward to a sea whose floor is
+         * [SHALLOW_SEA_FLOOR] on one copy and [DEEP_SEA_FLOOR] on the other, in the height
+         * field's units. Wide enough that the horizon's reach, a few cells, stays on the field.
+         */
+        const val SHORE_FIELD_ACROSS = 32
+        const val SHORE_FIELD_DOWN = 16
+        const val SHORE_LAND_RISE_PER_CELL = 0.01f
+        const val SHALLOW_SEA_FLOOR = -0.02f
+        const val DEEP_SEA_FLOOR = -0.6f
+
+        /**
+         * How far the edge rows' light may sit from the middle's on a plane ramp: float rounding
+         * of a difference taken over one row and carried to two, far below the 0.001 a shade is
+         * drawn to.
+         */
+        const val POLE_ROW_TOLERANCE = 1e-5f
+
         /** The darkest factor the model can produce. A face pinned here has lost its detail. */
         const val DARKEST = 0.45f
 
@@ -188,12 +206,15 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         for (row in 0 until world.height) {
             for (column in 0 until world.width) {
                 if (!land[row * world.width + column]) continue
+                // Read across the shore and at the poles as the shading reads it.
                 val eastward =
-                    (elevation.sample(column + 1, row) -
-                        elevation.sample(column - 1, row)) * scale
-                val southward =
-                    (elevation.sample(column, row + 1) -
-                        elevation.sample(column, row - 1)) * scale
+                    (GroundDifference.groundAt(elevation, land, column + 1, row, true) -
+                        GroundDifference.groundAt(elevation, land, column - 1, row, true)) * scale
+                val southward = GroundDifference.acrossTheRows(
+                    GroundDifference.groundAt(elevation, land, column, row + 1, true) -
+                        GroundDifference.groundAt(elevation, land, column, row - 1, true),
+                    row, 1, world.height
+                ) * scale
                 slopes.add(sqrt(eastward * eastward + southward * southward))
             }
         }
@@ -390,9 +411,9 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, Fix 3, Fix 3b and Q4).
         val matched = String.format(java.util.Locale.ROOT, "%.2f", bestHaze)
         val declared = String.format(java.util.Locale.ROOT, "%.2f", ReliefShading.HAZE)
-        // Recorded at TH1-1, whose crust moved the ground the haze is matched on: 0.14
-        // (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-        KnownFailures.expect("TH1-1: on the history's ground the lamp's contrast is matched at another haze", matched) {
+        // Recorded at TH1-1, whose crust moved the ground the haze is matched on: 0.14, and 0.12
+        // since (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        KnownFailures.expect("TH1-1: on the history's ground the lamp's contrast is matched at another haze", "0.12") {
             if (kotlin.math.abs(bestHaze - ReliefShading.HAZE) > HAZE_SWEEP_STEP / 2) {
                 throw RecordedViolation("the lamp's contrast is matched at haze $matched, a step or more from the declared $declared", matched)
             }
@@ -405,8 +426,9 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         println("RELIEF under the declared sky ordinary ground sits at %.4f".format(declaredGround))
         // Recorded at K2: the gallery's world on the 12,000 km planet under K2's physics is other
         // ground than the one the declared figure was read off; it is the drawing's to re-derive,
-        // with its other constants, for the Earth-sized default (docs/TODO.md).
-        KnownFailures.expect("K2: the relief's ordinary ground was read off the gallery's ground before K2", "0.8788") {
+        // with its other constants, for the Earth-sized default (docs/TODO.md). Recorded again
+        // where the light reads the sea at the waterline ([GroundDifference]).
+        KnownFailures.expect("K2: the relief's ordinary ground was read off the gallery's ground before K2", "0.8802") {
             if (kotlin.math.abs(declaredGround - ReliefShading.ordinaryGround) > MAX_GROUND_DRIFT) {
                 val found = "%.4f".format(declaredGround)
                 throw RecordedViolation(
@@ -559,7 +581,7 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
                 if (!land[cell]) continue
                 light[cell] = ReliefShading.illumination(
                     column, row, elevation, SLOPE_SCALE, OPENNESS_STEP,
-                    world.config.cellHeightInCellWidths, sky
+                    world.config.cellHeightInCellWidths, sky, isLand = land
                 )
             }
         }
@@ -638,12 +660,16 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         val target = lampSpread(reference, (HALF_HEIGHT_EXAGGERATION / 2).toFloat()).deviation
         val world = WORLD
         var steepestClear = Double.NaN
+        var firstPinned = ""
         val readings = StringBuilder()
         var exaggeration = EXAGGERATION_SWEEP_FROM
         while (exaggeration <= EXAGGERATION_SWEEP_TO + 1e-9) {
             val pinned = conePinnedAt(world, exaggeration)
             readings.append(" %.2f→%d".format(exaggeration, pinned))
-            if (pinned > 0) break
+            if (pinned > 0) {
+                firstPinned = String.format(java.util.Locale.ROOT, "%d pinned at %.2f", pinned, exaggeration)
+                break
+            }
             steepestClear = exaggeration
             exaggeration += EXAGGERATION_SWEEP_STEP
         }
@@ -668,12 +694,14 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // a face of the cone, so no steepest clear one is found (NaN, which the clause as written
         // let pass): the ground the replay dissects is steeper in its tail (docs/DESIGN_LEDGER.md,
         // TH1-2; docs/TODO.md, "The drawing's calibrated figures moved with the ground").
-        KnownFailures.expect("TH1-2: on the history's gallery ground every exaggeration swept pins a face of the cone", "NaN") {
+        // A sweep that finds no clear exaggeration has no steepest one to record, so what it records
+        // is the first it swept and how many of the cone's faces that already pins.
+        KnownFailures.expect("TH1-2: on the history's gallery ground every exaggeration swept pins a face of the cone", "none clear, 29 pinned at 34.00") {
             if (steepestClear.isNaN() || kotlin.math.abs(declared - steepestClear) > EXAGGERATION_SWEEP_STEP / 2) {
                 throw RecordedViolation(
                     "the steepest exaggeration that pins no face of the cone is %.2f, not the declared %.4f"
                         .format(steepestClear, declared),
-                    "%.2f".format(steepestClear)
+                    if (steepestClear.isNaN()) "none clear, $firstPinned" else "%.2f".format(steepestClear)
                 )
             }
         }
@@ -685,6 +713,54 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
             "the lamp's contrast at the declared exaggeration is %.4f against the 512 by 512 grid's %.4f, a band of %.1f%%"
                 .format(contrast, target, MAX_CONTRAST_SHORTFALL * 100)
         )
+    }
+
+    /**
+     * The land is lit by its own slopes, whatever the sea beside it does: the height field's two
+     * halves are on different rulers, so a difference read straight across the shore is on
+     * neither, and a coast drawn from one would shade by how deep the water off it is. A strip of
+     * rising land beside sea that is shallow on one field and deep on the other must light alike,
+     * cell for cell, under the single lamp and under the sky.
+     */
+    @Test
+    fun `the land is lit the same whatever the depth of the sea beside it`() {
+        val land = BooleanArray(SHORE_FIELD_ACROSS * SHORE_FIELD_DOWN) { it % SHORE_FIELD_ACROSS < SHORE_FIELD_ACROSS / 2 }
+        fun field(seaFloor: Float) = FloatField.of(SHORE_FIELD_ACROSS, SHORE_FIELD_DOWN) { x, _ ->
+            if (x < SHORE_FIELD_ACROSS / 2) SHORE_LAND_RISE_PER_CELL * (x + 1) else seaFloor
+        }
+        val shallow = field(SHALLOW_SEA_FLOOR)
+        val deep = field(DEEP_SEA_FLOOR)
+        var differing = 0
+        var compared = 0
+        for (singleLamp in listOf(true, false)) {
+            for (y in 0 until SHORE_FIELD_DOWN) {
+                for (x in 0 until SHORE_FIELD_ACROSS) {
+                    if (!land[y * SHORE_FIELD_ACROSS + x]) continue
+                    val a = ReliefShading.at(x, y, shallow, SLOPE_SCALE, OPENNESS_STEP, singleLamp, SQUARE_CELLS, isLand = land)
+                    val b = ReliefShading.at(x, y, deep, SLOPE_SCALE, OPENNESS_STEP, singleLamp, SQUARE_CELLS, isLand = land)
+                    compared++
+                    if (a.toRawBits() != b.toRawBits()) differing++
+                }
+            }
+        }
+        println("RELIEF land cells lit differently by the depth of the sea beside them: $differing of $compared")
+        assertEquals(0, differing, "$differing of $compared land cells are lit by how deep the sea beside them is")
+    }
+
+    /**
+     * The first and last rows are read at their own slope. The field is clamped past the poles,
+     * so a difference there spans one row rather than two; read as if it spanned two, a ramp
+     * running north to south was drawn at half its slope along the map's top and bottom edges.
+     */
+    @Test
+    fun `the rows at the poles are lit at their own slope`() {
+        val ramp = FloatField.of(SHORE_FIELD_ACROSS, SHORE_FIELD_DOWN) { _, y -> SHORE_LAND_RISE_PER_CELL * y }
+        val middle = ReliefShading.at(0, SHORE_FIELD_DOWN / 2, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        val north = ReliefShading.at(0, 0, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        val south = ReliefShading.at(0, SHORE_FIELD_DOWN - 1, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        println("RELIEF a north-south ramp lit %.5f in its middle, %.5f on its first row, %.5f on its last".format(middle, north, south))
+        assertEquals(middle, north, POLE_ROW_TOLERANCE, "the first row is lit as a different slope from the ramp's")
+        assertEquals(middle, south, POLE_ROW_TOLERANCE, "the last row is lit as a different slope from the ramp's")
     }
 
     /**
@@ -715,8 +791,10 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         // Recorded at TH1-1, whose crust moved the gallery's ground to a tenth percentile of 0.091;
         // armed at TH1-2, whose ground reads the floor's hundredth (docs/DESIGN_LEDGER.md, TH1-2);
         // recorded again at TH1-2c, whose hot back-arcs move the gallery's ground to a tenth
-        // percentile of 0.051 (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: on the history's ground the land's slope floor moved", "0.05") {
+        // percentile of 0.051 (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md). Recorded again where
+        // the hachures read the sea at the waterline ([GroundDifference]): the coast's land no
+        // longer counts the drop to the sea floor as its slope, and the tenth percentile is 0.036.
+        KnownFailures.expect("TH1-2c: on the history's ground the land's slope floor moved", "0.04") {
             if (LandSlopes.hundredths(EngravingPlan.SLOPE_FLOOR) != LandSlopes.hundredths(tenth)) {
                 throw RecordedViolation(
                     "the tenth percentile of seed 234475's land slope at 512 rows is $tenth; the floor is ${EngravingPlan.SLOPE_FLOOR}",
@@ -739,7 +817,7 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         for (row in 0 until world.height) {
             for (column in 0 until world.width) {
                 if (!land[row * world.width + column]) continue
-                light.add(ReliefShading.illumination(column, row, elevation, scale, OPENNESS_STEP, aspect))
+                light.add(ReliefShading.illumination(column, row, elevation, scale, OPENNESS_STEP, aspect, isLand = land))
             }
         }
         val ground = light.filter { it > 0f }.sorted().let { it[it.size / 2] }

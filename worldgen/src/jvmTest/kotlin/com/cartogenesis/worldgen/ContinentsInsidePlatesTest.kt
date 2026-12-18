@@ -90,11 +90,11 @@ class ContinentsInsidePlatesTest : BorrowsSharedWorlds() {
         )
         assertTrue("the crust's edge has a divider dimension of $dimension, under $dimensionBar", dimension >= dimensionBar)
         assertTrue("the crust's edge has $corners of its windows at a sharp corner, under $cornerBar", corners >= cornerBar)
-        KnownFailures.expect(STRAIGHT_EDGES, "straight share above the midpoint") {
+        KnownFailures.expect(STRAIGHT_EDGES, "straight 0.285 against 0.244") {
             if (straight > straightBar) {
                 throw RecordedViolation(
                     "the crust's edge runs straight over %.3f of its tenth-of-a-map windows, above %.3f".format(Locale.ROOT, straight, straightBar),
-                    "straight share above the midpoint"
+                    "straight %.3f against %.3f".format(Locale.ROOT, straight, straightBar)
                 )
             }
         }

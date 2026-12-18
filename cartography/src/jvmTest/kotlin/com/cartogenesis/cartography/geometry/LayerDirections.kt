@@ -109,9 +109,11 @@ internal object ComponentAxes {
                 ((centre - width) / (1 + z * z / counted)).coerceAtLeast(0.0)
             }
             val lowerRatio = if (lowerShare >= 1.0) Double.MAX_VALUE else 2 * lowerShare / (1 - lowerShare)
+            // Wilson's bound holds at any count, so a reading past it is a violation however few
+            // rings make it; the floor only says when a clean reading means anything.
             val outcome = when {
-                counted < minimum -> Outcome.INSUFFICIENT
                 ratio >= BearingIsotropy.EFFECT_RATIO && lowerRatio > 1.0 -> Outcome.VIOLATION
+                counted < minimum -> Outcome.INSUFFICIENT
                 else -> Outcome.CLEAN
             }
             Result(index, grid, central, flanks, ratio, lowerRatio, minimum, outcome)

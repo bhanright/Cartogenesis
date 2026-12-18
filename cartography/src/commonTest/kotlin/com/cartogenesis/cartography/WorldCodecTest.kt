@@ -41,8 +41,7 @@ class WorldCodecTest {
                     exports = listOf("salt", "iron")
                 )
             ),
-            landmarks = mapOf(1 to LandmarkOverride(kind = LandmarkKind.RUIN, notes = "a note")),
-            territory = mapOf(10 to 2, 11 to 2)
+            landmarks = mapOf(1 to LandmarkOverride(kind = LandmarkKind.RUIN, notes = "a note"))
         ),
         labels = listOf(MapLabel(1L, "Somewhere", 0.25f, 0.75f, LabelKind.MOUNTAIN)),
         savedAt = 1_700_000_000_000L
@@ -79,7 +78,6 @@ class WorldCodecTest {
 
         assertEquals(original, restored)
         assertEquals(listOf("salt", "iron"), restored.overrides.forNation(3).exports)
-        assertEquals(2, restored.overrides.territory[10])
         assertEquals(LabelKind.MOUNTAIN, restored.labels.single().kind)
     }
 
@@ -202,16 +200,17 @@ class WorldCodecTest {
 
     @Test
     fun `a 4096 world's payload is counted past what an Int holds`() {
-        // 206 bytes a cell at 4096 is 3,456,106,496 bytes of arrays, which wrapped the old Int
+        // 198 bytes a cell at 4096 is 3,321,888,768 bytes of arrays, which wrapped the old Int
         // sum negative (146 until C1b's two evaporation fields, 154 until A1-1's July and January,
         // 162 until the annual wind was kept for the satellite style, 170 until TH1-1's crust: its
         // thickness, orogenic excess, orogeny, terrane and rift age; 190 until TH1-2's rock
-        // erodibility and the belts' window, three fields).
+        // erodibility and the belts' window, three fields; 206 until format 29 dropped the
+        // boundary's type and the terrane, which nothing read).
         // Counted here from the layout itself, so a narrowing anywhere shows.
         val cells = 4096 * 4096
         val directory = WorldSections.directory(cells, listsBytes = 1_000)
         val arrays = directory.drop(1).sumOf { it.bytes }
-        assertEquals(206L * cells, arrays)
+        assertEquals(198L * cells, arrays)
         assertTrue(WorldSections.payloadBytes(directory) > Int.MAX_VALUE)
         assertEquals(directory.last().offset + WorldSections.RECORD_PREFIX_BYTES + directory.last().name.length +
             directory.last().bytes, WorldSections.payloadBytes(directory))
@@ -294,6 +293,35 @@ class WorldCodecTest {
         assertRefused(older, SaveProblem.WRONG_VERSION, "format ${WorldCodec.FORMAT_VERSION - 1}")
         val newer = rawSave().also { putInt(it, WorldCodec.VERSION_OFFSET, WorldCodec.FORMAT_VERSION + 1) }
         assertRefused(newer, SaveProblem.WRONG_VERSION, "a newer build")
+    }
+
+    @Test
+    fun `a save from another build is refused with the build that wrote it`() = runTest {
+        val releasesRemain = "every release remains available to download"
+        // The format, who wrote it, and where the reader is told such a save still opens.
+        val writers = listOf(
+            Triple(3, "a version from 1.1.0 to 2.0.7", releasesRemain),
+            Triple(10, "a version from 3.0.0 to 3.0.3", releasesRemain),
+            Triple(12, "version 3.1.0", releasesRemain),
+            Triple(13, "version 3.2.0", releasesRemain),
+            Triple(26, "version 3.3.0", releasesRemain),
+            // The preview is not a release and no release opens its saves, so it is not sent to them.
+            Triple(20, "the browser preview", "the preview still opens the saves it wrote"),
+            // Between 3.0.3 and 3.1.0, so a format the development line wrote and no release did.
+            Triple(11, "another build", releasesRemain),
+            Triple(WorldCodec.FORMAT_VERSION + 1, "a newer build", releasesRemain)
+        )
+        for ((format, writer, whereItOpens) in writers) {
+            // A release lists its own format, and in that build the format opens.
+            if (format == WorldCodec.FORMAT_VERSION) continue
+            val save = rawSave().also { putInt(it, WorldCodec.VERSION_OFFSET, format) }
+            assertRefused(
+                save,
+                SaveProblem.WRONG_VERSION,
+                "$writer wrote it, in format $format, and this build reads only format " +
+                    "${WorldCodec.FORMAT_VERSION}; a save opens in the build that wrote it, and $whereItOpens"
+            )
+        }
     }
 
     @Test
@@ -619,7 +647,8 @@ class WorldCodecTest {
      *
      * Driven off the writer's own section list rather than a hand-written one, so an array added
      * to the format in future is compared the day it is added instead of the day someone
-     * remembers to add it here.
+     * remembers to add it here. For the same reason it cannot see a field the writer was never
+     * told about; `SaveCarriesEveryFieldTest`, on the JVM, compares every field the world holds.
      */
     private suspend fun assertArraysIdentical(expected: WorldMap, actual: WorldMap) {
         val sink = { world: WorldMap ->

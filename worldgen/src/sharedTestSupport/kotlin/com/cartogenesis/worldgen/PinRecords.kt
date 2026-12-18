@@ -120,17 +120,18 @@ internal object PinRecords {
 
     /**
      * A text signature that no longer matches: the string literal holding [old] at the call site of
-     * the helper [helper] is to read [new]. The call site is taken from the stack, the first frame
-     * outside [helper] and this object.
+     * the helpers [helpers] is to read [new]. The call site is taken from the stack, the first frame
+     * outside every one of [helpers] and this object: more than one, where a module's own helper
+     * hands its clauses on to the shared one.
      */
-    fun staleString(kind: String, helper: Class<*>, old: String, new: String) {
-        val site = callerOutside(helper)
+    fun staleString(kind: String, helpers: List<Class<*>>, old: String, new: String) {
+        val site = callerOutside(helpers)
         write(PinRecord(kind, PinRecord.Operation.STRING_LITERAL, testName(), pathOf(site), site?.lineNumber ?: 0, "", old, new))
     }
 
     /** Something record mode will not decide, written beside the records for the review. */
-    fun notice(kind: String, helper: Class<*>, message: String) {
-        val site = callerOutside(helper)
+    fun notice(kind: String, helpers: List<Class<*>>, message: String) {
+        val site = callerOutside(helpers)
         write(PinRecord(kind, PinRecord.Operation.NOTICE, testName(), pathOf(site), site?.lineNumber ?: 0, "", "", message))
     }
 
@@ -144,8 +145,13 @@ internal object PinRecords {
     }
 
     /** The first frame on the stack that is neither in [helper] (or its lambdas) nor in this object. */
-    fun callerOutside(helper: Class<*>): StackTraceElement? =
-        Throwable().stackTrace.firstOrNull { frame -> !isIn(frame, helper) && !isIn(frame, PinRecords::class.java) }
+    fun callerOutside(helper: Class<*>): StackTraceElement? = callerOutside(listOf(helper))
+
+    /** The first frame on the stack in none of [helpers] (nor their lambdas) and not in this object. */
+    fun callerOutside(helpers: List<Class<*>>): StackTraceElement? =
+        Throwable().stackTrace.firstOrNull { frame ->
+            helpers.none { isIn(frame, it) } && !isIn(frame, PinRecords::class.java)
+        }
 
     /** Whether [frame] is in [type] or in one of its lambdas and companions, and not a class that shares its name's start. */
     private fun isIn(frame: StackTraceElement, type: Class<*>): Boolean =

@@ -22,6 +22,26 @@ internal fun skipWithoutDevice(unavailableBecause: String?): Nothing =
     throw TestAbortedException("no graphics device here: $unavailableBecause")
 
 /**
+ * The [accelerator] a probe found, or a skip when this machine has no graphics context at all.
+ *
+ * Every probe reports "no accelerator" both for a machine with no device and for a device whose
+ * driver would not compile or link the kernel. Only the first is a reason to stand aside: the
+ * second is the fault the parity tests exist to catch, so where `GlContext` holds a context the
+ * missing [kernel] is thrown as a failure, with the probe's [unavailableBecause].
+ */
+internal fun <Accelerator : Any> acceleratorOrSkip(
+    kernel: String,
+    accelerator: Accelerator?,
+    unavailableBecause: String?
+): Accelerator {
+    accelerator?.let { return it }
+    if (GlContext.ensure().device != null) {
+        throw AssertionError("this machine has an OpenGL context but no $kernel: $unavailableBecause")
+    }
+    skipWithoutDevice(unavailableBecause)
+}
+
+/**
  * Skips the calling test unless the run asked for measurements with `-Pbenchmark=true`, which
  * `desktop/build.gradle.kts` hands the test JVM as the `cartogenesis.benchmark` property.
  */

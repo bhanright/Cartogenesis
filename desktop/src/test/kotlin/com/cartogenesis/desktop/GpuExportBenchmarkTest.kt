@@ -62,7 +62,7 @@ class GpuExportBenchmarkTest {
     fun `a 4096 export on the graphics card`() {
         skipUnlessBenchmarking()
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         println("EXPORT GPU device: ${gpu.name}")
 
         val file = destination("4096-gpu")
@@ -86,7 +86,7 @@ class GpuExportBenchmarkTest {
     fun `the 4096 raster alone, both ways`() {
         skipUnlessBenchmarking()
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WorldGenerationEngine.generateBlocking(CONFIG.atResolution(SIZE, SIZE))
         val options = RenderOptions()
@@ -164,7 +164,7 @@ class GpuExportBenchmarkTest {
         val found = GpuRaster.createOrNull()
         val gpu = found.accelerator ?: run {
             note("GPU unavailable here: ${found.unavailableBecause}")
-            skipWithoutDevice(found.unavailableBecause)
+            acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         }
 
         val file = destination("8192-gpu")

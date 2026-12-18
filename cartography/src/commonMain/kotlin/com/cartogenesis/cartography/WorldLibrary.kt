@@ -130,9 +130,10 @@ abstract class ByteWorldLibrary(
     protected abstract suspend fun names(): List<String>
 
     /**
-     * The widest save this library's host can hold, or null for any the format allows. A save wider
-     * than it is listed as refused and refused again if opened, from its header alone, so a host
-     * that could not hold it never allocates for it.
+     * The largest save this library's host can hold, or null for any the format allows. A save
+     * larger than it is listed as refused and refused again if opened, from its header alone, so a
+     * host that could not hold it never allocates for it. Null suits a library held in memory by a
+     * test; a library over files a reader can put there says what its host holds.
      */
     protected open val openingLimit: OpeningLimit? get() = null
 
@@ -230,10 +231,11 @@ abstract class ByteWorldLibrary(
     /**
      * [wanted], or when the library already has a file of that name, the first of `<id> (2).cgw`,
      * `<id> (3).cgw` and so on that it does not: a new file is never written over an old one,
-     * whatever the ids inside them say.
+     * whatever the ids inside them say. [alsoTaken] are names to pass over though the listing does
+     * not hold them: the ones a caller that chooses again has just found taken.
      */
-    protected suspend fun freeName(wanted: String): String {
-        val taken = names().toSet()
+    protected suspend fun freeName(wanted: String, alsoTaken: Set<String> = emptySet()): String {
+        val taken = names().toSet() + alsoTaken
         if (wanted !in taken) return wanted
         val stem = wanted.removeSuffix(LibraryKeys.EXTENSION)
         return generateSequence(2) { it + 1 }.map { "$stem ($it)${LibraryKeys.EXTENSION}" }.first { it !in taken }

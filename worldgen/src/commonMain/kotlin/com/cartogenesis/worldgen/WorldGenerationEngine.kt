@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.concurrent.stopCheck
 import com.cartogenesis.worldgen.model.PartialWorld
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
@@ -90,8 +91,19 @@ object WorldGenerationEngine {
      * That second half is the easy one to get wrong, and three stages had it wrong: erosion reads
      * `seaLevel`, ocean reads `climate`, and rivers read `lakes`, while each was guarded on its
      * own section alone. If you add a stage, or make an existing one read a new section, add it
-     * here too - `IncrementalReuseTest` compares reuse against a fresh generation for a change to
-     * every section in turn and will catch you.
+     * here too, and give `IncrementalReuseTest` a case that reaches the clause. That test compares
+     * reuse against a fresh generation for a change to every section in turn, but a clause is only
+     * tested by a change no earlier guard sees: with `erosion.climateFeed` on, erosion re-runs for
+     * any climate, ocean or vegetation change, so the clauses for those sections below it are
+     * reached only by its case with the feed off. Some clauses are never the first to see their
+     * section, and stay as a stage's own statement of what it reads: the `scale` clauses after the
+     * terrain's, the `seaLevel` and `isostasy` clauses after the plates', the routing clauses after
+     * erosion's, and the climate guard's `climate` clause, which the ocean guard always reads first.
+     * Two more are the first to see their section and still decide nothing: the erosion guard's
+     * `ocean` clause, with the feed on, and the sea guard's. Each stage runs its provisional
+     * climate over a still ocean, which no ocean setting moves, so the clause re-runs its stage
+     * for the answer it already had. That test holds an ocean change to moving nothing before the
+     * ocean stage, and fails the day either clause begins to decide.
      *
      * [previous] takes a [PartialWorld] rather than a [WorldMap] for one reason: a save can be
      * missing a stage a newer build added (see `WorldSections.rebuild`), and that stage's `null`
@@ -146,9 +158,19 @@ object WorldGenerationEngine {
          * world. See [LayerCapture].
          */
         capture: LayerCapture? = null,
+        /**
+         * Filled in with every capped iteration that stopped at its cap unsettled, for a caller
+         * that wants to read them ([GenerationNotices]). With none, the default, each is printed
+         * as a line when the world is made, so a world whose loop did not settle never leaves
+         * here with nothing said. Either way the world is the same world to the last bit.
+         */
+        notices: GenerationNotices? = null,
         progress: GenerationProgress = NO_PROGRESS
     ): WorldMap {
         val reusable = previous?.takeIf { it.config.sameResolutionAndSeed(config) }
+        // This generation's own, whoever reads it: made here when the caller handed none, and let
+        // go when this call returns.
+        val gathered = notices ?: GenerationNotices()
 
         val stages = GenerationStage.entries
         /*
@@ -156,12 +178,15 @@ object WorldGenerationEngine {
          * the settings back, not for the world, and the pipeline is ordinary blocking arithmetic
          * with no suspension point of its own, so without this a cancelled generation would run to
          * the last landmark and hand back a world nobody wanted. The long stages ask the same
-         * question between their own rounds; between the short ones this is enough.
+         * question between their own rounds: the erosion, the ice, the ocean and the realms of
+         * their own coroutine, and the tectonic history, the climate's march and the rivers, which
+         * cannot suspend, through [stopIfAsked]. Between the short stages this is enough.
          */
         suspend fun report(stage: GenerationStage) {
             currentCoroutineContext().ensureActive()
             progress.onStage(stage, stage.ordinal, stages.size)
         }
+        val stopIfAsked = stopCheck()
 
         report(GenerationStage.TERRAIN)
         val terrain = reusable
@@ -231,19 +256,26 @@ object WorldGenerationEngine {
                     // switched off; the cover it weighs the incision by comes from the vegetation
                     // section. All three only when the feed is on — with it off the rounds see
                     // flat rain and bare ground, and moving a rainfall slider must not re-cut
-                    // twelve rounds' worth of valleys that could not have heard it.
+                    // twelve rounds' worth of valleys that could not have heard it. The `ocean`
+                    // clause states what the march reads and has yet to change what it makes:
+                    // over a still ocean no setting of that section moves the rain (see the note
+                    // on reuse above), so an ocean edit re-cuts the valleys as they were.
                     (!config.erosion.climateFeed || it.config.climate == config.climate) &&
                     (!config.erosion.climateFeed || it.config.ocean == config.ocean) &&
                     (!config.erosion.climateFeed || it.config.vegetation == config.vegetation)
             }
             ?.erosion
             ?: if (capture == null) {
-                ErosionStage.apply(config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator)
+                ErosionStage.apply(
+                    config, plates.height, ErosionTectonics.of(plates), accelerator, moistureAccelerator,
+                    gathered.during(GenerationStage.EROSION)
+                )
             } else {
                 val log = DepositionLog(config.width * config.height)
                 ErosionStage.apply(
                     config, plates.height, ErosionTectonics.of(plates), accelerator,
-                    onRound = null, log = log, moistureAccelerator = moistureAccelerator
+                    onRound = null, log = log, moistureAccelerator = moistureAccelerator,
+                    notices = gathered.during(GenerationStage.EROSION)
                 ).also { capture.deposition = DepositionLayers(log.mechanism) }
             }
 
@@ -266,9 +298,11 @@ object WorldGenerationEngine {
                     it.config.glaciation == config.glaciation &&
                     (!config.glaciation.enabled || it.config.climate == config.climate) &&
                     // The provisional climate below is a whole climate stage, so it reads the
-                    // ocean section the way the real one does - the coastal reach continentality
-                    // and the maritime term are measured in, and the sea temperature the march
-                    // evaporates from. A change there moves the ice as well as the rain.
+                    // ocean section the way the real one does. It runs over a still ocean,
+                    // though, whose anomaly is zero whatever that section says, and the coastal
+                    // reach and influence only spread the anomaly inland: no ocean setting has
+                    // yet moved the ice, and this clause re-runs the stage for the answer it had
+                    // (see the note on reuse above).
                     (!config.glaciation.enabled || !config.climate.snowBalance ||
                         it.config.ocean == config.ocean)
             }
@@ -297,13 +331,14 @@ object WorldGenerationEngine {
                         cut.landCellCount > 0
                     ) {
                         ClimateStage.provisionalSnowBalance(
-                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator
+                            config, cut, OceanStage.withoutCurrents(config, cut), moistureAccelerator = moistureAccelerator,
+                            notices = gathered.during(GenerationStage.SEA_LEVEL), stopIfAsked = stopIfAsked
                         )
                     } else null
                 if (capture == null) {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator)
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, gathered.during(GenerationStage.SEA_LEVEL))
                 } else {
-                    GlaciationStage.apply(config, cut, provisional, iceAccelerator) { mass ->
+                    GlaciationStage.apply(config, cut, provisional, iceAccelerator, gathered.during(GenerationStage.SEA_LEVEL)) { mass ->
                         capture.ice = IceLayers(
                             frozen = mass.frozen,
                             valleyGlacier = mass.valleyGlacier,
@@ -329,7 +364,7 @@ object WorldGenerationEngine {
                     it.config.climate == config.climate
             }
             ?.ocean
-            ?: OceanStage.generate(config, sea, oceanAccelerator)
+            ?: OceanStage.generate(config, sea, oceanAccelerator, gathered.during(GenerationStage.OCEAN))
 
         report(GenerationStage.CLIMATE)
         val climate = reusable
@@ -342,7 +377,7 @@ object WorldGenerationEngine {
                     it.config.vegetation == config.vegetation
             }
             ?.climate
-            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator)
+            ?: ClimateStage.generate(config, sea, ocean, moistureAccelerator, gathered.during(GenerationStage.CLIMATE), stopIfAsked)
 
         report(GenerationStage.RIVERS)
         val rivers = reusable
@@ -358,7 +393,7 @@ object WorldGenerationEngine {
                     it.config.lakes == config.lakes
             }
             ?.rivers
-            ?: RiverStage.generate(config, sea, climate)
+            ?: RiverStage.generate(config, sea, climate, stopIfAsked)
 
         report(GenerationStage.NATIONS)
         val nations = reusable
@@ -379,6 +414,8 @@ object WorldGenerationEngine {
             ?.takeIf { it.nations === nations && it.config.landmarks == config.landmarks }
             ?.landmarks
             ?: LandmarkStage.generate(config, sea, climate, rivers, plates, nations)
+
+        if (notices == null) gathered.unsettledLoops.forEach { println(it) }
 
         return WorldMap(
             config = config,

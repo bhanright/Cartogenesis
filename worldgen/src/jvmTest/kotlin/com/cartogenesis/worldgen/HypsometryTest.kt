@@ -49,7 +49,9 @@ class HypsometryTest : BorrowsSharedWorlds() {
         // 500 m and too much between 1 and 2 km, its mean inside Earth's (docs/DESIGN_LEDGER.md, TH1-1).
         // Recorded again at TH1-2, whose belts are the history's crust: too little of the land stands
         // above 2 km, 2.9% against Earth's 11.3% (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md).
-        KnownFailures.expect("TH1-2: on the history's worlds too little of the land stands above 2 km", "1-2 km 0.226") {
+        // Re-recorded at TH1-2c, where the failing band moved: too much of the land stands between 1
+        // and 2 km, and the band above 2 km is inside Earth's spread.
+        KnownFailures.expect("TH1-2c: on the history's worlds too much of the land stands between 1 and 2 km", "1-2 km 0.226") {
             if (others.isNotEmpty()) {
                 throw RecordedViolation(
                     "the land is not spread over altitude as Earth's is: " + others.joinToString("; "),

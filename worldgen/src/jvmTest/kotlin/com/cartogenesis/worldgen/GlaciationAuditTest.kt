@@ -56,7 +56,9 @@ class GlaciationAuditTest {
     @Test
     fun `the author's 2048 world has no narrow straight water`() {
         val config = authorConfig(2048)
-        val world = WorldGenerationEngine.generateBlocking(config)
+        // Both worlds through the world cache: the next case reads them again, and the author's
+        // world itself is read by six more classes of this tier.
+        val world = SharedWorlds.world(config)
         reportBudget(config, world)
         val shape = lakeShape(world)
         val land = world.sea.landCellCount
@@ -93,9 +95,7 @@ class GlaciationAuditTest {
         // bounded here at a fiftieth of the world's standing water, which is two orders of
         // magnitude inside the regression, and measured against the un-glaciated world so that
         // the clause still says something about the ice and not about the terrain under it.
-        val bare = WorldGenerationEngine.generateBlocking(
-            config.copy(glaciation = config.glaciation.copy(enabled = false))
-        )
+        val bare = SharedWorlds.world(config.copy(glaciation = config.glaciation.copy(enabled = false)))
         val bareShape = lakeShape(bare)
         println(
             "AUTHOR 2048 seed 718106 glaciation off: lakes=${bareShape.lakes}" +
@@ -138,8 +138,8 @@ class GlaciationAuditTest {
     fun `the lake country is the same at 512, 1024 and 2048`() {
         val rows = LinkedHashMap<Int, Pair<Float, Float>>()
         listOf(512, 1024, 2048).forEach { size ->
-            val iced = WorldGenerationEngine.generateBlocking(authorConfig(size))
-            val bare = WorldGenerationEngine.generateBlocking(
+            val iced = SharedWorlds.world(authorConfig(size))
+            val bare = SharedWorlds.world(
                 authorConfig(size).let { it.copy(glaciation = it.glaciation.copy(enabled = false)) }
             )
             val icedShape = lakeShape(iced)

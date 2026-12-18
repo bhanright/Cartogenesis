@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cartogenesis.cartography.LibraryEntry
+import com.cartogenesis.cartography.WorldLibrary
 
 /**
  * Saving and reopening worlds.
@@ -54,7 +56,11 @@ fun LibraryPane(
     onUpload: () -> Unit,
     /** Opens the entry with this key. See [LibraryEntry.key]. */
     onOpen: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    /**
+     * The entry's Delete was pressed. Nothing is deleted on the press: the caller asks first, and
+     * holds the question with the library that listed the entry. See [DeleteQuestion].
+     */
+    onDelete: (LibraryEntry) -> Unit,
     modifier: Modifier = Modifier,
     /** Where the library is, where the host offers a choice of folder; null where it offers none. */
     place: LibraryPlace? = null,
@@ -204,11 +210,46 @@ fun LibraryPane(
                             )
                         }
                     }
-                    TextButton(onClick = { onDelete(entry.key) }) { Text("Delete") }
+                    TextButton(onClick = { onDelete(entry) }) { Text("Delete") }
                 }
             }
         }
     }
+}
+
+/**
+ * What a library entry is called where the reader sees it: its world's title, or the file's name
+ * for a file whose header could not be read, which is how its row names it too.
+ */
+internal fun LibraryEntry.shownName(): String = document?.title ?: key
+
+/**
+ * A row's Delete, waiting for its answer: the [entry] asked about and the [library] that listed it.
+ *
+ * A delete is permanent and nothing in the library can bring a world back, so the row's Delete asks
+ * first, naming the world; it used to delete at once, one click beside the row that opens. The
+ * library is held with the entry because a key names a file in one library and nothing in any
+ * other: the yes goes to the library the row was listed from, whichever is in use by then.
+ */
+internal class DeleteQuestion(val entry: LibraryEntry, val library: WorldLibrary)
+
+/**
+ * The question a row's Delete asks: whether to delete this world, by its name, for good.
+ *
+ * The file's name is given beside the title, because two rows can carry the same title (a sync
+ * client's conflict copy keeps its world's), and the file is the one thing that tells them apart.
+ */
+@Composable
+internal fun ConfirmDeleteDialog(entry: LibraryEntry, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val name = entry.shownName()
+    val file = if (entry.document == null) "" else " (${entry.key})"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete \"$name\"?") },
+        text = { Text("\"$name\"$file is removed from the library for good. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } }
+    )
 }
 
 /**

@@ -2,6 +2,7 @@ package com.cartogenesis.desktop
 
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,7 +24,9 @@ import org.jetbrains.skia.FontMgr
  * which characters it keeps. That record is what lets the page carry a second copy of the faces
  * without drifting from the first: this fails when an application face changes and the script has
  * not been run again, and when the page or the roadmap it draws uses a character a subset dropped,
- * which a browser would set in a fallback face in the middle of a word.
+ * which a browser would set in a fallback face in the middle of a word. The application's faces are
+ * held to the page's text in capitals and in small letters both, because the style sheet sets some
+ * labels in capitals and so draws letters the text as written never holds.
  *
  * Runs in the ordinary tier, not in `siteTest`, because it needs no assembled site: only the
  * repository's own files.
@@ -78,6 +81,11 @@ class SiteFontsTest {
         val text = template.replace(Regex("""<(script|style)\b[^>]*>[\s\S]*?</\1>"""), "").replace(Regex("<[^>]*>"), "") +
             SiteTranslations.languages.keys.joinToString(" ") { language -> SiteTranslations.shownText(language) }
         val used = text.codePoints().toArray().filter { it >= 0x20 }.toSortedSet()
+        // A label under `text-transform: uppercase` draws the capital of every letter it holds. The
+        // application's faces lead every page's font stack, so every letter that has a capital is
+        // theirs to draw; the four script faces behind them are for scripts that have none.
+        val usedInEitherCase = (text + text.uppercase(Locale.ROOT) + text.lowercase(Locale.ROOT))
+            .codePoints().toArray().filter { it >= 0x20 }.toSortedSet()
         val gaps = ArrayList<String>()
         record.forEach { (face, entry) ->
             val kept = codePointsOf(entry, "codePointRanges")
@@ -87,7 +95,7 @@ class SiteFontsTest {
             // Only what the source face can draw: a character it has no glyph for falls back to another
             // face whether or not the page's copy is cut from it.
             val languages = entry.jsonObject["languages"]?.jsonArray?.map { it.jsonPrimitive.content }
-            val relevant = if (languages == null) used else (languages.joinToString(" ") { SiteTranslations.shownText(it) } +
+            val relevant = if (languages == null) usedInEitherCase else (languages.joinToString(" ") { SiteTranslations.shownText(it) } +
                 "English 简体中文 हिन्दी Español العربية Français বাংলা Português Русский").codePoints().toArray().filter { it >= 0x20 }.toSortedSet()
             val dropped = if (sourceMissing) {
                 val absent = codePointsOf(entry, "absentFromSource")

@@ -334,6 +334,52 @@ class PanelKnobsTest {
         }
     }
 
+    /**
+     * A reader who steps the plates away and back has touched nothing, and the settings must say
+     * so to the last bit: the count Earth's area makes is fifteen, and the planet's sphere over
+     * fifteen is an area 0.2% larger, which is a world a link cannot name, since a link leaves out
+     * a count that reads as the default.
+     *
+     * The default itself is held here as a number and not read off the generator's constants, so a
+     * mend that made the round trip exact by moving the default, and every world with it, fails.
+     */
+    @Test
+    fun `stepping the plates away and back is the untouched world, to the last bit`() {
+        val stock = WorldGenConfig()
+        assertEquals(
+            EARTH_MEAN_PLATE_AREA_KM2.toRawBits(),
+            stock.tectonics.meanPlateAreaKm2.toRawBits(),
+            "the generator's own mean plate area has moved, and every default world with it"
+        )
+
+        val untouched = Knobs.plates.read(stock)
+        listOf(untouched + 1, untouched - 1, Knobs.plates.range.first, Knobs.plates.range.last)
+            .forEach { away ->
+                val steppedAway = Knobs.plates.set(stock, away)
+                assertEquals(away, Knobs.plates.read(steppedAway))
+                val back = Knobs.plates.set(steppedAway, untouched)
+                assertEquals(stock, back, "to $away plates and back is not the untouched world")
+                assertEquals(
+                    EARTH_MEAN_PLATE_AREA_KM2.toRawBits(),
+                    back.tectonics.meanPlateAreaKm2.toRawBits()
+                )
+            }
+    }
+
+    /**
+     * The dial shows the planet's axial tilt, and the setting behind it is the thermal equator's
+     * shift: the generator's default has to read as Earth's 23°, not as the 10 the setting holds,
+     * which a reader takes for an axis less than half as tilted as Earth's.
+     */
+    @Test
+    fun `the tilt dial shows the axial tilt its setting stands for`() {
+        val tilt = Knobs.seasonalTiltDegrees
+        assertEquals("Axial tilt", tilt.label)
+        assertEquals("23°", tilt.show(tilt.read(WorldGenConfig())))
+        assertEquals("0°", tilt.show(tilt.range.start))
+        assertEquals("59°", tilt.show(tilt.range.endInclusive))
+    }
+
     /** The steppers replaced sliders, and must reach exactly as far as those sliders did. */
     @Test
     fun `the steppers clamp to the ranges the sliders had`() {
@@ -463,6 +509,30 @@ class PanelKnobsTest {
         camera.fit()
         assertEquals(1f, camera.zoom)
         assertEquals(Offset.Zero, camera.pan)
+    }
+
+    /**
+     * The buttons have no cursor to zoom about, so they zoom about the middle of the pane: zooming
+     * about the pane's corner instead moved whatever was being looked at toward the bottom right
+     * on every press of +, and out of the view within a few.
+     */
+    @Test
+    fun `the zoom buttons keep the middle of the view in the middle`() {
+        val camera = MapCamera()
+        camera.paneCenter = Offset(640f, 360f)
+        // Somewhere other than the fitted sheet, so the pan the buttons must correct is not zero.
+        camera.about(Offset(900f, 200f), 3f, panChange = Offset(-75f, 40f))
+
+        val inTheMiddle = (camera.paneCenter - camera.pan) / camera.zoom
+        camera.step(MapCamera.ZOOM_STEP)
+        val afterZoomingIn = (camera.paneCenter - camera.pan) / camera.zoom
+        assertEquals(inTheMiddle.x, afterZoomingIn.x, 0.01f)
+        assertEquals(inTheMiddle.y, afterZoomingIn.y, 0.01f)
+
+        repeat(4) { camera.step(1f / MapCamera.ZOOM_STEP) }
+        val afterZoomingOut = (camera.paneCenter - camera.pan) / camera.zoom
+        assertEquals(inTheMiddle.x, afterZoomingOut.x, 0.01f)
+        assertEquals(inTheMiddle.y, afterZoomingOut.y, 0.01f)
     }
 
     // ---- the compact arrangement, and what it does and does not lose -------------------------
@@ -738,6 +808,12 @@ class PanelKnobsTest {
         assertEquals(before.y, after.y, 0.01f)
     }
 }
+
+/**
+ * The generator's default mean plate area, in square kilometers: Earth's 510.1 million km² over its
+ * 15 plates, written out as the number rather than read from the constants that make it.
+ */
+private const val EARTH_MEAN_PLATE_AREA_KM2 = 34006666.666666664
 
 /**
  * The sizes, by rows, the size API is held at: the grids the application used to offer and the

@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.BoxBlur
 import com.cartogenesis.worldgen.math.JumpFloodDistance
@@ -72,9 +73,9 @@ data class ClimateResult(
      * Rainfall, normalized to 0..1 for every downstream consumer that was built against that
      * scale — rendering, [ClimateStage.classify]'s seasonal-shape checks, `CultureStage`'s climate
      * distance, `RiverStage`'s and `NationStage`'s runoff weighting. Defined as
-     * `precipitationMm / 3000` clamped to 1, so a world's wettest coasts still read close to 1 and
-     * an ordinary temperate total (roughly 800-1200mm) reads as a third to a half — the same shape
-     * this field always had, just anchored to a real unit instead of a per-world percentile. See
+     * `precipitationMm / ClimateStage.REFERENCE_MM` (1,200mm) clamped to 1, so a wet temperate
+     * total and everything wetter read 1 and an 800mm year reads two thirds — anchored to a real
+     * unit instead of a per-world percentile; [ClimateStage.REFERENCE_MM] says why 1,200mm. See
      * [precipitationMm] for the field [ClimateStage.classify] actually reads for its moisture
      * bands, which does not share this clamp.
      */
@@ -95,7 +96,7 @@ data class ClimateResult(
      * conversion and no per-world rescale (see [MoistureMarch]). This is the field
      * [ClimateStage.classify] reads for its moisture bands — deserts, steppe, forest, rainforest —
      * so an arid world and a lush one classify differently, the way real worlds do. Unclamped:
-     * nothing above 3000mm is thrown away here, only in [precipitation]'s rendering-friendly copy.
+     * nothing above 1,200mm is thrown away here, only in [precipitation]'s rendering-friendly copy.
      */
     val precipitationMm: FloatField,
     /** Prevailing wind direction along X: +1 blows east, -1 blows west. */
@@ -181,9 +182,9 @@ data class ClimateResult(
      * row-major: the field [windDirection] and [windMeridional] are read off, before the slant is
      * clamped to the march's one-neighbour blend.
      *
-     * Kept for the drawing, which lays the satellite style's wind streaks along it: the clamp holds
-     * a quarter or more of a world's dry land at exactly one row a column, the grid's diagonal, and
-     * streaks drawn along the clamped slant would run there too. Nothing in the generator reads it.
+     * Kept for the drawing, which lays the satellite style's streaks and the Winds view's arrows
+     * along it: the clamp holds a quarter or more of dry land at one row a column, the grid's
+     * diagonal, and marks along the clamped slant would run there too. The generator never reads it.
      */
     val windEastwardMps: FloatField,
     val windSouthwardMps: FloatField
@@ -266,7 +267,8 @@ object ClimateStage {
 
     /**
      * [koppenAridityThresholdMm]'s concentration terms, in millimetres: what a summer-concentrated
-     * and an evenly-spread year add to the aridity line. A fifth of Koppen's own `280`/`140`. The
+     * and an evenly-spread year add to the aridity line: about a ninth of Koppen's own `280`/`140`
+     * (`32/280 = 16/140 = 4/35`; this comment said a fifth until 2026-12-18, which is 56/28). The
      * winter-concentrated case keeps Koppen's `0` and is not a constant here, because winter rain
      * is the most effective kind and should take no credit at all to escape aridity.
      *
@@ -280,7 +282,7 @@ object ClimateStage {
      * ordinary continental interiors merely for being cold and seasonal, and desert swallows the
      * 45-50 degree rain-shadow country out of all proportion to horse-latitude desert.
      *
-     * A fifth is where `GeographyAuditTest`'s desert-in-band guard clears its bar on every audited
+     * This value is where `GeographyAuditTest`'s desert-in-band guard clears its bar on every audited
      * seed, and it is a search rather than a derivation: the guard does not move monotonically
      * with the constant, because the cells at issue are a genuine compact rain-shadow region and
      * not noise. A later chunk may find a cleaner justification. See docs/DESIGN_LEDGER.md, A4, for the
@@ -346,7 +348,10 @@ object ClimateStage {
      * the 12,000 km world it was set as, read as whole cycles round the planet so the pattern meets
      * itself at the map's east-west seam instead of showing a join.
      *
-     * The same wavelength north-south, on a lattice square on the ground. The noise used to cover
+     * The same wavelength north-south, on a lattice square on the ground at the equator only: the
+     * lattice counts every column at the equator's width, so a weather cell is `cos(latitude)` as
+     * wide as it is long on the ground, and the latitude correction is missing ([GroundLattice]).
+     * The noise used to cover
      * as many cycles from pole to pole as round the equator, which on a map twice as wide as it is
      * tall drew every weather cell twice as long east-west as north-south, so isotherms and the
      * tints that follow them ran along the rows (docs/DESIGN_LEDGER.md, K1).
@@ -549,14 +554,21 @@ object ClimateStage {
     /**
      * [generate], its moisture march's laps on [moistureAccelerator] when the config's acceleration
      * asks for the graphics card ([com.cartogenesis.worldgen.model.Acceleration.GPU]) and the device
-     * takes the run; on the processor otherwise.
+     * takes the run; on the processor otherwise. A march that runs its [MoistureMarch.MAX_LAPS] and
+     * stops unsettled says so to [notices] when handed them; the climate is the same either way.
      */
     fun generate(
         config: WorldGenConfig,
         sea: SeaLevelResult,
         ocean: OceanResult,
-        moistureAccelerator: MoistureAccelerator?
-    ): ClimateResult = generateWithSeasonalMm(config, sea, ocean, moistureAccelerator = moistureAccelerator).result
+        moistureAccelerator: MoistureAccelerator?,
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; throws once the generation has been stopped (`stopCheck`). */
+        stopIfAsked: () -> Unit = {}
+    ): ClimateResult =
+        generateWithSeasonalMm(
+            config, sea, ocean, moistureAccelerator = moistureAccelerator, notices = notices, stopIfAsked = stopIfAsked
+        ).result
 
     /**
      * Everything this stage computes before the biomes: the three temperature fields, the two
@@ -625,9 +637,16 @@ object ClimateStage {
         /** See `GlaciationConfig.glacialMaximumC`: the ice that carved the ground is not today's. */
         globalCoolingC: Float = config.glaciation.glacialMaximumC,
         /** Where the march's laps go when the config asks for the card; see [generate]. */
-        moistureAccelerator: MoistureAccelerator? = null
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the march says it stopped at its cap unsettled; see [generate]. */
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): FloatField {
-        val fields = seasonalFields(config, sea, ocean, globalCoolingC, moistureAccelerator = moistureAccelerator)
+        val fields = seasonalFields(
+            config, sea, ocean, globalCoolingC, moistureAccelerator = moistureAccelerator, notices = notices,
+            stopIfAsked = stopIfAsked
+        )
         return SnowBalance.field(
             sea.isLand,
             fields.julyHalfTemperature,
@@ -646,13 +665,20 @@ object ClimateStage {
         /** Filled with the march's water budget when handed in, as [moistureLedger] fills it; the world is the same either way. */
         ledger: MoistureLedger? = null,
         /** Where the march's laps go when the config asks for the card; see [generate]. */
-        moistureAccelerator: MoistureAccelerator? = null
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the march says it stopped at its cap unsettled; see [generate]. */
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): Generated {
         val cellsAcross = config.width
         val cellsDown = config.height
         val cellCount = cellsAcross * cellsDown
 
-        val fields = seasonalFields(config, sea, ocean, warmStart = warmStart, ledger = ledger, moistureAccelerator = moistureAccelerator)
+        val fields = seasonalFields(
+            config, sea, ocean, warmStart = warmStart, ledger = ledger, moistureAccelerator = moistureAccelerator, notices = notices,
+            stopIfAsked = stopIfAsked
+        )
         val temperature = fields.temperature
         val summerTemperature = fields.summerTemperature
         val winterTemperature = fields.winterTemperature
@@ -783,7 +809,11 @@ object ClimateStage {
         /** Where an earlier climate of this world settled ([WarmStart]); cold when none. */
         warmStart: WarmStart? = null,
         /** Where the march's laps go when the config asks for the card; see [generate]. */
-        moistureAccelerator: MoistureAccelerator? = null
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the march says it stopped at its cap unsettled; see [generate]. */
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; see [generate]. */
+        stopIfAsked: () -> Unit = {}
     ): SeasonalFields {
         val runStarted = TimeSource.Monotonic.markNow()
         val cellsAcross = config.width
@@ -978,7 +1008,9 @@ object ClimateStage {
             ledger,
             coupling,
             start?.march,
-            device
+            device,
+            notices,
+            stopIfAsked
         ) { coupling?.firstSeasons() ?: seasonsUnder(null) }
         val device = moistureAccelerator?.takeIf { config.erosion.acceleration == Acceleration.GPU }
         var coupling = startCoupling()
@@ -1159,11 +1191,13 @@ object ClimateStage {
     }
 
     /**
-     * Distance on the ground, in cell widths, from every land cell to the water of the nearest sea
+     * Distance in equatorial cell widths from every land cell to the water of the nearest sea
      * cell — zero over water — off the same jump-flooded Euclidean distance field `SeaLevelStage`
-     * uses for the continental shelf, told how tall a row is so that a coast facing north reaches
-     * as far inland as one facing east. The land mask at this stage counts lakes as land, since
-     * lakes are decided later by the rivers, so the water is the sea's.
+     * uses for the continental shelf, told how tall a row is so that at the equator a coast facing
+     * north reaches as far inland as one facing east. Off the equator every column still counts the
+     * equator's width, so a coast facing east or west reaches `cos(latitude)` as far on the ground;
+     * the latitude correction is missing (docs/TODO.md records it). The land mask at this stage
+     * counts lakes as land, since lakes are decided later by the rivers, so the water is the sea's.
      *
      * [marineAirFraction] reads this rather than the blurred water exposure above, because "how
      * exposed to water" and "how close to water" are not the same question at this radius: two
@@ -2011,8 +2045,9 @@ object ClimateStage {
      * and on when the rain falls, since the same total concentrated in the hot half of the year
      * evaporates more eagerly than one concentrated in the cool half. Real Koppen's own figures are
      * `2T+28`/`2T+14`/`2T` centimetres (`280`/`140`/`0` millimetres); this model uses
-     * [KOPPEN_SUMMER_CONCENTRATED_MM] and [KOPPEN_EVEN_MM] instead of those two, scaled down to a
-     * fifth, for a reason specific to this march rather than to Koppen's formula, documented there.
+     * [KOPPEN_SUMMER_CONCENTRATED_MM] and [KOPPEN_EVEN_MM] instead of those two, scaled down to
+     * about a ninth, for a reason specific to this march rather than to Koppen's formula,
+     * documented there.
      *
      * The concentration term needs a floor as well as a ratio, which is why this reads
      * [summerShare]/[winterShare] *and* [summerMm]/[winterMm] rather than the ratio alone. Cold

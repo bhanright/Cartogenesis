@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.concurrent.parallelism
 import com.cartogenesis.worldgen.model.FloatField
@@ -267,7 +268,8 @@ object MoistureMarch {
      * Forty, a ceiling and not a count: the coupled loop settles in 13 to 18 laps on the standard
      * worlds at 512 and 1,024 rows (docs/DESIGN_LEDGER.md, A1-5). A loop that reaches the ceiling has
      * a feedback at or over one, which more laps would not settle; it stops with the last lap's
-     * rain, and `AtmosphereCouplingTest` holds the standard worlds short of it.
+     * rain and says so to the run's notices ([run]), and `AtmosphereCouplingTest` holds the standard
+     * worlds short of it.
      */
     const val MAX_LAPS = 40
 
@@ -282,6 +284,32 @@ object MoistureMarch {
 
     /** The fewest laps run before the year's rain is asked whether it has settled. */
     private const val MIN_LAPS = 3
+
+    /**
+     * Tells [notices] that the march ran [MAX_LAPS] laps and stopped unsettled: by the year's rain
+     * where the last lap still moved it by [rainChangeShare] of its mean, at or over
+     * [CONVERGED_SHARE], and by the atmosphere's heating otherwise, which [coupling] holds to the
+     * same share. Where both stood unsettled the rain is the measure and the heating is added.
+     */
+    private fun reportStoppedAtTheCap(notices: StageNotices, rainChangeShare: Double, heatingSettled: Boolean, coupling: Coupling?) {
+        val heatingResidualShare = coupling?.lastHeatingResidualShare() ?: Double.NaN
+        val rainUnsettled = rainChangeShare >= CONVERGED_SHARE
+        notices.unsettled(
+            loop = "the moisture march",
+            cap = MAX_LAPS,
+            capUnit = "laps",
+            measure = if (rainUnsettled) {
+                "the year's rain's change over the last lap, as a share of its mean"
+            } else {
+                "the atmosphere's heating's distance from the latent heat of the last lap's condensation, as a share of it"
+            },
+            reached = if (rainUnsettled) rainChangeShare else heatingResidualShare,
+            settledBelow = CONVERGED_SHARE,
+            also = if (rainUnsettled && !heatingSettled) {
+                "the atmosphere's heating had not settled either, $heatingResidualShare of the last lap's latent heat from it"
+            } else ""
+        )
+    }
 
     /** Seconds in a year: 365.25 days. */
     const val SECONDS_PER_YEAR = 3.15576e7
@@ -469,6 +497,12 @@ object MoistureMarch {
          */
         fun settledAfter(julyHalfCondensationMm: FloatArray, januaryHalfCondensationMm: FloatArray): Boolean
 
+        /**
+         * The residual [settledAfter] last held to [CONVERGED_SHARE], as that share; not a number
+         * from a coupling that keeps none. Read once, where the march stops at [MAX_LAPS] unsettled.
+         */
+        fun lastHeatingResidualShare(): Double = Double.NaN
+
         /** The two halves' seasons under the atmosphere solved from the heating [settledAfter] last read. */
         fun nextSeasons(): Pair<Season, Season>
 
@@ -483,7 +517,9 @@ object MoistureMarch {
     /**
      * Marches both seasons until the year's rain settles and returns it, blurred, with the
      * potential evaporation it was coupled to. [ledger], when handed in, is filled with every
-     * term; nothing the march computes depends on it.
+     * term; nothing the march computes depends on it. A march that runs [MAX_LAPS] laps and stops
+     * with its rain or its heating still moving returns the last lap's rain all the same, and tells
+     * [notices] when handed them; a run that throws ([DeviceFailed]) tells them nothing.
      */
     internal fun run(
         inputs: Inputs,
@@ -497,6 +533,14 @@ object MoistureMarch {
          * fails partway throws [DeviceFailed], and the caller runs the whole run again without it.
          */
         accelerator: MoistureAccelerator? = null,
+        /** Where a march that stops at [MAX_LAPS] unsettled says so; an observer, as [ledger] is. */
+        notices: StageNotices? = null,
+        /**
+         * Asked between laps, where the year's rain is whole, and throws once the generation has
+         * been stopped (`stopCheck`). Never inside a lap, so a march that is not stopped is the same
+         * march to the last bit.
+         */
+        stopIfAsked: () -> Unit = {},
         /**
          * The two seasons the first lap reads, April to September about July and October to March
          * about January: built inside the march and held by no frame of it or its caller once the
@@ -542,6 +586,8 @@ object MoistureMarch {
         var lap = 0
         val landRainChanges = mutableListOf<Double>()
         val lapMillis = mutableListOf<Double>()
+        var stoppedUnsettled = false
+        var heatingSettledAtTheStop = true
         try {
             while (true) {
                 val lapStarted = TimeSource.Monotonic.markNow()
@@ -607,8 +653,13 @@ object MoistureMarch {
                 val settled = lap >= MIN_LAPS && change < CONVERGED_SHARE && heatingSettled
                 if (settled || lap >= MAX_LAPS) {
                     lapMillis.add(lapElapsed.inWholeMicroseconds / 1_000.0)
+                    stoppedUnsettled = !settled
+                    heatingSettledAtTheStop = heatingSettled
                     break
                 }
+                // Between whole laps, once the march has decided to go round again: a lap is the
+                // unit the march repeats, and asking anywhere inside one could leave nothing whole.
+                stopIfAsked()
                 val nextSeasons = coupling?.nextSeasons()
                 val returnStarted = TimeSource.Monotonic.markNow()
                 nextSeasons?.let { (nextJuly, nextJanuary) ->
@@ -700,6 +751,9 @@ object MoistureMarch {
             july.waterInFlight(),
             january.waterInFlight()
         )
+        // Said here and not where the laps stop: a device can still fail at the read of its march's
+        // end, and the caller marches that run again, so only a run that returns says how it ended.
+        if (stoppedUnsettled) notices?.let { reportStoppedAtTheCap(it, landRainChanges.last(), heatingSettledAtTheStop, coupling) }
         return Result(
             julyRain, januaryRain, landOrigin, potential, openWater, lapsRun, july.condensationRowMajor(), january.condensationRowMajor(),
             landRainChanges, lapMillis, endState

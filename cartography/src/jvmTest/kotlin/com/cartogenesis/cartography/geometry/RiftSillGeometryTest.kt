@@ -42,7 +42,10 @@ import kotlin.test.assertTrue
  * separates the two and stands as a check on the valley and its shoulders, not as the rungs'
  * guard (docs/DESIGN_LEDGER.md, L1). The straight-facet and aligned-side detectors never caught
  * the rungs, each being a few cells long. The east-west rifts read clean throughout: too few joins
- * for the bearing count, and their rungs, down columns, made no crease past the bar.
+ * for the bearing count, and their rungs, down columns, made no crease past the bar. Since P1d the
+ * bearing count calls a reading past its bar a violation however few blocks hold it, and the
+ * east-west rifts' level lines prefer the rows' bearing, the rifts' own axis, not the rungs'
+ * (recorded below; docs/DESIGN_LEDGER.md, P1d).
  */
 class RiftSillGeometryTest {
 
@@ -90,9 +93,21 @@ class RiftSillGeometryTest {
         // for hundreds of kilometers now (1,078 km north-south, 1,805 km east-west; seeds 1 to 28
         // carry one way or the other, or a north-south rift of 316 km or less), which stands in
         // (docs/DESIGN_LEDGER.md, TH1-2c).
-        KnownFailures.expect("TH1-1: the history's rifts are too short for every detector", "east-west straight facets could not be measured") {
+        // And recorded at P1d, whose bearing count calls a reading past its bar a violation however
+        // few blocks hold it: the east-west rifts' level lines run along the rows' bearing 2.22 times
+        // the neighbors' (lower bound 1.38) over 71 blocks, short of the 239 a clean reading needs.
+        // That is the rifts' own axis, along which a trough's walls run, but the north-south rift's
+        // lines read 1.01 along its axis, so the axis alone does not account for it; not separated
+        // (docs/DESIGN_LEDGER.md, P1d).
+        // The signature keeps each verdict's reading up to its first semicolon: the rows' bearing's
+        // ratio without the other three bearings, and the run the bar needs and the longest line
+        // the rift offers, without the window count and the worst cell.
+        KnownFailures.expect(
+            "TH1-1 and P1d: the history's rifts are too short for every detector, and the east-west ones' lines prefer the rows",
+            "east-west straight runs by bearing: 0.0 deg: 2.22x (lower 1.38x) over 71 blocks of 1 chords, central 1376 km, flanks 1054 km; east-west straight facets could not be measured: no line long enough to hold a run at the bar of 36.6 cell widths: 429 km needed, the longest 407 km"
+        ) {
             if (failures.isNotEmpty()) {
-                throw RecordedViolation("a rift's sills run straight: $failures", failures.joinToString("; ") { it.substringBefore(":") })
+                throw RecordedViolation("a rift's sills run straight: $failures", failures.joinToString("; ") { it.substringBefore("; ") })
             }
         }
     }

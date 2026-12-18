@@ -1,6 +1,8 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.standAside
+import com.cartogenesis.worldgen.concurrent.stopCheck
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.model.ErosionConfig
 import com.cartogenesis.worldgen.model.FloatField
@@ -220,8 +222,12 @@ internal object HydraulicErosion {
          * Everything but the share and the rise is constant over a generation, and this is it.
          *
          * The land's area is the configured share of the world rather than the round's own count
-         * of land cells. Sea level is a percentile, so that share *is* the land's area by
-         * construction; taking the count instead would make the coefficient wobble a percent from
+         * of land cells. That share is not the land's area by construction, though this comment
+         * said so: since TH1-1b sea level is a percentile by area on the sphere, `worldAreaKm2` is
+         * the map's sheet (`pi / 2` times the sphere), and the catchment share it is paired with
+         * is a count of cells. The three agree only when land's share of every row is the same, so
+         * the coefficient carries a factor set by how poleward a world's land lies. Not measured.
+         * Taking the count instead would make the coefficient wobble a percent from
          * round to round as the lowstand moved the shoreline, which is a property of the sea's
          * history and not of the rock.
          *
@@ -303,7 +309,8 @@ internal object HydraulicErosion {
         val outletReachCells: Int = config.wholeCellsFor(erosion.outletReachKm)
 
         /**
-         * How long a step to each neighbour is on the ground, in cell widths: every slope this
+         * How long a step to each neighbor is on the ground at the equator, in cell widths (a
+         * step along a row is the equator's width on every row; see [GroundSteps]): every slope this
          * stage takes to a neighbour divides by one of these, and every channel length it adds up
          * is a sum of them. The unit stays the cell width, so a slope along a row is what the
          * coefficients above were calibrated on; a step down a column is a row's height of it.
@@ -416,7 +423,11 @@ internal object HydraulicErosion {
         /** Where the last provisional climate of this world settled, or none for a cold start. */
         climateStart: ClimateStage.WarmStart? = null,
         /** Where the march's laps go when the config asks for the graphics card ([ClimateStage.generate]). */
-        moistureAccelerator: MoistureAccelerator? = null
+        moistureAccelerator: MoistureAccelerator? = null,
+        /** Where the march says it stopped at its cap unsettled ([ClimateStage.generate]). */
+        notices: StageNotices? = null,
+        /** Asked between the march's laps; throws once the generation has been stopped ([ClimateStage.generate]). */
+        stopIfAsked: () -> Unit = {}
     ): Weather {
         val cellCount = config.width * config.height
         val cut = SeaLevelStage.percentileCut(
@@ -426,7 +437,8 @@ internal object HydraulicErosion {
         if (cut.landCellCount == 0) return Weather(rainfall, FloatArray(cellCount), climateStart)
 
         val generated = ClimateStage.generateWithSeasonalMm(
-            config, cut, OceanStage.withoutCurrents(config, cut), climateStart, moistureAccelerator = moistureAccelerator
+            config, cut, OceanStage.withoutCurrents(config, cut), climateStart, moistureAccelerator = moistureAccelerator,
+            notices = notices, stopIfAsked = stopIfAsked
         )
         val climate = generated.result
         val annualMm = climate.precipitationMm.data
@@ -623,6 +635,8 @@ internal object HydraulicErosion {
         moistureAccelerator: MoistureAccelerator? = null,
         /** Handed what the belts' replay did ([BeltErosion]), for the guards and the probes. Diagnostics only. */
         onReplay: ((BeltReplay) -> Unit)? = null,
+        /** Where the provisional weather's march says it stopped at its cap unsettled. An observer on the same terms. */
+        notices: StageNotices? = null,
         relax: suspend (FloatField) -> FloatField
     ): FloatField {
         val erosion = config.erosion
@@ -656,9 +670,18 @@ internal object HydraulicErosion {
         val refreshAtRound =
             if (erosion.climateFeed && erosion.hydraulicRounds > 1) erosion.hydraulicRounds / 2
             else -1
+        // The two marches are whole climate runs inside this stage, and the round boundary below
+        // is the only other place it asks whether the generation is still wanted.
+        val stopIfAsked = stopCheck()
         val opening =
-            if (erosion.climateFeed) provisionalWeather(config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator)
-            else Weather(FloatArray(cellsAcross * cellsDown) { 1f }, FloatArray(cellsAcross * cellsDown))
+            if (erosion.climateFeed) {
+                provisionalWeather(
+                    config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator, notices = notices,
+                    stopIfAsked = stopIfAsked
+                )
+            } else {
+                Weather(FloatArray(cellsAcross * cellsDown) { 1f }, FloatArray(cellsAcross * cellsDown))
+            }
         // Held as the arrays rather than as the pair, because the accumulation reads one of them
         // once per land cell per round and a field load there is not free.
         var rainfallMm = opening.rainfallMm
@@ -807,7 +830,9 @@ internal object HydraulicErosion {
             // it and the sea as this round will take it, which is the same pair the march at the
             // top was given.
             if (round == refreshAtRound) {
-                val refreshed = provisionalWeather(config, working, provisionalSeaLevel, round, opening.climateStart, moistureAccelerator)
+                val refreshed = provisionalWeather(
+                    config, working, provisionalSeaLevel, round, opening.climateStart, moistureAccelerator, notices, stopIfAsked
+                )
                 rainfallMm = refreshed.rainfallMm
                 vegetationDensity = refreshed.vegetationDensity
             }

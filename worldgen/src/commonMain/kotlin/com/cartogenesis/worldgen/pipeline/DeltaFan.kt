@@ -212,15 +212,18 @@ internal object DeltaFan {
      * @param outX horizontal component of the step the river took as it arrived. Need not be a unit
      *   vector; a zero vector gives a fan that reaches equally in every direction.
      * @param reachCells the lobe's full reach straight ahead, in cell widths. Converted from
-     *   `ErosionConfig.deltaReachKm` and the grid by the caller, so it is a length on the ground,
-     *   and read against offsets on the ground, so it is that length whichever way the lobe points.
+     *   `ErosionConfig.deltaReachKm` and the grid by the caller, so it is a length at the equator's
+     *   cell width, and read against offsets in the same units, so at the equator it is that length
+     *   whichever way the lobe points. Off the equator a lobe pointing east or west reaches
+     *   `cos(latitude)` of it on the ground; the latitude correction is missing.
      */
     class Rim(
         val apex: Int,
         private val width: Int,
         /**
          * How tall a row is as a fraction of how wide a column is, `cellHeightKm / cellWidthKm`, so
-         * the rim is a length on the ground whichever way it points: every offset from the apex is
+         * the rim is a length on the ground whichever way it points, at the equator (see above):
+         * every offset from the apex is
          * measured in cell widths, a row counting this much of one. Measured in cells, a lobe
          * reached half as far north and south as `ErosionConfig.deltaReachKm` asked.
          */

@@ -4,6 +4,7 @@ import com.cartogenesis.cartography.MapStyle
 import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -80,7 +81,9 @@ class LittoralCoastRenderTest {
             sea = config.sea.copy(littoralGrading = false, drownedValleyFill = false)
         )
         val before = WorldGenerationEngine.generateBlocking(control)
-        val after = WorldGenerationEngine.generateBlocking(config)
+        // The galleries and the routing crops of this tier read the graded world too, so it comes
+        // through the world cache; the control is this class's alone.
+        val after = SharedWorlds.world(config)
 
         // Both crops chosen on the ungraded world, so the after picture is the same ground.
         val lowCoast = coastWindow(before, cropCells, wantHighGround = false)

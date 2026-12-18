@@ -31,7 +31,8 @@ fun WorldGenerationEngine.generateBlocking(
     moistureAccelerator: MoistureAccelerator? = null,
     crustAccelerator: CrustMapAccelerator? = null,
     capture: LayerCapture? = null,
+    notices: GenerationNotices? = null,
     progress: GenerationProgress = GenerationProgress { _, _, _ -> }
 ): WorldMap = runBlocking {
-    generate(config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator, capture, progress)
+    generate(config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator, capture, notices, progress)
 }

@@ -97,7 +97,7 @@ sources and the parity tests") and then in the commits after it:
 - **The `expect` declarations** with only the JVM's `actual` left: `parallelFor`,
   `parallelChunks`, `parallelism` and `standAside` (`:worldgen`), `epochMillis`, `randomId` and
   `formatTimestamp` (`:ui`), and in the tests `platformGzip*` (`:cartography`) and
-  `appendToKnownFailuresReport` (`:ui`). Restoring the removed `wasmJs` source sets supplies the
+  `heldByTheSharedHelper` (`:ui`). Restoring the removed `wasmJs` source sets supplies the
   other `actual`s.
 - **Common code stays common.** The modules are still Kotlin Multiplatform with `commonMain` and
   `commonTest`; G1 moved nothing out of them. The `Platform` interface in `:ui` keeps every member
@@ -128,8 +128,11 @@ site with no `/app/`.
 **To refresh the stored copy**, for instance from a revived browser build: assemble the site with
 the browser module (`:web:assembleSite` at the tag, or its successor), zip that tree's `app/`
 directory under an `app/` prefix without `index.html` and `*.map`, replace the asset on the
-`web-frozen` release, and put the new zip's SHA-256 in `frozenWebAppSha256` in the same commit. The
-zip on the release today was made that way from a clean export of the tag; its SHA-256 is
+`web-frozen` release, and put the new zip's SHA-256 in `frozenWebAppSha256` in the same commit. A
+copy from a later build writes a later save format, so `BROWSER_PREVIEW_FORMAT` in `ReleasedFormats`
+(`:cartography`) moves in that commit too: it is how the desktop tells a reader that a save it will
+not open came from the preview. The zip on the release today was made that way from a clean export
+of the tag; its SHA-256 is
 `184683473159993afa34c79f5d2b8027ade1a1263dec1919a04b143bc4108023`.
 
 ## How to revive it

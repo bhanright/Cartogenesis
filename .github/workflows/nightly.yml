@@ -14,6 +14,10 @@ name: Nightly audit
 # its own, and no job holds more than one task's worlds, which is also what keeps each inside the
 # runner's 16 GB. A plan job first writes down what the three are to run, and a last job gathers
 # all their results and holds them to that plan.
+#
+# The deep tier runs here too, in jobs of its own beside the audit's (`deep` below): the on/off
+# controls, grid comparisons and worlds of 1,024 rows that the per-merge tasks leave out, which
+# nothing else runs unless someone runs `gradlew deepTest` by hand.
 
 on:
   schedule:
@@ -65,12 +69,44 @@ jobs:
   # The generator's tier: its 2048 and 4096 reports, the stage profile and the render harnesses.
   # Measured at 118 min on the sixteen-thread development machine beside the other two tiers (the
   # T5 run); at the hosted runner's 1.6 times that is about 190 min. 300 gives it half again, and
-  # stays an hour under the six-hour ceiling on a hosted job.
+  # stays an hour under the six-hour ceiling on a hosted job. That figure predates the Earth-sized
+  # planet, the atmosphere and the tectonic history, and the job reached 300 minutes unfinished in
+  # every run read from 2026-10-05 on; see docs/TODO.md, "The nightly's generator job does not
+  # finish".
+  #
+  # Several of its classes read the same worlds of 2,048 rows: 718106 on the author's settings
+  # seven of them, 59758 on those settings three, and the four standard seeds and 718106, 59758 and
+  # 969495 at their defaults two to four each. Each asks `SharedWorlds.world` for those worlds, and
+  # the world cache on this runner's disk hands a later request the world an earlier one stored,
+  # but only while the cache still holds it. When a store takes the cache past its cap,
+  # `WorldDiskCache` deletes every world on settings other than the defaults, the author's among
+  # them, before any default one, and then the default ones least recently used first. The worlds
+  # this tier stores come to about 24 GB by a count of its classes, not measured:
+  # `CoastalSpacingAuditTest`'s seven seeds at their defaults at 512, 1,024 and 2,048 rows (0.11,
+  # 0.45 and 1.8 GB each, 16.5 GB), 364673 and 298405 at 1,024 (0.9 GB), and the author's 2,048-row
+  # worlds, 718106 with and without its ice and 59758 (5.4 GB), with the 1,024-row pair of 718106
+  # beside them (0.9 GB); the reports' smaller worlds add to that. So every repeat is read back
+  # only with a cap of about 24 GB, which the step below sets where about 30 GB is free under the
+  # home directory; how much a hosted runner has free there has not been read. With a smaller cap,
+  # once the cache is full each store deletes the author's worlds least recently read first and
+  # stops once the rest fit, so one store of 1.8 GB usually costs one of them, and a repeat is read
+  # back only if the stores since its last read have not reached it; and which default worlds are
+  # still there depends on the order the classes run in, which Gradle does not fix. The cache
+  # is this job's alone: each job is a runner of its own, so the desktop's tier makes its own
+  # worlds again, the few it shares with this one among them.
   worldgen:
     name: Audit tier, the generator
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    env:
+      # What the job writes to the runner's disk besides the world cache, kept free from it: the
+      # world being stored, which is written whole before the cache deletes others to make room
+      # for it, so the cache holds up to its cap and one world more, 1.8 GB at 2,048 rows; the
+      # build's outputs and the dependencies Gradle fetches, a gigabyte or two; and the tier's
+      # pictures and reports, a few hundred megabytes. Only the first is known, so this is an
+      # allowance with room in it, not a sum.
+      BUILD_ALLOWANCE_GIGABYTES: 6
     steps:
       - uses: actions/checkout@v5
 
@@ -81,9 +117,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Size the world cache to the runner's disk
+        id: world-cache
+        run: |
+          argument=$(bash .github/scripts/world_cache_argument.sh "$BUILD_ALLOWANCE_GIGABYTES")
+          echo "argument=$argument" >> "$GITHUB_OUTPUT"
+
       - name: Audit tier
         id: tier
-        run: ./gradlew :worldgen:audit --console=plain
+        run: ./gradlew :worldgen:audit ${{ steps.world-cache.outputs.argument }} --console=plain
 
       # How the task ended, written beside the results so that the summary reads it from the
       # same place: a worker that died in the tier's last class leaves results that look finished,
@@ -112,12 +154,18 @@ jobs:
 
   # The drawing's tier: the render harnesses and the geometry census at 2048, seven worlds and a
   # 1024 twin wherever a comb is found. 7.5 min for the harnesses in the T5 run and 11 min for the
-  # census on the development machine, so about 30 min on the hosted runner; 60 is twice that.
+  # census on the development machine put it at about 30 min on the hosted runner, which no longer
+  # holds. Of the eleven scheduled runs from 2026-11-23 to 2026-12-04, against the 60 min the job
+  # then had, three (2026-11-24, 11-25 and 12-01) were cancelled at that limit with the tier still
+  # running, so how long it takes is not known; in the other eight it finished, failing, in 45 to
+  # 58 min (58 min 13 s on 2026-12-03; 57 min 43 s on 2026-12-04, where `GeometryGuardAuditTest`
+  # was the last case to finish). 120 is about twice the longest run that finished, and has not
+  # been shown to be enough; see docs/TODO.md, "The nightly's generator job does not finish".
   cartography:
     name: Audit tier, the drawing
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -154,12 +202,25 @@ jobs:
           if-no-files-found: ignore
 
   # The desktop's tier: the 2048 and 4096 exports and the galleries. 63 min on the development
-  # machine in the T5 run, so about 100 min on the hosted runner; 180 is most of twice that.
+  # machine in the T5 run, so about 100 min on the hosted runner; 180 is most of twice that. Like
+  # the generator's, the figure predates the tier's growth, and the job reached 180 minutes
+  # unfinished in every run read from 2026-10-19 on (docs/TODO.md, as above).
+  #
+  # Its galleries and render reviews read 718106 on the author's settings and at its defaults,
+  # 59758, the site's world and the site's opening band, two to four classes each. As in the
+  # generator's job, each repeat is read from the world cache only while the cache still holds the
+  # world, which with a cap below what the tier stores is not every time; what this tier stores
+  # has not been counted.
   desktop:
     name: Audit tier, the desktop
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      # As the generator's job. `SaveResolutionAuditTest` also writes a save of 2,048 rows and one
+      # of 4,096 to the temporary folder, each deleted when its case ends; the case prints their
+      # size on disk, which has not been read from a run on the runner.
+      BUILD_ALLOWANCE_GIGABYTES: 6
     steps:
       - uses: actions/checkout@v5
 
@@ -170,9 +231,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Size the world cache to the runner's disk
+        id: world-cache
+        run: |
+          argument=$(bash .github/scripts/world_cache_argument.sh "$BUILD_ALLOWANCE_GIGABYTES")
+          echo "argument=$argument" >> "$GITHUB_OUTPUT"
+
       - name: Audit tier
         id: tier
-        run: ./gradlew :desktop:audit --console=plain
+        run: ./gradlew :desktop:audit ${{ steps.world-cache.outputs.argument }} --console=plain
 
       - name: Record how the tier ended
         if: always()
@@ -192,6 +259,97 @@ jobs:
             desktop/build/known-failures/
             desktop/build/exports/
             desktop/build/styles/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The deep tier (`deepTest` in each module; the root build script says what it holds). Needs no
+  # plan and is not read by the summary below: a shard's red is its own job's, on the same run.
+  #
+  # The generator's share is split by stage between runners, `-PstagesAlone` running the stages a
+  # shard names and none that they reach, and the five shards together name every stage the root
+  # build script knows, so each deep class runs once. Split because one runner would not finish it:
+  # the whole tier took 67 min cold on a four-thread machine at T1 (docs/DESIGN_LEDGER.md), and the
+  # everyday tier has grown about ten times since (9.5 min cold there then, about 100 min on the
+  # hosted runner in CI's last finished run), which puts the deep tier near twelve hours on one
+  # runner. What a shard takes on the runner has not been measured, so each is given 350 minutes,
+  # close to a hosted job's ceiling of 360: a cancelled shard gives no verdict, which is how the
+  # audit's jobs have failed, and a shard that still runs out is split further rather than cut short.
+  #
+  # `:cartography`'s and `:desktop`'s deep tiers are one job each. `:desktop`'s took 15 min at T1
+  # on the same machine, and its per-merge task has grown about five times since (22 min there,
+  # about 110 on the runner), so about 75 min; 180 is most of two and a half times that.
+  # `:cartography`'s took under 3 min at T1, and the one time recorded for its costliest class
+  # since, `EarthSizeGeometryReport`, is 12 min; 120 leaves several times that for the runner.
+  #
+  # The world cache is capped at 8 GB, under the 14 GB of disk a hosted Linux runner is promised
+  # less what the checkout, Gradle and the build take, where its 20 GB default would fill the disk
+  # (the whole deep tier's worlds were 16 GB at T1).
+  deep:
+    name: Deep tier, ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      # Every shard to its verdict: one red stops none of the others.
+      fail-fast: false
+      matrix:
+        include:
+          - id: worldgen-plates
+            part: the generator's plates
+            gradle: ':worldgen:deepTest -Pstages=plates -PstagesAlone'
+            module: worldgen
+            timeout: 350
+          - id: worldgen-erosion
+            part: the generator's erosion
+            gradle: ':worldgen:deepTest -Pstages=erosion -PstagesAlone'
+            module: worldgen
+            timeout: 350
+          - id: worldgen-sea
+            part: the generator's sea level and ice
+            gradle: ':worldgen:deepTest -Pstages=sea -PstagesAlone'
+            module: worldgen
+            timeout: 350
+          - id: worldgen-climate
+            part: the generator's climate
+            gradle: ':worldgen:deepTest -Pstages=climate -PstagesAlone'
+            module: worldgen
+            timeout: 350
+          - id: worldgen-rest
+            part: the generator's other stages and engine
+            gradle: ':worldgen:deepTest -Pstages=terrain,ocean,rivers,realms,peoples,landmarks,engine,drawing -PstagesAlone'
+            module: worldgen
+            timeout: 350
+          - id: cartography
+            part: the drawing
+            gradle: ':cartography:deepTest'
+            module: cartography
+            timeout: 120
+          - id: desktop
+            part: the desktop
+            gradle: ':desktop:deepTest'
+            module: desktop
+            timeout: 180
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Deep tier
+        run: ./gradlew ${{ matrix.gradle }} -PworldCacheGigabytes=8 --console=plain
+
+      - name: Upload the shard's results and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deep-tier-${{ matrix.id }}
+          path: |
+            ${{ matrix.module }}/build/test-results/deepTest/
+            ${{ matrix.module }}/build/reports/tests/deepTest/
+            ${{ matrix.module }}/build/known-failures/
           retention-days: 14
           if-no-files-found: ignore
 

@@ -109,6 +109,15 @@ class SatelliteStyleTest {
          */
         const val CRATON_AGE_MYR = 1_500f
         const val YOUNG_CRUST_AGE_MYR = 180f
+
+        /** The rows of the grid the application makes every world on (docs/CONVENTIONS.md, 14). */
+        const val APPLICATION_ROWS = 1024
+
+        /**
+         * The least weight a salt pan's softening gives a cell's neighbor against the cell itself:
+         * at a half, the pan's edge falls across a whole cell instead of stepping at its side.
+         */
+        const val LEAST_NEIGHBOR_SHARE = 0.5
     }
 
     private val world: WorldMap by lazy { SharedWorlds.world(WORLD) }
@@ -249,6 +258,25 @@ class SatelliteStyleTest {
         // worlds, on which 16 cells draw less green (docs/DESIGN_LEDGER.md, TH1-1). Armed at TH1-2c,
         // on whose world none does (docs/DESIGN_LEDGER.md, TH1-2c).
         assertEquals(0, notGreener, "$notGreener cells less green under more cover")
+    }
+
+    /**
+     * The salt pan's softening is a distance on the ground, so it must be one the application's
+     * grid can carry: a Gaussian much narrower than a cell weighs the neighbors at nothing and
+     * draws every pan as a block of cells.
+     */
+    @Test
+    fun `a salt pan is softened across a cell of the application's grid`() {
+        val cellWidthKm = WorldGenConfig.forRows(seed = WORLD.seed, rows = APPLICATION_ROWS).cellWidthKm
+        val taps = GaussianBlur.weights(SatelliteGround.SALT_PAN_SOFTENING_KM / cellWidthKm)
+        val middle = taps.size / 2
+        val neighborShare = taps[middle + 1] / taps[middle]
+        println("SATELLITE salt pan: a Gaussian of %.1f km on cells of %.2f km weighs a neighbor at %.3g of the cell"
+            .format(SatelliteGround.SALT_PAN_SOFTENING_KM, cellWidthKm, neighborShare))
+        assertTrue(
+            neighborShare >= LEAST_NEIGHBOR_SHARE,
+            "a salt pan's neighbor takes %.3g of the pan's weight on the application's grid".format(neighborShare)
+        )
     }
 
     @Test

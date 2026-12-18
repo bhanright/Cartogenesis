@@ -7,6 +7,7 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RasterRecipe
 import com.cartogenesis.cartography.RasterView
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -88,6 +89,9 @@ class GpuRasterTest {
             0xFFC8B072.toInt(), 0xFFEDEDE8.toInt()
         )
         val WORLD: WorldMap by lazy { WorldGenerationEngine.generateBlocking(CONFIG) }
+
+        /** The plate stage's boundary class where no boundary is nearest. */
+        const val NO_BOUNDARY_CLASS = -1
     }
 
     /**
@@ -200,6 +204,42 @@ class GpuRasterTest {
                 "$label: worst channel drift ${difference.worst}, past $MAX_WORST_DRIFT"
             )
         }
+    }
+
+    /**
+     * The Plates view where no boundary is nearest. The plate stage leaves the boundary class at
+     * -1 there and the processor draws `RasterRecipe.noBoundary`; the color table has no entry for
+     * -1, so a device that indexed it would read outside the table. A world's own plates leave few
+     * such cells, so the northern third of this one is made into them; the fade's reach, a
+     * distance on the ground, is held to the processor's across the rest.
+     */
+    @Test
+    fun `the plates view matches where no boundary is nearest`() {
+        val found = GpuRaster.createOrNull()
+        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val shared = SharedWorlds.world(CONFIG)
+        val classes = shared.plates.nearestBoundaryClass.copyOf()
+        classes.fill(NO_BOUNDARY_CLASS, 0, classes.size / 3)
+        val world = shared.copy(plates = shared.plates.copy(nearestBoundaryClass = classes))
+        val difference = compare(world, RenderOptions(view = MapView.PLATES), gpu)
+        println("RASTER plates, a third of the map with no boundary nearest: $difference")
+        assertTrue(
+            difference.percentile999 <= MAX_PERCENTILE_DRIFT && difference.worst <= MAX_WORST_DRIFT,
+            "the plates view with no boundary nearest: $difference"
+        )
+    }
+
+    /**
+     * GLSL leaves `%` undefined when an operand is negative (4.30, section 5.9), and a column west
+     * of the seam is one: a driver free to answer anything there drew the seam's coast, relief
+     * and hachures wrong on one card and right on another, which no comparison on this machine's
+     * card can see. So every column is wrapped by `wrapIndex`, and the shader is read for a
+     * remainder of a column count anywhere else.
+     */
+    @Test
+    fun `no column is wrapped by a bare remainder`() {
+        val bare = Regex("""%\s*u(Width|HachureColumns)\b""").findAll(GpuRaster.SOURCE).map { it.value }.toList()
+        assertTrue(bare.isEmpty(), "the raster's shader wraps a column with a bare remainder: $bare")
     }
 
     /** The same device, the same world, twice: the export must not change between runs. */
@@ -335,6 +375,8 @@ class GpuRasterTest {
         anomalyMid = 0xFF20384C.toInt(),
         anomalyWarm = 0xFFC4442E.toInt(),
         anomalyCold = 0xFF3E86C4.toInt(),
+        // Read by the Plates view only, which this recipe is not.
+        plateBoundaryFadeCells = 1f,
         hillshade = true,
         singleLamp = false,
         slopeScale = RasterRecipe.slopeScale(WorldScale().cellWidthKm(across)),

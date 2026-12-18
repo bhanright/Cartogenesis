@@ -52,6 +52,24 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
          */
         const val SQUARE_CELLS = 1.0
 
+        /**
+         * The shore's made field: a strip of land rising eastward to a sea whose floor is
+         * [SHALLOW_SEA_FLOOR] on one copy and [DEEP_SEA_FLOOR] on the other, in the height
+         * field's units. Wide enough that the horizon's reach, a few cells, stays on the field.
+         */
+        const val SHORE_FIELD_ACROSS = 32
+        const val SHORE_FIELD_DOWN = 16
+        const val SHORE_LAND_RISE_PER_CELL = 0.01f
+        const val SHALLOW_SEA_FLOOR = -0.02f
+        const val DEEP_SEA_FLOOR = -0.6f
+
+        /**
+         * How far the edge rows' light may sit from the middle's on a plane ramp: float rounding
+         * of a difference taken over one row and carried to two, far below the 0.001 a shade is
+         * drawn to.
+         */
+        const val POLE_ROW_TOLERANCE = 1e-5f
+
         /** The darkest factor the model can produce. A face pinned here has lost its detail. */
         const val DARKEST = 0.45f
 
@@ -188,12 +206,15 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         for (row in 0 until world.height) {
             for (column in 0 until world.width) {
                 if (!land[row * world.width + column]) continue
+                // Read across the shore and at the poles as the shading reads it.
                 val eastward =
-                    (elevation.sample(column + 1, row) -
-                        elevation.sample(column - 1, row)) * scale
-                val southward =
-                    (elevation.sample(column, row + 1) -
-                        elevation.sample(column, row - 1)) * scale
+                    (GroundDifference.groundAt(elevation, land, column + 1, row, true) -
+                        GroundDifference.groundAt(elevation, land, column - 1, row, true)) * scale
+                val southward = GroundDifference.acrossTheRows(
+                    GroundDifference.groundAt(elevation, land, column, row + 1, true) -
+                        GroundDifference.groundAt(elevation, land, column, row - 1, true),
+                    row, 1, world.height
+                ) * scale
                 slopes.add(sqrt(eastward * eastward + southward * southward))
             }
         }
@@ -559,7 +580,7 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
                 if (!land[cell]) continue
                 light[cell] = ReliefShading.illumination(
                     column, row, elevation, SLOPE_SCALE, OPENNESS_STEP,
-                    world.config.cellHeightInCellWidths, sky
+                    world.config.cellHeightInCellWidths, sky, isLand = land
                 )
             }
         }
@@ -688,6 +709,54 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
     }
 
     /**
+     * The land is lit by its own slopes, whatever the sea beside it does: the height field's two
+     * halves are on different rulers, so a difference read straight across the shore is on
+     * neither, and a coast drawn from one would shade by how deep the water off it is. A strip of
+     * rising land beside sea that is shallow on one field and deep on the other must light alike,
+     * cell for cell, under the single lamp and under the sky.
+     */
+    @Test
+    fun `the land is lit the same whatever the depth of the sea beside it`() {
+        val land = BooleanArray(SHORE_FIELD_ACROSS * SHORE_FIELD_DOWN) { it % SHORE_FIELD_ACROSS < SHORE_FIELD_ACROSS / 2 }
+        fun field(seaFloor: Float) = FloatField.of(SHORE_FIELD_ACROSS, SHORE_FIELD_DOWN) { x, _ ->
+            if (x < SHORE_FIELD_ACROSS / 2) SHORE_LAND_RISE_PER_CELL * (x + 1) else seaFloor
+        }
+        val shallow = field(SHALLOW_SEA_FLOOR)
+        val deep = field(DEEP_SEA_FLOOR)
+        var differing = 0
+        var compared = 0
+        for (singleLamp in listOf(true, false)) {
+            for (y in 0 until SHORE_FIELD_DOWN) {
+                for (x in 0 until SHORE_FIELD_ACROSS) {
+                    if (!land[y * SHORE_FIELD_ACROSS + x]) continue
+                    val a = ReliefShading.at(x, y, shallow, SLOPE_SCALE, OPENNESS_STEP, singleLamp, SQUARE_CELLS, isLand = land)
+                    val b = ReliefShading.at(x, y, deep, SLOPE_SCALE, OPENNESS_STEP, singleLamp, SQUARE_CELLS, isLand = land)
+                    compared++
+                    if (a.toRawBits() != b.toRawBits()) differing++
+                }
+            }
+        }
+        println("RELIEF land cells lit differently by the depth of the sea beside them: $differing of $compared")
+        assertEquals(0, differing, "$differing of $compared land cells are lit by how deep the sea beside them is")
+    }
+
+    /**
+     * The first and last rows are read at their own slope. The field is clamped past the poles,
+     * so a difference there spans one row rather than two; read as if it spanned two, a ramp
+     * running north to south was drawn at half its slope along the map's top and bottom edges.
+     */
+    @Test
+    fun `the rows at the poles are lit at their own slope`() {
+        val ramp = FloatField.of(SHORE_FIELD_ACROSS, SHORE_FIELD_DOWN) { _, y -> SHORE_LAND_RISE_PER_CELL * y }
+        val middle = ReliefShading.at(0, SHORE_FIELD_DOWN / 2, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        val north = ReliefShading.at(0, 0, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        val south = ReliefShading.at(0, SHORE_FIELD_DOWN - 1, ramp, SLOPE_SCALE, OPENNESS_STEP, true, SQUARE_CELLS)
+        println("RELIEF a north-south ramp lit %.5f in its middle, %.5f on its first row, %.5f on its last".format(middle, north, south))
+        assertEquals(middle, north, POLE_ROW_TOLERANCE, "the first row is lit as a different slope from the ramp's")
+        assertEquals(middle, south, POLE_ROW_TOLERANCE, "the last row is lit as a different slope from the ramp's")
+    }
+
+    /**
      * The floor below which a hachure leaves the ground blank is "the tenth percentile of the land
      * slope of seed 234475 measured at this stencil" ([EngravingPlan.SLOPE_FLOOR]). Held here,
      * beside the exaggeration, because the exaggeration sets the scale the slope is read at
@@ -739,7 +808,7 @@ class ReliefShadingTest : BorrowsSharedWorlds() {
         for (row in 0 until world.height) {
             for (column in 0 until world.width) {
                 if (!land[row * world.width + column]) continue
-                light.add(ReliefShading.illumination(column, row, elevation, scale, OPENNESS_STEP, aspect))
+                light.add(ReliefShading.illumination(column, row, elevation, scale, OPENNESS_STEP, aspect, isLand = land))
             }
         }
         val ground = light.filter { it > 0f }.sorted().let { it[it.size / 2] }

@@ -235,10 +235,10 @@ class RasterRecipe(
      * colour tables are: a distance field solved twice would put the vignette's lines a pixel apart
      * and the two pictures would no longer be the same picture.
      *
-     * **It shares a device binding with [vegetation].** A compute shader is guaranteed only
-     * sixteen shader-storage blocks by the OpenGL specification, `GpuRaster` declares sixteen, and
-     * a seventeenth would compile on this machine's driver and fail on the next reader's — which
-     * is a silent fall back to the processor for the rest of that reader's life. Both fields are
+     * **It shares a device binding with [vegetation].** OpenGL 4.3 promises a compute shader only
+     * eight shader-storage blocks, `GpuRaster` already declares sixteen and declines a card that
+     * offers fewer, and every further block would push the drawing onto the processor on one more
+     * reader's card. Both fields are
      * one float a cell, and they are never both live: the shore distance is built only for a
      * [lineArt] style, the vegetation only for a style whose [climateTint] is above zero, and the
      * only line-art style sets that tint to zero. The `init` block below refuses a recipe that
@@ -262,6 +262,17 @@ class RasterRecipe(
     val anomalyMid: Int,
     val anomalyWarm: Int,
     val anomalyCold: Int,
+    /**
+     * The Plates view's boundary color where no boundary is nearest: the plate stage leaves the
+     * boundary class at -1 there, which has no entry in [colorsB] for the device to read.
+     */
+    val noBoundary: Int = MapPalette.boundaryClass(NO_BOUNDARY_CLASS),
+    /**
+     * Over how many cell widths the Plates view's plate color gives way to its boundary's: a
+     * distance on the ground in this grid's cells, carried for the reason [ordinaryGround] is.
+     * Read by no other view. See [MapRasterizer.plateBoundaryFadeCells].
+     */
+    val plateBoundaryFadeCells: Float,
 
     // ---- which passes run ----
     val hillshade: Boolean,
@@ -350,6 +361,9 @@ class RasterRecipe(
         const val OPEN_SEA: Byte = 0
         const val LAND: Byte = 1
         const val NARROW_SEA: Byte = 2
+
+        /** The plate stage's boundary class where no boundary is nearest. See [noBoundary]. */
+        private const val NO_BOUNDARY_CLASS = -1
 
         /**
          * The shading's own median, for a caller that builds a recipe by hand rather than through
@@ -592,6 +606,7 @@ class RasterRecipe(
                 anomalyMid = MapPalette.ANOMALY_MID,
                 anomalyWarm = MapPalette.ANOMALY_WARM,
                 anomalyCold = MapPalette.ANOMALY_COLD,
+                plateBoundaryFadeCells = MapRasterizer.plateBoundaryFadeCells(world.config),
                 hillshade = options.showHillshade && view != MapView.NORMALS,
                 singleLamp = options.singleLamp,
                 slopeScale = ReliefShading.slopeScale(world.config.cellWidthKm),

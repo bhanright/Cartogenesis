@@ -44,7 +44,7 @@ import kotlin.math.sqrt
  *  - **Pale washes** are the wadi floors, by the ground each drains, and the alluvial fans at the
  *    foot of rough ground.
  *  - **White salt** is the playa floor of a closed basin, `LakeResult.playa`, softened by a
- *    Gaussian a cell across so a pan is not drawn as a block of cells.
+ *    Gaussian of [SALT_PAN_SOFTENING_KM] so a pan is not drawn as a block of cells.
  *  - **Wind streaks** are the terrain's own small relief averaged along the prevailing wind
  *    upwind of each cell, so they run with the wind and bend where it bends. They move the sand's
  *    share and the light over all the dry ground.
@@ -606,8 +606,17 @@ internal object SatelliteGround {
      */
     private const val STREAK_FULL_SCALE_SIGMAS = 2f
 
-    /** How far a playa's crust is softened, in kilometers: about a cell on the application's grid. */
-    private const val SALT_PAN_SOFTENING_KM = 4.0
+    /**
+     * How far a playa's crust is softened into the ground round it, in kilometers on the ground:
+     * the Gaussian's standard deviation.
+     *
+     * Bounded below by the drawing: on the application's grid, cells of 19.6 km, a Gaussian of
+     * 20 km gives a cell's neighbor 0.62 of the cell's own weight, so a pan's edge is a slope
+     * across a cell and its outline is the Gaussian's rather than the cells'. Bounded above by the
+     * pans: Uyuni, the largest, is over a hundred kilometers across, and under 20 km its middle
+     * keeps over nine tenths of its white.
+     */
+    internal const val SALT_PAN_SOFTENING_KM = 20.0
 
     /**
      * The Nile's natural discharge below Aswan, about 84 cubic km a year, and the width of the
@@ -730,8 +739,11 @@ internal object SatelliteGround {
                 val row = cell / cellsAcross
                 val eastward = (altitudeMetres.sample(column + reachColumns, row) -
                     altitudeMetres.sample(column - reachColumns, row)) / acrossMetres
-                val southward = (altitudeMetres.sample(column, row + reachRows) -
-                    altitudeMetres.sample(column, row - reachRows)) / downMetres
+                // Carried to the full span at the poles, where the clamp shortens it ([GroundDifference]).
+                val southward = GroundDifference.acrossTheRows(
+                    altitudeMetres.sample(column, row + reachRows) - altitudeMetres.sample(column, row - reachRows),
+                    row, reachRows, altitudeMetres.height
+                ) / downMetres
                 slope[cell] = (atan(sqrt(eastward * eastward + southward * southward) * toBaseline) *
                     DEGREES_PER_RADIAN).toFloat()
             }

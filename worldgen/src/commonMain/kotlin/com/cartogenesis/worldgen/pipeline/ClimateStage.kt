@@ -181,9 +181,9 @@ data class ClimateResult(
      * row-major: the field [windDirection] and [windMeridional] are read off, before the slant is
      * clamped to the march's one-neighbour blend.
      *
-     * Kept for the drawing, which lays the satellite style's wind streaks along it: the clamp holds
-     * a quarter or more of a world's dry land at exactly one row a column, the grid's diagonal, and
-     * streaks drawn along the clamped slant would run there too. Nothing in the generator reads it.
+     * Kept for the drawing, which lays the satellite style's streaks and the Winds view's arrows
+     * along it: the clamp holds a quarter or more of dry land at one row a column, the grid's
+     * diagonal, and marks along the clamped slant would run there too. The generator never reads it.
      */
     val windEastwardMps: FloatField,
     val windSouthwardMps: FloatField

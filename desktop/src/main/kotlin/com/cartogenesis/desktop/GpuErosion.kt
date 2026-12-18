@@ -79,6 +79,10 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                     (cells * BYTES_PER_FLOAT).toLong(),
                     GL43C.GL_DYNAMIC_COPY
                 )
+                // An allocation the card could not make writes nothing and says so only here; the
+                // sweeps would then run on buffers that hold nothing, and the readback below would
+                // hand back a grid of zeros as the eroded terrain. Declined, the processor sweeps.
+                if (GL43C.glGetError() != GL43C.GL_NO_ERROR) return@run null
 
                 val groupsX = (width + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE
                 val groupsY = (height + WORK_GROUP_SIDE - 1) / WORK_GROUP_SIDE
@@ -109,10 +113,14 @@ class GpuErosion private constructor(private val deviceName: String) : ErosionAc
                     destination = swap
                 }
 
+                // The readback is a buffer update, which sees the shaders' writes only past this
+                // barrier; and a fault anywhere in the batch is told only by the error flag, without
+                // which a failed readback would return its empty array as a finished sweep.
+                GL43C.glMemoryBarrier(GL43C.GL_BUFFER_UPDATE_BARRIER_BIT)
                 val result = FloatArray(cells)
                 GL43C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, source)
                 GL43C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0L, result)
-                result
+                if (GL43C.glGetError() == GL43C.GL_NO_ERROR) result else null
             } finally {
                 // Whatever ended the run - a finished batch, a stop, or a driver fault - the three
                 // buffers go back. They are three grid-sized allocations, tens of megabytes each at

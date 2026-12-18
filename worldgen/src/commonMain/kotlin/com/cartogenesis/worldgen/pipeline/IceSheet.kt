@@ -195,7 +195,10 @@ object IceSheet {
     internal class Dome(
         /** The dome's height over its margin, meters. */
         val metres: Float,
-        /** The change of the height on the last of the [DOME_PASSES], as a share of the height; zero for no dome. */
+        /**
+         * The change of the height on the last of the [DOME_PASSES], as a share of the height; zero
+         * for no dome, and not a number where the height is not one.
+         */
         val lastPassShare: Double
     )
 
@@ -224,7 +227,7 @@ object IceSheet {
             val domeSurfaceC = (surfaceC - height / WorldScale.METRES_PER_KM * lapseRateCPerKm).coerceAtLeast(COLDEST_SURFACE_C)
             rateFactor = effectiveRateFactorPerPa3s(height, domeSurfaceC, accumulation, iceDensityKgPerM3.toDouble(), gravityMPerS2.toDouble())
         }
-        return Dome(height.toFloat(), if (height > 0.0) kotlin.math.abs(height - heightBeforeLastPass) / height else 0.0)
+        return Dome(height.toFloat(), if (height == 0.0) 0.0 else kotlin.math.abs(height - heightBeforeLastPass) / height)
     }
 
     /**

@@ -1846,7 +1846,8 @@ object GlaciationStage {
                     config.isostasy.iceDensity,
                     config.isostasy.gravity
                 )
-                if (dome.lastPassShare >= IceSheet.DOME_SETTLED_SHARE) domesStillMoving++
+                // Asked as not under the share, so a dome whose height is not a number counts too.
+                if (!(dome.lastPassShare < IceSheet.DOME_SETTLED_SHARE)) domesStillMoving++
                 farthestLastPassShare = maxOf(farthestLastPassShare, dome.lastPassShare)
                 dome.metres
             }

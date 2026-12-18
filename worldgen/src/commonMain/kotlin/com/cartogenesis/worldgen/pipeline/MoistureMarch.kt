@@ -519,7 +519,7 @@ object MoistureMarch {
      * potential evaporation it was coupled to. [ledger], when handed in, is filled with every
      * term; nothing the march computes depends on it. A march that runs [MAX_LAPS] laps and stops
      * with its rain or its heating still moving returns the last lap's rain all the same, and tells
-     * [notices] when handed them.
+     * [notices] when handed them; a run that throws ([DeviceFailed]) tells them nothing.
      */
     internal fun run(
         inputs: Inputs,
@@ -580,6 +580,8 @@ object MoistureMarch {
         var lap = 0
         val landRainChanges = mutableListOf<Double>()
         val lapMillis = mutableListOf<Double>()
+        var stoppedUnsettled = false
+        var heatingSettledAtTheStop = true
         try {
             while (true) {
                 val lapStarted = TimeSource.Monotonic.markNow()
@@ -645,7 +647,8 @@ object MoistureMarch {
                 val settled = lap >= MIN_LAPS && change < CONVERGED_SHARE && heatingSettled
                 if (settled || lap >= MAX_LAPS) {
                     lapMillis.add(lapElapsed.inWholeMicroseconds / 1_000.0)
-                    if (!settled) notices?.let { reportStoppedAtTheCap(it, change, heatingSettled, coupling) }
+                    stoppedUnsettled = !settled
+                    heatingSettledAtTheStop = heatingSettled
                     break
                 }
                 val nextSeasons = coupling?.nextSeasons()
@@ -739,6 +742,9 @@ object MoistureMarch {
             july.waterInFlight(),
             january.waterInFlight()
         )
+        // Said here and not where the laps stop: a device can still fail at the read of its march's
+        // end, and the caller marches that run again, so only a run that returns says how it ended.
+        if (stoppedUnsettled) notices?.let { reportStoppedAtTheCap(it, landRainChanges.last(), heatingSettledAtTheStop, coupling) }
         return Result(
             julyRain, januaryRain, landOrigin, potential, openWater, lapsRun, july.condensationRowMajor(), january.condensationRowMajor(),
             landRainChanges, lapMillis, endState

@@ -1280,11 +1280,12 @@
   convergence. Seed 969495's northern winter ridge stands at 24.9 degrees, a row inside the bar's
   25, and seed 42's southern jet moves from 40.7 to 50.7 degrees between its winter and its summer,
   just past the ten allowed (`MeanCirculationEarthTest`). The bare-ground control of the channel
-  heads no longer fails: on the wetter land its pooled curve is flat from the semi-arid class up
-  (0.0209, 0.0209 and 0.0207 per kilometer), so it peaks in the dry subhumid and falls on the wet
-  side by a hundredth, and the clauses it guards are met by the land's spread rather than by the
-  cover term (`ChannelInitiationControlTest`). The summer contrast across the west coasts stands
-  at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
+  heads stopped failing here (its pooled curve flat from the semi-arid class up, 0.0209, 0.0209 and
+  0.0207 per kilometer); that no longer holds. Measured 2026-12-18 at a6d5c379, 512 rows: both
+  tests of `ChannelInitiationControlTest` pass, and with the cover term off the drainage density
+  peaks in the humid class on all four seeds (humid over semi-arid 1.06, 1.87, 1.39 and 1.13 on
+  seeds 7, 42, 1234 and 99), so the control fails the clauses as it should. The summer contrast
+  across the west coasts stands at 0.41 of Earth's, from 0.46 (`CoastContrastTest`). 2026-10-12, A1-6c.
 - **The seasonal circulation against Earth (A1-6b).** `MeanCirculationEarthTest` on seeds 42,
   969495 and 7 at 1,024 rows: the ridges (July 32.4 to 33.7 N and 25.8 to 27.3 S, January 25.6 to
   27.0 N and 30.7 to 34.7 S), the ITCZ's seasonal range (18.3 to 22.3 degrees) and the eddy-driven

@@ -610,15 +610,20 @@ internal object SatelliteGround {
      * How far a playa's crust is softened into the ground round it, in kilometers on the ground:
      * the Gaussian's standard deviation.
      *
-     * Bounded below by the drawing: on the application's grid, cells of 19.6 km, a Gaussian of
-     * 20 km gives a cell's neighbor 0.62 of the cell's own weight, so a pan's edge is a slope
-     * across a cell and its outline is the Gaussian's rather than the cells'. Bounded above by the
-     * pans: Uyuni, the largest, is over a hundred kilometers across, and under 20 km its middle
-     * keeps over nine tenths of its white. The price is paid by the smallest: a pan one cell across
-     * on that grid keeps 0.15 of its white at its center and one two cells across 0.40, and most
-     * of a world's pans are a cell or two (docs/TODO.md).
+     * On the application's grid, cells of 19.6 km, a Gaussian of 10 km weighs the cell beside a
+     * cell at 0.15 of the cell's own weight: along a row a cell keeps 0.77 of what it holds and
+     * hands 0.11 to the cell on each side. Measured there on seed 42, a pan of one cell keeps 0.60
+     * of its white at its center, one of two cells 0.68, and a chain of three or more 0.77, the
+     * largest pan clear of the snow (8 cells) among them; the largest of all (28 cells) keeps all
+     * of it in its middle and 0.90 on average.
+     *
+     * Ten and not 4 or 20, by the pictures of that world. At 4 km no cell beside a pan takes
+     * anything (six millionths of the weight), and the largest pan clear of the snow is drawn as
+     * a white line one cell wide. At 20 km the small pans disappear: one of a cell keeps 0.17 of
+     * its white, and none of the 19 pans clear of the snow keeps half. See docs/TODO.md for what
+     * the comparison found about the pans themselves.
      */
-    internal const val SALT_PAN_SOFTENING_KM = 20.0
+    internal const val SALT_PAN_SOFTENING_KM = 10.0
 
     /**
      * The Nile's natural discharge below Aswan, about 84 cubic km a year, and the width of the

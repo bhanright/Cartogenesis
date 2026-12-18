@@ -19,7 +19,7 @@ internal object RecordedRenders {
 
     /** Every style's fantasy render of `PenAndInkTest.WORLD`, the gallery's world at 512 rows, hashed. */
     val STYLES_AT_512: Map<MapStyle, Int> = mapOf(
-        MapStyle.SATELLITE to -1815574593,
+        MapStyle.SATELLITE to 1619421025,
         MapStyle.ATLAS to 412031962,
         MapStyle.VELLUM to -2037219926,
         MapStyle.INK_WASH to 1180611534,

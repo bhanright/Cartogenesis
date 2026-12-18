@@ -24,6 +24,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -46,7 +47,8 @@ import kotlinx.coroutines.withContext
  *   [creating].
  * - A temporary file whose save was killed before it could remove it is removed by a later
  *   listing, once it is old enough that no save can still be writing it: see
- *   [ABANDONED_AFTER_MILLIS].
+ *   [ABANDONED_AFTER_MILLIS]. The store's own saves in flight are never among them, whatever age
+ *   the folder gives their files.
  * - A folder that has gone away is not an empty library: listing it throws, with the folder and
  *   what is wrong with it in the message.
  * - Every file ending in `.cgw` is listed under its own name, whatever world it holds, so the
@@ -63,15 +65,28 @@ import kotlinx.coroutines.withContext
  * opened, from its header, before any array is allocated for it. The limit is this runtime's own
  * unless one is handed in ([WorldCeilings.desktopOpeningLimit]), never none: a folder is where a
  * file from another machine, or from nowhere, arrives.
+ *
+ * [now] is this machine's clock in milliseconds, which a temporary file's age is reckoned from; a
+ * test hands in another to stand for a folder whose file times disagree with it.
  */
 class DesktopWorldStore(
     directory: File = File(System.getProperty("user.home"), ".cartogenesis/worlds"),
     compressor: Compressor = GzipCompressor,
     writtenBy: String = desktopSignature(),
-    override val openingLimit: OpeningLimit = WorldCeilings.desktopOpeningLimit(Runtime.getRuntime().maxMemory())
+    override val openingLimit: OpeningLimit = WorldCeilings.desktopOpeningLimit(Runtime.getRuntime().maxMemory()),
+    private val now: () -> Long = System::currentTimeMillis
 ) : ByteWorldLibrary(compressor, writtenBy) {
 
     private val directory: File = directory.absoluteFile
+
+    /**
+     * The names of the temporary files this store is writing or has yet to place. The sweep of
+     * abandoned ones leaves them, because age alone does not tell them apart: a file's time is the
+     * folder's, and on a share whose clock runs hours behind this machine's a file written a
+     * moment ago reads as hours old. A new save lists the folder to find its name once its
+     * temporary file is written, and that listing swept the file it was about to place.
+     */
+    private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     init {
         this.directory.mkdirs()
@@ -100,11 +115,13 @@ class DesktopWorldStore(
     /**
      * Deletes, among the names [held] in the folder, the temporary files of saves that never
      * finished: files named as [temporaryBeside] names a save's, last written more than
-     * [ABANDONED_AFTER_MILLIS] ago. A file whose age cannot be read is left.
+     * [ABANDONED_AFTER_MILLIS] ago. A file whose age cannot be read is left, and so is one of this
+     * store's own [inFlight]. Another process saving into a folder whose times run more than that
+     * far behind this machine's clock is not known here, and its temporary file is not spared.
      */
     private fun removeAbandonedTemporaries(held: Array<String>) {
-        val abandonedBefore = System.currentTimeMillis() - ABANDONED_AFTER_MILLIS
-        held.filter { SAVE_TEMPORARY.matches(it) }
+        val abandonedBefore = now() - ABANDONED_AFTER_MILLIS
+        held.filter { SAVE_TEMPORARY.matches(it) && it !in inFlight }
             .map { File(directory, it) }
             .filter { it.isFile && it.lastModified() in 1L until abandonedBefore }
             .forEach { it.delete() }
@@ -151,11 +168,13 @@ class DesktopWorldStore(
     override suspend fun replacing(name: String, contents: suspend (SaveSink) -> Unit) = withContext(Dispatchers.IO) {
         val target = fileFor(name)
         val temporary = temporaryBeside(target)
+        inFlight += temporary.name
         try {
             writeWhole(temporary, contents)
             replaceAtomically(temporary, target)
         } finally {
             temporary.delete()
+            inFlight -= temporary.name
         }
     }
 
@@ -172,6 +191,7 @@ class DesktopWorldStore(
     override suspend fun creating(wanted: String, contents: suspend (SaveSink) -> Unit): String =
         withContext(Dispatchers.IO) {
             val temporary = temporaryBeside(fileFor(wanted))
+            inFlight += temporary.name
             try {
                 writeWhole(temporary, contents)
                 val foundTaken = mutableSetOf<String>()
@@ -183,6 +203,7 @@ class DesktopWorldStore(
                 name
             } finally {
                 temporary.delete()
+                inFlight -= temporary.name
             }
         }
 

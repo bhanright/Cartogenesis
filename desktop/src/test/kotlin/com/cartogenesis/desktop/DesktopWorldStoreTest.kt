@@ -274,6 +274,22 @@ class DesktopWorldStoreTest {
         assertEquals("One", titleIn(store.load("w1.cgw")))
     }
 
+    /**
+     * A folder whose file times run behind this machine's clock: a network share whose server's
+     * clock is slow, commonly by the hours of a time zone. There the file a save has just written
+     * reads as hours old, and the listing a new save makes to find its name must not take that
+     * save's own temporary file for one that was abandoned.
+     */
+    @Test
+    fun `a save lands in a folder whose file times run hours behind the clock`() = runBlocking<Unit> {
+        val twoHours = 2 * 60 * 60 * 1000L
+        val aheadOfTheFolder = DesktopWorldStore(folder, now = { System.currentTimeMillis() + twoHours })
+
+        assertEquals("w1.cgw", aheadOfTheFolder.save(document(), world), "a new save's own temporary file was swept before it was placed")
+        assertEquals("One", titleIn(aheadOfTheFolder.load("w1.cgw")))
+        assertEquals(listOf("w1.cgw"), folder.list()!!.toList(), "a save left something beside its file")
+    }
+
     @Test
     fun `a library folder that has gone away fails to list, and an empty one lists as empty`() = runBlocking<Unit> {
         assertEquals(emptyList(), store.list(), "an empty folder is not an empty library")

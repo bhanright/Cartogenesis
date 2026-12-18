@@ -37,8 +37,9 @@ import kotlinx.coroutines.runBlocking
  * on the style that rakes the light hardest. Two of 255, on well under a thousandth of the
  * pixels, is therefore the floor of what is achievable and the bound below is set there.
  *
- * On a machine with no usable device every case here is skipped, as `GpuErosionTest`'s are: a
- * headless CI runner is not a broken build, and it has not checked the raster either.
+ * On a machine with no graphics context every case here is skipped, as `GpuErosionTest`'s are: a
+ * headless CI runner is not a broken build, and it has not checked the raster either. A machine
+ * with a context whose driver will not compile the raster fails.
  */
 class GpuRasterTest {
 
@@ -98,7 +99,7 @@ class GpuRasterTest {
     @Test
     fun `cells two pixels wide still match the cpu raster`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         val world = WorldGenerationEngine.generateBlocking(HALF_HEIGHT_CONFIG)
         listOf(MapStyle.PEN_AND_INK, MapStyle.ATLAS, MapStyle.VELLUM).forEach { style ->
             val options = RenderOptions(view = MapView.FANTASY, style = style, showBorders = true)
@@ -114,7 +115,7 @@ class GpuRasterTest {
     @Test
     fun `every view and style matches the cpu raster`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
         println("RASTER GPU device: ${gpu.name}")
 
         val world = WORLD
@@ -168,7 +169,7 @@ class GpuRasterTest {
     @Test
     fun `every pass can be switched off and still matches`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val cases = listOf(
@@ -206,7 +207,7 @@ class GpuRasterTest {
     @Test
     fun `the same world renders identically twice`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val options = RenderOptions(view = MapView.FANTASY, style = MapStyle.ATLAS)
@@ -220,7 +221,7 @@ class GpuRasterTest {
     @Test
     fun `how much faster the raster is`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val world = WORLD
         val options = RenderOptions()
@@ -251,7 +252,7 @@ class GpuRasterTest {
     @Test
     fun `an 8192 by 4096 raster, on fields made up for the purpose`() {
         val found = GpuRaster.createOrNull()
-        val gpu = found.accelerator ?: skipWithoutDevice(found.unavailableBecause)
+        val gpu = acceleratorOrSkip("raster accelerator", found.accelerator, found.unavailableBecause)
 
         val across = 8192
         val down = 4096

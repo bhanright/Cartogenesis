@@ -3,7 +3,7 @@ package com.cartogenesis.desktop
 import com.cartogenesis.worldgen.pipeline.BeltFieldsParity
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assumptions.assumeTrue
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.Test
 
 /**
@@ -15,19 +15,19 @@ import org.junit.jupiter.api.Test
  * precision explains: each kernel's rounding, and a kernel at its very reach falling the other side
  * of it on a few cells.
  *
- * Skipped rather than failed where there is no device.
+ * Skipped rather than failed where there is no device; a device that will not compile the pass, or
+ * that declines the fixture, fails.
  */
 class GpuBeltFieldsTest {
 
     @Test
     fun `the card draws the belts the processor does`() {
         val probe = GpuCrustMap.createOrNull()
-        val accelerator = probe.accelerator
-        assumeTrue(accelerator != null, "no graphics device: ${probe.unavailableBecause}")
+        val accelerator = acceleratorOrSkip("crust map accelerator", probe.accelerator, probe.unavailableBecause)
         val fixture = BeltFieldsParity.fixture()
-        val onTheCard = runBlocking { fixture.askDevice(accelerator!!) }
-        assumeTrue(onTheCard != null, "the device declined the job")
-        val gap = fixture.compare(onTheCard!!)
+        val onTheCard = runBlocking { fixture.askDevice(accelerator) }
+        assertNotNull(onTheCard, "the card declined the belts' map pass on a fixture it should accept")
+        val gap = fixture.compare(onTheCard)
         println(
             ("TH1-2 BELT PARITY %dx%d cells, %d with relief: ridges at worst %.2e of their amplitude apart, province %.2e (bar %.2e);" +
                 " %.5f of the cells with relief past rounding's %.2e (bar %.5f); erodibility %.2e of itself (bar %.2e)")

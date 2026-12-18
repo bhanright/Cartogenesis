@@ -383,9 +383,10 @@ The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
 and opens as itself, whatever it is called, so a save this build wrote on another machine can
 simply be dropped in. A file that will not open is listed with the reason; a save from the browser
-preview or another release is one of those, since a save belongs to the build that wrote it. A
-world brought in from a file is a new document, so its first Save lands beside any copy already in
-the library rather than over it, and two Saves of one world always leave the later one on disk.
+preview, or from a release whose save format is not this build's, is one of those, since a save
+belongs to the build that wrote it. A world brought in from a file is a new document, so its first
+Save lands beside any copy already in the library rather than over it, and two Saves of one world
+always leave the later one on disk.
 
 To keep your worlds in the cloud, choose a folder that a file-sync client already keeps in step
 across your machines as the library folder. Cartogenesis never talks to the service itself; it only

@@ -144,7 +144,7 @@
     "practical.h3.text.3": "El panel Atlas está en desarrollo",
     "practical.p.text.5": "Hoy, Atlas enumera los reinos y lugares destacados del mundo. Puedes renombrarlos y colocar etiquetas; los cambios se guardan con el mundo. La versión 5.0 prevé añadir nombres de continentes, mares, bahías, estrechos y cordilleras, rotulados como en un atlas impreso.",
     "practical.h3.text.4": "Versión de escritorio<span class=\"tag\">Windows · Linux</span>",
-    "practical.p.text.6": "La aplicación de escritorio usa el generador actual, crea todos los mundos de 1024 filas y reparte el trabajo entre los núcleos del procesador. Más abajo encontrarás los archivos y las instrucciones de instalación para cada sistema.",
+    "practical.p.text.6": "La aplicación de escritorio usa el generador actual, crea todos los mundos con 1024 filas y reparte el trabajo entre los núcleos del procesador. Más abajo encontrarás los archivos y las instrucciones de instalación para cada sistema.",
     "practical.release-line.text": "Obtener la última versión ↗",
     "install.h2.text": "Descargar e instalar",
     "install.section-lede.text": "Elige tu sistema para ver las descargas y cómo instalarlas. La aplicación de escritorio es la versión actual; la vista previa web conserva una versión anterior.",

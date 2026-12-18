@@ -23,8 +23,8 @@ browser version was, how it was built and deployed, and how to bring it back.
 
 - Fifteen map views: the fantasy map, political borders, peoples, elevation, biomes, seasonal
   temperature and rainfall, tectonic plates, ocean currents and winds.
-- Twelve map styles, from a modern atlas to parchment, ink, a nautical chart, Mars and a
-  satellite-color Natural style, plus a color-blind-safe palette.
+- Thirteen map styles, from the ground as seen from orbit and a modern atlas to parchment, ink, a
+  nautical chart, Mars and a satellite-color Natural style, plus a color-blind-safe palette.
 - Interface themes grouped into Standard, Accessible and Styled.
 - Editing of generated names and borders, kept with the world.
 - Save files containing the generated world and your edits.
@@ -232,9 +232,9 @@ Every world is made on one grid: 1024 rows and 2048 columns of square cells, 19.
 generates in about two minutes on the development machine's processor (docs/DESIGN_LEDGER.md,
 TH1-2c). The interface offers no other; it used to offer 512 to 4096 rows, and the browser version
 went to 1024 (docs/DESIGN_LEDGER.md, G1, for why that stopped). A save opens in the build that wrote
-it, so no save from those years opens; a link from them can still name another grid, and
-`Platform.generationCeiling` and `WorldCeilings` refuse one the machine's memory cannot hold, with
-the reason.
+it, so no save from those years opens, and a link to a world opens in the browser preview, not in
+the desktop app. `Platform.generationCeiling` and `WorldCeilings` remain the guard on a world that
+arrives at another grid, and refuse one the machine's memory cannot hold, with the reason.
 
 **Graphics acceleration** is an opt-in toggle in the header and in Settings (as *Graphics
 acceleration at launch*). It runs the erosion sweeps, the ocean-current solve, the ice sheet's
@@ -381,10 +381,11 @@ override path and a line in `WorldSections` or it will not survive a save.
 
 The desktop keeps saves as ordinary `.cgw` files in `~/.cartogenesis/worlds`, or in the folder
 chosen under Settings ▸ Library folder. Any `.cgw` file in that folder is listed under its own name
-and opens as itself, whatever it is called, so a save downloaded from the browser preview can
-simply be dropped in. A file that will not open is listed with the reason. A world brought in from a file is
-a new document, so its first Save lands beside any copy already in the library rather than over
-it, and two Saves of one world always leave the later one on disk.
+and opens as itself, whatever it is called, so a save this build wrote on another machine can
+simply be dropped in. A file that will not open is listed with the reason; a save from the browser
+preview or another release is one of those, since a save belongs to the build that wrote it. A
+world brought in from a file is a new document, so its first Save lands beside any copy already in
+the library rather than over it, and two Saves of one world always leave the later one on disk.
 
 To keep your worlds in the cloud, choose a folder that a file-sync client already keeps in step
 across your machines as the library folder. Cartogenesis never talks to the service itself; it only

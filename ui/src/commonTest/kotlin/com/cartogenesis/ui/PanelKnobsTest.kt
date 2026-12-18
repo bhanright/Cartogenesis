@@ -366,6 +366,20 @@ class PanelKnobsTest {
             }
     }
 
+    /**
+     * The dial shows the planet's axial tilt, and the setting behind it is the thermal equator's
+     * shift: the generator's default has to read as Earth's 23°, not as the 10 the setting holds,
+     * which a reader takes for an axis less than half as tilted as Earth's.
+     */
+    @Test
+    fun `the tilt dial shows the axial tilt its setting stands for`() {
+        val tilt = Knobs.seasonalTiltDegrees
+        assertEquals("Axial tilt", tilt.label)
+        assertEquals("23°", tilt.show(tilt.read(WorldGenConfig())))
+        assertEquals("0°", tilt.show(tilt.range.start))
+        assertEquals("59°", tilt.show(tilt.range.endInclusive))
+    }
+
     /** The steppers replaced sliders, and must reach exactly as far as those sliders did. */
     @Test
     fun `the steppers clamp to the ranges the sliders had`() {

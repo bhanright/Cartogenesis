@@ -334,6 +334,38 @@ class PanelKnobsTest {
         }
     }
 
+    /**
+     * A reader who steps the plates away and back has touched nothing, and the settings must say
+     * so to the last bit: the count Earth's area makes is fifteen, and the planet's sphere over
+     * fifteen is an area 0.2% larger, which is a world a link cannot name, since a link leaves out
+     * a count that reads as the default.
+     *
+     * The default itself is held here as a number and not read off the generator's constants, so a
+     * mend that made the round trip exact by moving the default, and every world with it, fails.
+     */
+    @Test
+    fun `stepping the plates away and back is the untouched world, to the last bit`() {
+        val stock = WorldGenConfig()
+        assertEquals(
+            EARTH_MEAN_PLATE_AREA_KM2.toRawBits(),
+            stock.tectonics.meanPlateAreaKm2.toRawBits(),
+            "the generator's own mean plate area has moved, and every default world with it"
+        )
+
+        val untouched = Knobs.plates.read(stock)
+        listOf(untouched + 1, untouched - 1, Knobs.plates.range.first, Knobs.plates.range.last)
+            .forEach { away ->
+                val steppedAway = Knobs.plates.set(stock, away)
+                assertEquals(away, Knobs.plates.read(steppedAway))
+                val back = Knobs.plates.set(steppedAway, untouched)
+                assertEquals(stock, back, "to $away plates and back is not the untouched world")
+                assertEquals(
+                    EARTH_MEAN_PLATE_AREA_KM2.toRawBits(),
+                    back.tectonics.meanPlateAreaKm2.toRawBits()
+                )
+            }
+    }
+
     /** The steppers replaced sliders, and must reach exactly as far as those sliders did. */
     @Test
     fun `the steppers clamp to the ranges the sliders had`() {
@@ -762,6 +794,12 @@ class PanelKnobsTest {
         assertEquals(before.y, after.y, 0.01f)
     }
 }
+
+/**
+ * The generator's default mean plate area, in square kilometers: Earth's 510.1 million km² over its
+ * 15 plates, written out as the number rather than read from the constants that make it.
+ */
+private const val EARTH_MEAN_PLATE_AREA_KM2 = 34006666.666666664
 
 /**
  * The sizes, by rows, the size API is held at: the grids the application used to offer and the

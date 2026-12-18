@@ -8,6 +8,7 @@ import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.RiverSelection
 import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.worldgen.model.Acceleration
+import com.cartogenesis.worldgen.model.TectonicsConfig
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.roundToInt
@@ -303,7 +304,11 @@ internal object Knobs {
      * 34 million km² by default, so the count shown is the planet's sphere over that area and a
      * count chosen here is written back as the area that gives it on this planet. The count the
      * setting already makes is written back as the setting itself, so a world nobody touched keeps
-     * Earth's area to the last digit rather than the area its rounded count implies.
+     * Earth's area to the last digit rather than the area its rounded count implies. The count the
+     * generator's own area makes is written back as that area for the same reason, coming the
+     * other way: stepping away from it and back is then the untouched world again, to the last
+     * digit, where the planet's sphere over the count is an area 0.2% larger that no link can
+     * carry, since a link leaves out a count that reads as the default.
      */
     val plates = Stepper(
         section = PanelSection.TERRAIN,
@@ -311,8 +316,18 @@ internal object Knobs {
         range = 3..40,
         read = { it.tectonics.plateCount(it.scale) },
         write = { config, plateCount ->
-            if (plateCount == config.tectonics.plateCount(config.scale)) config
-            else config.copy(tectonics = config.tectonics.withPlateCount(plateCount, config.scale))
+            val generatorsOwn = TectonicsConfig()
+            when (plateCount) {
+                config.tectonics.plateCount(config.scale) -> config
+                generatorsOwn.plateCount(config.scale) -> config.copy(
+                    tectonics = config.tectonics.copy(
+                        meanPlateAreaKm2 = generatorsOwn.meanPlateAreaKm2
+                    )
+                )
+                else -> config.copy(
+                    tectonics = config.tectonics.withPlateCount(plateCount, config.scale)
+                )
+            }
         }
     )
 

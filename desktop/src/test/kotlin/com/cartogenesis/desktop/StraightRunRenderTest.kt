@@ -7,6 +7,7 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -64,22 +65,34 @@ class StraightRunRenderTest {
         const val WINDOW_SAMPLE_PIXELS = 4
     }
 
+    /**
+     * The world [config] makes, through the world cache when [readElsewhere] says another case or
+     * class of this tier asks for the same settings, and generated for the caller otherwise, so
+     * that a world nobody reads again does not push one that is out of the cache.
+     */
+    private fun world(config: WorldGenConfig, readElsewhere: Boolean): WorldMap =
+        if (readElsewhere) SharedWorlds.world(config) else WorldGenerationEngine.generateBlocking(config)
+
+    /** By the facet rule, the default, this is the world `LittoralCoastRenderTest` draws at 1024. */
     private fun authorsWorld(side: Int, byFacet: Boolean): WorldMap =
-        WorldGenerationEngine.generateBlocking(
+        world(
             WorldGenConfig(seed = AUTHORS_SEED, width = 512, height = 512)
                 .atResolution(side, side)
-                .copy(facetRouting = byFacet)
+                .copy(facetRouting = byFacet),
+            readElsewhere = byFacet
         )
 
+    /** By the facet rule, the default, this is the world the sill case draws with the sill cut. */
     private fun siteWorld(side: Int, byFacet: Boolean): WorldMap {
         val base = WorldGenConfig(
             seed = SiteImagery.SEED, width = 512, height = 512, seaLevel = SiteImagery.SEA_LEVEL
         )
-        return WorldGenerationEngine.generateBlocking(
+        return world(
             base.copy(
                 tectonics = base.tectonics.withPlateCount(SiteImagery.PLATES, base.scale),
                 nations = base.nations.copy(nationCount = SiteImagery.REALMS)
-            ).atResolution(side, side).copy(facetRouting = byFacet)
+            ).atResolution(side, side).copy(facetRouting = byFacet),
+            readElsewhere = byFacet
         )
     }
 
@@ -181,8 +194,11 @@ class StraightRunRenderTest {
             WorldGenConfig(seed = seed, width = 512, height = 512)
         }
         val scaled = base.atResolution(side, side)
-        return WorldGenerationEngine.generateBlocking(
-            scaled.copy(erosion = scaled.erosion.copy(outletFallToTheWater = cutTheSill))
+        // Cutting the sill is the default, so on the site's settings that world is the one the
+        // first case draws by the facet rule.
+        return world(
+            scaled.copy(erosion = scaled.erosion.copy(outletFallToTheWater = cutTheSill)),
+            readElsewhere = cutTheSill && seed == SiteImagery.SEED
         )
     }
 

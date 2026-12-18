@@ -7,8 +7,6 @@ import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.ui.MapImage
 import com.cartogenesis.worldgen.SharedWorlds
-import com.cartogenesis.worldgen.WorldGenerationEngine
-import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import kotlin.math.sqrt
@@ -80,7 +78,8 @@ class WaterDrawnAsWaterTest {
      */
     @Test
     fun `the water in the opening band is drawn as water`() {
-        val world = WorldGenerationEngine.generateBlocking(SiteImagery.bandConfig())
+        // Through the world cache: `SiteRiverMouthsAuditTest` reads the same world for its rivers.
+        val world = SharedWorlds.world(SiteImagery.bandConfig())
         val swallowed = swallowedNarrowSea(world, SiteImagery.BAND)
         println("WATER narrow sea in the band: ${swallowed.swallowed} of ${swallowed.checked} cells inked over")
         assertTrue(swallowed.checked > 0, "the band holds no narrow sea to measure")

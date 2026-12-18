@@ -8,6 +8,7 @@ import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.cartography.Shoreline
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -92,10 +93,19 @@ class GeneralisationRenderTest {
         worlds.forEach { (name, config) ->
             var world: WorldMap? = null
             val generateMs = measureTimeMillis {
-                world = WorldGenerationEngine.generateBlocking(config)
+                // The first world is read again by the cost case below, so it comes through the
+                // world cache; the second is this case's alone.
+                world = if (config == worlds[0].second) {
+                    SharedWorlds.world(config)
+                } else {
+                    WorldGenerationEngine.generateBlocking(config)
+                }
             }
             val map = world!!
-            println("GENERALISATION seed $name at $ROWS rows generated in $generateMs ms")
+            println(
+                "GENERALISATION seed $name at $ROWS rows generated or read from the world cache " +
+                    "in $generateMs ms"
+            )
 
             val plain = RenderOptions(view = MapView.FANTASY, style = MapStyle.ATLAS)
             val figured = plain.copy(showGraticule = true)
@@ -178,7 +188,7 @@ class GeneralisationRenderTest {
     @Test
     fun `what the shoreline trace costs beside the raster`() {
         val config = worlds[0].second
-        val map = WorldGenerationEngine.generateBlocking(config)
+        val map = SharedWorlds.world(config)
         val options = RenderOptions()
 
         // Once to let the JIT see it, then measured. The trace is the drawn coast at full detail:

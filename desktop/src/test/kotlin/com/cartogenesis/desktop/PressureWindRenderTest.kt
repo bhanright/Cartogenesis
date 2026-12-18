@@ -4,6 +4,7 @@ import com.cartogenesis.cartography.MapStyle
 import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.ui.MapImage
+import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -49,11 +50,17 @@ class PressureWindRenderTest {
                 val dir = File(root, label).apply { mkdirs() }
                 val base = WorldGenConfig(seed = seed, width = size, height = size)
                 val started = System.currentTimeMillis()
-                val world = WorldGenerationEngine.generateBlocking(
-                    base.copy(climate = base.climate.copy(pressureWinds = pressureWinds))
-                )
+                val config = base.copy(climate = base.climate.copy(pressureWinds = pressureWinds))
+                // The pressure wind is the default, so the "after" world is the seed's own, which
+                // other classes of this tier read too, and it comes through the world cache; the
+                // "before" world is this class's alone.
+                val world = if (pressureWinds) {
+                    SharedWorlds.world(config)
+                } else {
+                    WorldGenerationEngine.generateBlocking(config)
+                }
                 println(
-                    "W2 RENDER $label seed $seed at $size in " +
+                    "W2 RENDER $label seed $seed at $size, generated or read from the world cache in " +
                         "${(System.currentTimeMillis() - started) / 1000}s, " +
                         "${(world.landFraction() * 100).toInt()}% land"
                 )

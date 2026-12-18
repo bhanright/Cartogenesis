@@ -393,8 +393,8 @@ own, each of which opens, and saves, without touching the other.
 
 The older browser preview keeps its library in the browser's own storage or, in Chrome and Edge, in
 a folder on the device, as the same `.cgw` files; how it behaves there is as the browser version
-left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 14 and open in the desktop
-app.
+left it, and docs/DESIGN_LEDGER.md has the history. Its saves are format 20 and open only in the
+preview: the desktop app reads its own format and refuses every other.
 
 ## Menus, settings and themes
 

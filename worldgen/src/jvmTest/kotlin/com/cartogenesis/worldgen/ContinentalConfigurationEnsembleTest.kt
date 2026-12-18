@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BoundaryClass
+import com.cartogenesis.worldgen.pipeline.CrustMap
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.TectonicHistory
 import com.cartogenesis.worldgen.pipeline.TerrainStage
@@ -72,7 +73,9 @@ class ContinentalConfigurationEnsembleTest {
         val plates = PlateStage.generate(config, TerrainStage.generate(config))
         val land = CrustMeasures.landBeforeErosion(config, plates)
         val masses = CrustMeasures.landmasses(config, land)
-        val edge = CrustMeasures.crustEdgeCells(config, plates)
+        // The history is run once here for the crust's edge and for when the breakup began.
+        val history = TectonicHistory.run(config)
+        val edge = CrustMeasures.crustEdgeCells(config, CrustMap.read(config, history).continentalShare)
         val classes = CrustMeasures.boundaryClassShares(plates)
         return Reading(
             largest = masses.largestShare,
@@ -80,7 +83,7 @@ class ContinentalConfigurationEnsembleTest {
             passive = CrustMeasures.shareFartherThan(config, plates, edge, PASSIVE_KM),
             collision = classes[BoundaryClass.COLLISION_PLATEAU.ordinal],
             hemisphere = CrustMeasures.landHemisphereShare(config, land),
-            breakupMyrAgo = TectonicHistory.run(config).breakupMyrAgo
+            breakupMyrAgo = history.breakupMyrAgo
         )
     }
 

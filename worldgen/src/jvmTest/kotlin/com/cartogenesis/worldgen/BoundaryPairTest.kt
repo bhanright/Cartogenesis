@@ -404,8 +404,9 @@ class BoundaryPairTest {
         var farFromBoundary = 0
         var oceanFloor = 0
         var oceanFloorClear = 0
+        val continentalShare = WorldCrust.under(base, withChains).continentalShare
         for (i in withChains.height.data.indices) {
-            if (withChains.continentalShare.data[i] < 0.5f) {
+            if (continentalShare[i] < 0.5f) {
                 oceanFloor++
                 if (withChains.boundaryDistance.data[i] > base.cellsFor(base.tectonics.boundaryFalloffKm)) oceanFloorClear++
             }

@@ -78,9 +78,10 @@ class OceanLeavesTheGroundTest : BorrowsSharedWorlds() {
      * erodibility, the young belts' window is replayed by the erosion, and a rift needs continent on
      * both sides. TH1-2c re-took the same three: a hot back-arc stands behind every live trench and
      * cools at its own time constant, and each world's lattice is turned by its seed. Save format 29
-     * took three entries out and re-took none: the plate result lost the boundary's type, the
-     * terrane and the spreading rate, which nothing read, and every digest that remains is the one
-     * TH1-2c took. An ocean change that leaks into the ground moves them.
+     * took eight entries out and re-took none: the plate result lost the boundary's type, the
+     * terrane, the spreading rate and the crust's share, floor age, thickness, orogeny and rift age,
+     * which nothing read once the ground was made, and every digest that remains is the one TH1-2c
+     * took. An ocean change that leaks into the ground moves them.
      * A chunk meant to move the ground re-takes them here, as the render records are re-taken.
      * At [SharedWorlds.DETAIL_ROWS], whose standard worlds the detail guards generate anyway, so
      * the pin costs a digest and no generation.
@@ -105,14 +106,9 @@ class OceanLeavesTheGroundTest : BorrowsSharedWorlds() {
             "plates.boundaryDistance" to 6689825411907013802L,
             "plates.nearestBoundaryClass" to 4469012307783500296L,
             "plates.height" to 5618236171103727664L,
-            "plates.seafloorAgeMyr" to 38077735158606035L,
-            "plates.continentalShare" to -6927718574923087874L,
             "plates.upliftRateMmPerYear" to -6945949472492381772L,
             "plates.crustAgeMyr" to -8657102125320745076L,
-            "plates.crustThicknessKm" to -5494104400115855287L,
             "plates.orogenicExcessKm" to -8829537918862340492L,
-            "plates.orogenyKind" to -4637805461740389800L,
-            "plates.riftAgeMyr" to -122927204389976897L,
             "plates.rockErodibility" to 3182590276419559818L,
             "plates.windowTectonicKm" to -1017985078175827327L,
             "plates.windowWearKm" to 1851443143122907588L,

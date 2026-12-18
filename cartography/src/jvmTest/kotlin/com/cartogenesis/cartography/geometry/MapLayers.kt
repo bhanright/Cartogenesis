@@ -11,6 +11,7 @@ import com.cartogenesis.cartography.RiverSelection
 import com.cartogenesis.cartography.Shoreline
 import com.cartogenesis.worldgen.DepositionLayers
 import com.cartogenesis.worldgen.LayerCapture
+import com.cartogenesis.worldgen.WorldCrust
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.CultureResult
@@ -103,7 +104,8 @@ internal enum class LineClass(val label: String) {
  *    record.
  *  - **realm borders**, **biome edges** (on land), **peoples' borders** and **plate boundaries**:
  *    the political, biome, peoples and plates views.
- *  - **crust edge**: where `PlateResult.continentalShare` passes a half, the continent's edge the
+ *  - **crust edge**: where the crust's continental share (`CrustReading.continentalShare`, read
+ *    again from the world's settings by `WorldCrust`) passes a half, the continent's edge the
  *    history draws apart from the plates' (TH1-1), which the shelf and the sea floor's step follow.
  *  - **isotherms** (annual mean, every [ISOTHERM_STEP_C]), **isohyets** (annual, on land, at
  *    [ISOHYET_LEVELS_MM]) and the **sea temperature anomaly**'s level lines: the temperature,
@@ -189,7 +191,8 @@ internal object MapLayers {
         // The crust's edge, which the history draws apart from the plates' (docs/DESIGN_LEDGER.md,
         // TH1-1): where the continental share crosses a half, the edge the Satellite style's shelf
         // and the isostasy's step follow.
-        mask("crust edge", BooleanArray(cells) { world.plates.continentalShare.data[it] >= CRUST_EDGE_SHARE })
+        val continentalShare = WorldCrust.under(world).continentalShare
+        mask("crust edge", BooleanArray(cells) { continentalShare[it] >= CRUST_EDGE_SHARE })
 
         layers.add(Layer("isotherms", levelLines(world.climate.temperature.data,
             (-6..6).map { it * ISOTHERM_STEP_C }.toFloatArray(), frame, null), smoothField = true, followsLatitude = true))

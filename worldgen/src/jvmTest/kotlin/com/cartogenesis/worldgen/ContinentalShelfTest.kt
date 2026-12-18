@@ -302,6 +302,7 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
         val w = world.width
         val h = world.height
         val land = world.sea.isLand
+        val continentalShare = WorldCrust.under(world).continentalShare
 
         // Distance from every ocean cell to the nearest land on the ground, in cell widths: a row
         // counts for its own height, a half, which is what makes this a length and not a count of
@@ -328,7 +329,7 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
             if (d <= shelfWidthCells) {
                 nearTotal++
                 if (shallow) nearShallow++
-            } else if (d > 2f * shelfWidthCells && world.plates.continentalShare.data[i] < 0.5f) {
+            } else if (d > 2f * shelfWidthCells && continentalShare[i] < 0.5f) {
                 // Ocean floor, and not the drowned half of a continent. The two are different
                 // things and only since S2 does the model know it: the wedge this class guards is
                 // sediment laid over whatever the crust puts under it, and what the crust puts

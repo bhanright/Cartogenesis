@@ -75,7 +75,8 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         val config = world.config
         val plates = world.plates
         val columns = Isostasy.Columns(config.isostasy)
-        val backArcHeat = PlateStage.backArcHeatMetres(config, CrustMap.read(config, TectonicHistory.run(config)), plates.continentalShare.data, columns)
+        val crust = WorldCrust.under(world)
+        val backArcHeat = PlateStage.backArcHeatMetres(config, CrustMap.read(config, TectonicHistory.run(config)), crust.continentalShare, columns)
         // The waterline the world's sea share puts on the plate stage's own ground: the hot back-arcs
         // stand the continents' upper part higher, and the cut climbs with them.
         val waterlineMeters = config.scale.altitudeAtField(SeaLevelStage.percentileCut(plates.height, config.seaLevel, config.scale).shorelineHeight)
@@ -85,11 +86,11 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
         var predicted = 0.0
         for (cell in province.indices) {
             if (!province[cell]) continue
-            val thickness = plates.crustThicknessKm.data[cell]
+            val thickness = crust.thicknessKm[cell]
             val datum = columns.altitudeMetres(
-                plates.continentalShare.data[cell], plates.seafloorAgeMyr.data[cell],
+                crust.continentalShare[cell], crust.seafloorAgeMyr[cell],
                 thickness - config.isostasy.continentalCrustThicknessKm,
-                maxOf(columns.stretchedThermalBuoyancyMetres(thickness, plates.riftAgeMyr.data[cell]), backArcHeat[cell])
+                maxOf(columns.stretchedThermalBuoyancyMetres(thickness, crust.riftAgeMyr[cell]), backArcHeat[cell])
             )
             cells++
             if (world.sea.isLand[cell]) dry++
@@ -334,10 +335,12 @@ class ExtendedProvinceTest : BorrowsSharedWorlds() {
     }
 
     /** The back-arc's extended crust: continental cells the history marked stretched behind an arc. */
-    private fun provinceOf(world: WorldMap): BooleanArray =
-        BooleanArray(world.plates.orogenyKind.size) {
-            world.plates.orogenyKind[it] == OrogenyKind.BACK_ARC_EXTENSION.ordinal && world.plates.continentalShare.data[it] >= CONTINENT_SHARE
+    private fun provinceOf(world: WorldMap): BooleanArray {
+        val crust = WorldCrust.under(world)
+        return BooleanArray(crust.orogenyKind.size) {
+            crust.orogenyKind[it] == OrogenyKind.BACK_ARC_EXTENSION.ordinal && crust.continentalShare[it] >= CONTINENT_SHARE
         }
+    }
 
     /**
      * The islands under [ISLET_KM2] that touch [province], and the province's area under the sea,

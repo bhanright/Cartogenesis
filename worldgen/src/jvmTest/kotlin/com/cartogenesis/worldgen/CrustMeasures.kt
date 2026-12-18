@@ -151,9 +151,12 @@ internal object CrustMeasures {
     }
 
     /** The crust's edge: continental cells at a share of a half beside an oceanic one, equatorward of [MAX_LINE_LATITUDE]. */
-    fun crustEdgeCells(config: WorldGenConfig, plates: PlateResult): List<Int> {
+    fun crustEdgeCells(config: WorldGenConfig, plates: PlateResult): List<Int> =
+        crustEdgeCells(config, WorldCrust.under(config, plates).continentalShare)
+
+    /** The same, of a crust whose continental [share] of each cell the caller has already read. */
+    fun crustEdgeCells(config: WorldGenConfig, share: FloatArray): List<Int> {
         val width = config.width
-        val share = plates.continentalShare.data
         val cells = ArrayList<Int>()
         for (cell in share.indices) {
             if (share[cell] < 0.5f) continue
@@ -200,10 +203,11 @@ internal object CrustMeasures {
         var over100 = 0.0
         var over150 = 0.0
         var oldest = 0.0
-        for (cell in plates.seafloorAgeMyr.data.indices) {
-            if (plates.continentalShare.data[cell] >= 0.5f) continue
+        val crust = WorldCrust.under(config, plates)
+        for (cell in crust.seafloorAgeMyr.indices) {
+            if (crust.continentalShare[cell] >= 0.5f) continue
             val w = weights[cell / config.width]
-            val age = plates.seafloorAgeMyr.data[cell].toDouble()
+            val age = crust.seafloorAgeMyr[cell].toDouble()
             weight += w
             sum += w * age
             if (age > 100.0) over100 += w

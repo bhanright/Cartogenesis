@@ -4,7 +4,8 @@ import kotlin.math.sqrt
 
 /**
  * What a piece of crust has done in the history, recorded where it was last deformed. The ordinal
- * is saved (`PlateResult.orogenyKind`), so the order is fixed.
+ * is what the crust map carries for each cell, a card's reading of it included
+ * (`CrustOnMap.orogenyKind`, [CrustReading.orogenyKind]).
  */
 enum class OrogenyKind {
     /** Never deformed in the history or in the assembly before it: a craton, or ocean floor. */

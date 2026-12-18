@@ -46,7 +46,7 @@ class HotspotTrailTest {
         for (seed in SEEDS) {
             val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS)
             val plates = PlateStage.generate(config, TerrainStage.generate(config))
-            val crust = plates.continentalShare.data
+            val crust = WorldCrust.under(config, plates).continentalShare
             val drifting = runsOf(config, PlateStage.hotspotTrails(config, plates.plates, plates.plateId, crust), plates.plateId)
             val fixed = runsOf(
                 config,

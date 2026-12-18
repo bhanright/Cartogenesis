@@ -20,7 +20,6 @@ import com.cartogenesis.worldgen.pipeline.NormalField
 import com.cartogenesis.worldgen.pipeline.OceanResult
 import com.cartogenesis.worldgen.pipeline.Plate
 import com.cartogenesis.worldgen.pipeline.PlateResult
-import com.cartogenesis.worldgen.pipeline.OrogenyKind
 import com.cartogenesis.worldgen.pipeline.PlateType
 import com.cartogenesis.worldgen.pipeline.River
 import com.cartogenesis.worldgen.pipeline.RiverResult
@@ -72,14 +71,9 @@ internal object SyntheticWorlds {
                 boundaryDistance = field(),
                 nearestBoundaryClass = IntArray(cells) { -1 },
                 height = field(),
-                seafloorAgeMyr = field(),
-                continentalShare = field(),
                 upliftRateMmPerYear = field(),
                 crustAgeMyr = field(),
-                crustThicknessKm = field(),
                 orogenicExcessKm = field(),
-                orogenyKind = IntArray(cells) { it % OrogenyKind.entries.size },
-                riftAgeMyr = field(),
                 rockErodibility = field(),
                 windowTectonicKm = field(),
                 windowWearKm = field(),

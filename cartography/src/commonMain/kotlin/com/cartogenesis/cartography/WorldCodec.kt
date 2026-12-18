@@ -123,14 +123,17 @@ object WorldCodec {
     /**
      * The only version this build reads or writes.
      *
-     * 29 because a save stopped carrying what nothing reads. `plates.nearestBoundaryType` and
-     * `plates.terraneId` are gone from the sections and `seafloorHalfSpreadingRateKmPerMyr` from the
-     * lists: no stage, drawing or export read any of the three, and the boundary's class, which the
-     * plate views draw, is set wherever its type was. The settings lost `nations.reach`,
-     * `seedSpacing`, `terrainResistance` and `slopeResistance`, which the realm stage does not
-     * read, and the overrides lost `territory`, which nothing wrote, applied or drew. No field that
-     * remains changed its value. A format-28 file's directory lists two sections this build's
-     * layout does not have.
+     * 29 because a save stopped carrying what nothing reads. `plates.nearestBoundaryType`,
+     * `plates.terraneId`, `plates.continentalShare`, `plates.seafloorAgeMyr`,
+     * `plates.crustThicknessKm`, `plates.orogenyKind` and `plates.riftAgeMyr` are gone from the
+     * sections and `seafloorHalfSpreadingRateKmPerMyr` from the lists: the plate stage builds the
+     * ground from them and no stage, drawing or export read any of them afterwards. The boundary's
+     * class, which the plate views draw, is set wherever its type was, and a measure of the crust
+     * itself reads it again from the settings (`PlateStage.crustUnder`). The settings lost
+     * `nations.reach`, `seedSpacing`, `terrainResistance` and `slopeResistance`, which the realm
+     * stage does not read, and the overrides lost `territory`, which nothing wrote, applied or
+     * drew. No field that remains changed its value. A format-28 file's directory lists seven
+     * sections this build's layout does not have.
      *
      * 28 because the mountains are made from the tectonic history (docs/DESIGN_LEDGER.md, TH1-2):
      * the plates gained `plates.rockErodibility` and the belts' window books the erosion replays,

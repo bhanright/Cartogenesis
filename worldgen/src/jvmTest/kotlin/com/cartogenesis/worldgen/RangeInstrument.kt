@@ -132,10 +132,11 @@ internal object RangeInstrument {
         val cellHeightKm = config.cellHeightKm
         val elevation = elevationMeters(world)
         val land = world.sea.isLand
+        val orogenyKind = WorldCrust.under(world).orogenyKind
         val found = ArrayList<Range>()
         for ((threshold, oldOnly) in listOf(YOUNG_THRESHOLD_METERS to false, OLD_THRESHOLD_METERS to true)) {
             for (axis in axes(width, height, cellWidthKm, cellHeightKm, elevation, land, threshold)) {
-                val stratum = stratumOf(world, axis)
+                val stratum = stratumOf(world, orogenyKind, axis)
                 if (oldOnly != (stratum == Stratum.OLD)) continue
                 val swath = swath(width, height, cellWidthKm, cellHeightKm, elevation, land, axis)
                 if (swath.size < MIN_STATIONS) continue
@@ -244,10 +245,13 @@ internal object RangeInstrument {
     /** The narrowest a row's span of longitude is taken to shrink, so the search near a pole stays bounded. */
     private const val MIN_COLUMN_SHRINK = 0.05
 
-    /** The stratum of a range along [axis]: its commonest kind of deformation and the median age of its crust. */
-    fun stratumOf(world: WorldMap, axis: IntArray): Stratum {
+    /**
+     * The stratum of a range along [axis]: its commonest kind of deformation, from [orogenyKind], the
+     * crust's [OrogenyKind] ordinal for each cell of [world], and the median age of its crust.
+     */
+    fun stratumOf(world: WorldMap, orogenyKind: IntArray, axis: IntArray): Stratum {
         val kinds = IntArray(OrogenyKind.entries.size)
-        for (cell in axis) kinds[world.plates.orogenyKind[cell]]++
+        for (cell in axis) kinds[orogenyKind[cell]]++
         var kind = 0
         for (index in 1 until kinds.size) if (kinds[index] > kinds[kind]) kind = index
         val ages = axis.map { world.plates.crustAgeMyr.data[it].toDouble() }.sorted()

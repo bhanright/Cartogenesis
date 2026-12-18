@@ -200,17 +200,18 @@ class WorldCodecTest {
 
     @Test
     fun `a 4096 world's payload is counted past what an Int holds`() {
-        // 198 bytes a cell at 4096 is 3,321,888,768 bytes of arrays, which wrapped the old Int
+        // 178 bytes a cell at 4096 is 2,986,344,448 bytes of arrays, which wrapped the old Int
         // sum negative (146 until C1b's two evaporation fields, 154 until A1-1's July and January,
         // 162 until the annual wind was kept for the satellite style, 170 until TH1-1's crust: its
         // thickness, orogenic excess, orogeny, terrane and rift age; 190 until TH1-2's rock
-        // erodibility and the belts' window, three fields; 206 until format 29 dropped the
-        // boundary's type and the terrane, which nothing read).
+        // erodibility and the belts' window, three fields; 206 until format 29 dropped what
+        // nothing read: the boundary's type, the terrane, and the crust's share, floor age,
+        // thickness, orogeny and rift age).
         // Counted here from the layout itself, so a narrowing anywhere shows.
         val cells = 4096 * 4096
         val directory = WorldSections.directory(cells, listsBytes = 1_000)
         val arrays = directory.drop(1).sumOf { it.bytes }
-        assertEquals(198L * cells, arrays)
+        assertEquals(178L * cells, arrays)
         assertTrue(WorldSections.payloadBytes(directory) > Int.MAX_VALUE)
         assertEquals(directory.last().offset + WorldSections.RECORD_PREFIX_BYTES + directory.last().name.length +
             directory.last().bytes, WorldSections.payloadBytes(directory))

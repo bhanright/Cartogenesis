@@ -14,7 +14,6 @@ import com.cartogenesis.worldgen.pipeline.LandmarkResult
 import com.cartogenesis.worldgen.pipeline.NationResult
 import com.cartogenesis.worldgen.pipeline.NormalField
 import com.cartogenesis.worldgen.pipeline.OceanResult
-import com.cartogenesis.worldgen.pipeline.OrogenyKind
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.RiverResult
 import com.cartogenesis.worldgen.pipeline.SeaLevelResult
@@ -145,20 +144,14 @@ internal object WorldSections {
             it.plates.nearestBoundaryClass
         },
         FloatSection("plates.height") { it.plates.height.data },
-        // Which crust each cell is made of, and how fast it is still rising. Neither can be
-        // recovered from the height field — the first is what isostasy turned *into* that field
-        // and the second never appears in it at all — and erosion reads the second every round.
-        FloatSection("plates.continentalShare") { it.plates.continentalShare.data },
-        FloatSection("plates.seafloorAgeMyr") { it.plates.seafloorAgeMyr.data },
+        // How fast each cell is still rising, which never appears in the height field and which
+        // erosion reads every round.
         FloatSection("plates.upliftRateMmPerYear") { it.plates.upliftRateMmPerYear.data },
-        // What the tectonic history made of each cell's crust: how long ago it was last built, how
-        // thick it is and how much of that orogeny piled on, what last deformed it and when it was
-        // stretched. None of it can be recovered from the height field, which isostasy made out of it.
+        // What the tectonic history made of each cell's crust that something still reads: how long
+        // ago it was last built, and how much of its thickness orogeny piled on. Neither can be
+        // recovered from the height field, which isostasy made out of them.
         FloatSection("plates.crustAgeMyr") { it.plates.crustAgeMyr.data },
-        FloatSection("plates.crustThicknessKm") { it.plates.crustThicknessKm.data },
         FloatSection("plates.orogenicExcessKm") { it.plates.orogenicExcessKm.data },
-        IntSection("plates.orogenyKind", { 0 until OrogenyKind.entries.size }) { it.plates.orogenyKind },
-        FloatSection("plates.riftAgeMyr") { it.plates.riftAgeMyr.data },
         // How readily the rock is cut, and the belts' recent history the erosion replays: the
         // first is drawn from the crust's kind and age with noise along the belts, the second is
         // the history's books, and neither is in the height field (docs/DESIGN_LEDGER.md, TH1-2).
@@ -335,14 +328,9 @@ internal object WorldSections {
                 boundaryDistance = field("plates.boundaryDistance"),
                 nearestBoundaryClass = ints("plates.nearestBoundaryClass"),
                 height = field("plates.height"),
-                continentalShare = field("plates.continentalShare"),
-                seafloorAgeMyr = field("plates.seafloorAgeMyr"),
                 upliftRateMmPerYear = field("plates.upliftRateMmPerYear"),
                 crustAgeMyr = field("plates.crustAgeMyr"),
-                crustThicknessKm = field("plates.crustThicknessKm"),
                 orogenicExcessKm = field("plates.orogenicExcessKm"),
-                orogenyKind = ints("plates.orogenyKind"),
-                riftAgeMyr = field("plates.riftAgeMyr"),
                 rockErodibility = field("plates.rockErodibility"),
                 windowTectonicKm = field("plates.windowTectonicKm"),
                 windowWearKm = field("plates.windowWearKm"),

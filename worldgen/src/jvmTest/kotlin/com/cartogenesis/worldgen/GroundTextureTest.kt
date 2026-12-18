@@ -406,7 +406,7 @@ class GroundTextureTest : BorrowsSharedWorlds() {
     private fun drownedCrust(world: WorldMap): Pair<Double, Double> {
         val cellsAcross = world.width
         val cellsDown = world.height
-        val share = world.plates.continentalShare.data
+        val share = WorldCrust.under(world).continentalShare
         val isLand = world.sea.isLand
         val cellKm = world.config.cellWidthKm.toFloat()
         val rowKm = world.config.cellHeightKm.toFloat()

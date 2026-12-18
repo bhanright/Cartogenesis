@@ -2,9 +2,11 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.PlateStage
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import org.junit.Assert.assertTrue
 
 /**
@@ -71,7 +73,8 @@ class ContinentsInsidePlatesTest : BorrowsSharedWorlds() {
         var straight = 0.0
         for (seed in SharedWorlds.STANDARD_SEEDS) {
             val world = worldOf(seed)
-            val mask = BooleanArray(world.plates.continentalShare.data.size) { world.plates.continentalShare.data[it] >= 0.5f }
+            val share = WorldCrust.under(world).continentalShare
+            val mask = BooleanArray(share.size) { share[it] >= 0.5f }
             val lines = CrustMeasures.traceLines(world.config, mask)
             val d = CrustMeasures.dividerDimension(lines)
             val c = CrustMeasures.cornerShare(lines)
@@ -138,6 +141,22 @@ class ContinentsInsidePlatesTest : BorrowsSharedWorlds() {
             val mean = meanLandMetres(world)
             println("CRUST seed %d: the land's mean altitude %.0f m".format(Locale.ROOT, seed, mean))
             assertTrue("seed $seed: the land stands $mean m on average", mean in EARTH_LOWEST_CONTINENT_METRES..EARTH_HIGHEST_CONTINENT_METRES)
+        }
+    }
+
+    /**
+     * The clauses above read the crust again from a world's settings, because a world does not
+     * carry it ([PlateStage.crustUnder]). That reading is refused when the settings are not the ones
+     * the plate result came from, so a guard cannot measure one world's crust against another's
+     * plates: here the settings are the next standard world's.
+     */
+    @Test
+    fun `the crust is read only for the plate result its settings made`() {
+        val seeds = SharedWorlds.STANDARD_SEEDS
+        val world = worldOf(seeds[0])
+        val other = WorldGenConfig.forRows(seeds[1], SharedWorlds.DETAIL_ROWS)
+        assertFailsWith<IllegalStateException>("the next world's crust was read against seed ${seeds[0]}'s plates") {
+            PlateStage.crustUnder(other, world.plates)
         }
     }
 

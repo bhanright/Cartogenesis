@@ -114,29 +114,6 @@ data class PlateResult(
      */
     val height: FloatField,
     /**
-     * How long ago the sea floor under each cell was made, in millions of years.
-     *
-     * The ocean's whole shape, since S2's second pass. Depth goes as the square root of age
-     * (Parsons & Sclater 1977), so a ridge stands two and a half kilometres down and the floor
-     * sinks away from it along a smooth curve — where before, every piece of floor was of one age
-     * and the deep sea was a set of flat plate polygons. Since TH1-1 the age is the tectonic
-     * history's: each piece of floor was made at a ridge at a known time and carried from it, so
-     * its age is the history's and not a distance read off the map. Continental cells carry an age
-     * too; it simply does nothing there, because their altitude is their crust's business.
-     */
-    val seafloorAgeMyr: FloatField,
-    /**
-     * How much of each cell's crust is continental rather than oceanic, 0 to 1 — which is what
-     * decides the altitude the cell floats at before anything is stamped on it.
-     *
-     * Not a label but a mixture, because a continental margin is a mixture: crust stretched and
-     * thinned on its way out to the ocean floor. Since TH1-1 it is the tectonic history's crust
-     * read onto the map ([CrustMap]): 1 inside a continent and 0 on the ocean floor, wherever the
-     * plates' boundaries run, and the band between is the margin the history rifted or the arc it
-     * built. [Isostasy.Columns] turns it into metres.
-     */
-    val continentalShare: FloatField,
-    /**
      * How fast the rock is still rising under each cell, in millimetres a year — zero everywhere
      * except on the belts of the present boundaries.
      *
@@ -157,18 +134,8 @@ data class PlateResult(
      * one without measuring either.
      */
     val crustAgeMyr: FloatField,
-    /**
-     * The continental crust's thickness under each cell, in kilometers, from the history: a craton's
-     * column, thinned where a margin was stretched, thickened where orogeny piled crust on. The
-     * standard column (`IsostasyConfig.continentalCrustThicknessKm`) where there is no continent.
-     */
-    val crustThicknessKm: FloatField,
-    /** The part of [crustThicknessKm] orogeny added and erosion has not yet taken, km. */
+    /** The part of the crust's thickness ([CrustReading.thicknessKm]) orogeny added and erosion has not yet taken, km. */
     val orogenicExcessKm: FloatField,
-    /** What last deformed the crust under each cell, an [OrogenyKind] ordinal. */
-    val orogenyKind: IntArray,
-    /** When the crust under each cell was stretched at a rift, Myr ago; -1 where it never was, as a save holds no NaN. */
-    val riftAgeMyr: FloatField,
     /**
      * How readily each cell's rock is cut, as a factor on `ErosionConfig.bedrockErodibilityPerYear`:
      * 1 for a craton's crystalline basement to the configured bedrock band's top for the weakest
@@ -186,6 +153,51 @@ data class PlateResult(
     val windowOnsetMyrAgo: FloatField,
     /** The exposure window's length, Myr. */
     val exposureWindowMyr: Double
+)
+
+/**
+ * The history's crust under each map cell, row-major, for a measure that asks for it
+ * ([PlateStage.crustUnder]).
+ *
+ * The plate stage builds a world's ground from these and no stage, drawing or export reads them
+ * afterwards, so a [PlateResult] does not carry them and a save does not hold them. What they made
+ * is in the world: the height, the uplift, the crust's age and orogenic excess, the rock and the
+ * belts' window.
+ */
+class CrustReading(
+    /**
+     * How much of each cell's crust is continental rather than oceanic, 0 to 1 — which is what
+     * decides the altitude the cell floats at before anything is stamped on it.
+     *
+     * Not a label but a mixture, because a continental margin is a mixture: crust stretched and
+     * thinned on its way out to the ocean floor. Since TH1-1 it is the tectonic history's crust
+     * read onto the map ([CrustMap]): 1 inside a continent and 0 on the ocean floor, wherever the
+     * plates' boundaries run, and the band between is the margin the history rifted or the arc it
+     * built. [Isostasy.Columns] turns it into metres.
+     */
+    val continentalShare: FloatArray,
+    /**
+     * How long ago the sea floor under each cell was made, in millions of years.
+     *
+     * The ocean's whole shape, since S2's second pass. Depth goes as the square root of age
+     * (Parsons & Sclater 1977), so a ridge stands two and a half kilometres down and the floor
+     * sinks away from it along a smooth curve — where before, every piece of floor was of one age
+     * and the deep sea was a set of flat plate polygons. Since TH1-1 the age is the tectonic
+     * history's: each piece of floor was made at a ridge at a known time and carried from it, so
+     * its age is the history's and not a distance read off the map. Continental cells carry an age
+     * too; it simply does nothing there, because their altitude is their crust's business.
+     */
+    val seafloorAgeMyr: FloatArray,
+    /**
+     * The continental crust's thickness under each cell, in kilometers, from the history: a craton's
+     * column, thinned where a margin was stretched, thickened where orogeny piled crust on. The
+     * standard column (`IsostasyConfig.continentalCrustThicknessKm`) where there is no continent.
+     */
+    val thicknessKm: FloatArray,
+    /** What last deformed the crust under each cell, an [OrogenyKind] ordinal. */
+    val orogenyKind: IntArray,
+    /** When the crust under each cell was stretched at a rift, Myr ago; -1 where it never was. */
+    val riftAgeMyr: FloatArray
 )
 
 /**
@@ -436,6 +448,39 @@ object PlateStage {
         return generate(config, terrain, history, onTheCard ?: CrustMap.read(config, history)) { inputs ->
             if (crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU) crustAccelerator.beltFields(inputs) else null
         }
+    }
+
+    /**
+     * The crust under the world [plates] is the plate stage's result of, read again from [config]:
+     * the history run and read onto the map on the processor, as [generate] does, which costs the
+     * history's run again. For a measure of the crust itself (its edge, the floor's ages, a
+     * province's columns), which is all that reads these once the ground is made.
+     *
+     * The reading is the one [plates]' ground was built from, bit for bit, and is held to it by the
+     * plates, the crust's age and the orogenic excess [plates] still carries. It throws where they
+     * disagree: [plates] made from other settings, or its crust read on a card, whose sums are
+     * single precision and not the processor's to the last bit.
+     */
+    fun crustUnder(config: WorldGenConfig, plates: PlateResult): CrustReading {
+        val crust = CrustMap.read(config, TectonicHistory.run(config))
+        check(
+            crust.plateId.contentEquals(plates.plateId) &&
+                sameBits(crust.crustAgeMyr, plates.crustAgeMyr.data) &&
+                sameBits(crust.excessKm, plates.orogenicExcessKm.data)
+        ) { "the crust these settings make on the processor is not the crust this plate result was built from" }
+        return CrustReading(
+            continentalShare = crust.continentalShare,
+            seafloorAgeMyr = crust.seafloorAgeMyr,
+            thicknessKm = crust.thicknessKm,
+            orogenyKind = crust.orogenyKind,
+            riftAgeMyr = crust.riftAgeMyr
+        )
+    }
+
+    private fun sameBits(one: FloatArray, other: FloatArray): Boolean {
+        if (one.size != other.size) return false
+        for (index in one.indices) if (one[index].toRawBits() != other[index].toRawBits()) return false
+        return true
     }
 
     /** The belts' map pass's inputs on [config]'s world, as the stage builds them: the fixture a device's pass is held to ([BeltFieldsParity]). */
@@ -721,14 +766,9 @@ object PlateStage {
             boundaryDistance = FloatField(cellsAcross, cellsDown, presentDistanceCells),
             nearestBoundaryClass = nearestBoundaryClass,
             height = height,
-            continentalShare = continentalShare,
-            seafloorAgeMyr = FloatField(cellsAcross, cellsDown, seafloorAgeMyr),
             upliftRateMmPerYear = upliftRate,
             crustAgeMyr = FloatField(cellsAcross, cellsDown, crust.crustAgeMyr),
-            crustThicknessKm = FloatField(cellsAcross, cellsDown, crust.thicknessKm),
             orogenicExcessKm = FloatField(cellsAcross, cellsDown, crust.excessKm),
-            orogenyKind = crust.orogenyKind,
-            riftAgeMyr = FloatField(cellsAcross, cellsDown, crust.riftAgeMyr),
             rockErodibility = FloatField(cellsAcross, cellsDown, beltFields.rockErodibility),
             windowTectonicKm = FloatField(cellsAcross, cellsDown, crust.windowTectonicKm),
             windowWearKm = FloatField(cellsAcross, cellsDown, crust.windowWearKm),

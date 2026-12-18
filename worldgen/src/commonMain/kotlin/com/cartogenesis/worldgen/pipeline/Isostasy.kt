@@ -209,7 +209,7 @@ internal object Isostasy {
          *
          * The extra thickness is the history's own: the crust's thickness against the standard
          * column, thinned where a margin was stretched and thickened where orogeny piled crust on
-         * ([PlateResult.crustThicknessKm]; docs/DESIGN_LEDGER.md, TH1-1). It buoys in proportion to
+         * ([CrustReading.thicknessKm]; docs/DESIGN_LEDGER.md, TH1-1). It buoys in proportion to
          * the share, because it is continental crust that is being added and there is none of it
          * to add on the ocean floor. [continentalHeatMetres] is the continent's own thermal buoyancy,
          * [stretchedThermalBuoyancyMetres] where it was stretched, carried in the same proportion.

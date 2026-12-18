@@ -12,6 +12,7 @@ import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.ui.BuildInfo
 import com.cartogenesis.ui.ExportFormat
+import com.cartogenesis.ui.ExportedLabels
 import com.cartogenesis.ui.MapImage
 import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.LabelKind
@@ -706,6 +707,39 @@ class DataExportTest {
         assertTrue(changedInTheChip >= SMALLEST_CHIP_PIXELS, "the label drew $changedInTheChip pixels: no chip")
         assertTrue(inked >= FEWEST_INK_PIXELS, "the chip holds $inked pixels of ink: no name on it")
         assertEquals(0, changedElsewhere, "a label moved pixels away from its own chip")
+    }
+
+    /**
+     * The switch beside the export's formats: with it off, a world the reader has labeled exports
+     * the picture it would with no labels at all, to the byte, and with it on the labels are drawn.
+     * Through [ExportedLabels.forPicture], which is what the interface hands the export.
+     */
+    @Test
+    fun `with labels switched off a labeled world's picture is the unlabeled one, byte for byte`() {
+        val directory = File("build/exports/labels").apply { mkdirs() }
+        val unlabeled = File(directory, "unlabeled.png")
+        val switchedOff = File(directory, "switched-off.png")
+        val switchedOn = File(directory, "switched-on.png")
+        val placed = listOf(MapLabel(7L, READERS_LABEL, LABEL_X, LABEL_Y, LabelKind.WATER))
+        try {
+            runBlocking {
+                Exporter.export(world, RenderOptions(), unlabeled)
+                ExportedLabels.drawn = false
+                Exporter.export(world, RenderOptions(), switchedOff, labels = ExportedLabels.forPicture(placed))
+                ExportedLabels.drawn = true
+                Exporter.export(world, RenderOptions(), switchedOn, labels = ExportedLabels.forPicture(placed))
+            }
+        } finally {
+            ExportedLabels.drawn = true
+        }
+        assertTrue(
+            unlabeled.readBytes().contentEquals(switchedOff.readBytes()),
+            "with the labels switched off the picture is not the unlabeled one"
+        )
+        assertFalse(
+            unlabeled.readBytes().contentEquals(switchedOn.readBytes()),
+            "with the labels switched on the picture carries none"
+        )
     }
 
     // ---- JPEG ------------------------------------------------------------------------------------

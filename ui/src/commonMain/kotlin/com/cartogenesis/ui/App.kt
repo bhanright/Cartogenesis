@@ -571,7 +571,7 @@ private fun Application(
                 ExportRunner.notice(
                     when (choice) {
                         is ExportChoice.Picture ->
-                            platform.export(shown, drawnOptions, size, choice.format, placedLabels)
+                            platform.export(shown, drawnOptions, size, choice.format, ExportedLabels.forPicture(placedLabels))
                         is ExportChoice.Layer ->
                             platform.exportData(shown, size, choice.layer, edits, placedLabels)
                     }
@@ -2239,6 +2239,7 @@ private fun OutputOptions(
             )
         }
     }
+    ExportedLabelsSwitch()
     HeadedChipRow("Data") {
         dataLayers.forEach { layer ->
             val choice = ExportChoice.Layer(layer)

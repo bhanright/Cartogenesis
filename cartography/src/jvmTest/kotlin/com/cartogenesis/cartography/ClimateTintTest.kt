@@ -41,8 +41,9 @@ class ClimateTintTest : BorrowsSharedWorlds() {
     private companion object {
         /**
          * The known failure the steppe clause records, armed and recorded again by turns since
-         * Fix 3b (the comment at the clause carries each figure; 88% at TH1-2c). At Fix 3b, on the
-         * gallery world as the implicit incision cuts it, the Scroll style drew the steppe 80 to 81%
+         * Fix 3b (the comment at the clause carries each figure; 88% at TH1-2c, 87% at the audit's
+         * phase 3). At Fix 3b, on the gallery world as the implicit incision cuts it, the Scroll
+         * style drew the steppe 80 to 81%
          * of the way from its desert to its forest, past the 75% the clause allows; the other strongly tinted
          * styles stay between. The steppe's colour is a mean over the grassland's rendered pixels,
          * shading and all, and the grassland moved with the terrain; which of the two carries the
@@ -268,8 +269,10 @@ class ClimateTintTest : BorrowsSharedWorlds() {
         // Scroll's steppe 80% of the way from its desert to its forest; armed again at TH1-2, whose
         // gallery world draws every style's steppe inside its band (docs/DESIGN_LEDGER.md, TH1-2).
         // Recorded again at TH1-2c, whose gallery world puts Scroll's steppe 88% of the way from its
-        // desert to its forest (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect(STEPPE_NEAR_THE_FOREST_ON_THE_LAWS_TERRAIN, "Scroll: a steppe stands 88% of the way from the desert to the forest, outside 25-75%") {
+        // desert to its forest (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md). Recorded again at the
+        // audit's phase 3 drawing package, whose relief reads land across the shore and at the poles
+        // (`GroundDifference`) and puts Scroll's steppe 87% of the way from its desert to its forest.
+        KnownFailures.expect(STEPPE_NEAR_THE_FOREST_ON_THE_LAWS_TERRAIN, "Scroll: a steppe stands 87% of the way from the desert to the forest, outside 25-75%") {
             if (outside.isNotEmpty()) throw RecordedViolation(outside.joinToString("; "), outside.joinToString("; "))
         }
     }

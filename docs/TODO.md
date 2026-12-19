@@ -1619,9 +1619,11 @@
   geometry census sees no clause on the coast it shapes; a disc on the ground, or the Euclidean
   distance the shore distance already solves, would remove the rule's exception. 2026-10-09, G2.
 - **The level-0 contour still inks the sea beside the coast (Audit III F-C4).** `Isobaths.ink`
-  treats depth zero as a contour like any other, so 3,045 of 5,164 sea cells beside land on the
-  gallery's world take contour ink past a tenth and the coast is drawn twice, the second time in
-  the isobaths' cell staircase; `IsobathTest` keeps it as a known failure. Since G2 the coast's own
+  treats depth zero as a contour like any other, so sea cells beside land take contour ink past a
+  tenth and the coast is drawn twice, the second time in the isobaths' cell staircase; `IsobathTest`
+  keeps it as a known failure. 3,045 of 5,164 such cells at G2; 3,536 of 6,768 on seed 42 before the
+  audit's phase 3 drawing package, whose floor reads land as depth 0 at the waterline
+  (`GroundDifference`), and 411 of 6,768 after it. Since G2 the coast's own
   ink reaches the sea cells beside the shore too, so the two inks lie on the same cells; the fix is
   still to start the contours at the first interval, in the shader's copy as well. Out of G2's
   scope, which was the census's clauses. 2026-10-09, G2.

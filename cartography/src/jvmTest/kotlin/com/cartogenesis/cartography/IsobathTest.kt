@@ -434,7 +434,7 @@ class IsobathTest : BorrowsSharedWorlds() {
         }
         println("ISOBATH seed ${WORLD_CONFIG.seed}: $doubled of $coastal sea cells beside land take contour ink past $VISIBLE_INK; $openSeaInked cells of open sea are inked")
         assertTrue(openSeaInked > 0, "the world's open sea carries no contour, so the coast's cannot be told apart")
-        KnownFailures.expect(SHORELINE_CONTOURED, "3536 of 6768 sea cells beside land") {
+        KnownFailures.expect(SHORELINE_CONTOURED, "411 of 6768 sea cells beside land") {
             if (doubled > 0) {
                 throw RecordedViolation(
                     "$doubled of $coastal sea cells beside land take contour ink past $VISIBLE_INK",

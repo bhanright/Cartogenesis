@@ -477,6 +477,9 @@ object RiverSelection {
      * look like a tributary of the earlier, so a course ending in water is given no trunk outright.
      * The water is the water the map draws ([endsInDrawnWater]): a junction in a drowned valley too
      * narrow to be drawn as sea is a junction like one on land, and the trunk carries both down it.
+     * The same holds on land where two courses end on one sink, a playa's floor or a polar row's
+     * last cell: the first to reach it owns it, and a course that ends where its owner also ends
+     * has met no trunk but the same sink.
      */
     private fun trunksOf(world: WorldMap): IntArray {
         val rivers = world.rivers.rivers
@@ -487,8 +490,13 @@ object RiverSelection {
         val runThrough = cellsRunThrough(world)
         return IntArray(rivers.size) { course ->
             val end = rivers[course].cells[rivers[course].cells.size - 1]
-            if (endsInDrawnWater(world, end, runThrough)) NO_TRUNK
-            else owner[end].let { if (it == course) NO_TRUNK else it }
+            val endOwner = owner[end]
+            when {
+                endsInDrawnWater(world, end, runThrough) -> NO_TRUNK
+                endOwner == course -> NO_TRUNK
+                rivers[endOwner].cells[rivers[endOwner].cells.size - 1] == end -> NO_TRUNK
+                else -> endOwner
+            }
         }
     }
 

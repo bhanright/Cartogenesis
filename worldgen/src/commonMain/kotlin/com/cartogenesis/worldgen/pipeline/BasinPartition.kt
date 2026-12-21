@@ -243,8 +243,10 @@ internal object BasinPartition {
      * one unit of two landmasses, which the landmass flood in [build] then read as one. **Never
      * past the limit**, because a merge is the one step after [compute] that can grow a unit, and
      * [compute]'s bound is only worth what the merge keeps of it. A unit with no land neighbour it
-     * fits beside stays as it is. The border is measured on the ground, a column's side being a
-     * row's height and a row's side a column's width; a neighbour met only corner to corner comes
+     * fits beside stays as it is. The border is measured in kilometers, a column's side being a
+     * row's height and a row's side a column's width at the equator: off the equator a row's side
+     * is `cos(latitude)` of that on the ground and the latitude correction is missing, so a border
+     * along a row counts for more than it is. A neighbor met only corner to corner comes
      * last. Ties go to the lower unit id.
      */
     fun mergeSmall(

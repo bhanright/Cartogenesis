@@ -141,7 +141,17 @@ internal object TectonicHistory {
      * [FibonacciSphere]); the guards use it, and a world is otherwise made on its lattice turned by
      * [latticeTurnOf] its seed.
      */
-    fun run(config: WorldGenConfig, trace: ((String) -> Unit)? = null, latticeOrientation: DoubleArray? = null): CrustHistory {
+    fun run(
+        config: WorldGenConfig,
+        trace: ((String) -> Unit)? = null,
+        latticeOrientation: DoubleArray? = null,
+        /**
+         * Asked before each step, where every plate and particle is whole, and throws once the
+         * generation has been stopped (`stopCheck`). Never inside a step, so a history that is not
+         * stopped is the same history to the last bit.
+         */
+        stopIfAsked: () -> Unit = {}
+    ): CrustHistory {
         var mark = kotlin.time.TimeSource.Monotonic.markNow()
         val simulation = Simulation(config, trace, latticeOrientation ?: latticeTurnOf(config.seed))
         trace?.invoke("lattice ms ${mark.elapsedNow().inWholeMilliseconds}")
@@ -149,7 +159,7 @@ internal object TectonicHistory {
         simulation.build()
         trace?.invoke("build ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
-        simulation.runSteps()
+        simulation.runSteps(stopIfAsked)
         trace?.invoke("steps ms ${mark.elapsedNow().inWholeMilliseconds}")
         mark = kotlin.time.TimeSource.Monotonic.markNow()
         return simulation.present().also { trace?.invoke("present ms ${mark.elapsedNow().inWholeMilliseconds}") }
@@ -651,7 +661,7 @@ internal object TectonicHistory {
 
         // -------------------------------------------------------------------------------- stepping
 
-        fun runSteps() {
+        fun runSteps(stopIfAsked: () -> Unit) {
             val phaseNanos = LongArray(PHASES)
             var mark = kotlin.time.TimeSource.Monotonic.markNow()
             fun lap(phase: Int) {
@@ -659,6 +669,9 @@ internal object TectonicHistory {
                 mark = kotlin.time.TimeSource.Monotonic.markNow()
             }
             for (step in 0 until stepCount) {
+                // Before each whole step: the history is the longest blocking run in the pipeline,
+                // and a stop used to wait for its last step.
+                stopIfAsked()
                 val agoStart = historyMyr - step * stepMyr
                 val agoEnd = agoStart - stepMyr
                 stepAgoEnd = agoEnd

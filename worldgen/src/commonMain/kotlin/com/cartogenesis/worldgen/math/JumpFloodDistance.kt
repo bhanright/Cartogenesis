@@ -28,9 +28,12 @@ import kotlin.math.sqrt
  *
  * A grid's cells need not be square, and on this project's they are not: an equirectangular map is
  * twice as wide as it is tall, so at 512 by 512 a cell is 23.4 km across and 11.7 km down. Distance
- * measured in cells is therefore not distance on the ground, and a caller that wants the ground's
- * answer passes [run]'s `cellHeightInCellWidths`, which scales the y term of every comparison the
- * flood makes. At 1 the answer is in cells, as it always was.
+ * measured in cells is therefore not distance on the ground, and a caller passes [run]'s
+ * `cellHeightInCellWidths`, which scales the y term of every comparison the flood makes. At 1 the
+ * answer is in cells, as it always was. That corrects the row's height only: every column counts
+ * as the equator's cell width at every row, where on the ground it is `cos(latitude)` of it, so an
+ * east-west distance is overstated by `1 / cos(latitude)`, twice at 60 degrees. The answer is a
+ * distance on the ground at the equator only; the latitude correction is missing.
  *
  * Deterministic and platform-independent: the whole search is comparisons of squared distances,
  * which are exact in a double for any grid this program draws and for a row scale of 1 are exactly
@@ -69,8 +72,9 @@ object JumpFloodDistance {
      * @param cellHeightInCellWidths how tall a row is as a fraction of how wide a column is —
      *   `cellHeightKm / cellWidthKm`, a half on this project's grids. At 1 the flood measures in
      *   cells and every figure is exactly what it was before the parameter existed; below 1 a step
-     *   down the map counts for less than a step across it, which is what makes the distance a
-     *   length on the ground rather than a count of cells.
+     *   down the map counts for less than a step across it, which makes the distance a length at
+     *   the equator's cell width rather than a count of cells (not a length on the ground off the
+     *   equator; see the class comment).
      */
     fun run(
         width: Int,

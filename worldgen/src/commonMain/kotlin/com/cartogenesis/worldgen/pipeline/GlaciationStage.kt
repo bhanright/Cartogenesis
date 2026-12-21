@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.Acceleration
@@ -298,10 +299,16 @@ object GlaciationStage {
          * only when [WorldGenConfig.erosion]'s acceleration is [Acceleration.GPU], so a host may
          * hand its device over whatever the setting says.
          */
-        accelerator: IceSheetAccelerator? = null
-    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, onBudget = null)
+        accelerator: IceSheetAccelerator? = null,
+        /**
+         * Where the sheets' domes say their iteration's last pass still moved them
+         * ([IceSheet.DOME_SETTLED_SHARE]); the ice is the same either way.
+         */
+        notices: StageNotices? = null
+    ): SeaLevelResult = apply(config, sea, snowBalance, accelerator, notices, onBudget = null)
 
     /**
+     * @param notices see the public [apply].
      * @param onBudget handed this stage's mass tally on the way out. An observer, like erosion's:
      *   passing it changes nothing about the world.
      */
@@ -310,6 +317,7 @@ object GlaciationStage {
         sea: SeaLevelResult,
         snowBalance: FloatField?,
         accelerator: IceSheetAccelerator?,
+        notices: StageNotices? = null,
         onBudget: ((GlacialMass) -> Unit)?
     ): SeaLevelResult {
         val carving = Carving(config)
@@ -587,7 +595,7 @@ object GlaciationStage {
         // The geometric distance, for the tally and for each body's divide: what reads it asks
         // how big a body of ice is.
         val marginDistanceKm = IceSheet.nearestMarginKm(config, frozen, marginCells)
-        val domes = bodyDomes(config, sea, field, frozen, marginDistanceKm, snowBalance)
+        val domes = bodyDomes(config, sea, field, frozen, marginDistanceKm, snowBalance, notices)
         val domeMetresOfMargin = FloatArray(cellCount)
         val divideKmOfMargin = FloatArray(cellCount)
         for (cell in 0 until cellCount) {
@@ -1799,6 +1807,10 @@ object GlaciationStage {
      * surface the annual air over the divide in the glacial maximum's climate the mask was frozen
      * in, [GlaciationConfig.glacialMaximumC] colder than today's: the climate's own temperature
      * field, lapse rate and all, read before the dome lifts it.
+     *
+     * The domes whose iteration's last pass still moved their height by
+     * [IceSheet.DOME_SETTLED_SHARE] or more are told to [notices] as one notice, with how many
+     * they were and the farthest any moved.
      */
     private fun bodyDomes(
         config: WorldGenConfig,
@@ -1806,7 +1818,8 @@ object GlaciationStage {
         field: FrozenFields,
         frozen: BooleanArray,
         marginDistanceKm: FloatArray,
-        snowBalance: FloatField?
+        snowBalance: FloatField?,
+        notices: StageNotices?
     ): BodyDomes {
         val divideKm = FloatArray(field.count)
         val divideCell = IntArray(field.count) { -1 }
@@ -1821,14 +1834,33 @@ object GlaciationStage {
             snowSum[body] += (snowBalance?.data?.get(cell) ?: IceSheet.EARTH_SHEET_ACCUMULATION_MM).coerceAtLeast(0f)
         }
         val temperature = ClimateStage.buildTemperature(config, sea).data
+        var domesStillMoving = 0
+        var farthestLastPassShare = 0.0
         val domeMetres = FloatArray(field.count) { body ->
-            if (divideCell[body] < 0) 0f else IceSheet.domeMetres(
-                divideKm[body],
-                (snowSum[body] / field.size[body]).toFloat(),
-                temperature[divideCell[body]] - config.glaciation.glacialMaximumC,
-                config.climate.lapseRateCPerKm,
-                config.isostasy.iceDensity,
-                config.isostasy.gravity
+            if (divideCell[body] < 0) 0f else {
+                val dome = IceSheet.dome(
+                    divideKm[body],
+                    (snowSum[body] / field.size[body]).toFloat(),
+                    temperature[divideCell[body]] - config.glaciation.glacialMaximumC,
+                    config.climate.lapseRateCPerKm,
+                    config.isostasy.iceDensity,
+                    config.isostasy.gravity
+                )
+                // Asked as not under the share, so a dome whose height is not a number counts too.
+                if (!(dome.lastPassShare < IceSheet.DOME_SETTLED_SHARE)) domesStillMoving++
+                farthestLastPassShare = maxOf(farthestLastPassShare, dome.lastPassShare)
+                dome.metres
+            }
+        }
+        if (domesStillMoving > 0) {
+            notices?.unsettled(
+                loop = "the ice domes' height",
+                cap = IceSheet.DOME_PASSES,
+                capUnit = "passes",
+                measure = "the farthest the last pass moved a dome's height, as a share of the height",
+                reached = farthestLastPassShare,
+                settledBelow = IceSheet.DOME_SETTLED_SHARE,
+                also = "$domesStillMoving of the ${field.count} bodies' domes stood at or over it"
             )
         }
         return BodyDomes(domeMetres, divideKm)
@@ -2139,7 +2171,9 @@ object GlaciationStage {
      * ground has no bearing of its own: a plateau's edge is an arc of the window's radius about the
      * summit that makes it, and a range's edge a chain of such arcs about its summits, which is the
      * terrain's shape and not the grid's. `ReliefWindowTest` holds the outline round and shows the
-     * octagon and the square failing.
+     * octagon and the square failing. Round on the ground at the equator only: the half-widths are
+     * in equatorial cell widths on every row, so where ice stands the disc is `cos(latitude)` as
+     * wide east-west as it is tall, a third at 70 degrees. The latitude correction is missing.
      *
      * The disc is the union of the rows it covers, each a run of cells as wide as the circle is at
      * that row's height on the ground, so its extremum is a sliding extremum along each row at
@@ -2196,8 +2230,9 @@ object GlaciationStage {
 
     /**
      * The largest (or smallest) value of [src] over every cell whose middle lies within
-     * [radiusCellWidths] of a cell's middle on the ground, rows being [cellHeightInCellWidths] of a
-     * cell width tall. [rowPass] is scratch of the grid's size; [into] is filled and returned.
+     * [radiusCellWidths] of a cell's middle, rows being [cellHeightInCellWidths] of a cell width
+     * tall and every column an equatorial cell width (on the ground at the equator only).
+     * [rowPass] is scratch of the grid's size; [into] is filled and returned.
      */
     private fun discExtreme(
         cellsAcross: Int,
@@ -2441,7 +2476,10 @@ object GlaciationStage {
         // any platform that runs the same arithmetic.
         val basinNoise = PerlinNoise(config.seed * 31L + 0x91E5L)
         val hummockNoise = PerlinNoise(config.seed * 31L + 0x27C3L)
-        // On lattices square on the ground, so a basin is as likely to run north-south as east-west.
+        // On lattices square in kilometers at the equator only: a lattice counts every column at the
+        // equator's width, so at the latitudes ice stands a basin is `cos(latitude)` as wide
+        // east-west as it is long north-south, a third at 70 degrees. The latitude correction is
+        // missing (GroundLattice).
         // The basins' lattice used to cover as many cycles from pole to pole as round the equator,
         // which on a map twice as wide as it is tall drew every basin twice as long east-west as
         // north-south (the Earth-size audit's D2; docs/DESIGN_LEDGER.md, K1).

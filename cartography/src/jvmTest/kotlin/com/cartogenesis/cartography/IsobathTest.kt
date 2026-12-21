@@ -172,9 +172,10 @@ class IsobathTest : BorrowsSharedWorlds() {
      *
      * A copy of the raster's arithmetic, since the made floor is not a world the raster can be
      * handed; `the made floor is measured the way the raster measures a world` holds the copy to
-     * the raster's own [MapRasterizer.seaContour] on every sea cell of a generated world.
+     * the raster's own [MapRasterizer.seaContour] on every sea cell of a generated world. [land] is
+     * the shore the raster reads land across at the waterline, depth 0; the made floor has none.
      */
-    private fun contourInk(depth: FloatArray, flatnessRule: Boolean): FloatArray {
+    private fun contourInk(depth: FloatArray, flatnessRule: Boolean, land: BooleanArray? = null): FloatArray {
         val interval = Isobaths.interval(CONFIG.scale)
         val flattest = if (flatnessRule) Isobaths.flattestSlope(CONFIG, ACROSS, DOWN) else 0f
         val reach = Isobaths.slopeStencil(CONFIG.cellWidthKm)
@@ -185,11 +186,13 @@ class IsobathTest : BorrowsSharedWorlds() {
             for (column in 0 until ACROSS) {
                 val cell = row * ACROSS + column
                 val eastward =
-                    (sample(depth, column + reach, row) -
-                        sample(depth, column - reach, row)) * span
-                val southward =
-                    (sample(depth, column, row + reach) -
-                        sample(depth, column, row - reach)) * span
+                    (sample(depth, land, column + reach, row) -
+                        sample(depth, land, column - reach, row)) * span
+                // A difference the pole's clamp shortens is carried to the stencil's span.
+                val southward = GroundDifference.acrossTheRows(
+                    sample(depth, land, column, row + reach) - sample(depth, land, column, row - reach),
+                    row, reach, DOWN
+                ) * span
                 val southwardOnTheGround = southward / rowScale
                 val slopeOnTheGround = sqrt(eastward * eastward + southwardOnTheGround * southwardOnTheGround)
                 val slopePerSheetPixel = slopeOnTheGround / PIXELS_PER_CELL_ACROSS
@@ -199,9 +202,11 @@ class IsobathTest : BorrowsSharedWorlds() {
         return ink
     }
 
-    /** Clamped north and south, wrapped east and west, exactly as the raster samples a field. */
-    private fun sample(depth: FloatArray, column: Int, row: Int): Float =
-        depth[row.coerceIn(0, DOWN - 1) * ACROSS + ((column % ACROSS) + ACROSS) % ACROSS]
+    /** Clamped north and south, wrapped east and west, and land at 0, as the raster samples a floor. */
+    private fun sample(depth: FloatArray, land: BooleanArray?, column: Int, row: Int): Float {
+        val cell = row.coerceIn(0, DOWN - 1) * ACROSS + ((column % ACROSS) + ACROSS) % ACROSS
+        return if (land != null && land[cell]) 0f else depth[cell]
+    }
 
     /**
      * How much of one half of the floor took ink, and the largest connected patch of it.
@@ -371,7 +376,7 @@ class IsobathTest : BorrowsSharedWorlds() {
         assertEquals(DOWN, world.height)
         val relative = world.sea.relativeElevation.data
         val depth = FloatArray(relative.size) { -relative[it] }
-        val copied = contourInk(depth, flatnessRule = true)
+        val copied = contourInk(depth, flatnessRule = true, land = world.sea.isLand)
         val interval = Isobaths.interval(world.config.scale)
         val flattest = Isobaths.flattestSlope(world.config, world.width, world.height)
         val stencil = Isobaths.slopeStencil(world.config.cellWidthKm)
@@ -429,11 +434,11 @@ class IsobathTest : BorrowsSharedWorlds() {
         }
         println("ISOBATH seed ${WORLD_CONFIG.seed}: $doubled of $coastal sea cells beside land take contour ink past $VISIBLE_INK; $openSeaInked cells of open sea are inked")
         assertTrue(openSeaInked > 0, "the world's open sea carries no contour, so the coast's cannot be told apart")
-        KnownFailures.expect(SHORELINE_CONTOURED, "sea cells beside land take contour ink") {
+        KnownFailures.expect(SHORELINE_CONTOURED, "411 of 6768 sea cells beside land") {
             if (doubled > 0) {
                 throw RecordedViolation(
                     "$doubled of $coastal sea cells beside land take contour ink past $VISIBLE_INK",
-                    "sea cells beside land take contour ink"
+                    "$doubled of $coastal sea cells beside land"
                 )
             }
         }

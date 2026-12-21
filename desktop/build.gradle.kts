@@ -89,7 +89,7 @@ tasks.withType<Test>().configureEach {
         providers.gradleProperty("benchmark").getOrElse("false")
     )
 
-    // The known failures the tests record (`KnownFailures`, a twin of `:cartography`'s): a file
+    // The known failures the tests record (`KnownFailures`, the shared test support's): a file
     // handed to the tests, cleared before the task runs and printed once it has, pass or fail, as
     // `:cartography`'s build script does for its own.
     val report = layout.buildDirectory.file("known-failures/$name.txt").get().asFile
@@ -141,13 +141,10 @@ val auditOnlyClasses = listOf(
     // RM1: the site's opening world, seed 1 at 2,048 rows, read for drawn rivers that stop short
     // of the water. Its 512 guard is `:cartography`'s `DrawnRiverMouthTest` and runs every merge.
     "com.cartogenesis.desktop.SiteRiverMouthsAuditTest",
-    // T5, by method: three measurements inside classes whose other cases are guards, which stay.
-    // The ocean stage's wall clock on the card and off it at 2048 and 4096, which its own KDoc says
-    // is reported and not asserted: seven minutes of every merge. The engraved style drawn at 512
-    // and at 2048 for a person to look at. And how far a world generated on the card drifts from
-    // one generated without it, printed. A class name and a method name, which Gradle's filter
-    // matches the same way on both sides.
-    "com.cartogenesis.desktop.GpuOceanTest.ocean wall clock at export sizes",
+    // T5, by method: two measurements inside classes whose other cases are guards, which stay. The
+    // engraved style drawn at 512 and at 2048 for a person to look at. And how far a world
+    // generated on the card drifts from one generated without it, printed. A class name and a
+    // method name, which Gradle's filter matches the same way on both sides.
     "com.cartogenesis.desktop.StyleGalleryTest.the engraved style, at 512 and at 2048",
     "com.cartogenesis.desktop.GpuErosionTest.how far a world drifts when the gpu generates it",
     // The page's opening band, seed 1 at 2048: its narrow sea and its lakes drawn as water.
@@ -244,7 +241,7 @@ tasks.register<Test>("deepTest") {
     filter {
         val selected = deepClassesByStage.filterKeys { it in stages }.values.flatten()
         // An empty include list would include everything.
-        selected.ifEmpty { listOf("com.cartogenesis.NoDeepClassInTheStagesAsked") }.forEach { includeTestsMatching(it) }
+        selected.ifEmpty { listOf(rootProject.extra["noDeepClass"] as String) }.forEach { includeTestsMatching(it) }
         auditOnlyClasses.forEach { excludeTestsMatching(it) }
         isFailOnNoMatchingTests = !(rootProject.extra["deepStagesLimited"] as Boolean)
     }

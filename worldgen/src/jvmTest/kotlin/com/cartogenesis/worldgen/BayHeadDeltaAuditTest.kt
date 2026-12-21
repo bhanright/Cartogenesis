@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.DepositionLog
 import com.cartogenesis.worldgen.pipeline.ErosionStage
 import com.cartogenesis.worldgen.pipeline.PlateStage
@@ -59,7 +60,9 @@ class BayHeadDeltaAuditTest {
 
     @Test
     fun `what deposition ponds on the author's world, and what lies round it`() {
-        val now = generate(config(true))
+        // The graded world is the author's own, which six more classes of this tier read, so it
+        // comes through the world cache; the two controls are this case's alone.
+        val now = snapshotOf(SharedWorlds.world(config(true)))
         val was = generate(config(false))
         val bare = generate(config(true).let { it.copy(erosion = it.erosion.copy(deposition = false)) })
 
@@ -135,8 +138,10 @@ class BayHeadDeltaAuditTest {
         val lakeCells: Map<Int, Int>
     )
 
-    private fun generate(config: WorldGenConfig): Snapshot {
-        val world = WorldGenerationEngine.generateBlocking(config)
+    private fun generate(config: WorldGenConfig): Snapshot =
+        snapshotOf(WorldGenerationEngine.generateBlocking(config))
+
+    private fun snapshotOf(world: WorldMap): Snapshot {
         val cells = world.width * world.height
         return Snapshot(
             width = world.width,

@@ -252,8 +252,8 @@ class WaterColumnEarthTest : BorrowsSharedWorlds() {
         // level (docs/DESIGN_LEDGER.md, W2e; docs/TODO.md). Armed at W2h, x0.85, under the stationary
         // waves extrapolated to their converged answer and the cells' edges by sector, whose deserts
         // grow, most of it in the tropics (docs/DESIGN_LEDGER.md, W2h).
-        // Recorded at TH1-1, x0.39: the history's worlds, their sea 71% of the planet, carry far
-        // less desert (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        // Recorded at TH1-1, x0.39 (x0.45 since): the history's worlds, their sea 71% of the planet,
+        // carry far less desert (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
         KnownFailures.expect("TH1-1: on the history's worlds the land carries too little desert", "x0.45") {
             nearEarth("desert share of the land", figures.desert / figures.landArea, EARTH_DESERT_SHARE)
         }
@@ -275,8 +275,10 @@ class WaterColumnEarthTest : BorrowsSharedWorlds() {
         // The tropics' land stood desert from W2b to W2d, band 0 x8.46 and band 2 x4.12; at W2e twice
         // Earth's, the polar band's gone (docs/DESIGN_LEDGER.md, W2e; docs/TODO.md). At W2h three and a
         // half times, x3.49, the tropics' deserts growing most under the converged stationary waves
-        // and the cells' edges by sector (docs/DESIGN_LEDGER.md, W2h; docs/TODO.md).
-        KnownFailures.expect("W2e: the tropics' land is twice Earth's desert", "band 1 x0.39") {
+        // and the cells' edges by sector (docs/DESIGN_LEDGER.md, W2h; docs/TODO.md). Re-recorded
+        // since on the history's worlds, where the miss is the opposite one: the horse latitudes'
+        // band (band 1) carries too little desert, and the tropics are inside Earth's.
+        KnownFailures.expect("W2e: the land's desert stands outside Earth's bands", "band 1 x0.39") {
             if (misplaced.isNotEmpty()) throw RecordedViolation("desert misplaced by band: $misplaced", misplaced.joinToString())
         }
     }

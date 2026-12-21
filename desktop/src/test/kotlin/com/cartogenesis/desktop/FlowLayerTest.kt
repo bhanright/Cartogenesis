@@ -8,7 +8,9 @@ import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.ClimateStage
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import org.jetbrains.skia.EncodedImageFormat
@@ -75,6 +77,21 @@ class FlowLayerTest {
                 "under the westerlies the currents point ${"%.3f".format(currentEast)} east where the wind points ${"%.3f".format(windEast)}")
         }
 
+        // The march's slant is clamped to one row a column, which on square cells is the grid's
+        // diagonal; arrows drawn from it stand exactly there wherever the clamp binds. A bearing
+        // spread over the circle falls within DIAGONAL_TOLERANCE of one of the four diagonals
+        // with a chance of 4 * 2 * tolerance / 2 pi, under a tenth of a percent, so a share ten
+        // times that is already the clamp and not the wind.
+        val onTheDiagonal = winds.flow.count {
+            abs(abs(atan2(it.directionY, it.directionX)) - EIGHTH_TURN) < DIAGONAL_TOLERANCE ||
+                abs(abs(atan2(it.directionY, it.directionX)) - 3 * EIGHTH_TURN) < DIAGONAL_TOLERANCE
+        }
+        println("FLOW winds: $onTheDiagonal of ${winds.flow.size} arrows on the grid's diagonal")
+        assertTrue(
+            onTheDiagonal <= winds.flow.size * MOST_DIAGONAL_SHARE,
+            "$onTheDiagonal of ${winds.flow.size} wind arrows stand on the grid's diagonal"
+        )
+
         val fastest = currents.flow.maxOf { it.strength }
         val moving = currents.flow.count { it.strength > 0.25f }
         println(
@@ -96,5 +113,16 @@ class FlowLayerTest {
             bitmap.close()
         }
         println("FLOW wrote ${outputDir.absolutePath}")
+    }
+
+    private companion object {
+        /** A diagonal's bearing from the east, in radians. */
+        val EIGHTH_TURN = (PI / 4).toFloat()
+
+        /** How near a diagonal an arrow's bearing counts as on it, in radians: about 0.06 degrees. */
+        const val DIAGONAL_TOLERANCE = 1e-3f
+
+        /** Ten times the share of arrows a spread of bearings puts on a diagonal. See the clause. */
+        const val MOST_DIAGONAL_SHARE = 0.01f
     }
 }

@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography.geometry
 
+import com.cartogenesis.cartography.GroundDifference
 import com.cartogenesis.cartography.Isobaths
 import com.cartogenesis.cartography.MapRasterizer
 import com.cartogenesis.cartography.MapSheet
@@ -8,6 +9,8 @@ import com.cartogenesis.cartography.MapView
 import com.cartogenesis.cartography.NarrowSea
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.RiverSelection
+import com.cartogenesis.cartography.SatelliteGround
+import com.cartogenesis.cartography.SatelliteSurface
 import com.cartogenesis.cartography.Shoreline
 import com.cartogenesis.worldgen.DepositionLayers
 import com.cartogenesis.worldgen.LayerCapture
@@ -108,6 +111,16 @@ internal enum class LineClass(val label: String) {
  *  - **isotherms** (annual mean, every [ISOTHERM_STEP_C]), **isohyets** (annual, on land, at
  *    [ISOHYET_LEVELS_MM]) and the **sea temperature anomaly**'s level lines: the temperature,
  *    rainfall and currents views, which draw those fields as ramps.
+ *  - **July isotherms** and **January isotherms**, every [ISOTHERM_STEP_C], and the **April to
+ *    September isohyets** and **October to March isohyets** on land, at
+ *    [SEASONAL_ISOHYET_LEVELS]: the four seasonal views, `ClimateResult.julyTemperature`,
+ *    `januaryTemperature`, `julyHalfPrecipitation` and `januaryHalfPrecipitation`, drawn as the
+ *    same ramps.
+ *  - **satellite** layers ([satellite]): the Satellite style the application opens on, which
+ *    mixes each land cell's color from the shares [SatelliteGround] packs, read as each share's
+ *    level line: the iron red, the rock, the sand, the salt of the playa floors, the riverbank
+ *    green, the stone, the washes, the blush, the rock through the cover, the wind's streaks over
+ *    the deserts, and the snow, the drought and the living cover the rest is laid under.
  *
  * Left out, because they are drawn geometric on purpose: the graticule (lines of latitude and
  * longitude), landmark glyphs (triangles, diamonds, squares, circles), the flow arrows (laid on a
@@ -123,6 +136,50 @@ internal object MapLayers {
     const val ISOTHERM_STEP_C = 5f
     val ISOHYET_LEVELS_MM = floatArrayOf(250f, 500f, 1000f, 2000f)
     val ANOMALY_LEVELS_C = floatArrayOf(-4f, -2f, 2f, 4f)
+
+    /**
+     * The half-years' rain is drawn from fields on the 0..1 scale the rainfall ramp reads, whose
+     * five colors stand at its quarters (`MapPalette.precipitation`); its level lines are read
+     * where one color gives way to the next, at the three inner quarters.
+     */
+    val SEASONAL_ISOHYET_LEVELS = floatArrayOf(0.25f, 0.5f, 0.75f)
+
+    /**
+     * Where the satellite style's ground is desert: drought past half, the drought share the
+     * style lays its sand, its streaks and its barren ochre over. The streaks are read there only.
+     */
+    const val SATELLITE_DESERT_DROUGHT = 0.5f
+
+    /** Where a wind streak's level lines are traced: a streak half its fullest from none, either way. */
+    const val SATELLITE_STREAK_LEVEL = 0.5f
+
+    /**
+     * Each satellite share's level, as `name to (channel, byte, level)`, the channels as
+     * [SatelliteSurface] packs them. Half the share's fullest in the style where it can cover the
+     * ground: the rock, the sand, the salt, the rock through the cover, the snow, the drought (the
+     * desert's edge, [SATELLITE_DESERT_DROUGHT]) and the cover; and the stone's and the blush's,
+     * 0.35 of their 0.7. The iron red, 0.25 of its 0.6, the washes, 0.2 of theirs, and the riverbank
+     * green, 0.2, are the levels the style's own census has read them at since it was drawn (S1),
+     * where those faint surfaces first show; they were carried here unchanged and not derived.
+     */
+    private val SATELLITE_SHARES = listOf(
+        "satellite iron red" to Triple(Channel.COMPOSITION, 0, 0.25f),
+        "satellite rock" to Triple(Channel.COMPOSITION, 1, 0.5f),
+        "satellite sand" to Triple(Channel.COMPOSITION, 2, 0.5f),
+        "satellite salt" to Triple(Channel.COMPOSITION, 3, 0.5f),
+        "satellite riverbank green" to Triple(Channel.CLIMATE, 1, 0.2f),
+        "satellite stone" to Triple(Channel.TERRAIN, 0, 0.35f),
+        "satellite wash" to Triple(Channel.TERRAIN, 1, 0.2f),
+        "satellite blush" to Triple(Channel.TERRAIN, 2, 0.35f),
+        "satellite rock through the cover" to Triple(Channel.TERRAIN, 3, 0.5f),
+        "satellite snow" to Triple(Channel.CLIMATE, 2, 0.5f),
+        "satellite drought" to Triple(Channel.CLIMATE, 3, SATELLITE_DESERT_DROUGHT)
+    )
+
+    /** Half the ground under living cover, where the style's green gives way to the bare ground. */
+    const val SATELLITE_COVER_LEVEL = 0.5f
+
+    private enum class Channel { COMPOSITION, CLIMATE, TERRAIN }
 
     /** Where the crust is continent: more than half its mixture, as the history's guards read it. */
     const val CRUST_EDGE_SHARE = 0.5f
@@ -195,6 +252,42 @@ internal object MapLayers {
             (-6..6).map { it * ISOTHERM_STEP_C }.toFloatArray(), frame, null), smoothField = true, followsLatitude = true))
         layers.add(Layer("isohyets", levelLines(world.climate.precipitationMm.data, ISOHYET_LEVELS_MM, frame, land), smoothField = true))
         layers.add(Layer("sea temperature anomaly", levelLines(world.ocean.anomaly.data, ANOMALY_LEVELS_C, frame, sea), smoothField = true))
+
+        val isotherms = (-6..6).map { it * ISOTHERM_STEP_C }.toFloatArray()
+        layers.add(Layer("July isotherms", levelLines(world.climate.julyTemperature.data, isotherms, frame, null), smoothField = true, followsLatitude = true))
+        layers.add(Layer("January isotherms", levelLines(world.climate.januaryTemperature.data, isotherms, frame, null), smoothField = true, followsLatitude = true))
+        layers.add(Layer("April to September isohyets", levelLines(world.climate.julyHalfPrecipitation.data, SEASONAL_ISOHYET_LEVELS, frame, land), smoothField = true))
+        layers.add(Layer("October to March isohyets", levelLines(world.climate.januaryHalfPrecipitation.data, SEASONAL_ISOHYET_LEVELS, frame, land), smoothField = true))
+
+        layers.addAll(satellite(world, SatelliteGround.of(world), frame))
+        return layers
+    }
+
+    /**
+     * The satellite style's layers on [world], from its [surface]: each share's level line over the
+     * land ([SATELLITE_SHARES]), the living cover's at [SATELLITE_COVER_LEVEL], and the wind's
+     * streaks either side of none over the desert. Every share is a smooth field's mix, read as one.
+     */
+    fun satellite(world: WorldMap, surface: SatelliteSurface, frame: GridFrame): List<Layer> {
+        val land = world.sea.isLand
+        fun byteOf(packed: Int, index: Int): Float = ((packed ushr (index * 8)) and 0xFF) / 255f
+        fun share(packed: IntArray, index: Int) = FloatArray(land.size) { if (land[it]) byteOf(packed[it], index) else 0f }
+        fun level(name: String, field: FloatArray, at: Float) = Layer(name, Contours.ofField(field, at, frame, land), smoothField = true)
+        val layers = SATELLITE_SHARES.map { (name, at) ->
+            val (channel, index, level) = at
+            val packed = when (channel) {
+                Channel.COMPOSITION -> surface.composition
+                Channel.CLIMATE -> surface.climate
+                Channel.TERRAIN -> surface.terrain
+            }
+            level(name, share(packed, index), level)
+        }.toMutableList()
+        layers.add(level("satellite living cover", FloatArray(land.size) { if (land[it]) surface.cover[it] else 0f }, SATELLITE_COVER_LEVEL))
+        val dry = BooleanArray(land.size) { land[it] && byteOf(surface.climate[it], 3) > SATELLITE_DESERT_DROUGHT }
+        val streak = FloatArray(land.size) {
+            ((surface.climate[it] and 0xFF) - SatelliteGround.STREAK_ZERO_BYTE) * SatelliteGround.UNIT_PER_STREAK_BYTE
+        }
+        layers.add(Layer("satellite streaks", levelLines(streak, floatArrayOf(-SATELLITE_STREAK_LEVEL, SATELLITE_STREAK_LEVEL), frame, dry)))
         return layers
     }
 
@@ -270,8 +363,15 @@ internal object MapLayers {
             if (world.sea.isLand[cell]) return@BooleanArray false
             val column = cell % world.width
             val row = cell / world.width
-            val eastward = (elevation.sample(column + stencil, row) - elevation.sample(column - stencil, row)) * perCell
-            val southward = (elevation.sample(column, row + stencil) - elevation.sample(column, row - stencil)) * perCell
+            // Land read at the waterline and the poles' short span carried, as `seaContour` reads them.
+            val land = world.sea.isLand
+            val eastward = (GroundDifference.groundAt(elevation, land, column + stencil, row, false) -
+                GroundDifference.groundAt(elevation, land, column - stencil, row, false)) * perCell
+            val southward = GroundDifference.acrossTheRows(
+                GroundDifference.groundAt(elevation, land, column, row + stencil, false) -
+                    GroundDifference.groundAt(elevation, land, column, row - stencil, false),
+                row, stencil, world.height
+            ) * perCell
             val slope = sqrt(eastward * eastward + southward * southward)
             val southwardOnTheGround = southward / rowScale
             val slopeOnTheGround = sqrt(eastward * eastward + southwardOnTheGround * southwardOnTheGround)

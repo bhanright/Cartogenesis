@@ -6,7 +6,13 @@ import kotlin.math.ceil
 import kotlin.math.exp
 
 /**
- * A Gaussian blur whose spread is a length on the ground, one standard deviation per axis.
+ * A Gaussian blur whose spread is a length on the ground at the equator, one standard deviation
+ * per axis.
+ *
+ * At the equator only: the spread across is one count of columns on every row, and a column is
+ * `cos(latitude)` of the equator's width on the ground, so off the equator the kernel is that
+ * share as wide east-west as it is tall north-south, half at 60 degrees. The latitude correction
+ * is missing ([com.cartogenesis.worldgen.pipeline.SphereBlur] has it).
  *
  * The one kernel with no preferred direction that is also separable. A two-dimensional Gaussian
  * is the product of two one-dimensional ones, and that product is round only when the two share a
@@ -41,7 +47,7 @@ object GaussianBlur {
      *
      * A standard deviation of zero or less leaves that axis alone. The caller converts one spread
      * on the ground into the two, `kilometres / cellWidthKm` and `kilometres / cellHeightKm`, which
-     * is what makes the kernel round on the ground.
+     * makes the kernel round on the ground at the equator and narrower east-west elsewhere.
      */
     fun apply(field: FloatField, sigmaAcrossCells: Double, sigmaDownCells: Double) {
         if (sigmaAcrossCells > 0.0) across(field, weights(sigmaAcrossCells))

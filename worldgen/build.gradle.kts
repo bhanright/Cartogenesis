@@ -56,8 +56,8 @@ tasks.withType<Test>().configureEach {
 
 /*
  * The re-armed guards' known failures: clauses that fail today on a defect an audit found and are
- * kept running under the name of that finding (`KnownFailures` in the tests, the twin of
- * `:cartography`'s). Each test task hands the tests a file to append them to,
+ * kept running under the name of that finding (`KnownFailures` in the shared test support, which
+ * every module's tests use). Each test task hands the tests a file to append them to,
  * clears it before it runs and prints it once the whole task has run, pass or fail, as
  * `:cartography`'s build script does for the geometry guard — so what is known to be wrong is at
  * the foot of every tier's output.
@@ -94,7 +94,8 @@ tasks.withType<Test>().configureEach {
  * `ColdCapReportTest` and `ErosionConvergenceTest` (55s together; the last of those asserts the
  * thread split only where there is more than one worker to split across). `GlaciationAuditTest` and
  * `RealmIdRangeAuditTest` are new classes holding just the 2048-scale cases split out of
- * `GlaciationTest` and `RealmIdRangeTest`; their 512/1024 siblings stay in the per-merge classes.
+ * `GlaciationTest` and `RealmIdRangeTest`; their 512/1024 siblings stay in those two classes, which
+ * the deep tier runs.
  * `LakeWaterBalanceTest` has no 2048-scale case today (only comments describing one), so nothing
  * moved out of it — noted rather than invented.
  */
@@ -131,8 +132,8 @@ val auditOnlyClasses = listOf(
     // `EarthLikenessControlTest` the synthetic worlds each bar is shown to bite on; both are
     // per-merge and cost a few seconds between them.
     "com.cartogenesis.worldgen.EarthLikenessAuditTest",
-    // S1: the scale-free suite's third grid. `ScaleFreeTest` holds 512 against 1024 per
-    // merge; four worlds at 2048 is four minutes of erosion for one more octave of lever.
+    // S1: the scale-free suite's third grid. `ScaleFreeTest` holds 512 against 1024 in the deep
+    // tier; four worlds at 2048 is four minutes of erosion for one more octave of lever.
     "com.cartogenesis.worldgen.ScaleFreeAuditTest",
     // The ocean chunk's sense bars on the author's 2048 world. The four standard seeds at 512 are
     // in `OceanCurrentTest`, per merge.
@@ -154,11 +155,12 @@ val auditOnlyClasses = listOf(
     // generated twice, once under each routing rule — ten worlds, a pair of them at 1024, and one
     // more at 2048 to be timed. The census that guards the chunk is in `StraightRunTest`.
     "com.cartogenesis.worldgen.StraightRunAuditTest",
-    // X1d: the coastal valleys' spacing. Twenty-one whole worlds, seven of them at 2048; six more
-    // for the instrument's own scales; ten controlled worlds at 512 and fourteen at 2048; about
-    // forty minutes in all. The finder it drives is shown reading a range whose answer was written
-    // in by hand in `RangeFrontTest`, which is per-merge and costs nothing, because it generates no
-    // world at all.
+    // X1d: the coastal valleys' spacing. Twenty-one whole worlds at their defaults, seven of them
+    // at 2048, which its other cases read again from the world cache while it holds them, and
+    // twenty with a setting moved, eight at 512 and twelve at 2048; put at about forty minutes in
+    // all when every world was generated for its case. The finder it drives is shown reading a
+    // range whose answer was written in by hand in `RangeFrontTest`, which is per-merge and costs
+    // nothing, because it generates no world at all.
     "com.cartogenesis.worldgen.CoastalSpacingAuditTest",
     // W2's diagnosis: eight worlds, each seed generated with the pressure wind and without it, for
     // a printed table of where the permanent ice went and whether a belt boundary took it. It
@@ -228,7 +230,6 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
         "com.cartogenesis.worldgen.GroundTextureTest.the ground's texture follows its relief",
         "com.cartogenesis.worldgen.GroundTextureTest.a continent drowns at its rim",
         "com.cartogenesis.worldgen.HypsometryTest.the guards fail on the platform before H1",
-        "com.cartogenesis.worldgen.RiftSegmentationTest.the unsegmented rift fails every one of those",
         // TH1-1: sixty worlds' plate stages, the configuration's distributions over the cycle.
         "com.cartogenesis.worldgen.ContinentalConfigurationEnsembleTest",
         // TH1-2b: the site world at 1,024 rows, where the drowned province's islets showed.
@@ -306,8 +307,12 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
     ),
     "engine" to listOf(
         "com.cartogenesis.worldgen.GenerationStopTest",
+        // Beside the stop above: whether the stages that cannot suspend hear a stop inside them.
+        "com.cartogenesis.worldgen.StopWithinStagesTest",
         "com.cartogenesis.worldgen.ScaleFreeTest",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reusing stages gives the same world as generating afresh",
+        "com.cartogenesis.worldgen.IncrementalReuseTest.with the climate feed off each guard after erosion decides on its own sections",
+        "com.cartogenesis.worldgen.IncrementalReuseTest.turning acceleration on reads the crust again rather than reusing the plates",
         "com.cartogenesis.worldgen.IncrementalReuseTest.reuse makes a late setting change much cheaper",
         "com.cartogenesis.worldgen.PipelineTest.sea level slider controls the land fraction",
         "com.cartogenesis.worldgen.PipelineTest.world keeps its character when regenerated at a larger resolution",
@@ -315,7 +320,7 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
     )
 )
 val deepClasses = deepClassesByStage.values.flatten()
-val NO_DEEP_CLASS = "com.cartogenesis.NoDeepClassInTheStagesAsked"
+val NO_DEEP_CLASS = rootProject.extra["noDeepClass"] as String
 
 /*
  * T5: the per-merge tier in workers side by side, each with the heap and the share of the processor
@@ -350,8 +355,9 @@ tasks.named<Test>("jvmTest") {
 }
 
 /*
- * The deep tier: run when its part of the pipeline changes, `-Pstages` naming the parts (see the
- * root build script). The audit tier's entries inside deep classes stay the audit tier's.
+ * The deep tier: run each night by `.github/workflows/nightly.yml`, and by hand when its part of the
+ * pipeline changes, `-Pstages` naming the parts (see the root build script). The audit tier's
+ * entries inside deep classes stay the audit tier's.
  */
 tasks.register<Test>("deepTest") {
     group = "verification"

@@ -7,6 +7,7 @@ import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /**
  * What the reader has told the application to do by default, and where that is kept.
@@ -25,6 +26,11 @@ import kotlinx.serialization.json.Json
  * screen is the reader's; what is here is what the next one starts as. The two exceptions are the two that
  * are not defaults at all but properties of the running application — the chrome and the interface
  * scale — and those apply the moment they change.
+ *
+ * Each preference is stored under the key its `@SerialName` names, and [SettingsCodec.decode] reads
+ * each key on its own. **A renamed key may reset its own preference**: the old key in a file
+ * written before the rename is a key this build does not know, so that preference opens at its
+ * default, and nothing reads the old name on its behalf. No other preference is touched by it.
  */
 @Serializable
 data class AppSettings(
@@ -38,15 +44,19 @@ data class AppSettings(
      * The stored key is the Kotlin name. It used to be `graphicsCardAtLaunch`, from before the
      * switch was reworded — "card" is wrong on a phone, where the device is a block of cores on
      * the processor's own die — and a wire name that disagrees with the property it carries is a
-     * thing a reader has to hold in their head. Nothing is distributed, so it moves; the cost is
-     * that a settings file written before this opens with the switch off, which is the default
-     * and is the safe end of it. See `docs/CONVENTIONS.md`, "Serialised names".
+     * thing a reader has to hold in their head. A settings key may move, and a renamed key resets
+     * its own preference to the default (the rule is on [AppSettings]); here the cost is that a
+     * settings file written before this opens with the switch off, which is the safe end of it.
      */
     @SerialName("graphicsAccelerationAtLaunch")
     val graphicsAccelerationAtLaunch: Boolean = false,
 
     @SerialName("exportFormat")
     val exportFormat: ExportFormat = ExportFormat.PNG,
+
+    /** Whether a picture export draws the reader's labels: the switch [ExportedLabels] starts at. */
+    @SerialName("exportLabels")
+    val exportLabels: Boolean = true,
 
     /** Empty means the platform's own library location. Only the desktop has anywhere else. */
     @SerialName("libraryFolder")
@@ -94,6 +104,11 @@ data class AppSettings(
  * file is the one thing a reader might edit by hand, and the failure mode of a strict parser is an
  * application that will not start.
  *
+ * Neither option covers a value of the wrong kind, `"interfaceScale": "large"`, which throws; so
+ * [decode] reads the document a key at a time and a value that will not read costs its own
+ * preference and no other. Decoded whole, one such value reset every preference, the library
+ * folder among them, and the window opened on a library with none of the reader's worlds in it.
+ *
  * Public, unlike most of this module, because a front end's own tests have to be able to put a
  * settings document into a store and see what the application makes of it — and writing that JSON
  * by hand in each of them would be a second, silently diverging copy of the format.
@@ -109,13 +124,22 @@ object SettingsCodec {
 
     fun encode(settings: AppSettings): String = json.encodeToString(AppSettings.serializer(), settings)
 
-    /** Whatever could be read, defaulted where it could not. Never throws. */
+    /**
+     * Whatever could be read, defaulted where it could not: each key of the stored object that
+     * reads is kept, and each that does not is left at its default. A text that is not a JSON
+     * object at all holds no key to keep, and is the defaults. Never throws.
+     */
     fun decode(text: String?): AppSettings {
         if (text.isNullOrBlank()) return AppSettings()
-        return runCatching { json.decodeFromString(AppSettings.serializer(), text) }
-            .getOrElse { AppSettings() }
-            .sane()
+        val stored = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+            ?: return AppSettings()
+        val readable = stored.filter { (key, value) -> read(JsonObject(mapOf(key to value))) != null }
+        return (read(JsonObject(readable)) ?: AppSettings()).sane()
     }
+
+    /** The settings [stored] holds, or null if any value in it will not read. */
+    private fun read(stored: JsonObject): AppSettings? =
+        runCatching { json.decodeFromJsonElement(AppSettings.serializer(), stored) }.getOrNull()
 
     /**
      * Clamps anything a hand-edited file could put out of range.

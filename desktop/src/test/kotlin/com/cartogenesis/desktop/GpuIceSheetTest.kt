@@ -3,9 +3,9 @@ package com.cartogenesis.desktop
 import com.cartogenesis.worldgen.pipeline.IceSheet
 import com.cartogenesis.worldgen.pipeline.IceSheetParity
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertNotNull
 
 /**
  * Rule 8's parity clause for the ice sheet: the card's profile and flow against [IceSheet]'s own.
@@ -19,23 +19,23 @@ import org.junit.jupiter.api.Assertions.assertTrue
  * break differently.
  *
  * Skipped rather than failed where there is no device: a machine with no graphics card has
- * nothing to be in parity with, and `GlContext` says so.
+ * nothing to be in parity with, and `GlContext` says so. A machine with a context whose driver
+ * will not compile the shaders, or that declines the fixture, fails.
  */
 class GpuIceSheetTest {
 
     @Test
     fun `the card draws the same sheet the processor does`() {
         val probe = GpuIceSheet.createOrNull()
-        val accelerator = probe.accelerator
-        assumeTrue(accelerator != null, "no graphics device: ${probe.unavailableBecause}")
+        val accelerator = acceleratorOrSkip("ice sheet accelerator", probe.accelerator, probe.unavailableBecause)
 
         // A synthetic bed and a synthetic mask rather than a generated world: the seam takes
         // arrays, so what is being measured is the arithmetic and not the pipeline that feeds it.
         // The browser's self-test measures its device on the same fixture.
         val fixture = IceSheetParity.fixture()
-        val onTheCard = runBlocking { fixture.askDevice(accelerator!!) }
-        assumeTrue(onTheCard != null, "the device declined the job")
-        val gap = fixture.compare(onTheCard!!)
+        val onTheCard = runBlocking { fixture.askDevice(accelerator) }
+        assertNotNull(onTheCard, "the card declined the ice sheet on a fixture it should accept")
+        val gap = fixture.compare(onTheCard)
         val sheetCells = gap.sheetCells
         val worstThickness = gap.worstThicknessMetres
         val relative = gap.worstThicknessShare

@@ -1630,8 +1630,10 @@ data class SeaConfig(
      * share of the map's cells, [WorldScale.worldAreaKm2], which give every cell the same ground
      * and so stand for `pi / 2` times the sphere: on the 12,000 km world it is 52,560 km² of
      * cells, the figure it was held at until K1, and on a world of Earth's size 586,000, the
-     * Caspian's 371,000 on the sphere drawn as the equirectangular map draws it (its share of the
-     * cells is its share of Earth).
+     * Caspian's 371,000 on the sphere times `pi / 2`. The cap is then a count of cells, each
+     * counted at the equator's area, and a body's share of the cells is its share of the sphere
+     * only at 50.5 degrees, where `cos(latitude) = 2 / pi`: poleward of that the cap admits less
+     * ground, equatorward more. The latitude correction is missing.
      * Whether a world smaller than Earth should cap at the Caspian's own area rather than its
      * share is a real question and not answered here: on the 12,000 km world seven times the cap
      * turns several more inland seas into land on every seed and moves coastlines. It is written
@@ -3060,33 +3062,8 @@ data class NationsConfig(
      * same answer either way — it only decides whether the leftovers get divided up too.
      */
     val wilderness: WildernessMode = WildernessMode.CLAIM_ALL_LAND,
-    /**
-     * How far a realm pushes before it runs out of momentum, relative to the map. Below about
-     * 1 the world keeps large tracts of unclaimed wilderness; well above it every cell ends up
-     * owned by someone.
-     */
-    val reach: Float = 2.6f,
-    /**
-     * How far apart realm origins are forced, as a multiple of the natural spacing for this many
-     * realms over this much land. Below 1 they cluster into the best country and leave whole
-     * continents unsettled; at or above 1 they spread out to reach them.
-     */
-    val seedSpacing: Float = 1.0f,
     /** Habitability an origin cell needs. Lower lets realms take root on marginal ground. */
     val minSeedHabitability: Float = 0.18f,
-    /** How much harder poor land is to settle than good land. */
-    val terrainResistance: Float = 3.5f,
-    /**
-     * How much a climb was to cost, which was what pinned borders onto mountain ranges.
-     *
-     * Nothing reads it, and nothing reads [terrainResistance] either: the realm stage's cost
-     * surface was rewritten around catchments at some point and these two were left behind. They
-     * are not given units here, because inventing a unit for a knob nobody spends would be worse
-     * than leaving it plain, and they are not deleted here either, because deciding what the cost
-     * surface should charge for a climb is a change to the realm stage and not to its units. See
-     * `TODO.md`.
-     */
-    val slopeResistance: Float = 26f,
     /** Water deeper than this many metres is open ocean and effectively impassable. */
     val navigableDepthMetres: Float = 600f,
     /**

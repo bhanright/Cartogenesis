@@ -75,8 +75,9 @@ object LandmarkStage {
 
     /**
      * How far from a plate boundary a site counts as volcanic country, in kilometers: 140.625 km,
-     * the 6 cell widths it was set as on the 512 grid, measured on the ground as the boundary
-     * distance is. docs/DESIGN_LEDGER.md, Q2.
+     * the 6 cell widths it was set as on the 512 grid, measured as the boundary distance is: in
+     * equatorial cell widths, so east-west it reaches `cos(latitude)` of this on the ground and the
+     * latitude correction is missing. docs/DESIGN_LEDGER.md, Q2.
      */
     private const val VOLCANIC_REACH_KM = 140.625
 

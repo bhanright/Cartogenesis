@@ -76,18 +76,19 @@ class PipelineTest {
     }
 
     /**
-     * Every cell where the plate partition changes plate carries a boundary type, and lies on or
+     * Every cell where the plate partition changes plate carries a boundary class, and lies on or
      * beside a boundary the stage classified: a plate edge the classification missed would carry no
-     * belt, and a type read off a boundary somewhere else would carry the wrong one.
+     * belt, and a class read off a boundary somewhere else would carry the wrong one. The class is
+     * what the plate views draw, and the stage sets it from the same boundary as the belt's type.
      */
     @Test
-    fun `every plate boundary cell is assigned a boundary type`() = runTest(timeout = 10.minutes) {
+    fun `every plate boundary cell is assigned a boundary class`() = runTest(timeout = 10.minutes) {
         val world = WorldGenerationEngine.generate(config())
         val plateIds = world.plates.plateId.toSet()
         assertTrue(plateIds.size > 1, "expected several plates, got ${plateIds.size}")
         val across = world.width
         var edgeCells = 0
-        val untyped = ArrayList<Int>()
+        val unclassed = ArrayList<Int>()
         val unclassified = ArrayList<Int>()
         for (cell in 0 until across * world.height) {
             val column = cell % across
@@ -97,11 +98,11 @@ class PipelineTest {
             val south = if (row + 1 < world.height) world.plates.plateId[cell + across] else plate
             if (east == plate && south == plate) continue
             edgeCells++
-            if (world.plates.nearestBoundaryType[cell] < 0) untyped += cell
+            if (world.plates.nearestBoundaryClass[cell] < 0) unclassed += cell
             if (world.plates.boundaryDistance.data[cell] > 1.5f) unclassified += cell
         }
         assertTrue(edgeCells > 0, "the partition has no edge between plates to check")
-        assertTrue(untyped.isEmpty(), "${untyped.size} of $edgeCells plate-edge cells carry no boundary type, the first at ${untyped.firstOrNull()}")
+        assertTrue(unclassed.isEmpty(), "${unclassed.size} of $edgeCells plate-edge cells carry no boundary class, the first at ${unclassed.firstOrNull()}")
         assertTrue(
             unclassified.isEmpty(),
             "${unclassified.size} of $edgeCells plate-edge cells lie further than a cell and a half from any classified boundary, the first at ${unclassified.firstOrNull()}"

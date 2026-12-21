@@ -141,4 +141,50 @@ class SiteLocalizationAssemblyTest {
         }
         assertTrue(faults.isEmpty(), faults.joinToString("\n"))
     }
+
+    /**
+     * A style picked in the comparison slider is put up on every page, the translated ones
+     * included. A page in a language directory has its asset addresses rewritten to the root by
+     * the assembly, the script's own included, so a check that reads the picture's address back
+     * as text can hold on the English page and never on the other eight.
+     */
+    @Test
+    fun `a style picked in the comparison slider is put up on every page`() {
+        val faults = mutableListOf<String>()
+        HeadlessChrome.start(site).use { chrome ->
+            for (language in SiteTranslations.languages.keys) {
+                chrome.open(SiteTranslations.path(language).removePrefix("/"), 1440, 900, reducedMotion = true)
+                val outcome = chrome.evaluate("""(() => {
+                    const picker = document.getElementById('compare-right-style');
+                    const picture = document.querySelector('#compare .compare-right');
+                    const wanted = Array.from(picker.options).map(option => option.value).find(value => value !== picker.value);
+                    const shown = () => picture.getAttribute('src').endsWith('style-' + wanted + '.webp');
+                    picker.value = wanted;
+                    picker.dispatchEvent(new Event('change'));
+                    return new Promise(resolve => {
+                        const started = Date.now();
+                        const look = () => {
+                            if (shown() || Date.now() - started > $PICKED_STYLE_WAIT_MS) resolve([wanted, picture.getAttribute('src'), shown()]);
+                            else setTimeout(look, $PICKED_STYLE_POLL_MS);
+                        };
+                        look();
+                    });
+                })()""").jsonArray.map { it.jsonPrimitive.content }
+                if (outcome[2] != "true") faults += "$language: picked ${outcome[0]}, the picture is still ${outcome[1]}"
+            }
+        }
+        assertTrue(faults.isEmpty(), faults.joinToString("\n"))
+    }
+
+    private companion object {
+        /**
+         * How long a picked style may take to be put up before it counts as never put up: one
+         * 600 by 400 picture read from a local server and decoded takes well under a second, so
+         * a page that is still waiting after five is not going to change.
+         */
+        const val PICKED_STYLE_WAIT_MS = 5_000
+
+        /** How often the picture's address is read back while waiting. */
+        const val PICKED_STYLE_POLL_MS = 50
+    }
 }

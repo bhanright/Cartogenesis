@@ -322,6 +322,26 @@ class WorldLinksTest {
 
     // ---- copying -----------------------------------------------------------------------------
 
+    /**
+     * The plates stepped away and back are the default count again, which a link leaves out, so
+     * the settings behind it have to be the default's too or the link names another world.
+     */
+    @Test
+    fun `a world whose plates were stepped away and back is one its link can carry`() {
+        val untouched = Knobs.atResolution(WorldGenConfig(seed = 718106L), 1024)
+        assertTrue(
+            WorldLinks.reproduces(untouched, WorldLinks.linkTo(base, untouched, RenderOptions())),
+            "the untouched world is itself one a link cannot carry, so this case shows nothing"
+        )
+        val count = Knobs.plates.read(untouched)
+        val steppedBack = Knobs.plates.set(Knobs.plates.set(untouched, count + 1), count)
+        val link = WorldLinks.linkTo(base, steppedBack, RenderOptions())
+
+        assertFalse("plates=" in link, link)
+        assertTrue(WorldLinks.reproduces(steppedBack, link), "the link makes another world: $link")
+        assertFalse("cannot carry" in WorldLinks.copy(FakePlatform(), steppedBack, RenderOptions()))
+    }
+
     @Test
     fun `copying puts the link on the clipboard and says so, and says what it does not carry`() {
         val platform = FakePlatform()

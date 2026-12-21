@@ -4,12 +4,14 @@ import com.cartogenesis.cartography.Compressor
 import com.cartogenesis.cartography.DataLayer
 import com.cartogenesis.cartography.RenderOptions
 import com.cartogenesis.cartography.WorldLibrary
+import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.ui.ExportFormat
 import com.cartogenesis.ui.ExportOutcome
 import com.cartogenesis.ui.ExportSubjects
 import com.cartogenesis.ui.Platform
 import com.cartogenesis.ui.SettingsStore
 import com.cartogenesis.ui.WorldCeilings
+import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ErosionAccelerator
 import com.cartogenesis.worldgen.pipeline.CrustMapAccelerator
@@ -74,7 +76,17 @@ class DesktopPlatform(
      * a setting that could only be applied by restarting is a setting nobody trusts. It starts on
      * the default folder; the application moves it to the reader's own before it lists anything.
      */
-    private var store: DesktopWorldStore = DesktopWorldStore()
+    private var store: DesktopWorldStore = storeIn(null)
+
+    /**
+     * The store over [directory], or over the default folder for null, opening saves up to the
+     * largest world this platform's heap makes ([WorldCeilings.desktopOpeningLimit]).
+     */
+    private fun storeIn(directory: File?): DesktopWorldStore {
+        val openingLimit = WorldCeilings.desktopOpeningLimit(heapBytes)
+        return if (directory == null) DesktopWorldStore(openingLimit = openingLimit)
+        else DesktopWorldStore(directory, openingLimit = openingLimit)
+    }
 
     override val library: WorldLibrary get() = store
 
@@ -89,13 +101,13 @@ class DesktopPlatform(
      */
     override suspend fun useLibraryFolder(path: String): Boolean = withContext(Dispatchers.IO) {
         if (path.isBlank()) {
-            store = DesktopWorldStore()
+            store = storeIn(null)
             return@withContext true
         }
         val directory = File(path)
         if (!directory.isDirectory && !directory.mkdirs()) return@withContext false
         if (!directory.canWrite()) return@withContext false
-        store = DesktopWorldStore(directory)
+        store = storeIn(directory)
         true
     }
 
@@ -211,7 +223,8 @@ class DesktopPlatform(
         world: WorldMap,
         options: RenderOptions,
         size: Int,
-        format: ExportFormat
+        format: ExportFormat,
+        labels: List<MapLabel>
     ): ExportOutcome? {
         // The dialog is native and has to run on the caller's thread; the rendering behind it must
         // not, or the window stops answering for the best part of a minute.
@@ -219,7 +232,7 @@ class DesktopPlatform(
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
             val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
-            val result = Exporter.export(subject.world, options, destination, format, rasterProbe.accelerator)
+            val result = Exporter.export(subject.world, options, destination, format, rasterProbe.accelerator, labels)
             ExportOutcome(result.file.name, System.currentTimeMillis() - started, result.bytes, subject.source)
         }
     }
@@ -235,13 +248,15 @@ class DesktopPlatform(
     override suspend fun exportData(
         world: WorldMap,
         size: Int,
-        layer: DataLayer
+        layer: DataLayer,
+        overrides: WorldOverrides,
+        labels: List<MapLabel>
     ): ExportOutcome? {
         val destination = chooseSaveFile(Exporter.defaultDataName(world.config, size, layer)) ?: return null
         val started = System.currentTimeMillis()
         return withContext(Dispatchers.Default) {
             val subject = ExportSubjects.at(world, size, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator)
-            val result = Exporter.exportData(subject.world, destination, layer, subject.source)
+            val result = Exporter.exportData(subject.world, destination, layer, subject.source, overrides, labels)
             val sidecar = Exporter.sidecarNameFor(result.file.name)
             ExportOutcome(
                 "${result.file.name} and $sidecar", System.currentTimeMillis() - started, result.bytes,
@@ -266,21 +281,33 @@ class DesktopPlatform(
  * The user's configuration directory, by the convention of whichever system this is.
  *
  * `%APPDATA%\Cartogenesis` on Windows, `~/Library/Application Support/Cartogenesis` on macOS, and
- * `$XDG_CONFIG_HOME/cartogenesis` (falling back to `~/.config/cartogenesis`) elsewhere. The
- * directory is created on demand; if it cannot be, [FileSettings] simply never finds a file and
- * every read comes back as the defaults, which is the right failure for a preferences file.
+ * `$XDG_CONFIG_HOME/cartogenesis` (falling back to `~/.config/cartogenesis`) elsewhere. Not made
+ * here: [FileSettings] makes it, and says so where it cannot.
  */
-internal fun configDirectory(): File {
-    val osName = System.getProperty("os.name").orEmpty().lowercase()
-    val home = System.getProperty("user.home")
-    val directory = when {
-        osName.contains("win") ->
-            File(System.getenv("APPDATA") ?: "$home\\AppData\\Roaming", "Cartogenesis")
-        osName.contains("mac") -> File(home, "Library/Application Support/Cartogenesis")
-        else -> File(System.getenv("XDG_CONFIG_HOME") ?: "$home/.config", "cartogenesis")
+internal fun configDirectory(): File = configDirectoryFor(
+    systemName = System.getProperty("os.name").orEmpty(),
+    home = System.getProperty("user.home"),
+    environment = { variable -> System.getenv(variable) }
+)
+
+/**
+ * [configDirectory] on a system named [systemName] whose user's home folder is [home], with the
+ * variables read through [environment], so a test can ask what another machine is given.
+ *
+ * A variable that is empty, or that holds anything but an absolute path, counts as unset. The XDG
+ * Base Directory Specification says both of `XDG_CONFIG_HOME`; and an empty one taken at its word
+ * put the settings in `/cartogenesis`, at the root of the file system, where the folder could not
+ * be made. `APPDATA` is held to the same rule, since an empty one names the root of a drive in the
+ * same way.
+ */
+internal fun configDirectoryFor(systemName: String, home: String, environment: (String) -> String?): File {
+    fun absoluteFolderIn(variable: String): String? = environment(variable)?.takeIf { File(it).isAbsolute }
+    val system = systemName.lowercase()
+    return when {
+        system.contains("win") -> File(absoluteFolderIn("APPDATA") ?: "$home\\AppData\\Roaming", "Cartogenesis")
+        system.contains("mac") -> File(home, "Library/Application Support/Cartogenesis")
+        else -> File(absoluteFolderIn("XDG_CONFIG_HOME") ?: "$home/.config", "cartogenesis")
     }
-    runCatching { directory.mkdirs() }
-    return directory
 }
 
 /**
@@ -300,10 +327,35 @@ internal fun configDirectory(): File {
  * and skips outright if a later call has already written, so the file ends on the last call's text
  * whichever order the waiters are let in, and a burst that arrives during one write costs one more
  * write rather than one each. `FileSettingsTest` fires such a burst at a real file.
+ *
+ * A write that fails still stops nothing, but it is no longer silent: the folder is made when the
+ * store is, and a folder that cannot be made, or a file that cannot be written, is what
+ * [notKeptBecause] says and what is printed once to the error stream.
  */
 internal class FileSettings(private val file: File) : SettingsStore {
 
     override val location: String get() = file.absolutePath
+
+    @Volatile
+    override var notKeptBecause: String? = null
+        private set
+
+    init {
+        report(folderProblem())
+    }
+
+    /** Why the file's folder is not there to write in, having tried to make it, or null if it is. */
+    private fun folderProblem(): String? {
+        val folder = file.absoluteFile.parentFile ?: return null
+        val there = folder.isDirectory || folder.mkdirs() || folder.isDirectory
+        return if (there) null else "the folder ${folder.path} could not be made"
+    }
+
+    /** Holds [problem] as the store's state, and prints it when it is a new one. */
+    private fun report(problem: String?) {
+        if (problem != null && problem != notKeptBecause) System.err.println("Settings are not being kept: $problem")
+        notKeptBecause = problem
+    }
 
     /** One writer at a time, so the temporary file is never shared. */
     private val writing = Mutex()
@@ -338,8 +390,7 @@ internal class FileSettings(private val file: File) : SettingsStore {
     private class Asked(val number: Long, val text: String)
 
     private suspend fun replaceWhole(text: String) {
-        try {
-            file.parentFile?.mkdirs()
+        val problem = folderProblem() ?: try {
             val temporary = temporaryBeside(file)
             try {
                 temporary.writeText(text)
@@ -347,9 +398,12 @@ internal class FileSettings(private val file: File) : SettingsStore {
             } finally {
                 temporary.delete()
             }
+            null
         } catch (failed: java.io.IOException) {
             // A preference that could not be written is not a reason to stop the application;
             // the one on disk is still whole.
+            "the file ${file.path} could not be written: ${failed.message ?: failed::class.simpleName}"
         }
+        report(problem)
     }
 }

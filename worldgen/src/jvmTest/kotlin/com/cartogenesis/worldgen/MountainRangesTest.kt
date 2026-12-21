@@ -53,8 +53,8 @@ class MountainRangesTest : BorrowsSharedWorlds() {
         // Recorded at TH1-2c: with the back-arcs' heat the Andean stratum is long enough to be held
         // for the first time, and its ranges stand on the hot back-arc's smooth plateau, their crest
         // zones cut less than the Andes' and Mexico's (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect(ANDEAN_DISSECTION_FINDING, ANDEAN_DISSECTION_SIGNATURE) {
-            if (andean.isNotEmpty()) throw RecordedViolation("the Andean ranges are not dissected as Earth's: " + andean.joinToString("; "), ANDEAN_DISSECTION_SIGNATURE)
+        KnownFailures.expect(ANDEAN_DISSECTION_FINDING, "ANDEAN crest zone low share (0.083 under 0.133); ANDEAN width CV (0.172 under 0.185)") {
+            if (andean.isNotEmpty()) throw RecordedViolation("the Andean ranges are not dissected as Earth's: " + andean.joinToString("; "), andean.joinToString("; "))
         }
         assertTrue("the ranges are not dissected as Earth's: " + others.joinToString("; "), others.isEmpty())
     }
@@ -132,9 +132,12 @@ class MountainRangesTest : BorrowsSharedWorlds() {
         // young range behind nearly all of them, and the erosion stage lowers the narrow arcs and
         // thrust belts there, and leaves the hot plateaus about the threshold
         // (docs/DESIGN_LEDGER.md, TH1-2b and TH1-2c; docs/TODO.md).
-        KnownFailures.expect(MARGINS_FINDING, MARGINS_SIGNATURE) {
+        KnownFailures.expect(MARGINS_FINDING, "0.652 against 0.834") {
             if (share < ADVANCING_MARGIN_BAR) {
-                throw RecordedViolation("%.3f of the advancing margins carry a young range, under the bar %.3f".format(Locale.ROOT, share, ADVANCING_MARGIN_BAR), MARGINS_SIGNATURE)
+                throw RecordedViolation(
+                    "%.3f of the advancing margins carry a young range, under the bar %.3f".format(Locale.ROOT, share, ADVANCING_MARGIN_BAR),
+                    "%.3f against %.3f".format(Locale.ROOT, share, ADVANCING_MARGIN_BAR)
+                )
             }
         }
     }
@@ -309,8 +312,6 @@ class MountainRangesTest : BorrowsSharedWorlds() {
         const val MARGINS_FINDING = "TH1-2c: young ranges stand behind fewer advancing margins than Earth's"
 
         const val ANDEAN_DISSECTION_FINDING = "TH1-2c: the Andean ranges stand on the hot back-arc's plateau, less dissected than Earth's"
-        const val ANDEAN_DISSECTION_SIGNATURE = "Andean stratum under Earth's dissection"
-        const val MARGINS_SIGNATURE = "advancing margins with a young range under the bar"
 
         /**
          * Earth's ice-free land, Antarctica and Greenland left out, on ETOPO5 averaged onto 512 rows:

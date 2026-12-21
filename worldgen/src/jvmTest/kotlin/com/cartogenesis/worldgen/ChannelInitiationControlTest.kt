@@ -64,12 +64,11 @@ class ChannelInitiationControlTest : BorrowsSharedWorlds() {
             EarthLikeness.drainagePeakComplaint(pooled.label, pooled.drainageInitiatedNetwork),
             EarthLikeness.drainageWetSideComplaint(pooled.label, pooled.drainageInitiatedNetwork)
         )
-        // Recorded at A1-6c: on the wetter land of the closed air-sea loop the bare-ground network's
-        // pooled curve is all but flat from the semi-arid class up, 0.0209, 0.0209 and 0.0207 per
-        // kilometer, and so falls on the wet side by a hundredth and peaks in the dry subhumid: the
-        // control no longer fails, and the clauses it guards are met by the land's spread rather
-        // than by the term (docs/TODO.md). Armed at W2e, whose bare-ground network peaks in the humid
-        // class, humid over semi-arid 1.05, so the control fails as it should (docs/DESIGN_LEDGER.md, W2e).
+        // Armed at W2e, whose bare-ground network peaks in the humid class, humid over semi-arid
+        // 1.05 (docs/DESIGN_LEDGER.md, W2e). At A1-6c the pooled curve went flat from the semi-arid
+        // class up and the control stopped failing; measured again 2026-12-18 it fails as it should:
+        // the bare-ground density peaks in the humid class on every seed, humid over semi-arid 1.06,
+        // 1.87, 1.39 and 1.13 on seeds 7, 42, 1234 and 99 (docs/TODO.md).
         assertTrue(
             "with the cover term off the drainage density still peaks in a dryland and still" +
                 " falls away on the wet side, so the term is not what earns those clauses and the" +

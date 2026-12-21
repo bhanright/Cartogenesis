@@ -3,9 +3,11 @@ package com.cartogenesis.worldgen.math
 import kotlin.math.sqrt
 
 /**
- * The distance from source cells to every cell reachable from them through permitted cells, on
- * the ground: the eikonal equation `|∇d| = 1` solved by fast marching (Sethian 1996, *PNAS* 93,
- * 1591-1595), columns wrapping and rows not.
+ * The distance from source cells to every cell reachable from them through permitted cells, with
+ * one cell width and one cell height for every row. Its one caller passes the equator's cell width,
+ * so the distance is the ground's at the equator only: east-west it is overstated by
+ * `1 / cos(latitude)` and the latitude correction is missing. The eikonal equation `|∇d| = 1`
+ * solved by fast marching (Sethian 1996, *PNAS* 93, 1591-1595), columns wrapping and rows not.
  *
  * Fast marching and not a walk over the grid's neighbors, which would measure an octagonal metric
  * and draw its facets into whatever reads the distance (see [DistanceTransform]). Each cell's

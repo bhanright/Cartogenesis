@@ -19,8 +19,11 @@ class OceanCurrentAuditTest {
     private companion object {
         val CONFIG = WorldGenConfig.forRows(969495L, 512).atResolution(4096, 2048)
 
-        /** Generated once for both clauses, since it is the cost of the class. */
-        val WORLD: WorldMap by lazy { WorldGenerationEngine.generateBlocking(CONFIG) }
+        /**
+         * Made once for both clauses, since it is the cost of the class, and through the world
+         * cache, because `CoastalSpacingAuditTest` reads the same world three times.
+         */
+        val WORLD: WorldMap by lazy { SharedWorlds.world(CONFIG) }
 
         /**
          * Where Earth's coldest west-coast water lies, in degrees from the equator: 10.15 to 42.31,

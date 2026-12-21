@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.pipeline
 
 import com.cartogenesis.worldgen.concurrent.parallelChunks
+import com.cartogenesis.worldgen.concurrent.stopCheck
 import com.cartogenesis.worldgen.math.BoxBlur
 import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.JumpFloodDistance
@@ -93,10 +94,12 @@ data class PlateResult(
     val plates: List<Plate>,
     /** Plate id per cell. */
     val plateId: IntArray,
-    /** Distance on the ground to the nearest plate boundary, in cell widths. */
+    /**
+     * Distance to the nearest plate boundary, in equatorial cell widths: on the ground at the
+     * equator only, since a column counts the equator's width on every row; the latitude
+     * correction is missing.
+     */
     val boundaryDistance: FloatField,
-    /** [BoundaryType] ordinal of the nearest boundary, per cell. */
-    val nearestBoundaryType: IntArray,
     /**
      * [BoundaryClass] ordinal of the nearest boundary, per cell — the crust pair that built
      * whatever relief this cell carries, and what tells an Andean margin from a Tibetan plateau
@@ -116,8 +119,7 @@ data class PlateResult(
      */
     val height: FloatField,
     /**
-     * How long ago the sea floor under each cell was made, in millions of years, and how fast the
-     * ridges that made it spread.
+     * How long ago the sea floor under each cell was made, in millions of years.
      *
      * The ocean's whole shape, since S2's second pass. Depth goes as the square root of age
      * (Parsons & Sclater 1977), so a ridge stands two and a half kilometres down and the floor
@@ -125,11 +127,9 @@ data class PlateResult(
      * and the deep sea was a set of flat plate polygons. Since TH1-1 the age is the tectonic
      * history's: each piece of floor was made at a ridge at a known time and carried from it, so
      * its age is the history's and not a distance read off the map. Continental cells carry an age
-     * too; it simply does nothing there, because their altitude is their crust's business. The
-     * rate is the mean half rate of the history's present ridges (docs/DESIGN_LEDGER.md, TH1-1).
+     * too; it simply does nothing there, because their altitude is their crust's business.
      */
     val seafloorAgeMyr: FloatField,
-    val seafloorHalfSpreadingRateKmPerMyr: Double,
     /**
      * How much of each cell's crust is continental rather than oceanic, 0 to 1 — which is what
      * decides the altitude the cell floats at before anything is stamped on it.
@@ -172,8 +172,6 @@ data class PlateResult(
     val orogenicExcessKm: FloatField,
     /** What last deformed the crust under each cell, an [OrogenyKind] ordinal. */
     val orogenyKind: IntArray,
-    /** Which craton, microcontinent or island arc a continent's crust began as; -1 under ocean floor. */
-    val terraneId: IntArray,
     /** When the crust under each cell was stretched at a rift, Myr ago; -1 where it never was, as a save holds no NaN. */
     val riftAgeMyr: FloatField,
     /**
@@ -435,7 +433,8 @@ object PlateStage {
      * reading otherwise. The history itself runs on the processor (docs/DESIGN_LEDGER.md, TH1-1).
      */
     suspend fun generate(config: WorldGenConfig, terrain: TerrainResult, crustAccelerator: CrustMapAccelerator?): PlateResult {
-        val history = TectonicHistory.run(config)
+        // The history is most of this stage and has no suspension point of its own.
+        val history = TectonicHistory.run(config, stopIfAsked = stopCheck())
         val onTheCard =
             if (crustAccelerator != null && config.erosion.acceleration == Acceleration.GPU) {
                 CrustMap.readOn(crustAccelerator, config, history)
@@ -491,7 +490,6 @@ object PlateStage {
         segmentRifts(config, boundaries, plates)
         val distance = boundaryDistance(config, boundaries.keys)
         val presentDistanceCells = distance.distanceCellWidths
-        val nearestBoundaryType = IntArray(cellsAcross * cellsDown) { -1 }
         val nearestBoundaryClass = IntArray(cellsAcross * cellsDown) { -1 }
         if (boundaries.isNotEmpty()) {
             stampEpoch(
@@ -503,7 +501,6 @@ object PlateStage {
                 distanceCells = presentDistanceCells,
                 plateId = plateId,
                 uplift = uplift,
-                nearestBoundaryType = nearestBoundaryType,
                 nearestBoundaryClass = nearestBoundaryClass,
                 upliftRate = upliftRate
             )
@@ -728,18 +725,15 @@ object PlateStage {
             plates = plates,
             plateId = plateId,
             boundaryDistance = FloatField(cellsAcross, cellsDown, presentDistanceCells),
-            nearestBoundaryType = nearestBoundaryType,
             nearestBoundaryClass = nearestBoundaryClass,
             height = height,
             continentalShare = continentalShare,
             seafloorAgeMyr = FloatField(cellsAcross, cellsDown, seafloorAgeMyr),
-            seafloorHalfSpreadingRateKmPerMyr = meanHalfSpreadingRateKmPerMyr(history),
             upliftRateMmPerYear = upliftRate,
             crustAgeMyr = FloatField(cellsAcross, cellsDown, crust.crustAgeMyr),
             crustThicknessKm = FloatField(cellsAcross, cellsDown, crust.thicknessKm),
             orogenicExcessKm = FloatField(cellsAcross, cellsDown, crust.excessKm),
             orogenyKind = crust.orogenyKind,
-            terraneId = crust.terrane,
             riftAgeMyr = FloatField(cellsAcross, cellsDown, crust.riftAgeMyr),
             rockErodibility = FloatField(cellsAcross, cellsDown, beltFields.rockErodibility),
             windowTectonicKm = FloatField(cellsAcross, cellsDown, crust.windowTectonicKm),
@@ -881,8 +875,9 @@ object PlateStage {
 
     /**
      * How far each cell lies from the nearest boundary between two terranes of continental crust,
-     * km on the ground, by jump flooding from the cells beside another terrane; -1 everywhere on a
-     * world with no such boundary.
+     * km at the equator's cell width (east-west it overstates the ground by `1 / cos(latitude)`;
+     * the latitude correction is missing), by jump flooding from the cells beside another terrane;
+     * -1 everywhere on a world with no such boundary.
      */
     private fun terraneBoundaryKm(config: WorldGenConfig, terrane: IntArray, continentalShare: FloatArray): FloatArray {
         val cellsAcross = config.width
@@ -1034,6 +1029,11 @@ object PlateStage {
      * kilometres where `TectonicsConfig.cratonReachKm` asks for four hundred — and every continent
      * comes out with its profile squashed into an ellipse lying east-west.
      *
+     * The flood still counts every column at the equator's width, so off the equator the reach
+     * westward is `cos(latitude)` of `cratonReachKm` on the ground, half at 60 degrees, while the
+     * reach northward is right: a length on the ground at the equator only. The latitude
+     * correction is missing.
+     *
      * Internal rather than private so `CratonReachTest` measures the profile the stage actually
      * draws on an edge it can put where it likes, instead of hunting for a straight coast in a
      * generated world.
@@ -1162,10 +1162,13 @@ object PlateStage {
      * [boundaryCells], Euclidean by jump flooding, so a metric whose contours are octagons does not
      * hand its facets to the plateau rims and the trench walls. See [JumpFloodDistance].
      *
-     * On the ground and in cell widths, told how tall a row is: every belt's half-width and offset
-     * in `TectonicsConfig` is a length on the ground, read here in cell widths ([BeltCellWidths]),
-     * so a belt reaches the same kilometers from a boundary running east-west as from one running
-     * north-south. Counted in plain cells it
+     * In cell widths, told how tall a row is: every belt's half-width and offset in
+     * `TectonicsConfig` is a length on the ground, read here in equatorial cell widths
+     * ([BeltCellWidths]), so at the equator a belt reaches the same kilometers from a boundary
+     * running east-west as from one running north-south. Off the equator it does not: a column
+     * counts at the equator's width on every row, so a belt measured east-west from a boundary
+     * running north-south is `cos(latitude)` of its stated width on the ground, half at 60
+     * degrees. The latitude correction is missing. Counted in plain cells it
      * reached half as far north and south, and every range was twice as broad east-west as the
      * same range turned through a right angle.
      *
@@ -1254,7 +1257,6 @@ object PlateStage {
         distanceCells: FloatArray,
         plateId: IntArray,
         uplift: FloatField,
-        nearestBoundaryType: IntArray,
         nearestBoundaryClass: IntArray,
         upliftRate: FloatField
     ) {
@@ -1265,8 +1267,10 @@ object PlateStage {
         val rangeNoise = noise.range
         val widthNoise = noise.width
         val arcNoise = noise.arc
-        // Every belt noise on a lattice square on the ground, so a belt swells, pinches and breaks
-        // into massifs at the same spacing whichever way it runs.
+        // Every belt noise on a lattice square on the ground at the equator only. The lattice counts
+        // every column at the equator's width, so off the equator its spacing east-west is
+        // `cos(latitude)` of its spacing north-south (half at 60 degrees) and a belt swells, pinches
+        // and breaks faster along an east-west strike. The latitude correction is missing.
         val widthSwellLattice = GroundLattice(config, WIDTH_SWELL_WAVELENGTH_KM)
         val roughnessLattice = GroundLattice(config, ROUGHNESS_WAVELENGTH_KM)
         val rangeLattice = GroundLattice(config, tectonics.rangeVariationWavelengthKm)
@@ -1298,7 +1302,6 @@ object PlateStage {
                         val cell = row * cellsAcross + column
                         val boundary = boundaries[nearestBoundaryCell[cell]] ?: continue
                         val interaction = boundary.interaction
-                        nearestBoundaryType[cell] = interaction.type.ordinal
                         nearestBoundaryClass[cell] = interaction.pairClass.ordinal
 
                         val distanceFromBoundary = distanceCells[cell]
@@ -1973,12 +1976,15 @@ object PlateStage {
     private const val VENT_SPACING_SALT = 0x5BAC1A6L
 
     /**
-     * One seamount: a smooth cone of [radius] cell widths on the ground, wrapping in x and clipped
+     * One seamount: a smooth cone of [radius] equatorial cell widths, wrapping in x and clipped
      * in y.
      *
-     * Round on the ground, so [radius] columns across and twice as many rows down on this map's
-     * cells; stamped round in cells, every cone was an ellipse twice as long east-west as
-     * north-south. The falloff is true Euclidean distance on the ground, so the eight-sided look a
+     * Round on the ground at the equator, so [radius] columns across and twice as many rows down on
+     * this map's cells; stamped round in cells, every cone was an ellipse twice as long east-west as
+     * north-south. Off the equator the columns are still counted at the equator's width, so a cone
+     * is `cos(latitude)` as wide east-west as it is long north-south on the ground, half at 60
+     * degrees; the latitude correction is missing. The falloff is Euclidean distance in those
+     * units, so the eight-sided look a
      * cone can have is not the metric's doing. It is rasterization: a stamp four or five cells
      * across has too little grid to draw a circle, and the bearings a grid hits exactly come out
      * measurably longer than the bearings between them however continuous the formula behind them
@@ -2366,21 +2372,6 @@ object PlateStage {
             )
         }
         return boundaries
-    }
-
-    /**
-     * The history's mean half-spreading rate over its ridges at the present, km per Myr: reported
-     * where the stage used to solve a rate for its floor's ages, which the history now makes.
-     */
-    private fun meanHalfSpreadingRateKmPerMyr(history: CrustHistory): Double {
-        var sum = 0.0
-        var count = 0
-        for (point in 0 until history.sphere.cellCount) {
-            if (history.boundaryClass[point] != BoundaryClass.OCEAN_RIDGE.ordinal) continue
-            sum += -history.boundaryClosingMmPerYear[point] / 2.0
-            count++
-        }
-        return if (count == 0) 0.0 else sum / count
     }
 
     /** A map cell's four neighbors, east, west, south and north, in the order they are asked. */

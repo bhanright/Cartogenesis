@@ -539,6 +539,18 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         assertTrue(MapRasterizer.overlay(map, RenderOptions(), MapSheet.UNGENERALISED).scaleBar == null)
         assertTrue(MapRasterizer.overlay(map, RenderOptions(), MapSheet.onScreen(1f)).scaleBar == null)
 
+        // The sheet's one scale is the equator's, and a sheet leaves without the cartouche that
+        // says so, so the bar's own label has to: the distance, then where it holds, with a
+        // stroked glyph for every character of it (one without is left as a hole in the margin).
+        val placed = MapRasterizer.overlay(map, RenderOptions(), MapSheet.PRINTED).scaleBar!!
+        assertEquals("${placed.bar.label} at the equator", placed.label)
+        val undrawn = placed.label.filter { it != ' ' && Numerals.strokes(it.toString(), 0f, 1f, 1f).isEmpty() }
+        assertTrue(undrawn.isEmpty(), "the scale bar's label has no glyph for \"$undrawn\"")
+        assertTrue(
+            MapScale.cartoucheLine(SheetGeometry.of(map)).endsWith(MapScale.AT_THE_EQUATOR),
+            "the cartouche and the bar no longer say the same thing"
+        )
+
         val graticuled = MapRasterizer.overlay(map, RenderOptions(showGraticule = true))
         assertTrue(graticuled.graticule != null)
         assertTrue(MapRasterizer.overlay(map, RenderOptions()).graticule == null)

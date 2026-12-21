@@ -100,7 +100,7 @@ class SavesAndExportsTest {
         assertEquals("x (1).cgw", document.identity.key)
         // The same world made again at its own seed is the same document, and its saves still land.
         val beforeGenerating = document.saving()
-        document.afterGenerating(1L, next)
+        document.afterGenerating(1L, next, WorldEdits())
         document.saved(beforeGenerating, "x (1).cgw", shelf)
         assertEquals("x (1).cgw", document.identity.key)
     }

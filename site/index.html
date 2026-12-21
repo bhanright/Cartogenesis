@@ -1429,7 +1429,7 @@
              a visitor actually fetches to run the generator, measured off the assembled tree. The
              loading shell carries the same token and therefore the same figure. -->
         <p data-i18n="practical.p.text">The browser version is an older preview and is no longer updated: it runs an earlier generator than the desktop app, so its worlds differ from the pictures on this page. For the current version, download the desktop app.</p>
-        <p data-i18n="practical.p.text.2">The preview runs in a recent Chrome, Edge, Firefox or Safari. The first visit downloads the generator, about __BUNDLE_MB__&nbsp;MB, and caches it; nothing you make is uploaded anywhere. The desktop app opens worlds saved in it.</p>
+        <p data-i18n="practical.p.text.2">The preview runs in a recent Chrome, Edge, Firefox or Safari. The first visit downloads the generator, about __BUNDLE_MB__&nbsp;MB, and caches it; nothing you make is uploaded anywhere. Worlds saved in the preview open there, not in the desktop app.</p>
       </div>
 
       <div class="panel">
@@ -1445,7 +1445,7 @@
 
       <a class="panel" href="/releases/latest" id="downloads" target="_blank" rel="noopener">
         <h3 data-i18n="practical.h3.text.4">Desktop version<span class="tag">Windows · Linux</span></h3>
-        <p data-i18n="practical.p.text.6">The desktop app makes larger worlds, up to 2048, or 4096 with 24 GB of memory or more, and spreads the work across your processor's cores. See the download section below for each system's files and how to install them.</p>
+        <p data-i18n="practical.p.text.6">The desktop app runs the current generator, makes every world at 1024 rows and spreads the work across your processor's cores. See the download section below for each system's files and how to install them.</p>
         <span class="go" id="release-line" data-i18n="practical.release-line.text">Get the latest release ↗</span>
       </a>
     </div>
@@ -1549,7 +1549,7 @@ sudo apt update &amp;&amp; sudo apt install cartogenesis</code></pre><button typ
             <p data-i18n="install.p.text.4">An older preview, no longer updated: it runs an earlier generator than the desktop app. It runs in a recent Chrome, Edge, Firefox or Safari; nothing is installed, and nothing you make is uploaded.</p>
             <ul class="dl-notes">
               <li data-i18n="install.li.text.6">Makes worlds up to 1024; on a phone, worlds generate at 512 by default.</li>
-              <li data-i18n="install.li.text.7">The desktop app opens worlds saved in the preview.</li>
+              <li data-i18n="install.li.text.7">Worlds saved in the preview open in the preview, not in the desktop app.</li>
             </ul>
           </div>
         </div>
@@ -2053,12 +2053,15 @@ sudo apt update &amp;&amp; sudo apt install cartogenesis</code></pre><button typ
       var picture = compare.querySelector(pair[1]);
       picker.addEventListener('change', function () {
         var label = picker.options[picker.selectedIndex].text;
-        var source = 'img/style-' + picker.value + '.webp';
+        var wanted = picker.value;
+        var source = 'img/style-' + wanted + '.webp';
         var next = new Image();
         next.src = source;
         var ready = next.decode ? next.decode().catch(function () {}) : Promise.resolve();
         ready.then(function () {
-          if (picker.value !== source.replace(/^img\/style-|\.webp$/g, '')) return;
+          /* A style picked again while this one decoded wins. Compared by the picker's value
+             and not read back out of the address, which the assembly roots on a translated page. */
+          if (picker.value !== wanted) return;
           crossfade(picture, function () {
             picture.src = source;
             picture.alt = siteText('coast', {style: label});

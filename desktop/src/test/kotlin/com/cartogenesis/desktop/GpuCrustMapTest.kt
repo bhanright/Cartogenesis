@@ -2,9 +2,9 @@ package com.cartogenesis.desktop
 
 import com.cartogenesis.worldgen.pipeline.CrustMapParity
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertNotNull
 
 /**
  * Rule 8's parity clause for the crust's map pass: the card's reading of the history against
@@ -16,19 +16,19 @@ import org.junit.jupiter.api.Assertions.assertTrue
  * may tip where two candidates weigh within a float's last bits of each other.
  *
  * Skipped rather than failed where there is no device: a machine with no graphics card has nothing
- * to be in parity with, and `GlContext` says so.
+ * to be in parity with, and `GlContext` says so. A machine with a context whose driver will not
+ * compile the pass, or that declines the fixture, fails.
  */
 class GpuCrustMapTest {
 
     @Test
     fun `the card reads the crust the processor does`() {
         val probe = GpuCrustMap.createOrNull()
-        val accelerator = probe.accelerator
-        assumeTrue(accelerator != null, "no graphics device: ${probe.unavailableBecause}")
+        val accelerator = acceleratorOrSkip("crust map accelerator", probe.accelerator, probe.unavailableBecause)
         val fixture = CrustMapParity.fixture()
-        val onTheCard = runBlocking { fixture.askDevice(accelerator!!) }
-        assumeTrue(onTheCard != null, "the device declined the job")
-        val gap = fixture.compare(onTheCard!!)
+        val onTheCard = runBlocking { fixture.askDevice(accelerator) }
+        assertNotNull(onTheCard, "the card declined the crust's map pass on a fixture it should accept")
+        val gap = fixture.compare(onTheCard)
         println(
             ("TH1-1 PARITY %dx%d cells: share at worst %.2e apart (bar %.2e); thickness %.3f km (bar %.3f); floor age %.3f Myr" +
                 " (bar %.3f); crust age %.3f Myr (bar %.3f); the belts' books %.2e of their spans (bar %.2e);" +

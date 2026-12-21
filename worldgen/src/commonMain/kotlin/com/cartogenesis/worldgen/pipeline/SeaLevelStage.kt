@@ -284,9 +284,12 @@ object SeaLevelStage {
         val cellCount = cellsAcross * cellsDown
         val isLand = beforeShelf.isLand
 
-        // Euclidean distance on the ground to the nearest land cell, in cell widths, by jump
+        // Euclidean distance to the nearest land cell, in equatorial cell widths, by jump
         // flooding: the three bands below are read straight off it, so the shelf break is one of
-        // this field's iso-contours and stands as far off a northern coast as off a western one.
+        // this field's iso-contours. It stands as far off a northern coast as off a western one at
+        // the equator only: every column counts at the equator's width, so off a western coast the
+        // shelf is `cos(latitude)` of its stated width on the ground, and the latitude correction
+        // is missing.
         val distanceToLand = FloatArray(cellCount) { JumpFloodDistance.INFINITE }
         val nearestLandCell = IntArray(cellCount) { -1 }
         for (cell in 0 until cellCount) {

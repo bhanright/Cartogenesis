@@ -166,6 +166,102 @@ abstract class TestTimingReport : BuildService<BuildServiceParameters.None>, Aut
 val testTimingReport =
     gradle.sharedServices.registerIfAbsent("testTimingReport", TestTimingReport::class.java) {}
 
+/**
+ * Resolves every entry of a module's test filters against its compiled tests, and fails on any that
+ * names nothing.
+ *
+ * The tiers are lists of names in the build scripts, and Gradle fails a filtered task only when its
+ * whole filter matches nothing, so one entry left naming a deleted class or a renamed method is
+ * ignored without a word, and the test it was written to move runs in the tier it was moved out of,
+ * or in none. Here an entry that is a class name must name a class with at least one test method, and
+ * a class name and a method name must name a test method of that class, the way Gradle's filter reads
+ * them. Names only: an entry with a wildcard is not a name and is passed over.
+ *
+ * [filterEntries] holds one line per entry and task, "task path, include or exclude, entry",
+ * separated by tabs. [testRuntimeClasspath] is the compiled tests and everything they run on. The
+ * classes are loaded without being initialized, so no test code runs.
+ */
+abstract class TestTierFilterCheck : DefaultTask() {
+
+    @get:Input
+    abstract val filterEntries: ListProperty<String>
+
+    @get:Classpath
+    abstract val testRuntimeClasspath: ConfigurableFileCollection
+
+    /** A line saying how many entries resolved: the output that lets the check be up to date. */
+    @get:OutputFile
+    abstract val verdict: RegularFileProperty
+
+    @TaskAction
+    fun resolveEveryEntry() {
+        val tasksByEntry = filterEntries.get().map { it.split('\t') }
+            .groupBy({ it[2] }, { "${it[0]} (${it[1]})" })
+        val urls = testRuntimeClasspath.files.map { it.toURI().toURL() }.toTypedArray()
+        val unresolved = java.net.URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use { loader ->
+            tasksByEntry.keys.filter { '*' !in it }.mapNotNull { entry ->
+                whyUnresolved(entry, loader)?.let { reason ->
+                    "  $entry\n    $reason; listed by ${tasksByEntry.getValue(entry).joinToString()}"
+                }
+            }
+        }
+        if (unresolved.isNotEmpty()) {
+            throw GradleException(
+                "Test filter entries that name no test, and so move nothing between the tiers " +
+                    "(${unresolved.size}):\n${unresolved.joinToString("\n")}"
+            )
+        }
+        verdict.get().asFile.writeText("${tasksByEntry.size} filter entries, every one naming a test\n")
+    }
+
+    /** Null when [entry] names a test class or a test method of one; otherwise what it names instead. */
+    private fun whyUnresolved(entry: String, loader: ClassLoader): String? {
+        loadOrNull(entry, loader)?.let { wholeClass ->
+            return if (testMethodNames(wholeClass).isEmpty()) "the class has no test method" else null
+        }
+        // A method's name may hold dots, so the class is the longest prefix that loads.
+        var dot = entry.lastIndexOf('.')
+        while (dot > 0) {
+            val owner = loadOrNull(entry.substring(0, dot), loader)
+            if (owner != null) {
+                val method = entry.substring(dot + 1)
+                return if (method in testMethodNames(owner)) null
+                else "${owner.name} has no test method of that name"
+            }
+            dot = entry.lastIndexOf('.', dot - 1)
+        }
+        return "no class of that name"
+    }
+
+    private fun loadOrNull(className: String, loader: ClassLoader): Class<*>? =
+        try {
+            Class.forName(className, false, loader)
+        } catch (notFound: ClassNotFoundException) {
+            null
+        }
+
+    private fun testMethodNames(testClass: Class<*>): Set<String> =
+        (testClass.methods.asList() + testClass.declaredMethods)
+            .filter { method -> method.annotations.any { it.annotationClass.java.name in TEST_ANNOTATIONS } }
+            .map { it.name }
+            .toSet()
+
+    private companion object {
+        /**
+         * What `kotlin.test.Test` compiles to on each runner the modules use (JUnit 4 under
+         * `kotlin("test-junit")`, JUnit 5 under `useJUnitPlatform`), which are also the only two the
+         * test sources import directly.
+         */
+        val TEST_ANNOTATIONS = setOf("org.junit.Test", "org.junit.jupiter.api.Test")
+    }
+}
+
+/**
+ * The modules whose tests are split into tiers by filter, and the test task that holds each one's
+ * compiled tests: the per-merge task, whose classes the deep, audit and site tasks run too.
+ */
+val tieredTestTasks = mapOf(":worldgen" to "jvmTest", ":cartography" to "jvmTest", ":desktop" to "test")
+
 /*
  * Record mode for the suites' pinned figures (`PinRecords` in the shared test support): with
  * `-Precord`, a known failure's signature, a geometry census entry or a render record that no
@@ -234,6 +330,10 @@ val worldCacheSystemProperties: Map<String, String> = buildMap {
  * ice's snow balance), so a change to the climate or the ocean reaches back to erosion and on down.
  * `engine` (reuse, stopping, the whole pipeline at several grids) and `drawing` read every stage's
  * results, so every selection reaches them. Without `-Pstages`, every deep class runs.
+ *
+ * `-PstagesAlone` runs the stages `-Pstages` names and none that they reach, `engine` and `drawing`
+ * only when named. It is for splitting the whole tier between machines, as the nightly workflow
+ * does: shards that together name every stage run each deep class exactly once.
  */
 val pipelineReach: Map<String, List<String>> = mapOf(
     "terrain" to listOf("plates"),
@@ -250,12 +350,15 @@ val pipelineReach: Map<String, List<String>> = mapOf(
     "drawing" to emptyList()
 )
 
+val deepStagesAlone = providers.gradleProperty("stagesAlone").map { it != "false" }.getOrElse(false)
+
 val deepStagesAsked: Set<String>? = providers.gradleProperty("stages").orNull?.let { asked ->
     val named = asked.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
     val unknown = named.filter { it !in pipelineReach }
     require(unknown.isEmpty()) {
         "-Pstages names ${unknown.joinToString()}, which is no stage; the stages are ${pipelineReach.keys.joinToString()}"
     }
+    if (deepStagesAlone) return@let named.toSet()
     val reached = LinkedHashSet<String>()
     val waiting = ArrayDeque(named)
     while (waiting.isNotEmpty()) {
@@ -265,9 +368,19 @@ val deepStagesAsked: Set<String>? = providers.gradleProperty("stages").orNull?.l
     reached + setOf("engine", "drawing")
 }
 
+require(deepStagesAsked != null || !deepStagesAlone) { "-PstagesAlone needs -Pstages to name the stages" }
+
 /** The stages whose deep classes this build runs: those `-Pstages` names and what they reach, or all. */
 extra["deepStages"] = deepStagesAsked ?: pipelineReach.keys
 extra["deepStagesLimited"] = deepStagesAsked != null
+
+/**
+ * What a module's `deepTest` includes when the stages asked hold none of its classes: a name that
+ * matches nothing, because an empty include list would include everything. The one filter entry
+ * that names no test on purpose, so `checkTestTiers` passes over it.
+ */
+val noDeepClass = "com.cartogenesis.NoDeepClassInTheStagesAsked"
+extra["noDeepClass"] = noDeepClass
 
 /*
  * The cache's two clearing tasks run `WorldCacheMaintenance` on `:worldgen`'s test classpath, as
@@ -314,6 +427,25 @@ subprojects {
             systemProperty("cartogenesis.recordDirectory", records.absolutePath)
             doFirst { records.deleteRecursively() }
         }
+    }
+
+    // Every test task of a tiered module waits on the check, the per-merge one included, so an entry
+    // that names nothing fails the merge's build in seconds instead of moving nothing unseen. The
+    // entries are read off the tasks' own filters once every build script has set them.
+    tieredTestTasks[path]?.let { perMergeTaskName ->
+        val tierCheck = tasks.register<TestTierFilterCheck>("checkTestTiers") {
+            group = "verification"
+            description = "Checks that every entry of this module's test tier filters names a test class or method."
+            testRuntimeClasspath.from(tasks.named<Test>(perMergeTaskName).get().classpath)
+            filterEntries.set(
+                tasks.withType<Test>().flatMap { testTask ->
+                    testTask.filter.includePatterns.filter { it != noDeepClass }.map { "${testTask.path}\tinclude\t$it" } +
+                        testTask.filter.excludePatterns.map { "${testTask.path}\texclude\t$it" }
+                }
+            )
+            verdict.set(layout.buildDirectory.file("test-tiers/check.txt"))
+        }
+        tasks.withType<Test>().configureEach { dependsOn(tierCheck) }
     }
 
     tasks.withType<Test>().matching { it.path in auditTasksInOrder }.configureEach {

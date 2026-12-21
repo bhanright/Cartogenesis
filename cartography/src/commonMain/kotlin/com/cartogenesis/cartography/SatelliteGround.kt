@@ -44,7 +44,7 @@ import kotlin.math.sqrt
  *  - **Pale washes** are the wadi floors, by the ground each drains, and the alluvial fans at the
  *    foot of rough ground.
  *  - **White salt** is the playa floor of a closed basin, `LakeResult.playa`, softened by a
- *    Gaussian a cell across so a pan is not drawn as a block of cells.
+ *    Gaussian of [SALT_PAN_SOFTENING_KM] so a pan is not drawn as a block of cells.
  *  - **Wind streaks** are the terrain's own small relief averaged along the prevailing wind
  *    upwind of each cell, so they run with the wind and bend where it bends. They move the sand's
  *    share and the light over all the dry ground.
@@ -606,8 +606,24 @@ internal object SatelliteGround {
      */
     private const val STREAK_FULL_SCALE_SIGMAS = 2f
 
-    /** How far a playa's crust is softened, in kilometers: about a cell on the application's grid. */
-    private const val SALT_PAN_SOFTENING_KM = 4.0
+    /**
+     * How far a playa's crust is softened into the ground round it, in kilometers on the ground:
+     * the Gaussian's standard deviation.
+     *
+     * On the application's grid, cells of 19.6 km, a Gaussian of 10 km weighs the cell beside a
+     * cell at 0.15 of the cell's own weight: along a row a cell keeps 0.77 of what it holds and
+     * hands 0.11 to the cell on each side. Measured there on seed 42, a pan of one cell keeps 0.60
+     * of its white at its center, one of two cells 0.68, and a chain of three or more 0.77, the
+     * largest pan clear of the snow (8 cells) among them; the largest of all (28 cells) keeps all
+     * of it in its middle and 0.90 on average.
+     *
+     * Ten and not 4 or 20, by the pictures of that world. At 4 km no cell beside a pan takes
+     * anything (six millionths of the weight), and the largest pan clear of the snow is drawn as
+     * a white line one cell wide. At 20 km the small pans disappear: one of a cell keeps 0.17 of
+     * its white, and none of the 19 pans clear of the snow keeps half. See docs/TODO.md for what
+     * the comparison found about the pans themselves.
+     */
+    internal const val SALT_PAN_SOFTENING_KM = 10.0
 
     /**
      * The Nile's natural discharge below Aswan, about 84 cubic km a year, and the width of the
@@ -730,8 +746,11 @@ internal object SatelliteGround {
                 val row = cell / cellsAcross
                 val eastward = (altitudeMetres.sample(column + reachColumns, row) -
                     altitudeMetres.sample(column - reachColumns, row)) / acrossMetres
-                val southward = (altitudeMetres.sample(column, row + reachRows) -
-                    altitudeMetres.sample(column, row - reachRows)) / downMetres
+                // Carried to the full span at the poles, where the clamp shortens it ([GroundDifference]).
+                val southward = GroundDifference.acrossTheRows(
+                    altitudeMetres.sample(column, row + reachRows) - altitudeMetres.sample(column, row - reachRows),
+                    row, reachRows, altitudeMetres.height
+                ) / downMetres
                 slope[cell] = (atan(sqrt(eastward * eastward + southward * southward) * toBaseline) *
                     DEGREES_PER_RADIAN).toFloat()
             }

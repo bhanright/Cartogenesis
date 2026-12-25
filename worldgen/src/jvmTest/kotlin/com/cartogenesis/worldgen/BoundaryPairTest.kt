@@ -341,9 +341,10 @@ class BoundaryPairTest {
      * Three bars, each the claim in the name or in the stage's own KDoc. Something is raised on
      * every seed. Pooled over the three, more of what is raised stands clear of every belt —
      * further from every boundary than a belt reaches, `boundaryFalloffKm` — than of the ocean
-     * floor at large does: a chain is rooted at its plate's own seed point, which is where
-     * "somewhere other than a plate boundary" puts it, so it has to sit further from the boundaries
-     * than cones dropped anywhere on the floor would. Pooled, because a trail runs a hundred and ten
+     * floor at large does. The bar was set when a chain was rooted at its plate's own seed point;
+     * the plumes are drawn uniformly over the sphere now (docs/DESIGN_LEDGER.md, K2), and nothing
+     * holds a chain further from the boundaries than cones dropped anywhere on the floor, so the
+     * clause is recorded below rather than met. Pooled, because a trail runs a hundred and ten
      * cells down its plate's drift and is clipped at the plate's edge, so on one seed it can run into
      * a boundary for most of its length: seed 1234's chains stand a hair under the floor's own
      * share. And the chains raise under a tenth of the ocean floor on every seed: a trail of cones
@@ -370,8 +371,7 @@ class BoundaryPairTest {
         // 0.188 of their cells clear of every belt against 0.373 (seed 7 0.159 against 0.471, 42
         // 0.284 against 0.357, 1234 0.167 against 0.279), where the worlds of the old flood read
         // 0.522 against 0.380, and 0.161 against 0.391 with only the plate split put back. Since K2
-        // the plumes are drawn uniformly on the sphere, not at a plate's seed point as the KDoc above
-        // says, and a trail is carried down its plate's drift toward the plate's leading edge, so
+        // the plumes are drawn uniformly on the sphere and not at a plate's seed point, and a trail is carried down its plate's drift toward the plate's leading edge, so
         // nothing in the stage holds a chain further from the boundaries than the floor at large.
         KnownFailures.expect("P5: on the exact cratons' worlds the hotspot chains stand nearer the boundaries than the ocean floor", "0.188 against 0.373") {
             if (!(pooled.clearShare > pooled.floorClearShare)) {

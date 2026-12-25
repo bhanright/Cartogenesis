@@ -96,7 +96,8 @@
 - **Lakes at sea level beside the sea (P5C, measured; whose they are is not decided).** Land below
   the shoreline beside the sea, mostly troughs the ice carved, now fills to the shoreline and reads
   as lakes touching the sea (4, 1, 0 and 3 at 256 rows and 15, 5, 1 and 4 at 512 on seeds 42, 7,
-  1234 and 99). Decide whether the sea-level cut should make them sea. 2026-12-25.
+  1234 and 99). The lake balance no longer holds one below its brim (P5G). Decide whether the
+  sea-level cut should make them sea. 2026-12-25.
 - **Separate pockets of one flood are separate basins (P5C, measured; not fixed).** One can stay
   closed while its sibling overflows, so water leaves a closed basin through the sibling's outlet
   (seed 987811 at 1,024 rows). Joining them changes the design of the lake balance. 2026-12-25.
@@ -106,6 +107,22 @@
   `checkRealmIds` checks only that ids are in range. It looks out of reach now, since every realm
   kept holds at least `SMALLEST_REALM_KM2`. A check that every realm id has a cell would turn that
   belief into an assertion. 2026-12-25.
+- **The history assembles about four worlds in ten (P5A, measured; the cause is not established).**
+  Over seeds 2001 to 2150 at 512 rows, the plate stage alone, the largest landmass holds three
+  quarters of the land on 62 of 150 worlds, 0.41 against the ensemble's hypothesis of 0.25 and the
+  0.31 of the cycle a supercontinent stands (`TectonicsConfig.assembledShareOfCycle`); 56 are
+  intermediate and 32 highly dispersed, the median 0.639 against Earth's 0.54. On the 49 worlds never
+  broken, 45 read assembled; so do 17 of the 101 that broke up. The code before phase 5 reads the same
+  on the same seeds (61, 55 and 34, median 0.650), so it is not the exact craton flood's doing, though
+  that flood took the calibration seeds from 13 to 17 of 30, past the test's bar of 15. TH1-1b read 9
+  and 10 of 30, so TH1-2's plates may have raised it. `ContinentalConfigurationEnsembleTest`'s
+  thirty seeds pass at this rate about seven times in eight: it needs more seeds to hold the rate, and
+  either the history or the hypothesis needs changing. 2026-12-25.
+- **Crust that escapes at a collision carries no terrane (P5A, read; its effect not measured).**
+  `TectonicHistory` turns floor samples continental where crust escapes onto the ocean floor and leaves
+  their terrane at -1, where arcs and stretched margins are given one. `PlateStage.terraneBoundaryKm`
+  takes such a cell for neither side of a boundary, so no weak zone is drawn along its edges, which lie
+  in collision zones, where weak zones belong. 2026-12-25.
 - **The terrain's noise has no path on the graphics card (P5B).** `PerlinNoise` runs on the
   processor alone, which the rule for heavy per-cell work asks to change. Two smaller matters beside
   it: `SphereNoise.OCTAVE_OFFSET`'s comment says the octaves' corners never coincide, and octaves 1
@@ -452,6 +469,7 @@
   0.50 and 0.56 (Earth 0.54), Korcak's K 0.40 and 0.42 (Earth 0.51). Some assembled supercontinents
   close round an interior sea (seeds 1, 9, 23): their blocks dock wherever they reach the assembly's
   edge inside one hemisphere, and the ring they make encloses ocean floor. 2026-10-21, TH1-1b.
+  The counts have moved since: see "The history assembles about four worlds in ten".
 - **The land's hemisphere over the cycle (TH1-1, measured; TH1-1b, the crowding closed).** The
   share of all land in each world's most land-rich hemisphere (`CrustMeasures.landHemisphereShare`,
   4,000 centers) reads a median of 0.82 over the sixty ensemble seeds at 512 rows (10th to 90th

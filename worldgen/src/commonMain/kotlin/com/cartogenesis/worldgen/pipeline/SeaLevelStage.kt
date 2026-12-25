@@ -65,9 +65,9 @@ object SeaLevelStage {
      * [SeaLevelResult.relativeElevation] divides a cell's distance from the shoreline by the range
      * available on its own side of it, and a world of uniform height — which the tests build —
      * would divide by zero. Flooring the divisor gives such a world a field of zeroes rather than
-     * a field of NaN.
+     * a field of NaN. [DrownedValleys] divides its raised valley floors by the same floored span.
      */
-    private const val MIN_RANGE = 1e-6f
+    internal const val MIN_RANGE = 1e-6f
 
     /**
      * Depth of the continental shelf right at the coast, in metres below the shoreline.

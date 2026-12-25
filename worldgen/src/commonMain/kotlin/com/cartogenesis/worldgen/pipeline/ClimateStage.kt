@@ -738,14 +738,16 @@ object ClimateStage {
         )
 
         // The cover on the ground and the frozen ground under it, beside the classification and
-        // read by none of it. Built here rather than in a stage of its own because every field it
-        // needs is this stage's and a stage boundary would buy a save section, a reuse guard and a
-        // progress line for one pass over the grid. See [VegetationDensity], and
-        // `VegetationConfig.enabled` for the control the guards are shown failing against.
+        // read by none of it; it reads the classification's ice, where nothing grows. Built here
+        // rather than in a stage of its own because every field it needs is this stage's and a
+        // stage boundary would buy a save section, a reuse guard and a progress line for one pass
+        // over the grid. See [VegetationDensity], and `VegetationConfig.enabled` for the control
+        // the guards are shown failing against.
         val vegetation = if (config.vegetation.enabled) {
             VegetationDensity.field(
                 sea.isLand, temperature, summerTemperature, winterTemperature, precipitationMm,
-                permafrostEnabled = config.vegetation.permafrost
+                permafrostEnabled = config.vegetation.permafrost,
+                underIce = BooleanArray(cellCount) { sea.isLand[it] && biome[it] == Biome.ICE_SHEET }
             )
         } else {
             VegetationDensity.Field(FloatField(cellsAcross, cellsDown), ByteArray(cellCount))

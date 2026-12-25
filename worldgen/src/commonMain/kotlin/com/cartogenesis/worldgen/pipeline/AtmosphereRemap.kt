@@ -313,8 +313,11 @@ class AtmosphereRemap(val groundColumns: Int, val groundRows: Int, val coarse: S
         val groundX = carry(towardX)
         val groundY = carry(towardY)
         val groundZ = carry(towardZ)
-        val groundEast = FloatArray(groundRows * groundColumns)
-        val groundNorth = FloatArray(groundRows * groundColumns)
+        // Each cell reads its own three components before it writes its two back, so east and north
+        // take the first two components' arrays: the carry holds one ground field more than a
+        // scalar pair does, and not three.
+        val groundEast = groundX
+        val groundNorth = groundY
         for (row in 0 until groundRows) {
             val latitude = PI / 2 - (row + 0.5) * PI / groundRows
             val sinLatitude = sin(latitude)

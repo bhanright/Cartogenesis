@@ -250,7 +250,7 @@ internal object Atlas {
 
         val posture = when {
             landlocked && neighbourCount >= 3 ->
-                "Hemmed in on every side and with no coast to escape to, it has learned to play its neighbours against one another."
+                "Hemmed in on every side and with no coast to escape to, it has learned to play its neighbors against one another."
             landlocked ->
                 "Without a coastline of its own, it depends on the goodwill of whoever holds the river mouths."
             neighbourCount == 0 ->

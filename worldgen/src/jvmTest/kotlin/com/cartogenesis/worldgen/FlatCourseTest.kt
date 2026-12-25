@@ -64,7 +64,7 @@ class FlatCourseTest : BorrowsSharedWorlds() {
         /** The trench case's grid, its one column and where the trench begins. */
         const val TRENCH_GRID = 128
         const val TRENCH_COLUMN = 64
-        const val TRENCH_TOP_ROW = 20
+        const val TRENCH_TOP_ROW = 19
 
         /**
          * The trench's entry, in the relative field: between 1 and 2, where a float's last place is
@@ -131,21 +131,25 @@ class FlatCourseTest : BorrowsSharedWorlds() {
         val config = WorldGenConfig(seed = 7L, width = TRENCH_GRID, height = TRENCH_GRID)
         val cellsAcross = config.width
         val cellsDown = config.height
-        val isLand = BooleanArray(cellsAcross * cellsDown) { true }
+        // The bottom row is the sea, the water every cell drains to: the polar rows are not outlets.
+        val seaRow = cellsDown - 1
+        val entryRow = seaRow - 1
+        val isLand = BooleanArray(cellsAcross * cellsDown) { it / cellsAcross != seaRow }
         val ground = FloatField(cellsAcross, cellsDown)
         for (row in 0 until cellsDown) {
             for (column in 0 until cellsAcross) {
-                val fromTheEdge = minOf(row, cellsDown - 1 - row)
+                val fromTheSea = seaRow - row
                 ground.data[row * cellsAcross + column] = when {
-                    column == TRENCH_COLUMN && row == cellsDown - 1 -> TRENCH_ENTRY
+                    row == seaRow -> -TRENCH_DEPTH
+                    column == TRENCH_COLUMN && row == entryRow -> TRENCH_ENTRY
                     column == TRENCH_COLUMN && row >= TRENCH_TOP_ROW -> TRENCH_ENTRY - TRENCH_DEPTH
-                    // Rising away from the poles and from the trench, so no cell but the trench's
+                    // Rising away from the sea and from the trench, so no cell but the trench's
                     // is a flat and nothing but the trench is raised.
-                    else -> TRENCH_ENTRY + WALL_HEIGHT + WALL_RISE * fromTheEdge + WALL_RISE / 10 * abs(column - TRENCH_COLUMN)
+                    else -> TRENCH_ENTRY + WALL_HEIGHT + WALL_RISE * fromTheSea + WALL_RISE / 10 * abs(column - TRENCH_COLUMN)
                 }
             }
         }
-        val entry = (cellsDown - 1) * cellsAcross + TRENCH_COLUMN
+        val entry = entryRow * cellsAcross + TRENCH_COLUMN
         val stepped = TRENCH_ENTRY + FlowRouting.FLAT_GRADIENT_STEP
         assertTrue(
             stepped.toDouble() - FlowRouting.FLAT_GRADIENT_STEP.toDouble() < TRENCH_ENTRY.toDouble(),
@@ -161,7 +165,7 @@ class FlatCourseTest : BorrowsSharedWorlds() {
                 .format(surface.flats, surface.raisedCells, surface.flatsKept, surface.heights[entry - cellsAcross] - surface.heights[entry])
         )
         assertEquals(1, surface.flats, "the trench is not one flat")
-        assertEquals(cellsDown - 1 - TRENCH_TOP_ROW, surface.raisedCells, "the fill raised more than the trench")
+        assertEquals(entryRow - TRENCH_TOP_ROW, surface.raisedCells, "the fill raised more than the trench")
         assertEquals(0, surface.flatsKept, "the trench's converged potential was refused and the staircase kept")
     }
 

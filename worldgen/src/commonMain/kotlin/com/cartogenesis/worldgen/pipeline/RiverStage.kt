@@ -159,8 +159,8 @@ data class RiverResult(
      */
     val flowAccumulation: FloatField,
     /**
-     * Index of the cell each land cell drains into. -1 means the water leaves the world, which
-     * only happens on the polar rows where there is no further downhill cell.
+     * Index of the cell each land cell drains into. -1 means the water goes no further: the sinks
+     * of a closed basin's lakes and playas, and the lowest cell of a land with no sea.
      */
     val flowTarget: IntArray,
     val rivers: List<River>,

@@ -84,47 +84,72 @@ internal object FlowRouting {
             if (!isLand[cell]) visited[cell] = true
         }
 
-        // Outlets: the sea wherever it meets land, plus land running off the top and bottom edges.
-        // Only water that touches land is pushed. Open water deeper in has nothing but visited
-        // neighbours whatever order it is popped in, so leaving it out is an economy and not a
-        // change: the flood reaches exactly the same cells at exactly the same levels.
+        // Outlets: the sea wherever it meets land. Only water that touches land is pushed. Open
+        // water deeper in has nothing but visited neighbours whatever order it is popped in, so
+        // leaving it out is an economy and not a change: the flood reaches exactly the same cells
+        // at exactly the same levels.
+        //
+        // The top and bottom rows are not outlets. Each is a ring of cells round its pole, every
+        // one a neighbour of the next, and nothing lies beyond it for water to run off to: a hollow
+        // against the pole fills and spills like a hollow anywhere else.
         for (row in 0 until height) {
             for (column in 0 until width) {
                 val cell = row * width + column
-                if (!isLand[cell]) {
-                    var touchesLand = false
-                    forEachNeighbour(width, height, column, row) { neighbour ->
-                        if (isLand[neighbour]) touchesLand = true
-                    }
-                    if (touchesLand) heap.push(encode(WATER_LEVEL, cell))
-                    continue
+                if (isLand[cell]) continue
+                var touchesLand = false
+                forEachNeighbour(width, height, column, row) { neighbour ->
+                    if (isLand[neighbour]) touchesLand = true
                 }
-                if (row == 0 || row == height - 1) seedOutlet(cell)
+                if (touchesLand) heap.push(encode(WATER_LEVEL, cell))
             }
         }
 
-        while (!heap.isEmpty()) {
-            val lowest = heap.pop()
-            val cell = decodeIndex(lowest)
-            val cellElevation = if (isLand[cell]) filled.data[cell] else WATER_LEVEL
-            val cellColumn = cell % width
-            val cellRow = cell / width
+        fun flood() {
+            while (!heap.isEmpty()) {
+                val lowest = heap.pop()
+                val cell = decodeIndex(lowest)
+                val cellElevation = if (isLand[cell]) filled.data[cell] else WATER_LEVEL
+                val cellColumn = cell % width
+                val cellRow = cell / width
 
-            forEachNeighbour(width, height, cellColumn, cellRow) { neighbour ->
-                if (!visited[neighbour]) {
-                    visited[neighbour] = true
-                    if (filled.data[neighbour] <= cellElevation) {
-                        filled.data[neighbour] = cellElevation + FLAT_GRADIENT_STEP
+                forEachNeighbour(width, height, cellColumn, cellRow) { neighbour ->
+                    if (!visited[neighbour]) {
+                        visited[neighbour] = true
+                        if (filled.data[neighbour] <= cellElevation) {
+                            filled.data[neighbour] = cellElevation + FLAT_GRADIENT_STEP
+                        }
+                        heap.push(encode(filled.data[neighbour], neighbour))
                     }
-                    heap.push(encode(filled.data[neighbour], neighbour))
                 }
+            }
+        }
+        flood()
+
+        // Land the sea never reached is a land with no sea, and its water has to end somewhere:
+        // at its lowest cell, where the routing gives it no receiver, as it does a closed basin's
+        // lake. Lowest first, so each such land is seeded from its own lowest cell and flooded
+        // before any higher cell of it could be taken for another outlet; ties fall to the cell
+        // index, which `encode` breaks them by.
+        var stranded = 0
+        for (cell in visited.indices) if (!visited[cell]) stranded++
+        if (stranded > 0) {
+            val byLevel = LongArray(stranded)
+            var next = 0
+            for (cell in visited.indices) if (!visited[cell]) byLevel[next++] = encode(filled.data[cell], cell)
+            byLevel.sort()
+            for (key in byLevel) {
+                val cell = decodeIndex(key)
+                if (visited[cell]) continue
+                seedOutlet(cell)
+                flood()
             }
         }
         return filled
     }
 
     /**
-     * Which neighbour each land cell drains into, or -1 where the water leaves the map.
+     * Which neighbour each land cell drains into, or -1 where nothing is lower: the lowest cell of a
+     * land with no sea, which [fillDepressions] leaves as the one place its water ends.
      *
      * Not simply the steepest of the eight, because eight bearings cannot express a slope that
      * faces between two of them. Over ground that is smooth at the cell scale — the apron below a
@@ -648,8 +673,8 @@ internal object FlowRouting {
             }
 
             // Down the outflow's path from the entry, across whatever of the margin the fill raised,
-            // to the first cell it did not: the lip. A path that reaches the sea or the map's edge
-            // first has no lip of land, and the entry stands for it as it always did.
+            // to the first cell it did not: the lip. A path that reaches the sea or a sink first has
+            // no lip of land, and the entry stands for it as it always did.
             var pourPoint = spill
             if (spill >= 0) {
                 var cell = spill

@@ -359,8 +359,8 @@ class StraightRunTest : BorrowsSharedWorlds() {
      * walks it from the outlets upstream, the sediment walks it the other way, and neither
      * terminates on a cycle. It cannot happen, because a facet's interior only exists where the
      * diagonal is below the cardinal and the cardinal below the cell. And a cell may lose its
-     * receiver only where it never had one: the fill leaves every land cell a way down, so the
-     * water only stops at the polar rows, where there is no further row to run onto.
+     * receiver only where it never had one: the fill leaves every land cell a way down to the sea,
+     * so the water stops only at the lowest cell of a land with no sea.
      *
      * Read off the routing itself rather than off [RiverResult.flowTarget], which is not the same
      * array: an endorheic basin's cells are re-pointed afterwards at the water they actually reach,

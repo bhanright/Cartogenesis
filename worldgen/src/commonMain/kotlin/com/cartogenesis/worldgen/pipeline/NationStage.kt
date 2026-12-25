@@ -784,12 +784,14 @@ object NationStage {
      * neighbours, biome shares, a capital, a population and the prose.
      *
      * [origins] is one cell per realm, indexed by realm id, and every per-realm array below is
-     * sized by it — which is what [checkRealmIds] exists to protect.
+     * sized by it — which is what [checkRealmIds] exists to protect. A realm's capital is sought
+     * only on the piece of its land that holds its origin, the piece [dissolveEnclaves] keeps for
+     * it, so a realm is not governed from a colony across the water.
      *
      * [namedAs] is, per realm, the id its names, government and prose are drawn by: its own id
      * unless a realm before it was released.
      */
-    private fun describe(
+    internal fun describe(
         config: WorldGenConfig,
         sea: SeaLevelResult,
         climate: ClimateResult,
@@ -839,6 +841,7 @@ object NationStage {
         // rather than how much frozen waste the realm happens to enclose.
         val heartlandBiome = Array(origins.size) { HashMap<Biome, Float>() }
         val highGround = IntArray(origins.size)
+        val homePiece = homePieces(cellsAcross, cellsDown, sea, nationId, origins)
 
         for (row in 0 until cellsDown) {
             for (column in 0 until cellsAcross) {
@@ -887,7 +890,7 @@ object NationStage {
                 val relief = sea.relativeElevation.data[cell] - smoothedElevation.data[cell]
                 score += relief.coerceIn(0f, MOST_USEFUL_RELIEF) * CAPITAL_DEFENSIBILITY
 
-                if (score > bestCapital[owner]) {
+                if (homePiece[cell] && score > bestCapital[owner]) {
                     bestCapital[owner] = score
                     capitalCell[owner] = cell
                 }
@@ -995,6 +998,47 @@ object NationStage {
     /** The salts of a realm's two names in its own style, so the two are separate draws. */
     private const val REALM_NAME_SALT = 0L
     private const val CAPITAL_NAME_SALT = 1L
+
+    /**
+     * True on every cell of the run of land, joined over the eight neighbors and across the
+     * east-west seam, that holds its realm's origin: the realm's home piece, which
+     * [dissolveEnclaves] keeps. A realm whose origin is not on its own land, which neither
+     * [BasinRealms.assign] nor [dissolveEnclaves] leaves, has all its land marked, so it is never
+     * left without a capital. Row-major, one entry per cell.
+     */
+    private fun homePieces(
+        cellsAcross: Int,
+        cellsDown: Int,
+        sea: SeaLevelResult,
+        nationId: IntArray,
+        origins: List<Int>
+    ): BooleanArray {
+        val home = BooleanArray(nationId.size)
+        val homeless = BooleanArray(origins.size)
+        val toVisit = ArrayDeque<Int>()
+        origins.forEachIndexed { realm, origin ->
+            if (origin !in nationId.indices || nationId[origin] != realm || !sea.isLand[origin]) {
+                homeless[realm] = true
+                return@forEachIndexed
+            }
+            home[origin] = true
+            toVisit.addLast(origin)
+            while (toVisit.isNotEmpty()) {
+                val cell = toVisit.removeLast()
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
+                    if (!home[neighbor] && sea.isLand[neighbor] && nationId[neighbor] == realm) {
+                        home[neighbor] = true
+                        toVisit.addLast(neighbor)
+                    }
+                }
+            }
+        }
+        for (cell in nationId.indices) {
+            val realm = nationId[cell]
+            if (realm != NationResult.UNCLAIMED && homeless[realm]) home[cell] = true
+        }
+        return home
+    }
 
 }
 

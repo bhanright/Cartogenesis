@@ -9,8 +9,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * A question of the realm stage on a world drawn by hand: whether a realm left with next to no
- * land by "leave wilderness" is still made a country.
+ * Two questions of the realm stage on worlds drawn by hand: whether a realm left with next to no
+ * land by "leave wilderness" is still made a country, and whether a realm is governed from its own
+ * home ground rather than from a colony across the water.
  *
  * The grid is the default world's at 256 rows, 512 cells by 256, so a cell holds the ground it
  * holds in the standard coarse worlds, about 6,100 km².
@@ -70,6 +71,30 @@ class RealmGroundTest {
                 "realm $realm holds ${cells * config.squareKilometresPerCell} km²"
             )
         }
+    }
+
+    @Test
+    fun `a realm's capital is on the land that holds its origin`() {
+        // One realm: a large poor mainland holding its origin, and a small rich island. Scored over
+        // the whole realm, the capital went to the island.
+        val nationId = IntArray(config.width * config.height) { cell ->
+            if (sea.isLand[cell]) 0 else NationResult.UNCLAIMED
+        }
+        val origin = cell(150, 120)
+        val habitability = habitability { column, row ->
+            if (row in ISLAND_ROWS && column in ISLAND_COLUMNS) 1f else 0.1f
+        }
+        val climate = HandMadeWorlds.climate(config, rainMm = { _, _ -> 800f })
+        val rivers = HandMadeWorlds.rivers(config, sea, receiver = { _, _ -> -1 })
+
+        val nation = NationStage.describe(config, sea, climate, rivers, habitability, nationId, listOf(origin)).single()
+
+        val capitalColumn = nation.capitalCell % config.width
+        val capitalRow = nation.capitalCell / config.width
+        assertTrue(
+            capitalRow in MAINLAND_ROWS && capitalColumn in MAINLAND_COLUMNS,
+            "the capital is at column $capitalColumn, row $capitalRow, off the land its origin is on"
+        )
     }
 
     private companion object {

@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.naming.NameForge
 import com.cartogenesis.worldgen.naming.NameKind
+import kotlin.math.PI
 import kotlin.math.roundToLong
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
@@ -198,6 +199,19 @@ object NationStage {
     private const val HINTERLAND_RADIUS_KM = 187.5
     private const val RELIEF_RADIUS_KM = 125.0
 
+    /**
+     * The least land, in square kilometers, a realm left by [leaveWilderness] still counts as a
+     * country on: the hinterland a capital is fed from, a disc of [HINTERLAND_RADIUS_KM], about
+     * 110,000 km², the size of Iceland or Bulgaria.
+     *
+     * Smaller than that, a realm is a capital without the country this stage itself says a capital
+     * needs around it. Measured on the ground rather than in cells, so the same realm survives or
+     * is released on every grid; a share of the land would be the other way to state it, and was
+     * not taken because a realm's need for country to feed its capital does not grow with the
+     * planet's land.
+     */
+    private const val SMALLEST_REALM_KM2 = PI * HINTERLAND_RADIUS_KM * HINTERLAND_RADIUS_KM
+
     /** Smallest useful blur radius, so a small map still averages more than a single cell. */
     private const val MIN_BLUR_RADIUS = 2
 
@@ -287,17 +301,24 @@ object NationStage {
 
         // Wilderness first, enclaves second. Releasing poor ground can cut a realm into pieces,
         // and dissolving enclaves before that happened left the fragments it made behind.
-        val capitals = origins.toMutableList()
         stopIfAsked()
-        if (nationsConfig.wilderness != WildernessMode.CLAIM_ALL_LAND) {
-            leaveWilderness(config, sea, habitability, nationId, capitals)
+        val keptRealms = if (nationsConfig.wilderness != WildernessMode.CLAIM_ALL_LAND) {
+            leaveWilderness(config, sea, habitability, nationId, origins)
+        } else {
+            origins.indices.toList()
         }
+        val capitals = keptRealms.mapTo(ArrayList()) { origins[it] }
         stopIfAsked()
         dissolveEnclaves(config, sea, habitability, nationId, capitals)
         checkRealmIds(nationId, capitals.size, "dissolveEnclaves")
+        // What each realm is named by: the id it was assigned, so a realm keeps the name and the
+        // atlas entry that id draws when a realm released before it closes the ids up. The realms
+        // the enclave pass adds are named on from the assigned count, as they were numbered before
+        // any realm could be released.
+        val namedAs = keptRealms + (origins.size until origins.size + capitals.size - keptRealms.size)
         return NationResult(
             nationId,
-            describe(config, sea, climate, rivers, habitability, nationId, capitals),
+            describe(config, sea, climate, rivers, habitability, nationId, capitals, namedAs),
             habitability
         )
     }
@@ -556,14 +577,19 @@ object NationStage {
      *
      * Released by habitability rather than by distance from a capital, which is the honest reason
      * such country is empty: nobody bothers with it, however near it happens to be.
+     *
+     * [nationId] is row-major, one realm id per cell, and is rewritten in place; [origins] is one
+     * capital cell per realm, indexed by id. Returns the ids the realms that are left had in
+     * [origins], in the order of their new ids, every one holding at least [SMALLEST_REALM_KM2] of
+     * land.
      */
-    private fun leaveWilderness(
+    internal fun leaveWilderness(
         config: WorldGenConfig,
         sea: SeaLevelResult,
         habitability: FloatField,
         nationId: IntArray,
         origins: List<Int>
-    ) {
+    ): List<Int> {
         val settleableFrom = config.nations.minSeedHabitability
         val capitals = origins.toHashSet()
         for (cell in nationId.indices) {
@@ -572,6 +598,28 @@ object NationStage {
             if (cell in capitals) continue
             if (habitability.data[cell] < settleableFrom) nationId[cell] = NationResult.UNCLAIMED
         }
+
+        // A realm whose land was nearly all too poor to settle keeps its capital and little else,
+        // down to a single cell given a government, a census and an atlas entry. One left with
+        // less than [SMALLEST_REALM_KM2] is released whole, and the realms after it are numbered
+        // down so an id is still a realm's place in the list.
+        val realmCells = IntArray(origins.size)
+        for (cell in nationId.indices) {
+            if (sea.isLand[cell] && nationId[cell] != NationResult.UNCLAIMED) realmCells[nationId[cell]]++
+        }
+        val kept = ArrayList<Int>(origins.size)
+        val renumbered = IntArray(origins.size) { NationResult.UNCLAIMED }
+        for (realm in origins.indices) {
+            if (realmCells[realm] * config.squareKilometresPerCell < SMALLEST_REALM_KM2) continue
+            renumbered[realm] = kept.size
+            kept.add(realm)
+        }
+        if (kept.size < origins.size) {
+            for (cell in nationId.indices) {
+                if (nationId[cell] != NationResult.UNCLAIMED) nationId[cell] = renumbered[nationId[cell]]
+            }
+        }
+        return kept
     }
 
     /**
@@ -737,6 +785,9 @@ object NationStage {
      *
      * [origins] is one cell per realm, indexed by realm id, and every per-realm array below is
      * sized by it — which is what [checkRealmIds] exists to protect.
+     *
+     * [namedAs] is, per realm, the id its names, government and prose are drawn by: its own id
+     * unless a realm before it was released.
      */
     private fun describe(
         config: WorldGenConfig,
@@ -745,7 +796,8 @@ object NationStage {
         rivers: RiverResult,
         habitability: FloatField,
         nationId: IntArray,
-        origins: List<Int>
+        origins: List<Int>,
+        namedAs: List<Int> = origins.indices.toList()
     ): List<Nation> {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -845,7 +897,7 @@ object NationStage {
         return origins.indices.mapNotNull { id ->
             if (counts[id] == 0) return@mapNotNull null
             val realmCells = counts[id].toFloat()
-            val cultureSeed = config.seed * CULTURE_SEED_MULTIPLIER + id * CULTURE_SEED_STRIDE
+            val cultureSeed = config.seed * CULTURE_SEED_MULTIPLIER + namedAs[id] * CULTURE_SEED_STRIDE
             val random = Random(cultureSeed * ATLAS_SEED_MULTIPLIER + ATLAS_SEED_OFFSET)
 
             val name = NameForge.name(cultureSeed, NameKind.REALM, 0L)

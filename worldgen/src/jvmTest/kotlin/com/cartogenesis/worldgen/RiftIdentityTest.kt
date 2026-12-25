@@ -11,6 +11,7 @@ import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * A rift is the same rift at every grid: the same half-grabens in the same places, each as deep
@@ -211,28 +212,43 @@ class RiftIdentityTest {
     /**
      * A stretch of rift keeps its half-grabens when another stretch of the same pair comes or goes.
      *
-     * Seed 42's longest stretch of rift is cut in two places, 250 km apart and more than the
-     * trough's half-width across, so it breaks into three stretches with a short one of 80 km in
-     * the middle; then the short one is taken away too. The pair may have other stretches of its
-     * own already, as the tectonic history's boundaries often do (docs/DESIGN_LEDGER.md, TH1-1), so
-     * the counts asked for are the pair's own plus two and plus one. Which stretches a pair's boundary breaks into is a
-     * question of topology, a third plate pinching it here or a gap just over the joining
-     * threshold there, and it moves with the grid; so nothing about a stretch's half-grabens may
-     * hang on how many other stretches the pair has or where they rank. Every cell of the two outer
-     * stretches reads the same half-graben, depth, polarity and place along the rift either way.
+     * A long stretch of rift is cut in two places, [GAP_KM] apart and more than the trough's
+     * half-width across, either side of its middle, so it breaks into three stretches with a short
+     * one of [SHORT_STRETCH_KM] in the middle; then the short one is taken away too. The stretch is
+     * chosen by a rule rather than named, since the tectonic history makes the plates
+     * (docs/DESIGN_LEDGER.md, TH1-1): the longest stretch of the first of the class's seeds, at 512
+     * rows, long enough to leave each outer stretch the longest half-graben, `riftSegmentMaxKm`, so
+     * each still holds a join to keep or move. The pair may have other stretches of its own already,
+     * as the tectonic history's boundaries often do, so the counts asked for are the pair's own plus
+     * two and plus one. Which stretches a pair's boundary breaks into is a question of topology, a
+     * third plate pinching it here or a gap just over the joining threshold there, and it moves with
+     * the grid; so nothing about a stretch's half-grabens may hang on how many other stretches the
+     * pair has or where they rank. Every cell of the two outer stretches reads the same half-graben,
+     * depth, polarity and place along the rift either way.
+     *
+     * Fails when the half-grabens are drawn from a stream keyed by the stretch's rank among its
+     * pair's, as well as by the pair: taking the short stretch away moves the rank of the one after it.
      */
     @Test
     fun `a stretch of rift keeps its half-grabens when another stretch of the pair comes or goes`() {
-        val config = WorldGenConfig.forRows(42L, 512)
-        val whole = PlateStage.presentRiftSegments(config)
-        // The stretch that runs furthest, which is the one there is room to cut in two places.
-        val longest = whole.cell.indices.groupBy { (whole.lowId[it] * PAIR_STRIDE + whole.highId[it]) to whole.chain[it] }
-            .maxBy { (_, onIt) -> onIt.maxOf { whole.alongKm[it] } - onIt.minOf { whole.alongKm[it] } }.key
+        val chosen = seeds.asSequence().mapNotNull { seed ->
+            val config = WorldGenConfig.forRows(seed, 512)
+            val report = PlateStage.presentRiftSegments(config)
+            // The stretch that runs furthest, which is the one there is most room to cut in two places.
+            val longest = report.cell.indices.groupBy { (report.lowId[it] * PAIR_STRIDE + report.highId[it]) to report.chain[it] }
+                .map { (key, onIt) -> key to onIt.maxOf { report.alongKm[it] } - onIt.minOf { report.alongKm[it] } }
+                .maxByOrNull { it.second } ?: return@mapNotNull null
+            val roomKm = 2 * config.tectonics.riftSegmentMaxKm + 2 * GAP_KM + SHORT_STRETCH_KM
+            println("RIFT STRETCHES seed %d: the longest stretch runs %.0f km, the cuts need %.0f".format(seed, longest.second, roomKm))
+            if (longest.second < roomKm) null else Triple(seed, report, longest.first)
+        }.firstOrNull()
+        val (seed, whole, longest) = chosen ?: fail("no seed of $seeds has a stretch of rift long enough to cut")
+        val config = WorldGenConfig.forRows(seed, 512)
         val pair = longest.first
         val entries = whole.cell.indices.filter { whole.lowId[it] * PAIR_STRIDE + whole.highId[it] == pair && whole.chain[it] == longest.second }
         val stretchesBefore = whole.cell.indices.filter { whole.lowId[it] * PAIR_STRIDE + whole.highId[it] == pair }
             .map { whole.chain[it] }.toSet().size
-        val start = entries.minOf { whole.alongKm[it] } + CUT_FROM_THE_END_KM
+        val start = (entries.minOf { whole.alongKm[it] } + entries.maxOf { whole.alongKm[it] }) / 2 - GAP_KM - SHORT_STRETCH_KM / 2
         fun cellsBetween(fromKm: Float, toKm: Float) =
             entries.filter { whole.alongKm[it] in fromKm..toKm }.map { whole.cell[it] }.toSet()
         val firstGap = cellsBetween(start, start + GAP_KM)
@@ -259,8 +275,8 @@ class RiftIdentityTest {
             report.cell.indices.filter { report.lowId[it] * PAIR_STRIDE + report.highId[it] == pair }.map { report.chain[it] }.toSet().size
         }
         println(
-            "RIFT STRETCHES seed 42: %d stretches before, %d and %d with the short one and without; %d of %d outer cells read another half-graben"
-                .format(stretchesBefore, stretches[0], stretches[1], moved.size, outer.size)
+            "RIFT STRETCHES seed %d rift %d-%d: %d stretches before, %d and %d with the short one and without; %d of %d outer cells read another half-graben"
+                .format(seed, pair / PAIR_STRIDE, pair % PAIR_STRIDE, stretchesBefore, stretches[0], stretches[1], moved.size, outer.size)
         )
         assertEquals(listOf(stretchesBefore + 2, stretchesBefore + 1), stretches, "the cuts did not make the stretches this case is about")
         assertTrue(moved.isEmpty(), "${moved.size} of ${outer.size} cells of the other stretches read another half-graben")
@@ -510,12 +526,7 @@ class RiftIdentityTest {
     private companion object {
         const val PAIR_STRIDE = 1000
 
-        /**
-         * Where the cuts begin along the rift, away from its end, and how long each gap is: more than
-         * `riftWidthKm`. A gap's length from the end, since TH1-2's rifts are continental on both
-         * sides and seed 42's longest runs 959 km, short of the 1,580 km the cuts took from 1,000 km in.
-         */
-        const val CUT_FROM_THE_END_KM = 250f
+        /** How long each gap the cuts leave is: more than `riftWidthKm`, the trough's half-width, which a gap must clear to part a course. */
         const val GAP_KM = 250f
 
         /** The short stretch left between the two gaps. */

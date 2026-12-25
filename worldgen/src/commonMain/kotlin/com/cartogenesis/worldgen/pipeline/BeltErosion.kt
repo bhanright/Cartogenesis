@@ -487,6 +487,11 @@ internal object BeltErosion {
      * the column's mass and the ground found again on whichever side of sea level the mass puts it.
      * With no rivers the replay ends where the plate stage put the cell, with the wear's ground
      * given back, less the rounds' share.
+     *
+     * A belt being thickened does not sink: where today's uplift over the rounds outruns what the
+     * window's thickening raised, a belt rising faster now than over its window on the whole, the
+     * cell is held level over the replay and the rounds raise it, rather than started higher and
+     * lowered.
      */
     internal fun windowOpening(
         isostasy: IsostasyConfig,
@@ -505,7 +510,7 @@ internal object BeltErosion {
             return if (mass >= 0.0) mass / mantle else mass / underWater
         }
         val replayEnd = groundWith(wearKm) - roundsShareMeters
-        val rise = replayEnd - groundWith(wearKm - tectonicKm)
+        val rise = maxOf(0.0, replayEnd - groundWith(wearKm - tectonicKm))
         return WindowOpening(replayEnd - rise, rise)
     }
 

@@ -113,6 +113,28 @@ class BeltReplayTest {
         }
     }
 
+    /**
+     * A belt being thickened does not sink over the replay: where today's uplift over the rounds,
+     * [ROUNDS_UPLIFT_METERS], outruns the freeboard of the window's thickening, the cell rises by
+     * nothing and opens the window where the replay leaves it, and it still ends where the plate
+     * stage put it once the rounds have raised it.
+     *
+     * The replay that subtracted the rounds' share from the thickening's freeboard lowered such a
+     * cell over the window by the difference: on seed 42 at 256 rows 2,923 of its 13,937 belt cells,
+     * by 1,029 m on average and 5,755 m at the most. It fails this.
+     */
+    @Test
+    fun `a belt the rounds raise faster than its thickening does not sink`() {
+        val isostasy = WorldGenConfig.forRows(SEED, ROWS).isostasy
+        val standing = 1_500.0
+        val window = BeltErosion.windowOpening(isostasy, standing, 1.0, THIN_BELT_KM, 0.0, ROUNDS_UPLIFT_METERS)
+        assertTrue("a belt thickened by $THIN_BELT_KM km rises by ${window.riseMeters} m over the replay", window.riseMeters >= 0.0)
+        assertTrue(
+            "the belt ends the rounds at ${window.startMeters + window.riseMeters + ROUNDS_UPLIFT_METERS} m, not at $standing",
+            abs(window.startMeters + window.riseMeters + ROUNDS_UPLIFT_METERS - standing) <= COLUMN_ROUNDING_METERS
+        )
+    }
+
     private fun platesOf(config: WorldGenConfig): PlateResult = PlateStage.generate(config, TerrainStage.generate(config))
 
     private fun replayOf(config: WorldGenConfig, plates: PlateResult): BeltReplay {
@@ -151,5 +173,9 @@ class BeltReplayTest {
          * a meter leaves room for the few roundings of each reading.
          */
         const val COLUMN_ROUNDING_METERS = 0.1
+
+        /** A thin belt and a stamped feature's uplift over the rounds: 141 m of freeboard against 4 km. */
+        const val THIN_BELT_KM = 1.0
+        const val ROUNDS_UPLIFT_METERS = 4_000.0
     }
 }

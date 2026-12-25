@@ -552,6 +552,7 @@ object OceanCirculation {
         poleIsWall: Boolean,
         bodies: WaterBodies?,
         mostIterations: Int = MOST_CYCLES,
+        singleGridPasses: Int = PASSES_EACH_WAY,
         relax: (OceanStencil, FloatArray, Int) -> FloatArray
     ): Solution {
         val finest = levels.first()
@@ -576,7 +577,7 @@ object OceanCirculation {
             if (rhoNext == 0.0 || omega == 0.0) break
             val beta = (rhoNext / rho) * (alpha / omega)
             for (cell in 0 until cells) p[cell] = r[cell] + beta * (p[cell] - omega * v[cell])
-            val pHat = precondition(levels, bodies, p, tolerance, poleIsWall, relax)
+            val pHat = precondition(levels, bodies, p, tolerance, poleIsWall, singleGridPasses, relax)
             applyOperator(homogeneous, pHat, v)
             val shadowV = dot(shadow, v)
             if (shadowV == 0.0) break
@@ -587,7 +588,7 @@ object OceanCirculation {
             iterations++
             residualNow = largest(r) / largestBalance
             if (residualNow < tolerance) break
-            val sHat = precondition(levels, bodies, r, tolerance, poleIsWall, relax)
+            val sHat = precondition(levels, bodies, r, tolerance, poleIsWall, singleGridPasses, relax)
             val t = DoubleArray(cells)
             applyOperator(homogeneous, sHat, t)
             val tt = dot(t, t)
@@ -606,17 +607,25 @@ object OceanCirculation {
         return Solution(FloatArray(cells) { x[it].toFloat() }, iterations, residualNow)
     }
 
-    /** One V-cycle on the correction problem `L z = [balance]` from zero, then the bodies' means where there are [bodies]. */
+    /**
+     * One V-cycle on the correction problem `L z = [balance]` from zero, then the bodies' means where
+     * there are [bodies]. With a single grid in [levels] the cycle is [singleGridPasses] passes of
+     * relaxation on it.
+     */
     internal inline fun precondition(
         levels: List<OceanStencil>,
         bodies: WaterBodies?,
         balance: DoubleArray,
         tolerance: Double,
         poleIsWall: Boolean,
+        singleGridPasses: Int,
         relax: (OceanStencil, FloatArray, Int) -> FloatArray
     ): DoubleArray {
         val corrected = listOf(withBalance(levels.first(), balance)) + levels.drop(1)
-        val z = vCycle(corrected, FloatArray(balance.size), tolerance, poleIsWall, PRECONDITIONER_COARSEST_PASSES, relax)
+        val z = vCycle(
+            corrected, FloatArray(balance.size), tolerance, poleIsWall, PRECONDITIONER_COARSEST_PASSES,
+            singleGridPasses = singleGridPasses, relax = relax
+        )
         if (bodies != null) correctBodyMeans(corrected.first(), z, bodies)
         return DoubleArray(z.size) { z[it].toDouble() }
     }
@@ -735,7 +744,8 @@ object OceanCirculation {
      * grid is relaxed on the processor, since it is a few hundred cells: to convergence, or for
      * [fixedCoarsestPasses] passes when the cycle must be one fixed linear operator (a Krylov
      * solve's preconditioner). Back up: add the correction, relax again. Every relaxation above the
-     * coarsest goes through [relax].
+     * coarsest goes through [relax]. A single grid has nothing to correct it, and is relaxed
+     * [singleGridPasses] times through [relax].
      */
     internal inline fun vCycle(
         levels: List<OceanStencil>,
@@ -743,6 +753,7 @@ object OceanCirculation {
         tolerance: Double,
         poleIsWall: Boolean,
         fixedCoarsestPasses: Int = 0,
+        singleGridPasses: Int = PASSES_EACH_WAY,
         relax: (OceanStencil, FloatArray, Int) -> FloatArray
     ): FloatArray {
         val count = levels.size
@@ -776,7 +787,7 @@ object OceanCirculation {
             )
             values[level] = relax(stencil, values[level]!!, PASSES_EACH_WAY)
         }
-        if (count == 1) values[0] = relax(coarsest, values[0]!!, PASSES_EACH_WAY)
+        if (count == 1) values[0] = relax(coarsest, values[0]!!, singleGridPasses)
         return values[0]!!
     }
 

@@ -1,5 +1,6 @@
 package com.cartogenesis.desktop
 
+import com.cartogenesis.worldgen.HeatRescueSea
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.cartography.WorldCodec
 import com.cartogenesis.cartography.WorldDocument
@@ -113,6 +114,27 @@ class GpuOceanTest {
             assertTrue(speed <= speedBound, "seed $seed at $side: the currents differ by $speed m/s, past $speedBound")
             assertTrue(anomaly <= anomalyBound, "seed $seed at $side: the anomaly differs by $anomaly C, past $anomalyBound")
         }
+    }
+
+    /**
+     * The heat's rescue, the solve by relaxation alone where the cycle fails it, relaxed on the
+     * device as the processor relaxes it: [HeatRescueSea]'s drawn sea, whose cycle fails on either,
+     * held to the same bounds as the standard seeds' oceans.
+     */
+    @Test
+    fun `a sea whose heat the cycle cannot solve is rescued alike on the device`(): Unit = runBlocking {
+        val gpu = deviceOrSkip()
+        val config = HeatRescueSea.config()
+        val sea = HeatRescueSea.sea(config)
+        val onCpu = OceanStage.generate(config, sea)
+        val onGpu = OceanStage.generate(onGpuConfig(config), sea, gpu)
+        val speed = worstSpeedDifference(onCpu, onGpu, sea)
+        val anomaly = worstAnomalyDifference(onCpu, onGpu, sea)
+        val speedBound = speedBound(onCpu, sea)
+        val anomalyBound = anomalyBound(onCpu, sea)
+        println("OCEAN parity, the rescued sea: currents $speed m/s against $speedBound, anomaly $anomaly C against $anomalyBound")
+        assertTrue(speed <= speedBound, "the rescued sea: the currents differ by $speed m/s, past $speedBound")
+        assertTrue(anomaly <= anomalyBound, "the rescued sea: the anomaly differs by $anomaly C, past $anomalyBound")
     }
 
     /**

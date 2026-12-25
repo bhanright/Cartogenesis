@@ -85,12 +85,12 @@ internal object FlowRouting {
         }
 
         // Outlets: the sea wherever it meets land. Only water that touches land is pushed. Open
-        // water deeper in has nothing but visited neighbours whatever order it is popped in, so
+        // water deeper in has nothing but visited neighbors whatever order it is popped in, so
         // leaving it out is an economy and not a change: the flood reaches exactly the same cells
         // at exactly the same levels.
         //
         // The top and bottom rows are not outlets. Each is a ring of cells round its pole, every
-        // one a neighbour of the next, and nothing lies beyond it for water to run off to: a hollow
+        // one a neighbor of the next, and nothing lies beyond it for water to run off to: a hollow
         // against the pole fills and spills like a hollow anywhere else.
         for (row in 0 until height) {
             for (column in 0 until width) {
@@ -148,7 +148,7 @@ internal object FlowRouting {
     }
 
     /**
-     * Which neighbour each land cell drains into, or -1 where nothing is lower: the lowest cell of a
+     * Which neighbor each land cell drains into, or -1 where nothing is lower: the lowest cell of a
      * land with no sea, which [fillDepressions] leaves as the one place its water ends.
      *
      * Not simply the steepest of the eight, because eight bearings cannot express a slope that

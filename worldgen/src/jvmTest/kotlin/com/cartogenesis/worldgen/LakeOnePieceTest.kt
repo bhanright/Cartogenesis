@@ -71,10 +71,10 @@ class LakeOnePieceTest {
             seen[start] = true
             while (stack.isNotEmpty()) {
                 val cell = stack.removeLast()
-                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbour ->
-                    if (lakes.lakeId[neighbour] == id && !seen[neighbour]) {
-                        seen[neighbour] = true
-                        stack.addLast(neighbour)
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
+                    if (lakes.lakeId[neighbor] == id && !seen[neighbor]) {
+                        seen[neighbor] = true
+                        stack.addLast(neighbor)
                     }
                 }
             }

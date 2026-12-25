@@ -61,8 +61,8 @@ class DrownedValleyFloorTest {
 
         var lowestWall = Float.MAX_VALUE
         for (rowStep in -1..1) for (columnStep in -1..1) {
-            val neighbour = (NOTCH_ROW + rowStep) * CELLS_ACROSS + (LAND_COLUMNS.last + columnStep)
-            if (neighbour != notch && isLand[neighbour]) lowestWall = minOf(lowestWall, relative.data[neighbour])
+            val neighbor = (NOTCH_ROW + rowStep) * CELLS_ACROSS + (LAND_COLUMNS.last + columnStep)
+            if (neighbor != notch && isLand[neighbor]) lowestWall = minOf(lowestWall, relative.data[neighbor])
         }
         val floor = filled.relativeElevation.data[notch]
         println(

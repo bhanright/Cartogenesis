@@ -333,9 +333,9 @@ object ChannelInitiation {
         val cellHeightMetres = (config.cellHeightKm * 1000.0).toFloat()
         val diagonalMetres =
             sqrt(cellWidthMetres * cellWidthMetres + cellHeightMetres * cellHeightMetres)
-        // The level water stands at in a cell, in metres above the shoreline: the shoreline itself
+        // The level water stands at in a cell, in meters above the shoreline: the shoreline itself
         // at sea, a lake's surface over its cells, and the ground everywhere else.
-        fun levelMetres(cell: Int): Float = when {
+        fun levelMeters(cell: Int): Float = when {
             !isLand[cell] -> 0f
             lakes != null && lakes.isLake(cell) -> scale.metresAboveShoreline(lakes.surfaceAt(cell))
             else -> scale.metresAboveShoreline(ground.data[cell])
@@ -345,7 +345,7 @@ object ChannelInitiation {
             if (!isLand[cell]) continue
             val receiver = flowTarget[cell]
             if (receiver < 0) continue
-            val fallMetres = levelMetres(cell) - levelMetres(receiver)
+            val fallMetres = levelMeters(cell) - levelMeters(receiver)
             if (fallMetres <= 0f) continue
             var columnStep = (receiver % cellsAcross) - (cell % cellsAcross)
             if (columnStep > cellsAcross / 2) columnStep -= cellsAcross

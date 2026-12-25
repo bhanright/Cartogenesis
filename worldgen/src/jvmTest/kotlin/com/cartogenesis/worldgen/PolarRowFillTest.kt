@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
  * The top and bottom rows are not a way off the map.
  *
  * The map is a whole world, and its first and last rows are rings of cells round the poles, each
- * cell a neighbour of the next; there is nothing beyond either for water to run off to. The
+ * cell a neighbor of the next; there is nothing beyond either for water to run off to. The
  * depression fill seeded every land cell of both rows as an outlet all the same, so a hollow on a
  * polar row was never raised, its cells kept no receiver, and the water of everything draining to
  * them ended on dry land a few cells from the pole: up to 32 such outlets on the default worlds

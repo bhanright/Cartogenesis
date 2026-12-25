@@ -387,8 +387,10 @@ object NationStage {
      * removed almost none of them.
      *
      * Only pieces you can *walk* out of are given away. A realm's overseas islands touch no other
-     * realm by land, and they stay — that is the difference between an accident and a colony. Nor
-     * is the piece holding a realm's capital ever given away, whatever its size.
+     * realm by land, and they stay — that is the difference between an accident and a colony —
+     * unless one is larger than the piece the realm is kept on and large enough for a flag of its
+     * own ([BasinRealms.smallestRealmCells]): that island becomes a realm of its own. Nor is the
+     * piece holding a realm's capital ever given away, whatever its size.
      *
      * A piece goes to a neighbour only within `NationsConfig.maxRealmShare`, or, when it is smaller
      * than the smallest realm, within the cap plus less than the smallest realm counted over all
@@ -521,10 +523,20 @@ object NationStage {
                         }
                     }
                 }
-                // No land neighbours at all means an island, not an enclave. Leave it be.
+                // No land neighbours at all means an island, not an enclave, and it stays its
+                // realm's colony. Not one larger than the piece the realm is kept on: the capital's
+                // piece is kept against a larger one under [CAPITAL_KEEP_SHARE] because the larger
+                // would be given away, and an island is not, so the realm would end with its
+                // capital on a home smaller than its colony, the home reading as a stranded piece
+                // of a realm that lies overseas. Such an island is a realm of its own, below, when
+                // it is the size of the smallest realm, the least land given a flag when it has
+                // nowhere else to go; a rock under that stays a colony, however small the home.
                 // Ties go to the lower realm id: a HashMap's iteration order differs between the
                 // JVM and Wasm, and "whichever came first" is not a tie-break, it is a coin toss.
-                if (edgeHeldBy.isEmpty()) return@forEachIndexed
+                val keptCells = keptPieceOfRealm[realm]?.let { pieces[it].size } ?: 0
+                if (edgeHeldBy.isEmpty() && (pieceCells.size <= keptCells || pieceCells.size < smallestRealm)) {
+                    return@forEachIndexed
+                }
                 // A neighbour the piece would take past the realm cap is passed over for the next:
                 // the cap is enforced on the catchments before this pass, and giving pieces away is
                 // the one step after it that can grow a realm (docs/DESIGN_LEDGER.md, chunk 6,

@@ -205,7 +205,7 @@ object RiverStage {
         stopIfAsked()
         val isChannel = ChannelInitiation.channelMask(
             config, sea.isLand, sea.landCellCount, sea.relativeElevation, routed.filled,
-            routed.flowTarget, climate
+            routed.flowTarget, climate, routed.lakes
         ) { routed.lakes.isOpenWater(it) }
         stopIfAsked()
         val rivers = traceRivers(config, sea, flow, routed.flowTarget, routed.lakes, isChannel)

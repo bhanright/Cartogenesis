@@ -274,6 +274,22 @@ val tieredTestTasks = mapOf(":worldgen" to "jvmTest", ":cartography" to "jvmTest
 val recordingPins = providers.gradleProperty("record").map { it != "false" }.getOrElse(false)
 
 /*
+ * Whether the same pins are held exactly or may move (`recordedFigures` in `gradle.properties`,
+ * `PinRecords.Mode` in the shared test support). A release is held to its record, so the version
+ * without its `-dev` suffix is refused while they may move.
+ */
+val recordedFigures: String = providers.gradleProperty("recordedFigures").getOrElse("exact")
+require(recordedFigures == "exact" || recordedFigures == "moving") {
+    "recordedFigures is '$recordedFigures'; it is 'exact' or 'moving'"
+}
+providers.gradleProperty("cartogenesisVersion").orNull?.let { version ->
+    require(recordedFigures == "exact" || version.endsWith("-dev")) {
+        "Version $version is a release and gradle.properties lets the recorded figures move. Record them with " +
+            "-Precord, arm what no longer fails, and set recordedFigures=exact (docs/PIPELINE.md)."
+    }
+}
+
+/*
  * The test tiers' world cache (`WorldDiskCache` in the shared test support): every world a test
  * borrows from `SharedWorlds` is kept there once made, keyed by its settings and a hash of the
  * generator's compiled classes, and read back by any later worker, run or checkout instead of being
@@ -421,6 +437,8 @@ subprojects {
             systemProperties(worldCacheSystemProperties)
         }
     }
+
+    tasks.withType<Test>().configureEach { systemProperty("cartogenesis.recordedFigures", recordedFigures) }
 
     if (recordingPins) {
         tasks.withType<Test>().configureEach {

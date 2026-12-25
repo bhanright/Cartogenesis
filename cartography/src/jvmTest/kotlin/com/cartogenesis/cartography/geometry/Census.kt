@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography.geometry
 
+import com.cartogenesis.worldgen.KnownFailures as SharedKnownFailures
 import com.cartogenesis.worldgen.LayerCapture
 import com.cartogenesis.worldgen.PinRecord
 import com.cartogenesis.worldgen.PinRecordRewriter
@@ -181,7 +182,7 @@ internal class Census(val side: Int, worlds: Int) {
      * Every failure is collected and thrown together, so one run names all of them.
      */
     fun failures(expected: Expectations): List<String> {
-        if (PinRecords.recording) return recordedFailures(expected)
+        if (PinRecords.figuresMayMove) return recordedFailures(expected)
         val failed = ArrayList<String>()
         val made = HashSet<String>()
         for (world in worlds) for (reading in world.readings) {
@@ -225,9 +226,11 @@ internal class Census(val side: Int, worlds: Int) {
     }
 
     /**
-     * [failures] under record mode ([PinRecords]): what this census found, handed to [record] to
-     * rewrite [GeometryExpectations] with, and only what record mode will not decide returned as
-     * failures.
+     * [failures] under record mode, or where the figures may move ([PinRecords.Mode]): what this
+     * census found, handed to [record] to rewrite [GeometryExpectations] with or to list, and only
+     * what is left to a person returned as failures. That includes a violation on a layer and
+     * detector no finding is named for, so a new kind of artifact fails in every mode, and where
+     * the figures only may move, one on a layer and detector with no known failure in any world.
      */
     private fun recordedFailures(expected: Expectations): List<String> {
         val failed = ArrayList<String>()
@@ -241,8 +244,14 @@ internal class Census(val side: Int, worlds: Int) {
                 found.made.add(key)
                 val verdict = reading.verdict(detector)
                 when (verdict.outcome) {
-                    Outcome.VIOLATION -> found.violations[key] = Violation(reading.layer, detector, verdict.signature())
-                    Outcome.INSUFFICIENT -> found.unmeasured.getOrPut(reading.layer to detector) { ArrayList() }.add(world.seed)
+                    Outcome.VIOLATION -> {
+                        found.violations[key] = Violation(reading.layer, detector, verdict.signature())
+                        expected.findings[reading.layer to detector]?.let { SharedKnownFailures.toReport(it, "[$key] ${verdict.text}") }
+                    }
+                    Outcome.INSUFFICIENT -> {
+                        found.unmeasured.getOrPut(reading.layer to detector) { ArrayList() }.add(world.seed)
+                        KnownFailures.insufficient(key, verdict.text)
+                    }
                     Outcome.CLEAN, Outcome.NOT_APPLICABLE -> Unit
                 }
             }
@@ -270,6 +279,9 @@ internal class Census(val side: Int, worlds: Int) {
     companion object {
         fun key(seed: Long, layer: String, detector: Detector): String = "$seed/$layer/${detector.name}"
 
+        /** The layer and detector of a [key], without its world. */
+        private fun clauseOf(key: String): String = key.substringAfter('/')
+
         /**
          * Records, as changes to the lines [expected] was written on, what [found] says those lines
          * should now read, and returns what record mode leaves to a person as failures.
@@ -282,6 +294,10 @@ internal class Census(val side: Int, worlds: Int) {
          * after the list before it. What is not recorded: a violation on a layer and detector with
          * no finding named, since naming a finding is a decision, and an entry naming a clause this
          * census does not make, since which worlds a census reads is one too.
+         *
+         * Where the figures only may move ([PinRecords.Mode.MOVING]) the same changes are listed,
+         * and a violation on a layer and detector that no world has a known failure on fails as
+         * well: its finding was cleared, and an artifact that comes back is not a figure moving.
          */
         fun record(expected: Expectations, found: Found, test: String): List<String> {
             val failed = ArrayList<String>()
@@ -307,6 +323,10 @@ internal class Census(val side: Int, worlds: Int) {
                     continue
                 }
                 val line = Expectations.knownLine(key, violation.signature.toString())
+                if (!PinRecords.recording && expected.knownLines.keys.none { clauseOf(it) == clauseOf(key) }) {
+                    failed.add("[$key] an artifact no world has a known failure of: ${expected.findings[violation.layer to violation.detector]}; $line")
+                    continue
+                }
                 val place = order.indexOf(key)
                 val before = order.subList(0, place).lastOrNull { it in expected.knownLines }
                 val after = order.subList(place, order.size).firstOrNull { it in expected.knownLines }

@@ -28,6 +28,10 @@ internal class RecordedViolation(message: String, val signature: String) : Asser
  * name and "fixed: arm this clause", so the fix is forced to turn the guard on; and anything else
  * the clause throws propagates as it would anywhere.
  *
+ * Where the figures may move ([PinRecords.Mode.MOVING]), another signature and a clause that no
+ * longer fails are written to the same report, the first with both signatures, and the test passes.
+ * Whatever else the clause throws still fails.
+ *
  * A signature carries its figure. One with no digit in it ([carriesAFigure]) is refused before the
  * clause runs: a constant such as "the share under the bar" matches a miss of any size, so a
  * known failure recorded that way could get worse without limit and still pass.
@@ -55,6 +59,9 @@ internal object KnownFailures {
      * arming it is a decision, and still fails. The helper's own tests report elsewhere, so record
      * mode cannot turn their controls.
      *
+     * Where the figures may move, and again only for a [recordable] clause, both are handed to
+     * [listed] under a heading instead ([MOVED], [MOVED_IN_KIND], [NO_LONGER_FAILS]) and pass.
+     *
      * [callers] are the classes between a test and this object, a module's own helper that hands
      * its clauses on, which record mode steps over to find the literal at the test's call.
      * Internal, and not private, so that record mode's own test (`PinRecordsTest`) can run the
@@ -66,7 +73,8 @@ internal object KnownFailures {
         clause: () -> Unit,
         recordable: Boolean,
         report: (String, String) -> Unit,
-        callers: List<Class<*>> = emptyList()
+        callers: List<Class<*>> = emptyList(),
+        listed: (String, String) -> Unit = ::record
     ) {
         if (!carriesAFigure(signature)) throw AssertionError(withoutAFigure(finding, signature))
         val helpers = listOf(KnownFailures::class.java) + callers
@@ -74,8 +82,15 @@ internal object KnownFailures {
             clause()
         } catch (violation: RecordedViolation) {
             if (violation.signature != signature) {
-                if (recordable && PinRecords.recording) {
-                    if (!carriesAFigure(violation.signature)) throw AssertionError(withoutAFigure(finding, violation.signature))
+                val mayMove = recordable && PinRecords.figuresMayMove
+                if (mayMove && !carriesAFigure(violation.signature)) throw AssertionError(withoutAFigure(finding, violation.signature))
+                if (mayMove && !PinRecords.recording) {
+                    val heading = if (wording(signature) == wording(violation.signature)) MOVED else MOVED_IN_KIND
+                    listed("$heading [$finding]", "[$signature] -> [${violation.signature}]")
+                    report(finding, violation.message ?: "")
+                    return
+                }
+                if (mayMove) {
                     PinRecords.staleString("known failure", helpers, signature, violation.signature)
                     PinRecords.notice(
                         "known failure", helpers,
@@ -93,6 +108,10 @@ internal object KnownFailures {
             report(finding, violation.message ?: "")
             return
         }
+        if (recordable && PinRecords.mode == PinRecords.Mode.MOVING) {
+            listed("$NO_LONGER_FAILS [$finding]", "recorded as [$signature]")
+            return
+        }
         if (recordable && PinRecords.recording) {
             PinRecords.notice("known failure", helpers, "$finding no longer fails: arm the clause by hand")
         }
@@ -101,6 +120,20 @@ internal object KnownFailures {
 
     /** Whether [signature] holds a figure at all: a digit, which a measured count or share always has. */
     fun carriesAFigure(signature: String): Boolean = signature.any { it.isDigit() }
+
+    /** [signature] with its numbers blanked: two that agree differ only in their figures. */
+    private fun wording(signature: String): String = signature.replace(NUMBER, "#")
+
+    private val NUMBER = Regex("""-?\d[\d,]*(\.\d+)?""")
+
+    /** A known failure whose figures alone differ from the recorded ones. */
+    const val MOVED = "MOVED"
+
+    /** A known failure that reads otherwise than recorded in more than its figures: the ones to read first. */
+    const val MOVED_IN_KIND = "MOVED IN KIND"
+
+    /** A known failure whose clause passes, to be armed before the figures are held exactly again. */
+    const val NO_LONGER_FAILS = "NO LONGER FAILS"
 
     private fun withoutAFigure(finding: String, signature: String) =
         "$finding: the signature [$signature] carries no figure, so a miss of any size would match it; " +

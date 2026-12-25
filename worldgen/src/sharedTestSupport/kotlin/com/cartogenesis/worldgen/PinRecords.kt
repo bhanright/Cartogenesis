@@ -64,6 +64,13 @@ internal data class PinRecord(
         put("new", new)
     }.toString()
 
+    /** The change in one line, for a reader rather than the rewriter. */
+    fun asAMove(): String = when {
+        new.isEmpty() -> "gone: $old"
+        old.isEmpty() -> "new: $new"
+        else -> "$anchor$old -> $new"
+    }
+
     companion object {
         fun fromJson(text: String): PinRecord {
             val fields: JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -87,10 +94,30 @@ internal data class PinRecord(
  * workers running side by side never interleave a line. Only a figure a test measured is ever
  * recorded. A choice — a sample seed found by scanning, a bar derived from its control, a finding's
  * name, arming a clause that no longer fails — is a [notice] and is never rewritten.
+ *
+ * Apart from record mode, the figures may be let move ([Mode.MOVING], the build's
+ * `recordedFigures=moving`): a pin that no longer holds is listed in the tier's known-failures
+ * report, old value and new, and the test passes. Nothing is written for the source.
  */
 internal object PinRecords {
 
+    /** What a pin that no longer holds does to its test. */
+    enum class Mode {
+        /** It fails: the pins are the worlds' record, as a release wants them. */
+        EXACT,
+
+        /** It is listed in the tier's report and passes: for a stretch of work that moves every world. */
+        MOVING,
+
+        /** It is written as its literal's replacement and passes; see `PinRecordRewriter`. */
+        RECORDING
+    }
+
     const val RECORD_PROPERTY = "cartogenesis.record"
+
+    /** Set to [MOVING_VALUE] where the figures may move. Unset, as in a run from an IDE, they are held exactly. */
+    const val FIGURES_PROPERTY = "cartogenesis.recordedFigures"
+    const val MOVING_VALUE = "moving"
     const val DIRECTORY_PROPERTY = "cartogenesis.recordDirectory"
 
     /**
@@ -101,7 +128,23 @@ internal object PinRecords {
     @Volatile
     var redirectedTo: File? = null
 
-    val recording: Boolean get() = redirectedTo != null || System.getProperty(RECORD_PROPERTY) == "true"
+    /** The mode the self-tests put in place of the task's, for the length of one case. */
+    @Volatile
+    var forced: Mode? = null
+
+    val mode: Mode
+        get() = when {
+            redirectedTo != null -> Mode.RECORDING
+            forced != null -> forced!!
+            System.getProperty(RECORD_PROPERTY) == "true" -> Mode.RECORDING
+            System.getProperty(FIGURES_PROPERTY) == MOVING_VALUE -> Mode.MOVING
+            else -> Mode.EXACT
+        }
+
+    val recording: Boolean get() = mode == Mode.RECORDING
+
+    /** Whether a pin that no longer holds passes, being written for the source or listed in the report. */
+    val figuresMayMove: Boolean get() = mode != Mode.EXACT
 
     /** The file this JVM's records are appended to: named for the process, so workers keep apart. */
     val recordFile: File?
@@ -109,8 +152,13 @@ internal object PinRecords {
             File(it, "records-${ProcessHandle.current().pid()}.jsonl")
         }
 
+    /** Writes [record] for the rewriter, or where the figures only may move lists it in the tier's report. */
     @Synchronized
     fun write(record: PinRecord) {
+        if (!recording) {
+            KnownFailures.record("MOVED [${record.kind}, ${record.test}]", record.asAMove())
+            return
+        }
         println("PIN RECORD ${record.operation} ${record.file.substringAfterLast(File.separatorChar)}:${record.line} " +
             "[${record.old}] -> [${record.new}] (${record.test})")
         val file = recordFile ?: return

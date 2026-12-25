@@ -254,8 +254,8 @@ object RiverStage {
     }
 
     /**
-     * One closed basin as the water balance was handed it: its cells at spill level, the cells its
-     * water leaves by, the catchment's runoff in millimeter-cells that fed it, and whether the
+     * One closed basin as the water balance was handed it: its cells at spill level, with the
+     * shallow margin of its flood (see `growByShallowMargins`), the cells its water leaves by, the catchment's runoff in millimeter-cells that fed it, and whether the
      * balance closed it.
      */
     internal class SolvedBasin(
@@ -430,6 +430,17 @@ object RiverStage {
             }
             return LakeResult(lakeId, lakes, playa, cellsAcross)
         }
+
+        // What a full basin draws as water: the cells the minimum depth found, as before.
+        val brimFull = Array(basins.size) { basins[it] }
+        // What a basin is for the balance and the routing: those cells and the shallow margin the
+        // fill raised round them by less than the minimum depth. The depth is the line between
+        // water and noise on a lake's map, not the edge of its basin: a margin cell drains on the
+        // fill's surface toward the spill, so without it a closed lake's routing sent every river
+        // crossing its margin out over a rim the lake no longer reaches, on water its balance had
+        // never counted (a share of closed basins' catchments from 0.04% to 69% of their runoff on
+        // the default worlds of seeds 42, 7, 1234 and 99 at 256 and 512 rows).
+        growByShallowMargins(basins, cellsAcross, cellsDown, sea.isLand, ground.data, filled.data, flowTarget, outletCell)
 
         // Potential evaporation and runoff are per-cell properties of the climate, not of any
         // basin, so they are computed once rather than once per candidate level.
@@ -741,7 +752,7 @@ object RiverStage {
         for (basin in basins.indices) {
             val bodies = bodiesOf[basin]
             if (bodies == null) {
-                fillToBrim(lakeId, lakes, basins[basin], spillElevation[basin], outletCell[basin])
+                fillToBrim(lakeId, lakes, brimFull[basin], spillElevation[basin], outletCell[basin])
                 continue
             }
             for (body in bodies.sortedBy { it.cells.min() }) {
@@ -858,6 +869,65 @@ object RiverStage {
         }
         groups.reverse()
         return groups
+    }
+
+    /**
+     * Adds to each of [basins] the shallow margin of its flood: the land the fill raised, by any
+     * amount, that is joined to the basin through raised land and lies below its rim. The rim is
+     * the highest ground on the basin's way out, walked from [outletCell] down [flowTarget] across
+     * the raised land to the first cell the fill left alone; ground below it inside the flood is
+     * the basin's own hollow, and raised ground at or above it is a flat the flood crossed on its
+     * way in, which drains away from the basin and not into it.
+     *
+     * Grown from every basin at once, breadth first, so a margin two basins share is split
+     * between them by distance and no cell is in two; the seeds in basin and cell order and the
+     * neighbours in their fixed order, so the split is the same on every platform.
+     */
+    private fun growByShallowMargins(
+        basins: ArrayList<IntArray>,
+        cellsAcross: Int,
+        cellsDown: Int,
+        isLand: BooleanArray,
+        ground: FloatArray,
+        filled: FloatArray,
+        flowTarget: IntArray,
+        outletCell: IntArray
+    ) {
+        val cellCount = cellsAcross * cellsDown
+        fun raised(cell: Int) = isLand[cell] && filled[cell] > ground[cell]
+        val rim = FloatArray(basins.size) { basin ->
+            var highest = -Float.MAX_VALUE
+            var cell = flowTarget[outletCell[basin]]
+            var steps = 0
+            while (cell >= 0 && isLand[cell] && steps++ < cellCount) {
+                if (ground[cell] > highest) highest = ground[cell]
+                if (!raised(cell)) break
+                cell = flowTarget[cell]
+            }
+            highest
+        }
+        val owner = IntArray(cellCount) { -1 }
+        val frontier = ArrayDeque<Int>()
+        for (basin in basins.indices) for (cell in basins[basin]) {
+            owner[cell] = basin
+            frontier.addLast(cell)
+        }
+        val margins = Array(basins.size) { ArrayList<Int>() }
+        while (frontier.isNotEmpty()) {
+            val cell = frontier.removeFirst()
+            val basin = owner[cell]
+            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbour ->
+                if (owner[neighbour] < 0 && raised(neighbour) && ground[neighbour] < rim[basin]) {
+                    owner[neighbour] = basin
+                    margins[basin].add(neighbour)
+                    frontier.addLast(neighbour)
+                }
+            }
+        }
+        for (basin in basins.indices) {
+            if (margins[basin].isEmpty()) continue
+            basins[basin] = basins[basin] + margins[basin].toIntArray()
+        }
     }
 
     /** The right answer wherever the basin overflows: water to the brim over every basin cell. */

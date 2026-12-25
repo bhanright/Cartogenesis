@@ -153,6 +153,7 @@ object LandmarkStage {
         }
 
         val volcanicReachCells = config.cellsFor(VOLCANIC_REACH_KM)
+        val stemsTaken = HashSet<String>()
         val landmarks = chosen.mapIndexed { index, cell ->
             val kind = pickKind(random, cell, sea, climate, plates, volcanicReachCells)
             val detail = detailFor(random, kind, cell, sea, climate)
@@ -160,7 +161,7 @@ object LandmarkStage {
                 id = index,
                 cell = cell,
                 kind = kind,
-                name = nameFor(config, kind, detail, index.toLong()),
+                name = nameFor(config.seed, kind, detail, index, stemsTaken),
                 detail = detail,
                 inWilderness = nations.nationId[cell] == NationResult.UNCLAIMED
             )
@@ -272,9 +273,29 @@ object LandmarkStage {
         }
     }
 
-    /** Landmark names ignore realm cultures — these places tend to predate whoever lives nearby. */
-    private fun nameFor(config: WorldGenConfig, kind: LandmarkKind, detail: String, salt: Long): String {
-        val cultureSeed = config.seed * NAME_SEED_MULTIPLIER + NAME_SEED_OFFSET
+    /**
+     * The name of landmark [index] in the world of [worldSeed], a [kind] whose [detail] is the
+     * specific thing found there, on a place-word [stemsTaken] does not already hold; the
+     * place-word is added to it.
+     *
+     * Landmark names ignore realm cultures — these places tend to predate whoever lives nearby.
+     * A place-word is the landmark's one proper name, so two landmarks on one, "Ruin of Zuk" and
+     * "Zuk Iron Workings" a continent apart, read as one place listed twice: the later of them, in
+     * index order, draws its place-word again. Real maps do repeat names, but these repeated in
+     * about a quarter of worlds, because one style's short words are few. A wonder's or a
+     * sanctuary's region name is built on the same stem its salt draws.
+     */
+    internal fun nameFor(
+        worldSeed: Long,
+        kind: LandmarkKind,
+        detail: String,
+        index: Int,
+        stemsTaken: MutableSet<String>
+    ): String {
+        val cultureSeed = worldSeed * NAME_SEED_MULTIPLIER + NAME_SEED_OFFSET
+        val salt = NameForge.firstUnused(stemsTaken, { NameForge.stem(cultureSeed, it) }) { attempt ->
+            NameForge.retrySalt(index.toLong(), attempt)
+        }
         // Anything phrased as "<something> of <place>" takes a bare stem. Using a full generated
         // name there appends a descriptor of its own and yields "Sunken vault of Expanse of Zuk".
         val stem = NameForge.stem(cultureSeed, salt)

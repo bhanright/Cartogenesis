@@ -894,14 +894,14 @@ object NationStage {
             }
         }
 
+        val namesTaken = HashSet<String>()
         return origins.indices.mapNotNull { id ->
             if (counts[id] == 0) return@mapNotNull null
             val realmCells = counts[id].toFloat()
-            val cultureSeed = config.seed * CULTURE_SEED_MULTIPLIER + namedAs[id] * CULTURE_SEED_STRIDE
+            val cultureSeed = cultureSeedOf(config.seed, namedAs[id])
             val random = Random(cultureSeed * ATLAS_SEED_MULTIPLIER + ATLAS_SEED_OFFSET)
 
-            val name = NameForge.name(cultureSeed, NameKind.REALM, 0L)
-            val capitalName = NameForge.name(cultureSeed, NameKind.SETTLEMENT, 1L)
+            val (name, capitalName) = realmAndCapitalName(cultureSeed, namesTaken)
             // Every tie among biomes goes to the lower ordinal. The tallies are hash maps keyed by
             // an enum, whose hash is the object's identity on the JVM and changes between program
             // starts, so a sort that left ties in iteration order listed tied biomes in a
@@ -968,6 +968,33 @@ object NationStage {
             )
         }
     }
+
+    /** The naming style of realm [id] in the world of [worldSeed]; see [CULTURE_SEED_MULTIPLIER]. */
+    internal fun cultureSeedOf(worldSeed: Long, id: Int): Long =
+        worldSeed * CULTURE_SEED_MULTIPLIER + id * CULTURE_SEED_STRIDE
+
+    /**
+     * A realm's name and its capital's, in the realm's own naming style [cultureSeed], neither of
+     * them one [namesTaken] already holds; both are added to it.
+     *
+     * Realm and capital names are one set, because an atlas that lists one realm's capital under
+     * another realm's name reads as an error, and a collision is an identical full name. Called in
+     * id order, so a realm keeps the name its id has always given it unless a realm before it took
+     * that name first, and then it is drawn again from its own style.
+     */
+    internal fun realmAndCapitalName(cultureSeed: Long, namesTaken: MutableSet<String>): Pair<String, String> {
+        val name = NameForge.firstUnused(namesTaken, { it }) { attempt ->
+            NameForge.name(cultureSeed, NameKind.REALM, NameForge.retrySalt(REALM_NAME_SALT, attempt))
+        }
+        val capitalName = NameForge.firstUnused(namesTaken, { it }) { attempt ->
+            NameForge.name(cultureSeed, NameKind.SETTLEMENT, NameForge.retrySalt(CAPITAL_NAME_SALT, attempt))
+        }
+        return name to capitalName
+    }
+
+    /** The salts of a realm's two names in its own style, so the two are separate draws. */
+    private const val REALM_NAME_SALT = 0L
+    private const val CAPITAL_NAME_SALT = 1L
 
 }
 

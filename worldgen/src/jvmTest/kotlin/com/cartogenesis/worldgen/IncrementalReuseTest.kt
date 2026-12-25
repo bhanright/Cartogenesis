@@ -46,13 +46,21 @@ import kotlin.test.assertTrue
  */
 class IncrementalReuseTest {
 
-    // Seed 99 rather than the usual 42, because 42 at this size has no lakes at all and the
-    // lakes case then passes without ever exercising the setting it names. On the 12,000 km planet
+    // The first of the standard seeds (42, 7, 1234, 99) whose world here has both a basin the water
+    // balance closes and a lake that overflows: the lakes section's settings act on those two, and
+    // a world without one has nothing for some of them to move. Turning the balance off only fills
+    // closed basins, and a lower evaporation only fills them too; a world whose every basin
+    // overflows, as seed 99's came to, moves under neither. Asserted below. On the 12,000 km planet
     // ([CalibrationPlanet]), where 128 rows are cells of 46.9 km: on the Earth-sized planet's 157 km
     // cells the uplift, shelf and littoral settings move no cell of the world, and a setting that
     // moves nothing cannot show its stage's guard working. The reuse chain is the engine's, and
     // the same on a planet of any size.
-    private val base = CalibrationPlanet.of(WorldGenConfig.forRows(99L, REUSE_ROWS))
+    private val base = CalibrationPlanet.of(WorldGenConfig.forRows(42L, REUSE_ROWS))
+
+    // The guards' own case keeps seed 99, the world it was written on: with the climate feed off,
+    // seed 42's sea does not move under the cooling the sea guard's climate clause is tried with,
+    // and a clause whose stage does not move cannot show that it decided.
+    private val guardBase = CalibrationPlanet.of(WorldGenConfig.forRows(99L, REUSE_ROWS))
 
     @Test
     fun `reusing stages gives the same world as generating afresh`() {
@@ -64,6 +72,11 @@ class IncrementalReuseTest {
         // stale river stage — it went through the motions without looking at what the setting
         // changes. These assertions make that failure loud instead of green.
         assertTrue(previous.rivers.lakes.lakes.isNotEmpty(), "base world has no lakes to compare")
+        assertTrue(
+            previous.rivers.lakes.lakes.any { it.endorheic } || previous.rivers.lakes.playa.any { it },
+            "base world has no basin the water balance closes, which the balance and evaporation cases act on"
+        )
+        assertTrue(previous.rivers.lakes.lakes.any { !it.endorheic }, "base world has no lake that overflows")
         assertTrue(previous.rivers.rivers.isNotEmpty(), "base world has no rivers to compare")
         assertTrue(previous.nations.nations.isNotEmpty(), "base world has no realms to compare")
         assertTrue(previous.landmarks.landmarks.isNotEmpty(), "base world has no landmarks")
@@ -265,7 +278,7 @@ class IncrementalReuseTest {
      */
     @Test
     fun `with the climate feed off each guard after erosion decides on its own sections`() {
-        val withIce = base.copy(erosion = base.erosion.copy(climateFeed = false))
+        val withIce = guardBase.copy(erosion = guardBase.erosion.copy(climateFeed = false))
         assertTrue(withIce.glaciation.enabled, "the sea guard reads the climate section only with glaciation on")
         val withoutIce = withIce.copy(glaciation = withIce.glaciation.copy(enabled = false))
 

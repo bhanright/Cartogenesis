@@ -103,6 +103,32 @@ class TectonicHistoryTest {
     }
 
     /**
+     * Every point of the supercontinent the history begins with belongs to a craton, wherever the
+     * history carries it: the continental crust formed before the history all carries a terrane.
+     *
+     * The cratons are grown over the supercontinent from their seeds by a flood whose heap keys hold
+     * each cost in single precision. Its stale test threw out an entry whose rounded cost stood more
+     * than a millionth of a kilometer above the point's cost, which about half the live entries do,
+     * so points were never reached: 3.2 to 5.5% of the supercontinent at 256 rows on the standard
+     * seeds, 1,002 of 31,647 points on seed 42 and 1,746 on seed 99. That flood fails this.
+     */
+    @Test
+    fun `every point of the supercontinent has a craton`() {
+        for (seed in SEEDS) {
+            val history = historyOf(seed)
+            var formedBefore = 0
+            var unlabeled = 0
+            for (point in history.plateOf.indices) {
+                if (!history.continental[point] || history.formedMyrAgo[point] <= history.historyMyr) continue
+                formedBefore++
+                if (history.terrane[point] < 0) unlabeled++
+            }
+            println("HISTORY CRATONS seed %d: %d of %d points of the supercontinent's crust have no craton".format(Locale.ROOT, seed, unlabeled, formedBefore))
+            assertEquals("seed $seed: points of the supercontinent's crust with no craton", 0, unlabeled)
+        }
+    }
+
+    /**
      * Once the supercontinent parts, the plates move at Earth's speeds: those more than half
      * continental at Zahirovic et al.'s 28 mm a year, the median of every such plate over the last
      * 200 Myr (*Tectonic speed limits from plate kinematic reconstructions*, EPSL 418, 2015,

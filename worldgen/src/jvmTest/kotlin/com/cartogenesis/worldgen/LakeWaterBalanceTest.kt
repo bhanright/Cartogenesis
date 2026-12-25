@@ -367,7 +367,8 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
     /**
      * The rule the whole river network is judged by, restated for a world that now has basins water
      * does not leave: every drawn river still ends in water — the sea, a lake, a playa — or runs on
-     * into another drawn river that does, or off the polar edge of the map.
+     * into another drawn river that does. The polar rows are no way off the map, so a river whose
+     * water stops there has stopped on dry land.
      */
     @Test
     fun `rivers still reach water`() {
@@ -390,9 +391,7 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
                     if (lakes.isLake(cell) || lakes.isPlaya(cell)) return@forEach
                     val next = world.rivers.flowTarget[cell]
                     if (next < 0) {
-                        // Off the top or bottom of the map is the one acceptable land ending.
-                        val y = cell / w
-                        if (y != 0 && y != h - 1) stranded++
+                        stranded++
                         return@forEach
                     }
                     if (!onRiver[next] && world.sea.isLand[next] &&

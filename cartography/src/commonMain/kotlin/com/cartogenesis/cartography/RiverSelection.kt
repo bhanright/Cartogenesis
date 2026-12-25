@@ -181,7 +181,7 @@ object RiverSelection {
     /** √2 apart. See [inkScaleAt]. */
     private const val MARKS_PER_OCTAVE: Double = 2.0
 
-    /** No trunk below this course: it reaches the sea, a lake, or the edge of the world. */
+    /** No trunk below this course: it reaches the sea, a lake, or a closed basin's floor. */
     const val NO_TRUNK: Int = -1
 
     /** Kilometres of drawn river per square kilometre of land at a scale of `1:denominator`. */
@@ -215,7 +215,7 @@ object RiverSelection {
         val drawn: BooleanArray,
         /** Each course's traced length along the ground, in kilometres. See [courseKilometres]. */
         val courseKilometres: DoubleArray,
-        /** Each course's trunk, or [NO_TRUNK] where it reaches water or the edge of the world. */
+        /** Each course's trunk, or [NO_TRUNK] where it reaches water or a closed basin's floor. */
         val trunkOf: IntArray,
         /** The sheet's representative fraction: the `11 000 000` of `1:11 000 000`. */
         val denominator: Double,
@@ -477,7 +477,7 @@ object RiverSelection {
      * look like a tributary of the earlier, so a course ending in water is given no trunk outright.
      * The water is the water the map draws ([endsInDrawnWater]): a junction in a drowned valley too
      * narrow to be drawn as sea is a junction like one on land, and the trunk carries both down it.
-     * The same holds on land where two courses end on one sink, a playa's floor or a polar row's
+     * The same holds on land where two courses end on one sink, a playa's floor or a closed lake's
      * last cell: the first to reach it owns it, and a course that ends where its owner also ends
      * has met no trunk but the same sink.
      */
@@ -508,8 +508,6 @@ object RiverSelection {
         DRAWN_TRUNK,
         /** On the floor of a basin that keeps its water: an endorheic lake, or a playa. */
         CLOSED_BASIN,
-        /** On a polar row, where the routing has no further cell. */
-        EDGE_OF_THE_WORLD,
         /** Anywhere else: a line that stops short of water, of a trunk and of a sink. */
         SHORT_OF_THE_WATER
     }
@@ -533,14 +531,11 @@ object RiverSelection {
             if (!selection.drawn[course]) return@Array null
             val end = rivers[course].cells[rivers[course].cells.size - 1]
             val trunk = selection.trunkOf[course]
-            val row = end / world.width
             when {
                 lakes.isOpenWater(end) || (!isLand[end] && !passage[end]) -> Ending.DRAWN_WATER
                 trunk != NO_TRUNK && selection.drawn[trunk] -> Ending.DRAWN_TRUNK
                 isLand[end] && (lakes.isPlaya(end) ||
                     (lakes.isLake(end) && lakes.lakes[lakes.lakeId[end]].endorheic)) -> Ending.CLOSED_BASIN
-                isLand[end] && world.rivers.flowTarget[end] < 0 && (row == 0 || row == world.height - 1) ->
-                    Ending.EDGE_OF_THE_WORLD
                 else -> Ending.SHORT_OF_THE_WATER
             }
         }
@@ -566,7 +561,7 @@ object RiverSelection {
     /**
      * Whether [end], a course's last cell, is water the map draws as water: sea no course runs on
      * through ([cellsRunThrough], here [runThrough]), or a lake's open water. A course ending
-     * anywhere else ends on its trunk, the polar edge or a closed basin's floor.
+     * anywhere else ends on its trunk or a closed basin's floor.
      */
     internal fun endsInDrawnWater(world: WorldMap, end: Int, runThrough: BooleanArray): Boolean =
         world.rivers.lakes.isOpenWater(end) || (!world.sea.isLand[end] && !runThrough[end])

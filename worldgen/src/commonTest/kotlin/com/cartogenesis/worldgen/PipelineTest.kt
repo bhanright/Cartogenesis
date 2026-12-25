@@ -128,16 +128,15 @@ class PipelineTest {
             val mouth = river.cells.last()
             val reachedSea = !world.sea.isLand[mouth]
             val joinedAnother = claimedByOtherRiver.contains(mouth)
-            val leftTheMap = mouth / world.width == 0 || mouth / world.width == world.height - 1
             // E2: a river may also end in standing water that has no outlet. A basin held below
             // its rim by evaporation is where a real desert river stops — the Amu Darya in the
             // Aral, the Chari in Chad — and stopping there is reaching water, not dead-ending.
             val reachedClosedWater = world.rivers.lakes.isLake(mouth) ||
                 world.rivers.lakes.isPlaya(mouth)
             assertTrue(
-                reachedSea || joinedAnother || leftTheMap || reachedClosedWater,
+                reachedSea || joinedAnother || reachedClosedWater,
                 "river ending at cell $mouth neither reached the sea or a closed lake, " +
-                    "joined another river, nor ran off the polar edge"
+                    "nor joined another river"
             )
         }
     }

@@ -203,7 +203,8 @@ internal object WorldSections {
         ByteSection("climate.biome", ByteMeaning.BIOME) { biomesOf(it.climate.biome) },
         FloatSection("rivers.filledElevation") { it.rivers.filledElevation.data },
         FloatSection("rivers.flowAccumulation") { it.rivers.flowAccumulation.data },
-        // -1 where the water leaves the world, which only the polar rows do.
+        // -1 where the water goes no further: a closed basin's sinks, and the lowest cell of a
+        // land with no sea.
         IntSection("rivers.flowTarget", { -1 until it.cells }) { it.rivers.flowTarget },
         IntSection("rivers.lakeId", { LakeResult.NO_LAKE until it.lists.lakes.size }) {
             it.rivers.lakes.lakeId

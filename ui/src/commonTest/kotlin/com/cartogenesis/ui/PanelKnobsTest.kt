@@ -794,7 +794,6 @@ class PanelKnobsTest {
         assertEquals("100%", Knobs.rainShadow.show(defaults.climate.rainShadowScale))
     }
 
-    /** Zooming about a point has to leave that point where it was, or the map slides away. */
     /**
      * A save made with acceleration, opened where no device can take it, shows the switch on. It can
      * be turned off there, and once off it stays off: nothing on that machine can honor it.
@@ -809,6 +808,7 @@ class PanelKnobsTest {
         assertTrue(switch.movable(off, acceleratorPresent = true) && switch.movable(on, acceleratorPresent = true))
     }
 
+    /** Zooming about a point has to leave that point where it was, or the map slides away. */
     @Test
     fun `zooming about a point keeps that point under the cursor`() {
         val camera = MapCamera()

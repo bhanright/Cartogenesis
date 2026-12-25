@@ -556,6 +556,17 @@ object RiverStage {
         // no outlet river, and the rivers that used to run below it were carrying water that never
         // leaves. A pocket full to its saddle stays water and drains on over the saddle.
         val closed = BooleanArray(basins.size)
+        // The pockets whose regions are each one piece of ground: [pocket] itself, unless it is a
+        // join with no cells of its own. [LakePockets.build] chains three or more hollows meeting
+        // at one saddle cell as joins in pairs, and every join but the last has no cell of its own,
+        // since the saddle belongs to the last; such a join's region is two hollows that touch only
+        // at a cell outside it, so standing water over it is two bodies, not one.
+        fun piecesOf(pockets: LakePockets, pocket: Int): List<Int> =
+            if (!pockets.isLeaf(pocket) && pockets.ownStart[pocket] == pockets.regionEnd[pocket]) {
+                piecesOf(pockets, pockets.firstChild[pocket]) + piecesOf(pockets, pockets.secondChild[pocket])
+            } else {
+                listOf(pocket)
+            }
         fun close(basin: Int, pockets: LakePockets, water: LakePockets.Water) {
             val cells = basins[basin]
             val bodies = ArrayList<StandingWater>()
@@ -570,7 +581,8 @@ object RiverStage {
                     // Both children stand exactly at their saddle and the saddle itself stays dry:
                     // two lakes at one level, which meet only at the saddle, and each is its own
                     // body of water.
-                    for (child in intArrayOf(pockets.firstChild[pocket], pockets.secondChild[pocket])) {
+                    val children = piecesOf(pockets, pockets.firstChild[pocket]) + piecesOf(pockets, pockets.secondChild[pocket])
+                    for (child in children) {
                         val childCells = pockets.layout.copyOfRange(pockets.regionStart[child], pockets.regionEnd[child])
                         val tooSmall = childCells.size < minLakeCells
                         bodies += StandingWater(
@@ -612,9 +624,11 @@ object RiverStage {
                 } else if (water.full[pocket] && above >= 0 && !water.merged[above]) {
                     // Full to its saddle and spilling into the pocket across it: a lake with an
                     // outlet, whose water the routing carries on over the saddle.
-                    if (pockets.regionEnd[pocket] - start >= minLakeCells) {
+                    for (piece in piecesOf(pockets, pocket)) {
+                        val pieceStart = pockets.regionStart[piece]
+                        if (pockets.regionEnd[piece] - pieceStart < minLakeCells) continue
                         bodies += StandingWater(
-                            pockets.layout.copyOfRange(start, pockets.regionEnd[pocket]), pockets.topLevel(pocket),
+                            pockets.layout.copyOfRange(pieceStart, pockets.regionEnd[piece]), pockets.topLevel(pocket),
                             pockets.topLevel(pocket), wouldSpillAt, endorheic = false, playa = false
                         )
                     }

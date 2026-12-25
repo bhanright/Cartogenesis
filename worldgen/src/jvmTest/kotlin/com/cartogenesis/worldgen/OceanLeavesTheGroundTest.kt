@@ -84,12 +84,23 @@ class OceanLeavesTheGroundTest : BorrowsSharedWorlds() {
      * A chunk meant to move the ground re-takes them here, as the render records are re-taken.
      * At [SharedWorlds.DETAIL_ROWS], whose standard worlds the detail guards generate anyway, so
      * the pin costs a digest and no generation.
+     *
+     * Where the recorded figures may move ([PinRecords.Mode]) the branches that moved are listed.
+     * Record mode does not rewrite these digests, so they are re-taken by hand before the figures
+     * are held exactly again.
      */
     @Test
     fun `seed 42's ground is the one the last chunk that moved it drew`() {
         val world = SharedWorlds.world(WorldGenConfig.forRows(42L, SharedWorlds.DETAIL_ROWS))
         val ground = ReachableState.digestsByBranch(world).filterKeys { branch ->
             GROUND_BRANCHES.any { branch.startsWith(it) }
+        }
+        if (PinRecords.figuresMayMove && ground != GROUND_AT_512_ROWS) {
+            // Which branches there are is no figure, and is held in every mode.
+            assertEquals(GROUND_AT_512_ROWS.keys, ground.keys, "seed 42's ground has other branches")
+            val moved = ground.filter { (branch, digest) -> GROUND_AT_512_ROWS[branch] != digest }.keys
+            KnownFailures.record("MOVED [seed 42's ground at 512 rows]", "${moved.size} of ${ground.size} digests: ${moved.joinToString()}")
+            return
         }
         assertEquals(GROUND_AT_512_ROWS, ground, "seed 42's ground moved")
     }

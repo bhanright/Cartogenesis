@@ -81,6 +81,17 @@
   17% of the sphere is ocean floor above the cut. Below 29% ocean no crust share can keep its 29%
   under water. Either floor the dial (0.05 to 0.95 today) at 0.36 or 0.29, or measure a history with
   less than 10% ocean floor. 2026-12-25.
+- **The drawing's figures on phase 5's ground (P5J, recorded).** Mars's river and lake stand 4.9 off
+  the darkest tenth of its land against 5.0 (`WaterColorTest`); two cells of the satellite's world draw
+  less green under more cover (`SatelliteStyleTest`), a clause recorded three times before and never
+  traced; and the temperate rainforest's canopy spreads by 0.017 at a mean of 0.949, against a floor of
+  0.02 written for biomes with room above their mean (`VegetationTintTest`): the clause already excuses
+  a biome too bare to vary and not one too full. 2026-12-25.
+- **Whether four layers' preference for the rows' bearing lies at the poles (P5J, not traced).** Lake
+  fans and isobaths on seed 99 and the satellite's rock on seed 7 at 512 rows project 1.54 to 1.64
+  times as far along the rows as their neighbors' bearings, recorded beside the polar lines
+  (`GeometryFindings.LINES_AT_THE_POLES`). The bearing count read within 60 degrees of the equator
+  would settle it. 2026-12-25.
 - **The rain's straight front along the polar front is over twice as long on phase 5's worlds (P5D-5,
   measured; the cause not found).** `RainGeometryTest` at 1,024 rows, the longest straight run along
   the polar front: seed 42 603 km before the phase, 1,296 after the plates, 1,465 after the wave wind

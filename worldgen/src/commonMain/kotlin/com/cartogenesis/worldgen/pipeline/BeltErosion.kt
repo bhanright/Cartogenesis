@@ -250,39 +250,65 @@ internal object BeltErosion {
                 if (upliftedMeters.isNotEmpty()) upliftedMeters[cell] += rise * metersPerFieldUnit
                 uplifted += rise.toDouble() * metersPerFieldUnit * cellAreaM2
             }
-            for (cell in swept) routing[cell] = surface[cell].toDouble()
+            // Water stands at the shoreline, as it does on the rounds' own routing
+            // (`FlowRouting.WATER_LEVEL`): the sea's floor is not where a river ends.
+            for (cell in swept) {
+                routing[cell] = (if (!isLand[cell] || surface[cell] <= shoreline) shoreline else surface[cell]).toDouble()
+            }
 
             // Every belt cell's spill level, by a priority flood from the cells where its water can
-            // leave it: beside the sea, beside ground beyond the belt, or under the sea itself.
+            // leave it: the sea, at its surface, and ground beyond the belt. The polar rows are no
+            // outlet: each is a ring of cells round its pole with nothing beyond it.
             visited.fill(false)
             for (local in 0 until beltCells) {
                 val cell = belt[local]
                 if (!isLand[cell] || surface[cell] <= shoreline) {
-                    filled[local] = surface[cell]
+                    filled[local] = shoreline
                     visited[local] = true
-                    heap.push(FlowRouting.encode(surface[cell], local))
+                    heap.push(FlowRouting.encode(shoreline, local))
                     continue
                 }
                 var edge = false
                 forEachNeighbor(cellsAcross, cellsDown, cell) { neighbor -> if (localOf[neighbor] < 0) edge = true }
-                if (cell / cellsAcross == 0 || cell / cellsAcross == cellsDown - 1) edge = true
                 if (edge) {
                     filled[local] = surface[cell]
                     visited[local] = true
                     heap.push(FlowRouting.encode(surface[cell], local))
                 }
             }
-            while (!heap.isEmpty()) {
-                val local = FlowRouting.decodeIndex(heap.pop())
-                val level = filled[local]
-                forEachNeighbor(cellsAcross, cellsDown, belt[local]) { neighbor ->
-                    val other = localOf[neighbor]
-                    if (other >= 0 && !visited[other]) {
-                        visited[other] = true
-                        filled[other] = if (surface[neighbor] <= level) level + FlowRouting.FLAT_GRADIENT_STEP else surface[neighbor]
-                        heap.push(FlowRouting.encode(filled[other], other))
+            fun flood() {
+                while (!heap.isEmpty()) {
+                    val local = FlowRouting.decodeIndex(heap.pop())
+                    val level = filled[local]
+                    forEachNeighbor(cellsAcross, cellsDown, belt[local]) { neighbor ->
+                        val other = localOf[neighbor]
+                        if (other >= 0 && !visited[other]) {
+                            visited[other] = true
+                            filled[other] = if (surface[neighbor] <= level) level + FlowRouting.FLAT_GRADIENT_STEP else surface[neighbor]
+                            heap.push(FlowRouting.encode(filled[other], other))
+                        }
                     }
                 }
+            }
+            flood()
+            // A belt with no cell beside the sea or beyond itself, which only a belt covering a
+            // whole world could be, ends its water at its lowest cell, as `FlowRouting.fillDepressions`
+            // ends a land with no sea's.
+            fun lowestUnreached(): Int {
+                var lowest = -1
+                for (local in 0 until beltCells) {
+                    if (visited[local]) continue
+                    if (lowest < 0 || surface[belt[local]] < surface[belt[lowest]]) lowest = local
+                }
+                return lowest
+            }
+            var stranded = lowestUnreached()
+            while (stranded >= 0) {
+                filled[stranded] = surface[belt[stranded]]
+                visited[stranded] = true
+                heap.push(FlowRouting.encode(filled[stranded], stranded))
+                flood()
+                stranded = lowestUnreached()
             }
             for (local in 0 until beltCells) {
                 val cell = belt[local]

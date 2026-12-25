@@ -36,8 +36,8 @@ internal object FlatRouting {
      * The routing surface for [FlowRouting.flowDirections]: the filled field, except across raised
      * flats, where it is the potential above.
      *
-     * Land cells the fill left alone keep their filled value, and ocean cells their true elevation,
-     * which is what the routing has always read for them. A flat whose potential cannot be laid
+     * Land cells the fill left alone keep their filled value, and water cells stand at
+     * [FlowRouting.WATER_LEVEL], the level the fill flooded from. A flat whose potential cannot be laid
      * without leaving one of its cells with no lower neighbour — which a converged solve cannot do,
      * and a solve cut short by [MOST_ITERATIONS_FLOOR] might — keeps the staircase, and
      * [Surface.flatsKept] counts how many did.
@@ -69,7 +69,7 @@ internal object FlatRouting {
         val ground = elevation.data
         val lifted = filled.data
         val surface = DoubleArray(cellCount) {
-            (if (isLand[it]) lifted[it] else ground[it]).toDouble()
+            (if (isLand[it]) lifted[it] else FlowRouting.WATER_LEVEL).toDouble()
         }
         val raised = BooleanArray(cellCount) { isLand[it] && lifted[it] > ground[it] }
 

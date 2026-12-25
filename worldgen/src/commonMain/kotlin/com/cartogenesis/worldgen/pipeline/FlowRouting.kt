@@ -34,20 +34,33 @@ internal object FlowRouting {
     const val FLAT_GRADIENT_STEP = 1e-6f
 
     /**
+     * Where water stands on every field this object routes over: the shoreline, which is zero on a
+     * shoreline-relative field, the only kind any caller hands it.
+     *
+     * A water cell of such a field holds its depth, on the sea's own ruler, and the land beside it
+     * its height on the land's, so the two are not one surface: on the default rulers land at
+     * -0.01 stands 60 m below the shoreline and sea at -0.008 stands 80 m below it, and a flood
+     * reading the field as one surface took the land for the lower and raised it. Nor is either
+     * depth where a river ends. Water leaves the land at the water's surface, so the routing puts
+     * every water cell there, which is what the erosion's fall (`HydraulicErosion`) and the
+     * channel heads (`ChannelInitiation.gradientToReceiver`) read for it.
+     */
+    const val WATER_LEVEL = 0f
+
+    /**
      * Raises every hollow to the level of its lowest outlet, so no cell is left without a downhill
      * path. Priority-flood (Barnes et al.): start from the outlets and work inward, always taking
      * the lowest cell still on the frontier.
      *
-     * The sea is the outlet, and it joins the flood at its own level rather than being treated as
-     * a rim of already-drained land. That distinction is the whole of the rule below: touching
-     * water is not the same as being able to drain into it. The enclosed-water rule turns
-     * unreachable sea into land without raising it, so a converted cell keeps a level *below* the
-     * shoreline; where a whole component of such cells is ringed by water standing higher, it has
-     * no cell that could be called an outlet at all, and seeding only from the land would leave it
-     * unvisited with its sinks intact and its rivers draining to nothing. Letting the water in
-     * raises that component to its spill level, which is what a priority flood over the whole grid
-     * does anyway. Ordinary coasts are untouched: land at or above the shoreline is reached from
-     * the lower water beside it and keeps its own elevation, exactly as seeding it directly did.
+     * The sea is the outlet, and it joins the flood at its surface, [WATER_LEVEL], rather than being
+     * treated as a rim of already-drained land. That distinction is the whole of the rule below:
+     * touching water is not the same as being able to drain into it. Land below the shoreline —
+     * the enclosed-water rule turns unreachable sea into land without raising it, and the ice
+     * carves troughs below it — cannot drain into water standing above it, so the flood raises it
+     * to the water's surface, and a component of it with no cell that could be called an outlet is
+     * raised to its spill level, rather than left unvisited with its sinks intact and its rivers
+     * draining to nothing. Ordinary coasts are untouched: land at or above the shoreline is reached
+     * from the water beside it and keeps its own elevation, exactly as seeding it directly did.
      */
     fun fillDepressions(
         width: Int,
@@ -83,7 +96,7 @@ internal object FlowRouting {
                     forEachNeighbour(width, height, column, row) { neighbour ->
                         if (isLand[neighbour]) touchesLand = true
                     }
-                    if (touchesLand) heap.push(encode(filled.data[cell], cell))
+                    if (touchesLand) heap.push(encode(WATER_LEVEL, cell))
                     continue
                 }
                 if (row == 0 || row == height - 1) seedOutlet(cell)
@@ -93,7 +106,7 @@ internal object FlowRouting {
         while (!heap.isEmpty()) {
             val lowest = heap.pop()
             val cell = decodeIndex(lowest)
-            val cellElevation = filled.data[cell]
+            val cellElevation = if (isLand[cell]) filled.data[cell] else WATER_LEVEL
             val cellColumn = cell % width
             val cellRow = cell / width
 
@@ -197,7 +210,7 @@ internal object FlowRouting {
                     width, height, isLand, elevation, filled, seed, cellHeightInCellWidths, smoothFieldLatticeColumns
                 ).heights
             } else {
-                DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else elevation.data[it]).toDouble() }
+                DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else WATER_LEVEL).toDouble() }
             }
         val trueGround = elevation.data
         val steps = GroundSteps(cellHeightInCellWidths)
@@ -331,7 +344,7 @@ internal object FlowRouting {
         var steepestDrop = 0.0
         val here = routingSurface[row * width + column]
         forEachNeighbourWithDistance(width, height, column, row, steps) { neighbour, distance ->
-            // Ocean cells carry their true elevation on the surface, so coastal cells drain to sea.
+            // Water cells stand at the shoreline on the surface, so coastal cells drain to sea.
             val there = routingSurface[neighbour]
             val drop = (here - there) / distance
             if (drop > steepestDrop) {

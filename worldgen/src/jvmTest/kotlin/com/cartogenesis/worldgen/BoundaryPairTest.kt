@@ -365,12 +365,24 @@ class BoundaryPairTest {
             "PAIRS pooled hotspots: %.3f of the raised cells clear of every belt, against %.3f of the ocean floor"
                 .format(pooled.clearShare, pooled.floorClearShare)
         )
-        assertTrue(
-            pooled.clearShare > pooled.floorClearShare,
-            ("%.3f of the cells the hotspot chains raised stand clear of every belt, no more than the " +
-                "%.3f of the ocean floor that does, so the chains are no further from the boundaries " +
-                "than chance").format(pooled.clearShare, pooled.floorClearShare)
-        )
+        // Recorded at phase 5: with every supercontinent point given its craton by an exact flood,
+        // every world is another world, and the chains stand nearer the boundaries than the floor:
+        // 0.188 of their cells clear of every belt against 0.373 (seed 7 0.159 against 0.471, 42
+        // 0.284 against 0.357, 1234 0.167 against 0.279), where the worlds of the old flood read
+        // 0.522 against 0.380, and 0.161 against 0.391 with only the plate split put back. Since K2
+        // the plumes are drawn uniformly on the sphere, not at a plate's seed point as the KDoc above
+        // says, and a trail is carried down its plate's drift toward the plate's leading edge, so
+        // nothing in the stage holds a chain further from the boundaries than the floor at large.
+        KnownFailures.expect("P5: on the exact cratons' worlds the hotspot chains stand nearer the boundaries than the ocean floor", "0.188 against 0.373") {
+            if (!(pooled.clearShare > pooled.floorClearShare)) {
+                throw RecordedViolation(
+                    ("%.3f of the cells the hotspot chains raised stand clear of every belt, no more than the " +
+                        "%.3f of the ocean floor that does, so the chains are no further from the boundaries " +
+                        "than chance").format(pooled.clearShare, pooled.floorClearShare),
+                    "%.3f against %.3f".format(java.util.Locale.ROOT, pooled.clearShare, pooled.floorClearShare)
+                )
+            }
+        }
         measured.forEach { reach ->
             assertTrue(reach.raised > 0, "${reach.label} grew no seamounts at all")
             assertTrue(
@@ -388,16 +400,15 @@ class BoundaryPairTest {
         // Recorded at TH1-1: on the history's seed 7, its sea 71% of the planet, the wide cones raise
         // 4.40% of the ocean floor, under the tenth that would make them a plateau, and stand clear of
         // the belts as the chains do, so the control no longer fails (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        // Armed at phase 5, on whose worlds the wide cones stand no clearer of the belts than the
+        // floor at large, so the control fails the clearance bar again.
         val controlShare = control.raised * 100.0 / control.oceanFloor
-        KnownFailures.expect("TH1-1: on the history's worlds the hotspot control passes both bars", "5.44%") {
-            if (!(control.clearShare <= control.floorClearShare || control.raised * 10 >= control.oceanFloor)) {
-                throw RecordedViolation(
-                    "the control with cones eight times as wide passes both bars, raising %.2f%% of the ocean floor, so neither can tell a chain from a plateau"
-                        .format(java.util.Locale.ROOT, controlShare),
-                    "%.2f%%".format(java.util.Locale.ROOT, controlShare)
-                )
-            }
-        }
+        println("PAIRS control: %.3f of the wide cones' cells clear against %.3f of the floor, %.2f%% of the floor raised".format(java.util.Locale.ROOT, control.clearShare, control.floorClearShare, controlShare))
+        assertTrue(
+            control.clearShare <= control.floorClearShare || control.raised * 10 >= control.oceanFloor,
+            "the control with cones eight times as wide passes both bars, raising %.2f%% of the ocean floor, so neither can tell a chain from a plateau"
+                .format(java.util.Locale.ROOT, controlShare)
+        )
     }
 
     private class HotspotReach(

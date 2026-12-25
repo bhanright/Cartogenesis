@@ -323,11 +323,8 @@ class IncrementalReuseTest {
      * where it would call its device, so turning the switch on has to read the crust again rather
      * than hand back plates read under the other answer. The device here counts what it is asked
      * and declines it, so the world is the processor's either way and the count alone says
-     * whether the stage ran; `IceAcceleratorSwitchTest` holds the ice to the same.
-     *
-     * A known failure: the plate guard does not name the switch, so the plates are reused and the
-     * device is never asked (docs/TODO.md). The day the guard reads the switch this case fails as
-     * fixed, and is armed by taking the record off the clause.
+     * whether the stage ran; `IceAcceleratorSwitchTest` holds the ice to the same. Fails with the
+     * switch taken out of the plate guard: the plates are reused and the device is never asked.
      */
     @Test
     fun `turning acceleration on reads the crust again rather than reusing the plates`() {
@@ -342,14 +339,8 @@ class IncrementalReuseTest {
         assertSame(onTheProcessor.terrain, turnedOn.terrain, "terrain was regenerated")
         assertNotSame(onTheProcessor.erosion, turnedOn.erosion, "erosion was reused across the switch")
 
-        KnownFailures.expect("P1e: the plate guard does not read the acceleration switch", "0 reads") {
-            if (device.reads == 0) {
-                throw RecordedViolation(
-                    "turning acceleration on reused the processor's plates instead of asking the crust device",
-                    "${device.reads} reads"
-                )
-            }
-        }
+        assertTrue(device.reads > 0, "turning acceleration on reused the processor's plates instead of asking the crust device")
+        assertNotSame(onTheProcessor.plates, turnedOn.plates, "the plates were reused across the switch")
     }
 
     /** A crust device that counts the readings it is asked for and declines each, which leaves the reading to the processor. */

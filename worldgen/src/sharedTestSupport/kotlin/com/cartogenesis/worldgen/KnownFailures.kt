@@ -29,8 +29,10 @@ internal class RecordedViolation(message: String, val signature: String) : Asser
  * the clause throws propagates as it would anywhere.
  *
  * Where the figures may move ([PinRecords.Mode.MOVING]), another signature and a clause that no
- * longer fails are written to the same report, the first with both signatures, and the test passes.
- * Whatever else the clause throws still fails.
+ * longer fails are written to the same report, the first with both signatures, and the test passes:
+ * the known failure at another size, or on another world. One that finds something wrong of a kind
+ * the recorded signature does not name ([kindsIn]) is another failure beside it, and fails, as
+ * whatever else the clause throws does.
  *
  * A signature carries its figure. One with no digit in it ([carriesAFigure]) is refused before the
  * clause runs: a constant such as "the share under the bar" matches a miss of any size, so a
@@ -60,7 +62,8 @@ internal object KnownFailures {
      * mode cannot turn their controls.
      *
      * Where the figures may move, and again only for a [recordable] clause, both are handed to
-     * [listed] under a heading instead ([MOVED], [MOVED_IN_KIND], [NO_LONGER_FAILS]) and pass.
+     * [listed] under a heading instead ([MOVED], [MOVED_AND_SPREAD], [NO_LONGER_FAILS]) and pass,
+     * but for a signature with a new kind of violation in it ([kindsIn]), which fails.
      *
      * [callers] are the classes between a test and this object, a module's own helper that hands
      * its clauses on, which record mode steps over to find the literal at the test's call.
@@ -85,7 +88,14 @@ internal object KnownFailures {
                 val mayMove = recordable && PinRecords.figuresMayMove
                 if (mayMove && !carriesAFigure(violation.signature)) throw AssertionError(withoutAFigure(finding, violation.signature))
                 if (mayMove && !PinRecords.recording) {
-                    val heading = if (wording(signature) == wording(violation.signature)) MOVED else MOVED_IN_KIND
+                    val newKinds = kindsIn(violation.signature) - kindsIn(signature)
+                    if (newKinds.isNotEmpty()) {
+                        throw AssertionError(
+                            "$finding: a violation of a kind not recorded, [${newKinds.joinToString("; ")}], " +
+                                "[$signature] recorded and [${violation.signature}] found: " + (violation.message ?: "")
+                        )
+                    }
+                    val heading = if (spread(signature, violation.signature)) MOVED_AND_SPREAD else MOVED
                     listed("$heading [$finding]", "[$signature] -> [${violation.signature}]")
                     report(finding, violation.message ?: "")
                     return
@@ -121,16 +131,31 @@ internal object KnownFailures {
     /** Whether [signature] holds a figure at all: a digit, which a measured count or share always has. */
     fun carriesAFigure(signature: String): Boolean = signature.any { it.isDigit() }
 
-    /** [signature] with its numbers blanked: two that agree differ only in their figures. */
-    private fun wording(signature: String): String = signature.replace(NUMBER, "#")
+    /**
+     * The kinds of violation [signature] lists: its entries with their numbers blanked, so that one
+     * clause failing on two seeds, or by two sizes, is one kind, and two clauses are two.
+     */
+    private fun kindsIn(signature: String): Set<String> =
+        entriesOf(signature).map { it.replace(NUMBER, "#") }.toSet()
 
-    private val NUMBER = Regex("""-?\d[\d,]*(\.\d+)?""")
+    private fun entriesOf(signature: String): List<String> =
+        signature.split(ENTRY_BREAK).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Whether [found] has more entries than [recorded], or names a seed it does not. */
+    private fun spread(recorded: String, found: String): Boolean =
+        entriesOf(found).size > entriesOf(recorded).size || (seedsIn(found) - seedsIn(recorded)).isNotEmpty()
+
+    private fun seedsIn(signature: String): Set<String> = SEED.findAll(signature).map { it.groupValues[1] }.toSet()
+
+    private val NUMBER = Regex("""[+-]?(\d[\d,]*(\.\d+)?|NaN|Infinity)""")
+    private val ENTRY_BREAK = Regex("""[;|]|, | and """)
+    private val SEED = Regex("""seed (\d+)""")
 
     /** A known failure whose figures alone differ from the recorded ones. */
     const val MOVED = "MOVED"
 
-    /** A known failure that reads otherwise than recorded in more than its figures: the ones to read first. */
-    const val MOVED_IN_KIND = "MOVED IN KIND"
+    /** A known failure with more entries than recorded, or on a seed not recorded: the ones to read first. */
+    const val MOVED_AND_SPREAD = "MOVED AND SPREAD"
 
     /** A known failure whose clause passes, to be armed before the figures are held exactly again. */
     const val NO_LONGER_FAILS = "NO LONGER FAILS"

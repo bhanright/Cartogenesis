@@ -87,6 +87,28 @@
   traced; and the temperate rainforest's canopy spreads by 0.017 at a mean of 0.949, against a floor of
   0.02 written for biomes with room above their mean (`VegetationTintTest`): the clause already excuses
   a biome too bare to vary and not one too full. 2026-12-25.
+- **Two controls show less than they did on phase 5's worlds (P5J).** `BoundaryPairTest`'s wide cones
+  raise 4.46% of the ocean floor, short of the tenth that would read as a plateau, and the clearance
+  bar the control used to fail is one the chains fail too, so neither bar is shown to tell a chain from
+  a plateau. `RiftSillGeometryTest`'s seed, 13 since phase 5, has too few level lines along the
+  grid's bearings for the bearing count to read either way, where seed 29's east-west rifts were a
+  recorded violation of it (P1d). Each wants a world chosen for what it has to show. 2026-12-25.
+- **The ice is routed on the flat grid (P5J, for the ground metric's phase).** Seed 17's dome stands at
+  86 north on phase 5's worlds, and its sheet flows 48.5% outward at 88.6 degrees off radial, an
+  indifferent bearing's figures, where 468a0245's, farther from the pole, read 96.6% at 34.7
+  (`IceSheetTest`). The ice's receivers are chosen by the grid's own steps, on which every column is as
+  wide as at the equator. Domes at a pole itself read outward, every way being down the rows. Read on the
+  sphere the flow is 60% at 80 degrees, so the routing and not only the reading has to change. 2026-12-25.
+- **The dry basin's sample (P5J).** `LakeWaterBalanceTest` takes seed 1's largest basin under 300 mm of
+  rain; on phase 5's worlds that is 542 cells at 64 south with 725,000 mm-cells of runoff a year from
+  its catchment against the 272,000 its open water would lose, so it overflows as it should. The balance
+  does close others there (151 cells supplied 21,000 against 49,000). A sample chosen by its budget
+  would show what the case is for. 2026-12-25.
+- **Ruled bars of standing water in the ice's latitudes (P5J, rule 13, not traced).** Three lakes on seed
+  1234 at 512 rows and one on the reported world at 1,024 run 24 to 37 cells straight within a cell of a
+  line, at 68 degrees and beyond (`StraightRunTest`); W2d and W2e recorded one each there. Whether they
+  stand along the ice's margin is not read. Seed 42 at 1,024 rows holds one ice-made lake that is a
+  straight one-cell line, as six chunks before it have (`GlaciationCombTest`). 2026-12-25.
 - **Whether four layers' preference for the rows' bearing lies at the poles (P5J, not traced).** Lake
   fans and isobaths on seed 99 and the satellite's rock on seed 7 at 512 rows project 1.54 to 1.64
   times as far along the rows as their neighbors' bearings, recorded beside the polar lines

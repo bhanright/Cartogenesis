@@ -246,7 +246,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
     }
 
     /**
-     * Two courses that end on one sink, a playa's floor or a polar row's last cell, are two
+     * Two courses that end on one sink, a playa's floor or a dry land's lowest cell, are two
      * courses into the same sink and neither is the other's trunk: the first to reach the sink
      * owns it, so a reading of trunks off ownership alone would call the later one a tributary,
      * force the earlier one onto the map with it, and report it as ending on a trunk rather than

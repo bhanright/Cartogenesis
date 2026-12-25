@@ -270,7 +270,8 @@ internal object GeometryExpectations {
         known("99/crust edge/ISOTROPY", "1@(0,-1)=1.544")
         known("99/crust edge/ALIGNED_SIDE", "4@(966,2)=175.0 +(952,2)(88,4)(822,480)")
         known("99/crust edge/FACETS", "6@(966,2)=175.0 +(848,3)(88,4)(151,8)(472,18)(244,35)")
-        // Phase 5's, by the poles: see [GeometryFindings.LINES_AT_THE_POLES].
+        // Phase 5's: by the poles ([GeometryFindings.LINES_AT_THE_POLES]), but for the ice surface's
+        // arc, round bare ground in the sheet's margin at 78 north ([GeometryFindings.ICE_ARCS]).
         known("99/isobaths/ISOTROPY", "1@(0,-1)=1.538")
         known("99/ice surface/ARCS", "1@(230,35)=121.9")
         known("99/lake fans/ISOTROPY", "1@(0,-1)=1.554")

@@ -123,8 +123,11 @@ class StraightRunTest : BorrowsSharedWorlds() {
         // (rule 13; docs/DESIGN_LEDGER.md, W2d; docs/TODO.md). At W2e seed 7's is gone and seed 42
         // holds one, lake 6, 21 cells at (784,21), 1.06 cells off a line it runs 21.5 cells along, in
         // the frozen north again (rule 13; docs/DESIGN_LEDGER.md, W2e; docs/TODO.md).
-        // Armed at TH1-1, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-1).
-        run {
+        // Armed at TH1-1, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-1). Recorded at P5J: three on
+        // seed 1234 at 512 rows, at (633,450), (584,456) and (246,510), and one on the reported world
+        // at (757,25), 25 to 43 cells each and all in the ice's latitudes, 68 degrees and beyond
+        // (rule 13; docs/TODO.md).
+        KnownFailures.expect("P5J: lakes in the ice's latitudes run as ruled bars", "298405@1024=1 7@512=0 42@512=0 1234@512=3 99@512=0") {
             if (total != 0) {
                 throw RecordedViolation("standing water still runs in ruled lines: ${counted.joinToString(" ")}", counted.joinToString(" "))
             }

@@ -523,7 +523,7 @@ object NationStage {
                         }
                     }
                 }
-                // No land neighbours at all means an island, not an enclave, and it stays its
+                // No land neighbors at all means an island, not an enclave, and it stays its
                 // realm's colony. Not one larger than the piece the realm is kept on: the capital's
                 // piece is kept against a larger one under [CAPITAL_KEEP_SHARE] because the larger
                 // would be given away, and an island is not, so the realm would end with its

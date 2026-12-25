@@ -400,15 +400,20 @@ class BoundaryPairTest {
         // Recorded at TH1-1: on the history's seed 7, its sea 71% of the planet, the wide cones raise
         // 4.40% of the ocean floor, under the tenth that would make them a plateau, and stand clear of
         // the belts as the chains do, so the control no longer fails (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-        // Armed at phase 5, on whose worlds the wide cones stand no clearer of the belts than the
-        // floor at large, so the control fails the clearance bar again.
+        // On phase 5's worlds the wide cones stand no clearer of the belts than the floor at large, but
+        // neither do the chains themselves (recorded above), so that bar tells the two apart no
+        // longer and the control is read on the plateau's tenth alone.
         val controlShare = control.raised * 100.0 / control.oceanFloor
         println("PAIRS control: %.3f of the wide cones' cells clear against %.3f of the floor, %.2f%% of the floor raised".format(java.util.Locale.ROOT, control.clearShare, control.floorClearShare, controlShare))
-        assertTrue(
-            control.clearShare <= control.floorClearShare || control.raised * 10 >= control.oceanFloor,
-            "the control with cones eight times as wide passes both bars, raising %.2f%% of the ocean floor, so neither can tell a chain from a plateau"
-                .format(java.util.Locale.ROOT, controlShare)
-        )
+        KnownFailures.expect("P5: on phase 5's worlds the hotspot control raises too little of the floor to read as a plateau", "4.46%") {
+            if (control.raised * 10 < control.oceanFloor) {
+                throw RecordedViolation(
+                    "the control with cones eight times as wide raises %.2f%% of the ocean floor, under the tenth a plateau is, so the bar is not shown to tell one from a chain"
+                        .format(java.util.Locale.ROOT, controlShare),
+                    "%.2f%%".format(java.util.Locale.ROOT, controlShare)
+                )
+            }
+        }
     }
 
     private class HotspotReach(

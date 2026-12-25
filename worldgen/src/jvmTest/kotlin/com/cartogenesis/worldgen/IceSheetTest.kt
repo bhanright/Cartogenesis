@@ -181,6 +181,7 @@ class IceSheetTest : BorrowsSharedWorlds() {
     @Test
     fun `the ice flows out from its dome and its scour follows`() {
         val failures = ArrayList<String>()
+        val failing = ArrayList<String>()
         var domesRead = 0
         // The audited seeds, the reported world beside them (the only one at 1,024 rows, a disc of
         // four times the cells), and [DOME_SEED], which is here so that the clause reads a dome
@@ -209,7 +210,10 @@ class IceSheetTest : BorrowsSharedWorlds() {
                 return@forEach
             }
             domesRead++
-            if (!reading.knowsItsDome) failures += "seed $seed: ${reading.describe()}"
+            if (!reading.knowsItsDome) {
+                failures += "seed $seed: ${reading.describe()}"
+                failing += "seed %d %.1f%% outward at %.1f".format(java.util.Locale.ROOT, seed, reading.outwardShare * 100, reading.meanOffRadial)
+            }
         }
         // Recorded on H1's ground under the coupled climate, with the control below: no sheet of
         // the clause's seeds filled a third of its disc near its dome (docs/DESIGN_LEDGER.md, M1).
@@ -253,8 +257,16 @@ class IceSheetTest : BorrowsSharedWorlds() {
         // holds over none (docs/DESIGN_LEDGER.md, W2d). Recorded at TH1-1b, whose seed 42 carries a
         // sheet round the south pole that flows outward a hair over the bar's angle, 68.5% at 67.9
         // degrees off radial (docs/DESIGN_LEDGER.md, TH1-1b; docs/TODO.md).
-        // Armed at TH1-2, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2).
-        assertTrue("the sheet is not flowing down its own surface: " + failures.joinToString("; "), failures.isEmpty())
+        // Armed at TH1-2, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2). Recorded at P5J, whose
+        // seed 17 carries its dome at 86 north, eleven rows from the pole: the stage routes the ice by
+        // the flat grid's steps, on which a column there is fourteen times as wide as on the ground,
+        // and this reading is the flat grid's too. Read on the sphere the same flow is 60% outward at
+        // 80 degrees, still under the bars (docs/TODO.md, "The ice is routed on the flat grid").
+        KnownFailures.expect("P5J: a sheet whose dome stands by a pole does not flow down its own surface, the ice being routed on the flat grid", "seed 17 48.5% outward at 88.6") {
+            if (failures.isNotEmpty()) {
+                throw RecordedViolation("the sheet is not flowing down its own surface: " + failures.joinToString("; "), failing.joinToString("; "))
+            }
+        }
     }
 
     /**

@@ -75,9 +75,10 @@ class PinRecordsTest {
 
     /**
      * Where the figures may move, the stale pin passes and is listed with both its figures, a
-     * different list of what is wrong is set apart from a moved number, and a clause that no longer
-     * fails is listed too. Held exactly, each of the three fails. What the clause throws besides its
-     * own violation, and a signature that measures nothing, fail in both.
+     * same failure on another seed is set apart from a moved number, and a clause that no longer
+     * fails is listed too. Held exactly, each of the three fails. A second kind of violation beside
+     * the recorded one, whatever the clause throws besides its own violation, and a signature that
+     * measures nothing, fail in both.
      */
     @Test
     fun `figures that may move are listed and pass, and nothing else does`() {
@@ -87,10 +88,11 @@ class PinRecordsTest {
         )
         val moved = { throw RecordedViolation("a seed under the pin", measured) }
         val another = { throw RecordedViolation("two seeds under the pin", "seed 7 at 0.198, seed 42 at 0.150") }
+        val anotherKind = { throw RecordedViolation("a seed under the pin and the mean over it", "seed 7 at 0.198; the mean 0.5") }
         val unmeasured = { throw RecordedViolation("a seed under the pin", "a seed") }
 
         under(PinRecords.Mode.EXACT) {
-            for (clause in listOf(moved, another, { })) assertFailsWith<AssertionError> { held(clause) }
+            for (clause in listOf(moved, another, anotherKind, { })) assertFailsWith<AssertionError> { held(clause) }
         }
         assertEquals(emptyList(), listed + reported, "a pin held exactly was let through")
 
@@ -98,6 +100,8 @@ class PinRecordsTest {
             held(moved)
             held(another)
             held { }
+            val refused = assertFailsWith<AssertionError> { held(anotherKind) }
+            assertTrue(refused.message!!.contains("[the mean #]"), "refused as: ${refused.message}")
             assertFailsWith<AssertionError> { held(unmeasured) }
             assertFailsWith<AssertionError> { held { assertEquals(1, 2) } }
             assertFailsWith<IllegalStateException> { held { error("setup") } }
@@ -105,7 +109,7 @@ class PinRecordsTest {
         assertEquals(
             listOf(
                 "MOVED [$FINDING] [seed 7 at 0.198] -> [$measured]",
-                "MOVED IN KIND [$FINDING] [seed 7 at 0.198] -> [seed 7 at 0.198, seed 42 at 0.150]",
+                "MOVED AND SPREAD [$FINDING] [seed 7 at 0.198] -> [seed 7 at 0.198, seed 42 at 0.150]",
                 "NO LONGER FAILS [$FINDING] recorded as [seed 7 at 0.198]"
             ),
             listed

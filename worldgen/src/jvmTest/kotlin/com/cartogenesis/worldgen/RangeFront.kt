@@ -571,7 +571,7 @@ internal object RangeFront {
      * The finder over plain arrays, so a synthetic fixture can drive it without a world.
      *
      * [isLand] and [metresAboveShoreline] are row-major, one entry per cell; [flowTarget] is the
-     * routing's downhill target per cell, -1 where the water leaves the world;
+     * routing's downhill target per cell, -1 where the water ends;
      * [nearestBoundaryClass], where given, is `PlateResult.nearestBoundaryClass`; [tracedCourse],
      * where given, marks every cell a traced course passes through, and is read for the traced
      * spacing and for nothing else. Returns one [Report], whose figures are null rather than zero

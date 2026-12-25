@@ -113,7 +113,7 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, TH1-1 and TH1-2). Recorded at P5D-5, on whose worlds it lies there
         // again, at 48.3: moved with the noise's and the plates' ground, the same before the
         // climate's own changes of that phase as after.
-        KnownFailures.expect(COLD_COAST_POLEWARD, "seed 7 -5.16 C at 48.3") {
+        KnownFailures.expect(COLD_COAST_POLEWARD, "seed 7 -5.17 C at 48.3") {
             if (failures.isNotEmpty()) throw RecordedViolation(failures.joinToString("\n"), shortOf.joinToString("; "))
         }
     }
@@ -137,7 +137,7 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
         }
         // Re-recorded on square cells at Q2, the ocean still solved on its own grid (docs/DESIGN_LEDGER.md, Q2).
         // Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid (docs/DESIGN_LEDGER.md, L1).
-        KnownFailures.expect(EQUATORIAL_TONGUE_SHALLOW, "seed 7 0.14 of 1.27 C; seed 42 0.08 of 0.69 C; seed 1234 0.05 of 0.74 C; seed 99 0.08 of 1.20 C") {
+        KnownFailures.expect(EQUATORIAL_TONGUE_SHALLOW, "seed 7 0.03 of 0.47 C; seed 42 0.06 of 0.62 C; seed 1234 0.07 of 0.84 C; seed 99 0.10 of 1.07 C") {
             if (failures.isNotEmpty()) throw RecordedViolation(failures.joinToString("\n"), shortOf.joinToString("; "))
         }
     }

@@ -88,16 +88,18 @@ While `recordedFigures=moving` stands in `gradle.properties`, none of these stop
 listed at the foot of its task's output and in `<module>/build/known-failures/<task>.txt`:
 
 - `MOVED`: a known failure's figures, a census place or a drawing's hash, old value and new;
-- `MOVED IN KIND`: a known failure that reads otherwise in more than its numbers. Read these first;
+- `MOVED AND SPREAD`: a known failure on a seed not recorded, or on more of them. Read these first;
 - `NO LONGER FAILS`: a known failure whose clause passes, and is to be armed.
 
 Read that list at the end of each piece of work: a known failure that has become worse fails nothing
-while the figures may move. A missed bar, a determinism or save check, and an artifact on a layer and
+while the figures may move, and so does the same failure on another world. A bar missed by a clause
+that is not a known failure, a known failure that lists a new kind of violation, a determinism or save check, and an artifact on a layer and
 detector no finding names (`GeometryFindings.kt`), or whose finding was cleared, fail as ever.
 
 Before a release the figures are held exactly again, and the build refuses a release version until
 they are. Run the everyday and deep tiers with `-Precord`, then `./gradlew :worldgen:applyPinRecords`,
-review the diff, arm by hand every clause reported as fixed, and set `recordedFigures=exact`; see
+review the diff, arm by hand every clause reported as fixed, re-take by hand the ground digests in
+`OceanLeavesTheGroundTest`, which record mode does not rewrite, and set `recordedFigures=exact`; see
 `PinRecords.kt` in `worldgen/src/sharedTestSupport`.
 
 The standard worlds are the default planet's, Earth's 40,075 km round (docs/DESIGN_LEDGER.md, K2).

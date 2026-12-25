@@ -115,7 +115,7 @@ class ZonalClimate internal constructor(
      * air's warmest month runs a month or two behind the land's, so blending the two extremes
      * describes a month that never happens, warmer than any the blended air has, and its coldest
      * likewise colder. Each month-long window of the blended year is a line in the marine share,
-     * the land's departure from its annual mean where the share is nought and the sea's where it
+     * the land's departure from its annual mean where the share is zero and the sea's where it
      * is one, so the extreme over the windows is their envelope ([BlendedMonthExtreme]). Both
      * columns' windows are read between band centers as [landC] reads a band array.
      */
@@ -170,7 +170,7 @@ class ZonalClimate internal constructor(
  * envelope of one line `atLand + w towardSea` per month-long window of the year, as a departure from
  * the blended air's annual mean in degrees Celsius, times [sign] (minus one for the coldest month).
  * The envelope is convex and piecewise linear; [startShares] holds where each of its pieces begins,
- * rising from nought, and [intercepts] and [slopes] each piece's line.
+ * rising from zero, and [intercepts] and [slopes] each piece's line.
  */
 internal class BlendedMonthExtreme private constructor(
     private val sign: Double,
@@ -188,7 +188,7 @@ internal class BlendedMonthExtreme private constructor(
 
     companion object {
         /**
-         * The envelope of the lines [atLand] + `w` [towardSea] over `w` in 0..1, walked from nought:
+         * The envelope of the lines [atLand] + `w` [towardSea] over `w` in 0..1, walked from zero:
          * at each corner the line that overtakes the one on top soonest, the steeper of two that
          * overtake together, is the next piece. Each piece is steeper than the last, so the walk
          * ends after at most one step a line.

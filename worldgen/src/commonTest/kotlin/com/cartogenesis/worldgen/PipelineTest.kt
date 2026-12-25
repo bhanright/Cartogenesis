@@ -224,7 +224,7 @@ class PipelineTest {
             }
         }
         println("PIPELINE $insideBasins cells inside closed basins, $stranded stranded")
-        assertEquals(0, stranded, "land cells with no downhill neighbour")
+        assertEquals(0, stranded, "land cells with no downhill neighbor")
     }
 
     /** Whether following the flow from [start] arrives at the sea, a lake or a playa. */

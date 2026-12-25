@@ -382,6 +382,10 @@ tasks.register<Test>("deepTest") {
     // The deep tier's own share (see the root build script): fewer, larger workers.
     maxParallelForks = rootProject.extra["worldgenDeepTestForks"] as Int
     maxHeapSize = rootProject.extra["worldgenDeepTestHeap"] as String
+    // A worker of its own for each class. A class's worlds outlive it in the worker (the shared ones
+    // and what a test keeps in its companion), and with several classes to a worker a 1,024-row climate
+    // ran out of heap in whichever class came last; the disk cache hands the next worker its worlds.
+    forkEvery = 1
 }
 
 tasks.register<Test>("audit") {

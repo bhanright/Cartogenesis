@@ -430,10 +430,9 @@ object OceanStage {
     /**
      * Gauss-Seidel passes in each preconditioning of the heat's rescue ([circulateUnder]), the solve
      * by relaxation alone that takes over where the cycle fails: eight, four times the two the cycle
-     * relaxes each way. On the three seas measured to fail the cycle (the 64-row worlds of the
-     * link guard's settings, seeds 718106, 56433 and 127704), two passes a preconditioning took 390
-     * to 483 iterations and 14.8 to 16.5 seconds, and eight took 98 to 119 iterations and 4.4 to 6.2
-     * seconds, inside [OceanCirculation.MOST_CYCLES] with no restart.
+     * relaxes each way. Eight settles within one budget of [OceanCirculation.MOST_CYCLES] iterations
+     * where two needs restarts, in a third of the time; the measurements are the ledger's
+     * (docs/DESIGN_LEDGER.md, P5D-5).
      */
     internal const val HEAT_RESCUE_PASSES = 8
 
@@ -523,17 +522,14 @@ object OceanStage {
         // again from where it stalled, the residual left its new shadow, it settled in 89 more.
         // The rescue, for a sea the cycle cannot solve, and only there, so every sea the cycle
         // solves is the answer it was. The cycle's coarse grids are a correction the heat's operator
-        // does not promise to take: on the link guard's 64-row world a current runs westward along
-        // one row of solve cells against the polar coast for five hundred cells, its upstream
-        // neighbor's weight 0.98 and each across the rows' 0.02, and there the cycle as an iteration
-        // multiplies its residual by twenty to forty every twenty cycles at that row, with the
-        // coarse water taken either way and with two grids as with seven; BiCGSTAB preconditioned by
-        // it stalls at 0.86 and its restarts carry the residual to 981. Relaxation alone needs no
-        // such promise: the operator exceeds its neighbors' weights by `1/τ` in every row, so
+        // does not promise to take: where a current runs along one row of solve cells for hundreds of
+        // cells, nearly all of each cell's weight on its upstream neighbor, the cycle as an iteration
+        // diverges there, and BiCGSTAB preconditioned by it stalls (docs/DESIGN_LEDGER.md, P5D-5).
+        // Relaxation alone needs no such promise: the operator exceeds its neighbors' weights by `1/τ` in every row, so
         // Gauss-Seidel on it converges, and as a preconditioner its own iteration's eigenvalues lie
         // inside the unit circle about one, which keeps the preconditioned operator off zero. From
-        // the round's own start and not from where the cycle left it, which on that world was far
-        // from any answer. One call of the solve for both, since each is written out in full where
+        // the round's own start and not from where the cycle left it, which may be far from any
+        // answer. One call of the solve for both, since each is written out in full where
         // it is called and a second would not fit the round's method.
         val heatBodies = OceanCirculation.waterBodies(isWater, across, down)
         var heatByRelaxation = false

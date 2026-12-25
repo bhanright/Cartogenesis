@@ -1505,7 +1505,11 @@ object ClimateStage {
      * Everything a season shares with the annual field — the altitude lapse, the current anomaly,
      * the noise — is already in [annual], so what is added is the band's own seasonal departure,
      * blended the same way. That is the honest way round: a mountain is no more seasonal than the
-     * valley below it, it is simply colder all year.
+     * valley below it, it is simply colder all year. The warmest and coldest month
+     * ([Season.SUMMER], [Season.WINTER]) are the extremes of the blended year
+     * ([ZonalClimate.blendedMonthExtreme]), since the two columns' own extremes fall in different
+     * months; every other reading is one window of the calendar, the same for both columns, and
+     * blends as it is.
      *
      * The size of the departure is nobody's setting. It is the heat capacities the model carries —
      * three metres of soil under an air column, against an air column over fifty metres of sea
@@ -1527,6 +1531,18 @@ object ClimateStage {
         parallelChunks(0, cellsDown) { startRow, endRow ->
             for (row in startRow until endRow) {
                 val latitude = latitudeOf(row, cellsDown)
+                val extreme = when (season) {
+                    Season.SUMMER -> zonal.blendedMonthExtreme(latitude, warmest = true)
+                    Season.WINTER -> zonal.blendedMonthExtreme(latitude, warmest = false)
+                    else -> null
+                }
+                if (extreme != null) {
+                    for (column in 0 until cellsAcross) {
+                        val cell = row * cellsAcross + column
+                        field.data[cell] = annual.data[cell] + extreme.departureC(marineFraction.data[cell])
+                    }
+                    continue
+                }
                 val landDepartureC =
                     zonal.landC(latitude, season) - zonal.landC(latitude, Season.ANNUAL)
                 val seaDepartureC =

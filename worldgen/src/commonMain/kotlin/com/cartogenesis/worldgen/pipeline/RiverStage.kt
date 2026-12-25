@@ -442,6 +442,20 @@ object RiverStage {
         // never counted.
         growByShallowMargins(basins, cellsAcross, cellsDown, sea.isLand, ground.data, filled.data, flowTarget, outletCell)
 
+        // A basin with a cell beside the sea is open to it: the sea stands in it at its own level,
+        // whatever the basin's catchment and evaporation, so the balance never holds it below its
+        // brim. Held below, its lake stood under the sea it touched.
+        val opensOntoTheSea = BooleanArray(basins.size) { basin ->
+            basins[basin].any { cell ->
+                var besideTheSea = false
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
+                    if (!sea.isLand[neighbor]) besideTheSea = true
+                }
+                besideTheSea
+            }
+        }
+        fun staysFull(basin: Int, water: LakePockets.Water) = water.rootFull || opensOntoTheSea[basin]
+
         // Potential evaporation and runoff are per-cell properties of the climate, not of any
         // basin, so they are computed once rather than once per candidate level.
         val evaporationMm = shedding.openWaterEvaporationMm
@@ -681,11 +695,11 @@ object RiverStage {
                 val water = pockets.solve(supplies)
                 solved?.basins?.add(
                     SolvedBasin(
-                        basins[basin].copyOf(), exitsOf[basin].copyOf(), catchmentMm, endorheic = !water.rootFull,
+                        basins[basin].copyOf(), exitsOf[basin].copyOf(), catchmentMm, endorheic = !staysFull(basin, water),
                         pocketRunoffMm = supplies.sum()
                     )
                 )
-                if (water.rootFull) continue
+                if (staysFull(basin, water)) continue
                 // The catchment stops at this basin, so nothing below its old spill receives it —
                 // taken out along the path the water used to leave by, which is the routing before
                 // any basin was closed: a closed basin below has re-pointed its own cells at its
@@ -723,7 +737,7 @@ object RiverStage {
                 fields = List(group.size) { member -> runoffWithSinks(keepsItsWater(member)) }
                 val next = BooleanArray(group.size) { member ->
                     val pockets = pocketsOf(group[member])
-                    !pockets.solve(leafSuppliesOf(group[member], pockets, fields[member], keepsItsWater(member))).rootFull
+                    !staysFull(group[member], pockets.solve(leafSuppliesOf(group[member], pockets, fields[member], keepsItsWater(member))))
                 }
                 if (next.contentEquals(closedInGroup)) break
                 closedInGroup = next
@@ -736,10 +750,10 @@ object RiverStage {
                 solved?.basins?.add(
                     SolvedBasin(
                         basins[basin].copyOf(), exitsOf[basin].copyOf(), inflowOf(basin, fields[member]),
-                        endorheic = !water.rootFull, pocketRunoffMm = supplies.sum()
+                        endorheic = !staysFull(basin, water), pocketRunoffMm = supplies.sum()
                     )
                 )
-                if (!water.rootFull) close(basin, pockets, water)
+                if (!staysFull(basin, water)) close(basin, pockets, water)
             }
             // Everything below the group sees its closures: the field re-taken whole, which the
             // single closures' subtractions would have arrived at one by one.

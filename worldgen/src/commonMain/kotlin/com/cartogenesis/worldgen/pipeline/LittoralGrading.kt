@@ -4,6 +4,7 @@ import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldScale
+import kotlin.math.nextUp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -253,27 +254,40 @@ internal object LittoralGrading {
      * ask is whether that share of coast actually comes out smooth and whether the world's pooled
      * roughness stays where Earth puts it.
      *
-     * By histogram rather than by sorting, which is the bracket-and-resolve [SeaLevelStage] takes
-     * its own percentile with, and for the same reason: it is one pass over the coast.
+     * Bracketed by histogram and resolved inside the bracketing bin, the bracket-and-resolve
+     * [SeaLevelStage] takes its own percentile with: one pass over the coast, and a sort of one
+     * bin's members. The answer is the rise of the coast cell at the target's rank, so exactly the
+     * target's count of cells stands below it and the caller's `>=` admits that many, ties aside.
+     * Returning the bracketing bin's lower edge instead admitted none of the bin, so the share fell
+     * short of the configured one by up to a bin's population, and to nothing when the target fell
+     * in the first bin.
      */
-    private fun depositionalRiseLimit(shorelineRises: FloatArray, share: Float): Float {
+    internal fun depositionalRiseLimit(shorelineRises: FloatArray, share: Float): Float {
         if (shorelineRises.isEmpty()) return 0f
         var highest = 0f
         for (rise in shorelineRises) if (rise > highest) highest = rise
         if (highest <= 0f) return 0f
 
-        val binWidth = highest / RISE_HISTOGRAM_BINS
-        val histogram = IntArray(RISE_HISTOGRAM_BINS + 1)
-        for (rise in shorelineRises) {
-            histogram[(rise / binWidth).toInt().coerceIn(0, RISE_HISTOGRAM_BINS)]++
-        }
         val target = (shorelineRises.size * share.coerceIn(0f, 1f)).toInt()
+        // Every cell is below the limit: one step above the highest rise admits them all.
+        if (target >= shorelineRises.size) return highest.nextUp()
+
+        val binWidth = highest / RISE_HISTOGRAM_BINS
+        fun binOf(rise: Float) = (rise / binWidth).toInt().coerceIn(0, RISE_HISTOGRAM_BINS)
+        val histogram = IntArray(RISE_HISTOGRAM_BINS + 1)
+        for (rise in shorelineRises) histogram[binOf(rise)]++
+        // The bin holding the cell at the target's rank, counted from zero, and how many lie below it.
+        var bracket = 0
         var below = 0
-        for (bin in histogram.indices) {
-            below += histogram[bin]
-            if (below >= target) return bin * binWidth
+        while (below + histogram[bracket] <= target) {
+            below += histogram[bracket]
+            bracket++
         }
-        return highest
+        val members = FloatArray(histogram[bracket])
+        var next = 0
+        for (rise in shorelineRises) if (binOf(rise) == bracket) members[next++] = rise
+        members.sort()
+        return members[target - below]
     }
 
     /** The backshore height of every land cell at the water's edge, in no particular order. */

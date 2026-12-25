@@ -439,8 +439,7 @@ object RiverStage {
         // water and noise on a lake's map, not the edge of its basin: a margin cell drains on the
         // fill's surface toward the spill, so without it a closed lake's routing sent every river
         // crossing its margin out over a rim the lake no longer reaches, on water its balance had
-        // never counted (a share of closed basins' catchments from 0.04% to 69% of their runoff on
-        // the default worlds of seeds 42, 7, 1234 and 99 at 256 and 512 rows).
+        // never counted.
         growByShallowMargins(basins, cellsAcross, cellsDown, sea.isLand, ground.data, filled.data, flowTarget, outletCell)
 
         // Potential evaporation and runoff are per-cell properties of the climate, not of any

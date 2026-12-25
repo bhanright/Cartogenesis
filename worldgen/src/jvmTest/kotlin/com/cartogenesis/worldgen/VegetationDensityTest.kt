@@ -518,7 +518,7 @@ class VegetationDensityTest : BorrowsSharedWorlds() {
 
     @Test
     fun `nothing grows on land under an ice sheet, whatever its warmest month`() {
-        // The year the audit worked through: an annual mean of -10 C with a warmest month of +6 and
+        // A cold year: an annual mean of -10 C with a warmest month of +6 and
         // 300 mm, which carries a cover of about a third on open ground. The same two cells, one
         // under the ice the classifier finds and one not: the ice has to be the field's reason.
         val cells = 2

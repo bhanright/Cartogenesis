@@ -20,8 +20,8 @@ class BlendedMonthTest {
 
     /**
      * A land column whose year peaks in the sixth month at 19 C either side of its mean and a sea
-     * column that peaks two months later at 6.8 C, the half-ranges the audit read off the model's
-     * heat capacities. Air half of each has a warmest month that is the largest month-long mean of
+     * column that peaks two months later at 6.8 C, half-ranges of the size the model's
+     * heat capacities give. Air half of each has a warmest month that is the largest month-long mean of
      * the half-and-half year, which the blend of the two extremes overstates by 1.3 C, and a coldest
      * month it understates by as much; the bar is a thousandth of a degree, the floats' rounding
      * over twelve windows. Every marine share is checked, since the extreme is a different window

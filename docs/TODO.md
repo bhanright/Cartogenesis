@@ -92,13 +92,18 @@
   times as far along the rows as their neighbors' bearings, recorded beside the polar lines
   (`GeometryFindings.LINES_AT_THE_POLES`). The bearing count read within 60 degrees of the equator
   would settle it. 2026-12-25.
-- **The rain's straight front along the polar front is over twice as long on phase 5's worlds (P5D-5,
-  measured; the cause not found).** `RainGeometryTest` at 1,024 rows, the longest straight run along
-  the polar front: seed 42 603 km before the phase, 1,296 after the plates, 1,465 after the wave wind
-  crossed the poles and 1,377 at the phase's end; seed 7, not on the record before, 1,274, 1,331 and
-  1,290. Both lie near 60 degrees south. The 250 mm isohyet's edge along a row went with the wave
-  wind too, seed 969495's from 400 km to 747. What would settle it: which field steps along that line,
-  and why the wave wind's crossing the poles lengthens it at 60 degrees. 2026-12-25.
+- **The rain's straight front along the polar front runs further on phase 5's land (P5D-5, traced to
+  the land; the front itself not fixed).** `RainGeometryTest` at 1,024 rows reads seed 42 at 1,377 km
+  and seed 7 at 1,290 where only 42 stood on the record, at 603. On eight seeds of neither (2001 to
+  2008, 512 rows) the longest front at 55 to 70 degrees averages 486 km on 468a0245, 508 after the
+  noise's fix, 672 once every point of the supercontinent has a craton, 973 at the end of the plates'
+  package and 983 at the phase's, so neither the climate's changes nor the water's lengthen it. The
+  front is no commoner: it covers 1.9% of that land before and 1.8% after. The land there stands lower
+  (mean relative height 0.147 to 0.119), smoother (a fifth) and wider (the longest stretch 4,980 km to
+  6,210), so less breaks a line that was there: the rain steps where the surface wind turns, one
+  latitude right across a continent (the entry on the boundary layer's rain at 57.5 S, W2e). The fix is
+  that entry's, the front placed by each sector's own baroclinicity. The 250 mm isohyet's edge went
+  with the wave wind instead, seed 969495's from 400 km to 747, not traced. 2026-12-25.
 - **Hadley edges do not move with the planet's radius (P5D, verified; not fixed).** The onset
   criterion is free of the radius, so on worlds of 12,000 km or less round the rising branch is
   clamped at a Gill radius inside fixed edges (240 of 512 columns on a 12,000 km world). It needs

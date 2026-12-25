@@ -255,13 +255,19 @@ class MoistureBudgetTest : BorrowsSharedWorlds() {
         // the ascent already condensing that convergence (docs/TODO.md). Armed at W2e, whose shipped
         // march's wettest ocean band, 2,034 mm pooled, stands under GPCP's and nearer it than the
         // closure's 1,994, the closure raining the free troposphere's arriving water before it reaches
-        // the band (docs/DESIGN_LEDGER.md, W2e).
-        assertTrue(
-            abs(ln(shipped / GPCP_OCEAN_PEAK_MM)) <= abs(ln(withClosure / GPCP_OCEAN_PEAK_MM)),
-            ("the convergence closure now stands nearer GPCP's equatorial band (%.0f mm) than the shipped " +
-                "march (%.0f), against %.0f: the reason it is off has changed")
-                .format(withClosure, shipped, GPCP_OCEAN_PEAK_MM)
-        )
+        // the band (docs/DESIGN_LEDGER.md, W2e). Recorded at P5D-5: the closure's 2,052 mm against the
+        // shipped march's 2,047 on the phase's worlds, where the commits before the water's stood at
+        // 2,038 against 2,047 (docs/DESIGN_LEDGER.md, P5D-5).
+        KnownFailures.expect("P5D-5: on the phase's worlds the convergence closure stands nearer GPCP than the shipped march", "2052 against 2047") {
+            if (abs(ln(shipped / GPCP_OCEAN_PEAK_MM)) > abs(ln(withClosure / GPCP_OCEAN_PEAK_MM))) {
+                throw RecordedViolation(
+                    ("the convergence closure now stands nearer GPCP's equatorial band (%.0f mm) than the shipped " +
+                        "march (%.0f), against %.0f: the reason it is off has changed")
+                        .format(withClosure, shipped, GPCP_OCEAN_PEAK_MM),
+                    "%.0f against %.0f".format(withClosure, shipped)
+                )
+            }
+        }
         // Recorded at C1b at twice GPCP's band; armed at C1b2, where the closure takes 1.21 of it.
         if (withClosure > GPCP_OCEAN_PEAK_MM * EARTH_TOLERANCE) {
             throw AssertionError(

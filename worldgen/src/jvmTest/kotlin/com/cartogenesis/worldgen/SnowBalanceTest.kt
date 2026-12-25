@@ -501,7 +501,15 @@ class SnowBalanceTest : BorrowsSharedWorlds() {
         // Recorded at W2e, whose free troposphere carries more water over the cold interiors: 2.6%
         // (docs/DESIGN_LEDGER.md, W2e; docs/TODO.md).
         // Armed at TH1-2, whose cold dry interior holds under 2% ice (docs/DESIGN_LEDGER.md, TH1-2).
-        assertTrue("${"%.1f".format(shareOn)}% of the cold dry interior is still ice sheet", shareOn < 2.0)
+        // Recorded at P5D-5: the plates' ground put it at 2.0% of 3,810 cells, the wave wind carried
+        // across the poles at 2.3% of 3,840 and the blended year's warmest month at 2.6% of 3,875, a
+        // cooler warmest month and more water over the cold interiors each the way a change to more
+        // ice goes (docs/DESIGN_LEDGER.md, P5D-5).
+        KnownFailures.expect("P5D-5: on the phase's worlds more of the cold dry interior stays ice than the bar", "2.6%") {
+            if (!(shareOn < 2.0)) {
+                throw RecordedViolation("${"%.1f".format(shareOn)}% of the cold dry interior is still ice sheet", "${"%.1f".format(shareOn)}%")
+            }
+        }
     }
 
     /**

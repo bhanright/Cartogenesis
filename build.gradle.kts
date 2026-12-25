@@ -66,11 +66,13 @@ extra["uiTestHeap"] = "1g"
  * 1,024-row climate holds about 1.7 GB live, and a deep worker that has already run other classes
  * keeps their worlds beside it, so 3.5 GB workers ran out of heap on classes that pass alone. One
  * worker fewer at 5 GB each keeps the deep tier inside the same memory as four at 3.5 GB plus
- * room; `:desktop`'s one deep worker takes 4 GB, where its whole deep tier passes.
+ * room; `:desktop`'s one deep worker takes 4 GB, where its whole deep tier passes, and so does
+ * `:cartography`'s, whose 1,024-row worlds ran out of its per-merge tier's 2 GB.
  */
 extra["worldgenDeepTestForks"] = (worldgenTestForks - 1).coerceAtLeast(1)
 extra["worldgenDeepTestHeap"] = "5g"
 extra["desktopDeepTestHeap"] = "4g"
+extra["cartographyDeepTestHeap"] = "4g"
 extra["lightTestProcessors"] = if (machineIsShared) (hardwareThreads / 16).coerceAtLeast(1) else hardwareThreads
 
 /*

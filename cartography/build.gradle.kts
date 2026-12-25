@@ -113,7 +113,7 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
 )
 val deepClasses = deepClassesByStage.values.flatten()
 
-/** The per-merge tier's share of the machine, which the deep tier takes too. */
+/** The per-merge tier's share of the machine; the deep tier takes its processors and a larger heap. */
 fun Test.withPerMergeBudget() {
     val budget = rootProject.extra
     maxHeapSize = budget["cartographyTestHeap"] as String
@@ -148,6 +148,7 @@ tasks.register<Test>("deepTest") {
         isFailOnNoMatchingTests = !(rootProject.extra["deepStagesLimited"] as Boolean)
     }
     withPerMergeBudget()
+    maxHeapSize = rootProject.extra["cartographyDeepTestHeap"] as String
 }
 
 tasks.register<Test>("audit") {

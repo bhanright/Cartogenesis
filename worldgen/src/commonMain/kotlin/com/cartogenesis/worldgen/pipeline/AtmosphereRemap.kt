@@ -277,7 +277,26 @@ class AtmosphereRemap(val groundColumns: Int, val groundRows: Int, val coarse: S
      * carried as its three Cartesian components, each a scalar, and read back in each ground cell's
      * own east and north. Returns the eastward then the northward component, row-major on the map.
      */
-    fun vectorToGround(east: DoubleArray, north: DoubleArray): Pair<FloatArray, FloatArray> {
+    fun vectorToGround(east: DoubleArray, north: DoubleArray): Pair<FloatArray, FloatArray> =
+        vectorCarried(east, north, ::toGround)
+
+    /**
+     * The tangent vector [east], [north], a wind the model made on [coarse]'s centers, at every
+     * ground cell's center: its three Cartesian components each carried up as [outputToGround]
+     * carries a scalar, through the forcing's own two filters, and read back in each ground cell's
+     * own east and north. A wind's eastward and northward components are not scalars at the poles,
+     * where they turn with the meridian, so each carried alone is forced to zero there by the
+     * series' single polar value. Returns the eastward then the northward component, row-major.
+     */
+    fun vectorOutputToGround(east: DoubleArray, north: DoubleArray): Pair<FloatArray, FloatArray> =
+        vectorCarried(east, north, ::outputToGround)
+
+    /** [east], [north] carried to the ground as three Cartesian scalars, each by [carry]. */
+    private fun vectorCarried(
+        east: DoubleArray,
+        north: DoubleArray,
+        carry: (DoubleArray) -> FloatArray
+    ): Pair<FloatArray, FloatArray> {
         val columns = coarse.columns
         val towardX = DoubleArray(coarse.cellCount)
         val towardY = DoubleArray(coarse.cellCount)
@@ -291,9 +310,9 @@ class AtmosphereRemap(val groundColumns: Int, val groundRows: Int, val coarse: S
             towardY[cell] = cos(longitude) * east[cell] - sinLatitude * sin(longitude) * north[cell]
             towardZ[cell] = cosLatitude * north[cell]
         }
-        val groundX = toGround(towardX)
-        val groundY = toGround(towardY)
-        val groundZ = toGround(towardZ)
+        val groundX = carry(towardX)
+        val groundY = carry(towardY)
+        val groundZ = carry(towardZ)
         val groundEast = FloatArray(groundRows * groundColumns)
         val groundNorth = FloatArray(groundRows * groundColumns)
         for (row in 0 until groundRows) {

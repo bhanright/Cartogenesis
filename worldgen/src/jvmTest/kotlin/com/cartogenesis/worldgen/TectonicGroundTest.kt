@@ -193,6 +193,35 @@ class TectonicGroundTest {
         assertTrue(misses.size == 2, "belts half as wide on the ground were not seen: $misses")
     }
 
+    /**
+     * The belts' ridges are drawn at no wavelength the grid cannot read: every octave at least
+     * [RIDGE_NYQUIST_CELLS] cells, the floor the province's ranges stand on, on the Earth-sized
+     * planet at 256, 512 and 1,024 rows; and at 1,024 rows, where both clear it, the octaves are
+     * the stated 150 and 75 km, so a world at the default grid is the one it was.
+     *
+     * The ridge noise is read at cell centers. At 512 rows the 75 km octave is 1.9 cells, and
+     * 29% of its power, 54% where its crests run along a row or a column, lies past the grid's
+     * Nyquist and folds back at a false bearing; at 256 rows it is 0.96 cells and folds whole. The
+     * octaves fixed at 150 and 75 km fail this.
+     */
+    @Test
+    fun `the ridges are drawn no finer than the grid reads`() {
+        for (rows in listOf(256, 512, 1_024)) {
+            val config = WorldGenConfig.forRows(CONTROL_SEED, rows)
+            val cellKm = sqrt(config.cellWidthKm * config.cellHeightKm)
+            val wavelengthsKm = PlateStage.ridgeWavelengthsKm(cellKm)
+            assertTrue(
+                wavelengthsKm.all { it >= RIDGE_NYQUIST_CELLS * cellKm },
+                "at $rows rows the ridges' octaves are ${wavelengthsKm.toList()} km on cells $cellKm km across"
+            )
+        }
+        val defaultGrid = WorldGenConfig.forRows(CONTROL_SEED, 1_024)
+        assertTrue(
+            PlateStage.ridgeWavelengthsKm(sqrt(defaultGrid.cellWidthKm * defaultGrid.cellHeightKm)).contentEquals(doubleArrayOf(150.0, 75.0)),
+            "the default grid's ridges moved off 150 and 75 km"
+        )
+    }
+
     /** Every belt and trail length in [tectonics] times [factor]: the widths, offsets and trails. */
     private fun lengthsScaled(tectonics: TectonicsConfig, factor: Double): TectonicsConfig = tectonics.copy(
         boundaryFalloffKm = tectonics.boundaryFalloffKm * factor,
@@ -293,6 +322,12 @@ class TectonicGroundTest {
 
         /** A distance field read back through a float: a few steps of its last place. */
         const val DISTANCE_ROUNDING = 1e-3f
+
+        /**
+         * The fewest cells a ridge octave's wavelength spans: the plate stage's floor for the
+         * province's ranges, three cells, past the two a sampled wave needs to be read at all.
+         */
+        const val RIDGE_NYQUIST_CELLS = 3.0
 
         /**
          * The bearings the margin's edge is laid at: the two axes, the ground's own diagonal and

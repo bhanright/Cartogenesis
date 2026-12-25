@@ -163,10 +163,11 @@ internal object Atlas {
      * Every good [exports] can list that is one of those staples, against the staple it is.
      *
      * Goods compared as goods rather than as words: "rice" does not contain "grain", and "olive
-     * oil" is not a kind of oil anybody imports for want of it.
+     * oil" is not a kind of oil anybody imports for want of it. A landmark's resource is sold too
+     * ([LandmarkStage.RESOURCES]), so its staples are here: its rare timber is timber.
      */
     private val STAPLE_OF_GOOD = mapOf(
-        "timber" to TIMBER, "hardwood" to TIMBER,
+        "timber" to TIMBER, "hardwood" to TIMBER, "rare timber" to TIMBER,
         "grain" to GRAIN, "rice" to GRAIN,
         "iron" to IRON,
         "salt" to SALT, "sea salt" to SALT,

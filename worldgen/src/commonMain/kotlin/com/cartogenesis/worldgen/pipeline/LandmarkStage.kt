@@ -217,6 +217,19 @@ object LandmarkStage {
         return LandmarkKind.RUIN
     }
 
+    /** What a resource landmark can be, by the country it lies in; see [detailFor]. */
+    private val HIGH_GROUND_RESOURCES = listOf("Iron", "Silver", "Mithral", "Gemstones", "Adamant")
+    private val RAINFOREST_RESOURCES = listOf("Rare timber", "Spices", "Medicines")
+    private val COLD_COUNTRY_RESOURCES = listOf("Furs", "Whale oil", "Amber")
+    private val OTHER_RESOURCES = listOf("Salt", "Copper", "Fine clay", "Horses", "Gold placer")
+
+    /**
+     * Every resource a landmark can name, which a realm near one can sell ([Atlas.exports]): the
+     * list the atlas's trade lines are checked against.
+     */
+    internal val RESOURCES: List<String> =
+        HIGH_GROUND_RESOURCES + RAINFOREST_RESOURCES + COLD_COUNTRY_RESOURCES + OTHER_RESOURCES
+
     private fun detailFor(
         random: Random,
         kind: LandmarkKind,
@@ -255,10 +268,10 @@ object LandmarkStage {
             }.random(random)
 
             LandmarkKind.RESOURCE -> when {
-                high -> listOf("Iron", "Silver", "Mithral", "Gemstones", "Adamant")
-                biome == Biome.TROPICAL_RAINFOREST -> listOf("Rare timber", "Spices", "Medicines")
-                cold -> listOf("Furs", "Whale oil", "Amber")
-                else -> listOf("Salt", "Copper", "Fine clay", "Horses", "Gold placer")
+                high -> HIGH_GROUND_RESOURCES
+                biome == Biome.TROPICAL_RAINFOREST -> RAINFOREST_RESOURCES
+                cold -> COLD_COUNTRY_RESOURCES
+                else -> OTHER_RESOURCES
             }.random(random)
 
             LandmarkKind.WONDER -> when {

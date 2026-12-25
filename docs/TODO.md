@@ -81,6 +81,13 @@
   17% of the sphere is ocean floor above the cut. Below 29% ocean no crust share can keep its 29%
   under water. Either floor the dial (0.05 to 0.95 today) at 0.36 or 0.29, or measure a history with
   less than 10% ocean floor. 2026-12-25.
+- **The rain's straight front along the polar front is over twice as long on phase 5's worlds (P5D-5,
+  measured; the cause not found).** `RainGeometryTest` at 1,024 rows, the longest straight run along
+  the polar front: seed 42 603 km before the phase, 1,296 after the plates, 1,465 after the wave wind
+  crossed the poles and 1,377 at the phase's end; seed 7, not on the record before, 1,274, 1,331 and
+  1,290. Both lie near 60 degrees south. The 250 mm isohyet's edge along a row went with the wave
+  wind too, seed 969495's from 400 km to 747. What would settle it: which field steps along that line,
+  and why the wave wind's crossing the poles lengthens it at 60 degrees. 2026-12-25.
 - **Hadley edges do not move with the planet's radius (P5D, verified; not fixed).** The onset
   criterion is free of the radius, so on worlds of 12,000 km or less round the rising branch is
   clamped at a Gill radius inside fixed edges (240 of 512 columns on a 12,000 km world). It needs

@@ -87,6 +87,12 @@ class TectonicHistoryTest {
      * Main's plates were drawn, not grown, and stood inside this (0.13 to 0.25 on the design's three
      * seeds); the design's prototype, which welded whole plates at every collision, did not, at 0.27
      * to 0.35, and that is the failure this guard is for.
+     *
+     * And no more than [PLATES_OVER_COUNT] past the count the planet asks for: a planet with its
+     * count splits only a plate larger than Earth's largest, and stands one over while that split's
+     * halves live. The history that split the next largest plate whenever the largest held together
+     * stood 4 over on seed 1234 and 11 over on seed 99, one plate a step through 55 Myr while the
+     * largest grew from 0.21 to 0.25 of the sphere; it fails this.
      */
     @Test
     fun `the plates are Earth's in number and size`() {
@@ -97,7 +103,10 @@ class TectonicHistoryTest {
             val live = counts.count { it > 0 }
             val largest = counts.max().toDouble() / history.plateOf.size
             println("HISTORY PLATES seed %d: %d plates, the largest %.3f of the sphere".format(Locale.ROOT, seed, live, largest))
+            val config = configOf(seed)
+            val target = config.tectonics.plateCount(config.scale)
             assertTrue("seed $seed: $live plates, fewer than $FEWEST_PLATES", live >= FEWEST_PLATES)
+            assertTrue("seed $seed: $live plates, more than $PLATES_OVER_COUNT past the $target asked for", live <= target + PLATES_OVER_COUNT)
             assertTrue("seed $seed: the largest plate is $largest of the sphere", largest <= LARGEST_PLATE_SHARE)
         }
     }
@@ -331,6 +340,9 @@ class TectonicHistoryTest {
         const val NET_BAR_IN_EARTH_GAINS = 2.0
 
         const val FEWEST_PLATES = 12
+
+        /** How many plates past its count a planet may stand: the two halves of one oversized plate's split. */
+        const val PLATES_OVER_COUNT = 1
 
         /**
          * Earth's Pacific's 0.205 and the five hundredths of the sphere a world's largest plate may

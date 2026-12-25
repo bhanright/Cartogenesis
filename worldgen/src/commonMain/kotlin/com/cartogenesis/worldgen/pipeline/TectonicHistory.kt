@@ -2515,7 +2515,11 @@ internal object TectonicHistory {
             val candidates = (0 until plates.size)
                 .filter {
                     plates[it].alive && sizes[it] >= MIN_SPLIT_CELLS && plates[it].heldTogetherUntilMyrAgo > agoEnd &&
-                        (!plates[it].assembled || (tooLarge && it == largest))
+                        (!plates[it].assembled || (tooLarge && it == largest)) &&
+                        // A planet with its count splits only a plate larger than Earth's largest:
+                        // trying the next largest whenever that one held together made a plate a
+                        // step while the largest went on growing.
+                        (live < targetPlates || sizes[it] > LARGEST_PLATE_SHARE * cellCount)
                 }
                 .sortedByDescending { sizes[it] }
                 .take(SPLIT_PLATES_TRIED)

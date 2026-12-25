@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.sqrt
@@ -879,9 +880,12 @@ object RiverStage {
      * the basin's own hollow, and raised ground at or above it is a flat the flood crossed on its
      * way in, which drains away from the basin and not into it.
      *
-     * Grown from every basin at once, breadth first, so a margin two basins share is split
-     * between them by distance and no cell is in two; the seeds in basin and cell order and the
-     * neighbours in their fixed order, so the split is the same on every platform.
+     * Grown from every basin at once by a priority flood over the true ground, each cell taken in
+     * order of the highest ground on its way from a basin, ties by cell index, so a margin two
+     * basins share is split where its water divides: a cell joins the basin it reaches over its
+     * lowest pass, which is the basin the ground under it falls to, and no cell is in two. Split
+     * by steps on the grid instead, a cell past a divide went to the nearer basin, which counted
+     * its rain and took its water though the ground under it falls to the other.
      */
     private fun growByShallowMargins(
         basins: ArrayList<IntArray>,
@@ -907,20 +911,26 @@ object RiverStage {
             highest
         }
         val owner = IntArray(cellCount) { -1 }
-        val frontier = ArrayDeque<Int>()
+        // The highest ground on the way to each cell from its basin. A cell is claimed by the first
+        // neighbor taken from the queue that reaches it, and neighbors leave the queue lowest pass
+        // first, so no later one could reach it over lower ground.
+        val pass = FloatArray(cellCount)
+        val frontier = LongMinHeap(cellCount.coerceAtLeast(1))
         for (basin in basins.indices) for (cell in basins[basin]) {
             owner[cell] = basin
-            frontier.addLast(cell)
+            pass[cell] = ground[cell]
+            frontier.push(FlowRouting.encode(ground[cell], cell))
         }
         val margins = Array(basins.size) { ArrayList<Int>() }
-        while (frontier.isNotEmpty()) {
-            val cell = frontier.removeFirst()
+        while (!frontier.isEmpty()) {
+            val cell = FlowRouting.decodeIndex(frontier.pop())
             val basin = owner[cell]
-            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbour ->
-                if (owner[neighbour] < 0 && raised(neighbour) && ground[neighbour] < rim[basin]) {
-                    owner[neighbour] = basin
-                    margins[basin].add(neighbour)
-                    frontier.addLast(neighbour)
+            FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
+                if (owner[neighbor] < 0 && raised(neighbor) && ground[neighbor] < rim[basin]) {
+                    owner[neighbor] = basin
+                    pass[neighbor] = maxOf(ground[neighbor], pass[cell])
+                    margins[basin].add(neighbor)
+                    frontier.push(FlowRouting.encode(pass[neighbor], neighbor))
                 }
             }
         }

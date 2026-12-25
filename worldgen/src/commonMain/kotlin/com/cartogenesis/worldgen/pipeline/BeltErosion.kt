@@ -5,6 +5,7 @@ import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
+import com.cartogenesis.worldgen.model.IsostasyConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -13,13 +14,16 @@ import kotlin.math.sqrt
  * The belts' recent history as the plate stage hands it to the erosion, one entry per map cell:
  * what tectonics did to the crust over the exposure window, km of thickness, thickening positive;
  * what the orogens' wear took over it, km; and when its thickening began, Myr ago, -1 where none
- * did ([PlateResult.windowTectonicKm]); and the window's length, Myr.
+ * did ([PlateResult.windowTectonicKm]); the window's length, Myr; and the share of each cell that is
+ * continental crust, 0 to 1 ([PlateResult.continentalShare]), the share of the books' thickness the
+ * plate stage stood the cell's column on.
  */
 class BeltWindow(
     val tectonicKm: FloatField,
     val wearKm: FloatField,
     val onsetMyrAgo: FloatField,
-    val windowMyr: Double
+    val windowMyr: Double,
+    val continentalShare: FloatField
 )
 
 /**
@@ -85,11 +89,11 @@ internal class BeltReplay(
  * bend the plate by its flexure, as they always have.
  *
  * **Nothing counted twice.** The plate stage's ground is the crust as it stands, its tectonics and
- * the history's lumped wear both in it. A belt starts the window lower by Airy's freeboard of what
- * tectonics added less what the wear took, rises by the freeboard of what tectonics added, the
- * rounds' own share of today's rate left for the rounds, and is worn by the rivers in place of the
- * history's wear: with no rivers it would end where the plate stage put it plus the wear's
- * freeboard.
+ * the history's lumped wear both in it. A belt starts the window where the plate stage's own column
+ * stands its crust without what tectonics added less what the wear took, rises by what tectonics
+ * added, the rounds' own share of today's rate left for the rounds, and is worn by the rivers in
+ * place of the history's wear: with no rivers it would end where the plate stage put it with the
+ * wear's ground given back ([windowOpening]).
  */
 internal object BeltErosion {
 
@@ -118,7 +122,6 @@ internal object BeltErosion {
         if (rounds <= 0 || erosion.hydraulicRounds <= 0 || erosion.bedrockErodibilityPerYear <= 0f) return BeltReplay.NOTHING
 
         val isostasy = config.isostasy
-        val freeboardMetersPerKm = (isostasy.mantleDensity - isostasy.continentalCrustDensity) / isostasy.mantleDensity * METERS_PER_KM
         val metersPerFieldUnit = scale.reliefSpanMetres
         val tectonic = window.tectonicKm.data
         val wear = window.wearKm.data
@@ -132,11 +135,16 @@ internal object BeltErosion {
         val beltCells = belt.size
         val risePerRoundField = FloatArray(beltCells)
         val firstRound = IntArray(beltCells)
+        val continentalShare = window.continentalShare.data
         for (local in 0 until beltCells) {
             val cell = belt[local]
-            surface[cell] -= freeboardMetersPerKm * (tectonic[cell] - wear[cell]) / metersPerFieldUnit
             val roundsShare = if (presentUpliftMmPerYear == null) 0.0 else presentUpliftMmPerYear[cell] * erosion.hydraulicRounds * roundYears / MILLIMETERS_PER_METER
-            val riseMeters = freeboardMetersPerKm * tectonic[cell] - roundsShare
+            val opening = windowOpening(
+                isostasy, scale.altitudeAtField(surface[cell]).toDouble(), continentalShare[cell].toDouble(),
+                tectonic[cell].toDouble(), wear[cell].toDouble(), roundsShare
+            )
+            surface[cell] = scale.fieldAtAltitude(opening.startMeters.toFloat())
+            val riseMeters = opening.riseMeters
             // The first round whose start is no earlier than the onset, counted from the window's start.
             val first = ceil((windowMyr - onset[cell]) / roundMyr - ROUND_ROUNDING).toInt().coerceIn(0, rounds - 1)
             firstRound[local] = first
@@ -461,6 +469,44 @@ internal object BeltErosion {
                 visit(neighborRow * cellsAcross + (column + columnStep + cellsAcross) % cellsAcross, limit)
             }
         }
+    }
+
+    /** Where a belt cell stands as the window opens, m, and how far the replay's rounds raise it, m. */
+    internal class WindowOpening(val startMeters: Double, val riseMeters: Double)
+
+    /**
+     * A belt cell's ground as the window opens and its rise over the replay, for a cell the plate
+     * stage stood at [standingMeters], [continentalShare] continental crust, whose crust tectonics
+     * thickened by [tectonicKm] over the window and the history's wear thinned by [wearKm], with
+     * [roundsShareMeters] of today's uplift left for the rounds after the replay.
+     *
+     * The thickness is answered as the plate stage stands the column
+     * ([Isostasy.Columns.altitudeMetres]): the books are kilometers of continental crust, and a cell
+     * carries them in proportion to its share; a column under the sea floats against water rather
+     * than air, so its ground moves farther for the same mass. So the change is read as a change of
+     * the column's mass and the ground found again on whichever side of sea level the mass puts it.
+     * With no rivers the replay ends where the plate stage put the cell, with the wear's ground
+     * given back, less the rounds' share.
+     */
+    internal fun windowOpening(
+        isostasy: IsostasyConfig,
+        standingMeters: Double,
+        continentalShare: Double,
+        tectonicKm: Double,
+        wearKm: Double,
+        roundsShareMeters: Double
+    ): WindowOpening {
+        val mantle = isostasy.mantleDensity.toDouble()
+        val underWater = mantle - isostasy.seaWaterDensity
+        val crustMassPerKm = continentalShare.coerceIn(0.0, 1.0) * METERS_PER_KM * (mantle - isostasy.continentalCrustDensity)
+        val standingMass = if (standingMeters >= 0.0) standingMeters * mantle else standingMeters * underWater
+        fun groundWith(addedKm: Double): Double {
+            val mass = standingMass + addedKm * crustMassPerKm
+            return if (mass >= 0.0) mass / mantle else mass / underWater
+        }
+        val replayEnd = groundWith(wearKm) - roundsShareMeters
+        val rise = replayEnd - groundWith(wearKm - tectonicKm)
+        return WindowOpening(replayEnd - rise, rise)
     }
 
     /**

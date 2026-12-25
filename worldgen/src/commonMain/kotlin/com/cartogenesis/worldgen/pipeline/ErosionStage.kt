@@ -41,7 +41,7 @@ class ErosionTectonics(
         fun of(plates: PlateResult): ErosionTectonics = ErosionTectonics(
             upliftRateMmPerYear = plates.upliftRateMmPerYear,
             rockErodibility = plates.rockErodibility,
-            window = BeltWindow(plates.windowTectonicKm, plates.windowWearKm, plates.windowOnsetMyrAgo, plates.exposureWindowMyr),
+            window = BeltWindow(plates.windowTectonicKm, plates.windowWearKm, plates.windowOnsetMyrAgo, plates.exposureWindowMyr, plates.continentalShare),
             orogenicExcessKm = plates.orogenicExcessKm
         )
     }

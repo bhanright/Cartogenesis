@@ -134,32 +134,68 @@ internal object Atlas {
         exports: List<String>
     ): List<String> {
         val shares = biomes.toMap()
-        fun share(vararg wanted: Biome) = wanted.sumOf { (shares[it] ?: 0f).toDouble() }.toFloat()
+        fun share(supplying: Set<Biome>) = supplying.sumOf { (shares[it] ?: 0f).toDouble() }.toFloat()
 
         val needs = LinkedHashSet<String>()
-        if (share(
-                Biome.TEMPERATE_FOREST, Biome.TAIGA, Biome.TROPICAL_RAINFOREST,
-                Biome.TEMPERATE_RAINFOREST
-            ) < SELF_SUFFICIENT_TIMBER_SHARE
-        ) needs.add("timber")
-        if (share(Biome.GRASSLAND, Biome.SAVANNA, Biome.TROPICAL_SEASONAL_FOREST) <
-            SELF_SUFFICIENT_GRAIN_SHARE
-        ) {
-            needs.add("grain")
-        }
-        if (mountainShare < SELF_SUFFICIENT_IRON_SHARE) needs.add("iron")
-        if (coastalShare < SELF_SUFFICIENT_SALT_SHARE) needs.add("salt")
-        if (share(Biome.TROPICAL_RAINFOREST, Biome.TROPICAL_SEASONAL_FOREST) <
-            SELF_SUFFICIENT_SPICE_SHARE
-        ) {
-            needs.add("spices")
-        }
-        if (share(Biome.SHRUBLAND) < SELF_SUFFICIENT_WINE_SHARE) needs.add("wine")
+        if (share(TIMBER_BIOMES) < SELF_SUFFICIENT_TIMBER_SHARE) needs.add(TIMBER)
+        if (share(GRAIN_BIOMES) < SELF_SUFFICIENT_GRAIN_SHARE) needs.add(GRAIN)
+        if (mountainShare < SELF_SUFFICIENT_IRON_SHARE) needs.add(IRON)
+        if (coastalShare < SELF_SUFFICIENT_SALT_SHARE) needs.add(SALT)
+        if (share(SPICE_BIOMES) < SELF_SUFFICIENT_SPICE_SHARE) needs.add(SPICES)
+        if (share(WINE_BIOMES) < SELF_SUFFICIENT_WINE_SHARE) needs.add(WINE)
 
-        // Never import what you already sell.
-        return needs.filterNot { need -> exports.any { it.contains(need, ignoreCase = true) } }
-            .take(MOST_GOODS_LISTED)
+        // Never import what you already sell: a good is matched to the staple it is, so rice
+        // answers a need for grain and hardwood one for timber, where matching the words alone let
+        // a realm sell rice and buy grain.
+        val sold = exports.mapNotNull { STAPLE_OF_GOOD[it.lowercase()] }.toSet()
+        return needs.filterNot { it in sold }.take(MOST_GOODS_LISTED)
     }
+
+    /** The staples [imports] can ask for, each by the word the atlas prints. */
+    private const val TIMBER = "timber"
+    private const val GRAIN = "grain"
+    private const val IRON = "iron"
+    private const val SALT = "salt"
+    private const val SPICES = "spices"
+    private const val WINE = "wine"
+
+    /**
+     * Every good [exports] can list that is one of those staples, against the staple it is.
+     *
+     * Goods compared as goods rather than as words: "rice" does not contain "grain", and "olive
+     * oil" is not a kind of oil anybody imports for want of it.
+     */
+    private val STAPLE_OF_GOOD = mapOf(
+        "timber" to TIMBER, "hardwood" to TIMBER,
+        "grain" to GRAIN, "rice" to GRAIN,
+        "iron" to IRON,
+        "salt" to SALT, "sea salt" to SALT,
+        "spices" to SPICES,
+        "wine" to WINE
+    )
+
+    /**
+     * The country that supplies each staple a realm can grow or cut for itself, so that a realm
+     * holding enough of it never has to buy that staple in.
+     *
+     * Every forest grows timber, the seasonal and monsoon forests of the tropics among them. Grain
+     * is the grasslands' wheat, the savanna's and the seasonal forest's millet, the monsoon
+     * forest's wet rice and Mediterranean country's wheat and barley. Spices are the tropical
+     * forests', the monsoon forest's pepper among them; wine is the dry scrub hills' and the
+     * Mediterranean's, which is the country [exports] already sells it from.
+     */
+    private val TIMBER_BIOMES = setOf(
+        Biome.TEMPERATE_FOREST, Biome.TAIGA, Biome.TROPICAL_RAINFOREST, Biome.TEMPERATE_RAINFOREST,
+        Biome.TROPICAL_SEASONAL_FOREST, Biome.MONSOON_FOREST
+    )
+    private val GRAIN_BIOMES = setOf(
+        Biome.GRASSLAND, Biome.SAVANNA, Biome.TROPICAL_SEASONAL_FOREST, Biome.MONSOON_FOREST,
+        Biome.MEDITERRANEAN
+    )
+    private val SPICE_BIOMES = setOf(
+        Biome.TROPICAL_RAINFOREST, Biome.TROPICAL_SEASONAL_FOREST, Biome.MONSOON_FOREST
+    )
+    private val WINE_BIOMES = setOf(Biome.SHRUBLAND, Biome.MEDITERRANEAN)
 
     /**
      * How much of the country that yields each staple a realm needs before it can feed itself.

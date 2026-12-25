@@ -14,6 +14,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Whether a convergent boundary's shape depends on which crusts are colliding.
@@ -63,12 +64,16 @@ class BoundaryPairTest {
      */
     private val pairSeeds = listOf(4L, 5L, 6L, 7L, 22L, 23L)
 
-    /** A seed carrying island arcs and continental rifts, for the reported profiles. */
-    // Re-picked at S2: the crusts are now chosen by area rather than by count, so which plates are
-    // oceanic changed on every seed and seed 3 no longer makes an island arc at all. The scan below
-    // reads seed 17 with 31,175 arc cells and 98,394 rift cells, the largest pairing of the two in
-    // seeds 1..24.
-    private val arcSeed = 17L
+    /**
+     * The seeds the island arcs' and continental rifts' profiles are looked for on, in order: the
+     * first whose world carries both, each read at its own axis and its crest or shoulder, and a
+     * plate interior to read them against ([Profile.interiorCells]), is the one measured.
+     */
+    // Picked by hand until phase 5: seed 17 since S2, the largest pairing of the two in seeds 1..24.
+    // Phase 5's exact craton flood left seed 17's plates with no ground further than 40 cells from
+    // a boundary, short of the 41 the interior is read beyond, so every profile on it read the raw
+    // field, about +0.61, and its rift's axis stood +0.61 "above" an interior of none.
+    private val arcSeeds = 1L..24L
 
     /**
      * The most a hotspot cone's radius may vary as an ellipse on the ground, as a share of its mean:
@@ -114,10 +119,10 @@ class BoundaryPairTest {
      * fall inside one cell and the rift has no profile to read. The belts are lengths on the
      * ground, so their profiles are the same on either planet.
      */
-    private fun platesOf(seed: Long, crustPairs: Boolean = true): Pair<WorldGenConfig, PlateResult> {
+    private fun platesOf(seed: Long, crustPairs: Boolean = true, riftDepthFactor: Float = 1f): Pair<WorldGenConfig, PlateResult> {
         val config = CalibrationPlanet.of(WorldGenConfig.forRows(seed, SharedWorlds.COARSE_ROWS)).let {
             it.copy(
-                tectonics = it.tectonics.copy(crustPairProfiles = crustPairs),
+                tectonics = it.tectonics.copy(crustPairProfiles = crustPairs, riftDepth = it.tectonics.riftDepth * riftDepthFactor),
                 isostasy = it.isostasy.copy(enabled = false)
             )
         }
@@ -236,7 +241,12 @@ class BoundaryPairTest {
 
     @Test
     fun `island arcs and continental rifts have the relief their names promise`() {
-        val world = listOf(platesOf(arcSeed))
+        val (arcSeed, world) = arcSeeds.asSequence().map { seed -> seed to listOf(platesOf(seed)) }.firstOrNull { (_, world) ->
+            val cfg = PlateStage.BeltCellWidths.of(world.first().first)
+            val arc = profileOf(world, BoundaryClass.ISLAND_ARC, Crust.OCEANIC)
+            val rift = profileOf(world, BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
+            arc.interiorCells > 0 && arc.reads(0f) && arc.reads(cfg.islandArcOffsetCells) && rift.reads(0f) && rift.reads(cfg.riftShoulderOffsetCells)
+        } ?: fail("no seed of $arcSeeds carries an island arc and a continental rift to read against a plate interior")
 
         val arc = profileOf(world, BoundaryClass.ISLAND_ARC, Crust.OCEANIC)
         val rift = profileOf(world, BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
@@ -266,6 +276,16 @@ class BoundaryPairTest {
             shoulder > axis,
             "a continental rift should rise from its axis to its shoulders, " +
                 "measured $axis on the axis and $shoulder at the shoulder"
+        )
+        // The control: the same world with each rift's floor raised by its depth instead of sunk, a
+        // ridge where the trough was, which the two clauses above have to refuse between them.
+        val raised = profileOf(listOf(platesOf(arcSeed, riftDepthFactor = -1f)), BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
+        val raisedAxis = raised.at(0f)
+        val raisedShoulder = raised.at(cfg.riftShoulderOffsetCells)
+        println("PAIRS seed %d control, the rift's floor raised: axis %+.4f, shoulder %+.4f".format(arcSeed, raisedAxis, raisedShoulder))
+        assertTrue(
+            !(raisedAxis < 0f && raisedShoulder > raisedAxis),
+            "a rift whose floor is raised passes both clauses, axis $raisedAxis and shoulder $raisedShoulder, so they cannot tell a trough from a ridge"
         )
 
         // An island arc's crest stands off the suture on the overriding plate, so the profile at
@@ -454,8 +474,13 @@ class BoundaryPairTest {
         val troughDistance: Float,
         val halfHeightWidth: Float,
         /** Mean height above the plate interior at each whole cell of distance; NaN where thin. */
-        val values: FloatArray = FloatArray(0)
+        val values: FloatArray = FloatArray(0),
+        /** How many cells the plate interior, [baseline], was read over: none leaves it at nothing. */
+        val interiorCells: Long = 0
     ) {
+        /** Whether enough cells landed that many cells out from the boundary for a reading there. */
+        fun reads(distance: Float): Boolean = distance.toInt() in values.indices && !values[distance.toInt()].isNaN()
+
         /** The profile that many cells out from the boundary, or 0 where too few cells landed. */
         fun at(distance: Float): Float {
             val d = distance.toInt()
@@ -562,7 +587,7 @@ class BoundaryPairTest {
         }
 
         return Profile(
-            cells, baseline, peak, peakDistance, trough, troughDistance, half * 2f, values
+            cells, baseline, peak, peakDistance, trough, troughDistance, half * 2f, values, baselineCount
         )
     }
 

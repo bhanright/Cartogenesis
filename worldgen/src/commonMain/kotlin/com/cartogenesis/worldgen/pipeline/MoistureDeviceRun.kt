@@ -76,6 +76,9 @@ class MoistureDeviceRun internal constructor(
          */
         val CONSTANTS: Map<String, Double> by lazy { MoistureMarch.deviceConstants() }
 
+        /** Arrays [MoistureDeviceLayer.reversal] holds, each an entry a face. */
+        const val REVERSAL_FIELDS = MoistureMarch.REVERSAL_FIELDS
+
         /** Entries a step of [steps] holds. */
         const val STEP_WIDTH = 4
 
@@ -190,7 +193,8 @@ class MoistureDeviceLayer internal constructor(
     /**
      * What the two sweeps last left at each of those faces, [MoistureMarch.REVERSAL_FIELDS] arrays of
      * [reversalSlots]: the eddies' flux southward and the water beyond, each of the water, its
-     * land-origin part and the air, and the water and land-origin water held there.
+     * land-origin part and the air (none in the free troposphere), and the water and land-origin
+     * water held there.
      */
     val reversal: DoubleArray,
     /** `U / |u|` at each cell, every lap. */

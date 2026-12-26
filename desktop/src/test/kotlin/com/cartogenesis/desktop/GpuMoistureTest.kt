@@ -148,6 +148,21 @@ class GpuMoistureTest {
         return landMoved / landRain to moved / rain
     }
 
+    /**
+     * The row whose mean rain moves the most from [reference] to [other], as a share of its own:
+     * a fault of one row, where the wind turns or at a pole, is lost in the planet's mean.
+     */
+    private fun worstRow(columns: Int, rows: Int, reference: FloatArray, other: FloatArray): Pair<Int, Double> =
+        (0 until rows).map { row ->
+            var rain = 0.0
+            var moved = 0.0
+            for (cell in row * columns until (row + 1) * columns) {
+                rain += reference[cell]
+                moved += abs(other[cell] - reference[cell])
+            }
+            row to if (rain > 0.0) moved / rain else 0.0
+        }.maxBy { it.second }
+
     private fun worstCell(reference: FloatArray, other: FloatArray): String {
         var worst = 0.0
         var at = 0
@@ -174,10 +189,12 @@ class GpuMoistureTest {
     private fun holdsParity(gpu: GpuMoisture, seed: Long, rows: Int) {
         val climates = run(gpu, seed, rows)
         val (land, planet) = meanChanges(climates.columns, climates.rows, climates.isLand, climates.processor, climates.card)
+        val (row, rowMoved) = worstRow(climates.columns, climates.rows, climates.processor, climates.card)
         println(
-            "MOISTURE PARITY seed %d at %d rows: land %.2e, planet %.2e of the mean rain against %.2e; worst %s"
-                .format(seed, rows, land, planet, PARITY_TOLERANCE, worstCell(climates.processor, climates.card))
+            "MOISTURE PARITY seed %d at %d rows: land %.2e, planet %.2e of the mean rain against %.2e; worst row %d at %.2e of its own; worst %s"
+                .format(seed, rows, land, planet, PARITY_TOLERANCE, row, rowMoved, worstCell(climates.processor, climates.card))
         )
+        assertTrue(rowMoved <= PARITY_TOLERANCE, "seed $seed at $rows rows: the card's rain on row $row stands %.2e from the processor's".format(rowMoved))
         assertTrue(land <= PARITY_TOLERANCE, "seed $seed at $rows rows: the card's land rain stands %.2e from the processor's".format(land))
         assertTrue(planet <= PARITY_TOLERANCE, "seed $seed at $rows rows: the card's rain stands %.2e from the processor's".format(planet))
     }

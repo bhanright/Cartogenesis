@@ -158,6 +158,7 @@ class GpuMoisture private constructor(
         header.append("#define ROWS_PER_THREAD ${(rows + workgroupRows - 1) / workgroupRows}\n")
         header.append("#define CROSSING_GROUP $CROSSING_GROUP\n")
         header.append("#define STEP_WIDTH ${MoistureDeviceRun.STEP_WIDTH}\n")
+        header.append("#define REVERSAL_FIELDS ${MoistureDeviceRun.REVERSAL_FIELDS}\n")
         header.append("uniform double RAIN_SHADOW_SCALE;\n")
         header.append("const double SINGLE_BALANCE_TOLERANCE = ${literal(SINGLE_BALANCE_TOLERANCE)};\n")
         if (leakShareForTheControl > 0.0) header.append("#define CONTROL_LEAK_SHARE ${literal(leakShareForTheControl)}\n")
@@ -549,8 +550,8 @@ class GpuMoisture private constructor(
             var cursor = 0
             for ((season, fields) in run.seasons.withIndex()) {
                 turnBase[season] = cursor; cursor += TURN_FIELDS * fields.turnCells
-                boundaryReversalBase[season] = cursor; cursor += fields.boundary.reversal.size
-                freeReversalBase[season] = cursor; cursor += fields.free.reversal.size
+                boundaryReversalBase[season] = cursor; cursor += MoistureDeviceRun.REVERSAL_FIELDS * fields.boundary.reversalSlots
+                freeReversalBase[season] = cursor; cursor += MoistureDeviceRun.REVERSAL_FIELDS * fields.free.reversalSlots
                 boundaryParcelBase[season] = cursor; cursor += SWEEPS * BOUNDARY_PARCEL_FIELDS * rows
                 freeParcelBase[season] = cursor; cursor += SWEEPS * FREE_PARCEL_FIELDS * rows
             }

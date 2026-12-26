@@ -83,9 +83,9 @@ const int ROW_CONSTANTS_BASE = 2 * LAYOUT_PER_SEASON, HANDOVER_BASE = ROW_CONSTA
 // The turns' banks, the reversals' faces and the rows' parcels.
 const int BANK_CLOUD = 0, BANK_CLOUD_LAND = 1, BANK_FALLING = 2, BANK_FALLING_LAND = 3;
 const int TURN_FIELDS = 4;
-// Of each face, three of flux and three of water beyond (water, its land-origin part, air), then what is held.
+// Of each face, three of flux and three of water beyond (water, its land-origin part, air), then what is held:
+// REVERSAL_FIELDS arrays, defined ahead of this source.
 const int REVERSAL_FLUX = 0, REVERSAL_WATER = 3, REVERSAL_HELD = 6, REVERSAL_HELD_LAND = 7;
-const int REVERSAL_FIELDS = 8;
 const int BL_PARCEL_FIELDS = 7, FT_PARCEL_FIELDS = 2;
 const int VAPOR = 0, VAPOR_LAND = 1, CLOUD = 2, CLOUD_LAND = 3, FALLING = 4, FALLING_LAND = 5, AIR = 6;
 // The per-row constants: seconds a column, the eddies' share through the face below, and how much

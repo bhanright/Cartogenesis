@@ -114,18 +114,8 @@
   times as far along the rows as their neighbors' bearings, recorded beside the polar lines
   (`GeometryFindings.LINES_AT_THE_POLES`). The bearing count read within 60 degrees of the equator
   would settle it. 2026-12-25.
-- **The rain's straight front along the polar front runs further on phase 5's land (P5D-5, traced to
-  the land; the front itself not fixed).** `RainGeometryTest` at 1,024 rows reads seed 42 at 1,377 km
-  and seed 7 at 1,290 where only 42 stood on the record, at 603. On eight seeds of neither (2001 to
-  2008, 512 rows) the longest front at 55 to 70 degrees averages 486 km on 468a0245, 508 after the
-  noise's fix, 672 once every point of the supercontinent has a craton, 973 at the end of the plates'
-  package and 983 at the phase's, so neither the climate's changes nor the water's lengthen it. The
-  front is no commoner: it covers 1.9% of that land before and 1.8% after. The land there stands lower
-  (mean relative height 0.147 to 0.119), smoother (a fifth) and wider (the longest stretch 4,980 km to
-  6,210), so less breaks a line that was there: the rain steps where the surface wind turns, one
-  latitude right across a continent (the entry on the boundary layer's rain at 57.5 S, W2e). The fix is
-  that entry's, the front placed by each sector's own baroclinicity. The 250 mm isohyet's edge went
-  with the wave wind instead, seed 969495's from 400 km to 747, not traced. 2026-12-25.
+- **The 250 mm isohyet's straight edge (P5D-5, not traced).** Seed 969495's went from 400 km to 747
+  with phase 5's wave wind (`RainGeometryTest`). 2026-12-25.
 - **Hadley edges do not move with the planet's radius (P5D, verified; not fixed).** The onset
   criterion is free of the radius, so on worlds of 12,000 km or less round the rising branch is
   clamped at a Gill radius inside fixed edges (240 of 512 columns on a 12,000 km world). It needs
@@ -766,7 +756,9 @@
      continent or ocean of uniform land share, and the whole hemisphere falls back to the zonal edge
      where either column never turns unstable (LocalCirculation.kt:520). The two W2h edges are this
      term: fixed in part (the cells' edges by sector); the jet's and the front's own placement by the
-     sector's baroclinicity is the next step (the entries above on 57.5 S and 19 S).
+     sector's baroclinicity is the next step (the entries above on 57.5 S and 19 S). **PF** found the
+     step across the turn itself to be the march's, which passed a single row's water there, and
+     mended it; what is left of this term is the kink in the convergence.
   3. **The sea ice's mask** (`ClimateStage`, the `<= SEA_FREEZING_C` test at 1131, perennial ice
      850-856) on the row's sea temperature plus the weather noise and the current: a switch on an
      isotherm the noise bends at 2,400 km. Sharp; rain downwind and the biome.
@@ -1180,9 +1172,9 @@
   W2f has the measures. What W2f did not bring back: the 46 laps against 38 (the entry "The march
   settles in more laps than W2d's"); the lap's march itself, which at 657 ms is bound by the machine's cores (the row pieces' scaling
   flattens from 680 ms in eight to 650 in twelve and 676 in sixteen); and the heaps. The deep worldgen tier's four 3.5 GB workers lose five tests in three classes to the heap (`GlacialBasinShapeTest`, `RealmIdRangeTest`, `StraightRunTest`; W2e: nine in six classes) and, at 4 GB each, two in two (`RealmIdRangeTest`, `StraightRunTest`), every one of which passes alone at 3.5 GB: a worker that has run other classes keeps their worlds, 0.37 to 0.48 GB live for each of 1,024 rows, beside the climate's 1.69 GB over its world, so what it needs is more than 4 GB (not measured above that: four workers over 4 GB do not fit the machine's free memory beside the rest of the tier). The deep desktop tier's 3 GB worker runs out of heap in `WorldLinkDesktopTest`, which passes alone; at 4 GB the whole tier of 24 tests passes. The deep drawing tier's `EarthSizeGeometryReport`, which W2e could not run in its 2 GB heap even alone, passes. The remedies still
-  open, in order of reach: the banks (five double arrays a season, kept whole because a bank can hold
-  a rounding residual anywhere; a bank kept apart from its residuals would be sparse like the sent
-  parcels; not tried); the graphics path, whose kernel form the arithmetic keeps; or the budget itself, which
+  open, in order of reach: the banks (five double arrays a season; since PF a bank holds only what a
+  turn or the mean wind left in a row of the other sweep, so they could be kept for those cells alone;
+  not tried); the graphics path, whose kernel form the arithmetic keeps; or the budget itself, which
   is the maintainer's. 2026-10-17, W2e; 2026-10-18, W2f.
 - **The sea from the equator to 40 degrees still stands under Earth's (W2c, two causes fixed, the
   rest measured).** W2c gave the slab's water Kara's air-sea difference and the ITCZ's cloud its
@@ -1528,7 +1520,8 @@
   each half's jet (seed 42's at 62.4 N and 56.4 S in July) and the march carries water across the
   wind's reversal, and the longest straight front at 55 to 70 degrees fell from A1-6a's 1,123 km at
   57.6 S, 1,402 at 62.8 N and 981 at 61.8 N to 904 km at 63.9 S, 694 at 67.1 N and 680 at 63.5 N,
-  still over the 600 km bar (`RainGeometryTest`, recorded). Not traced further. 2026-10-11, A1-6b.
+  still over the 600 km bar (`RainGeometryTest`, recorded). Not traced further. 2026-10-11, A1-6b. **Traced at PF**: the march
+  passed no more than one row's water across a line where the zonal wind turns, now mended.
 - **Rain piles onto the polar rows (A1-6b, rule 13).** On seed 969495 at 1,024 rows the zonal-mean
   rain rises from 113 mm at 83 S to 1,007 mm on the last row, a straight wet band along the map's
   bottom edge in the rain view, fainter in A1-6a's render; on 42 it rises from 84 to 170 mm. Over

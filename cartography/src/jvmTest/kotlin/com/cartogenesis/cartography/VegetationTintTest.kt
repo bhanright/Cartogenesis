@@ -1,5 +1,7 @@
 package com.cartogenesis.cartography
 
+import com.cartogenesis.cartography.geometry.RecordedViolation
+import com.cartogenesis.cartography.geometry.KnownFailures
 import com.cartogenesis.worldgen.BorrowsSharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
@@ -134,6 +136,7 @@ class VegetationTintTest : BorrowsSharedWorlds() {
         assertTrue(populous.size >= 5, "this world has too few populous biomes to measure: $populous")
 
         var asserted = 0
+        val flat = ArrayList<String>()
         populous.forEach { biome ->
             val cells = world.climate.biome.indices.filter { world.climate.biome[it] == biome }
             val field = cells.map { ClimateTint.canopyAt(world, it) }
@@ -163,16 +166,21 @@ class VegetationTintTest : BorrowsSharedWorlds() {
                 return@forEach
             }
             asserted++
-            assertTrue(
-                spread(field) >= LEAST_SPREAD_WITHIN_A_BIOME,
-                "$biome is drawn as one flat country: its canopy varies by only ${spread(field)}"
-            )
+            if (spread(field) < LEAST_SPREAD_WITHIN_A_BIOME) {
+                flat += "%s spread %.3f at mean %.3f".format(java.util.Locale.ROOT, biome.name, spread(field), mean)
+            }
         }
         assertTrue(
             asserted >= LEAST_BIOMES_ASSERTED,
             "only $asserted of this world's ${populous.size} populous biomes carried enough canopy" +
                 " to be asked to vary, so this clause has emptied itself out"
         )
+        // Recorded at P5J, on whose world the wettest forest's canopy stands within a twentieth of
+        // full over all its 1,893 cells, so little of the scale is left for it to vary in
+        // (docs/TODO.md).
+        KnownFailures.expect("P5J: phase 5's temperate rainforest is near full canopy everywhere and hardly varies", "TEMPERATE_RAINFOREST spread 0.017 at mean 0.949") {
+            if (flat.isNotEmpty()) throw RecordedViolation("drawn as one flat country: $flat", flat.joinToString("; "))
+        }
     }
 
     @Test

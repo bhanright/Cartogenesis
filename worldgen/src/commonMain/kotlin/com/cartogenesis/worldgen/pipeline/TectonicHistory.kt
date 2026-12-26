@@ -511,20 +511,49 @@ internal object TectonicHistory {
             }
             val cost = DoubleArray(cellCount) { Double.MAX_VALUE }
             val craton = IntArray(cellCount) { -1 }
-            val heap = LongMinHeap(cellCount)
             seeds.forEachIndexed { index, cell ->
                 cost[cell] = 0.0
                 craton[cell] = index
-                heap.push(floodKey(0.0, cell))
             }
+            floodCratons(cost, craton, roughness) { superCells[it] }
+            // A piece of the supercontinent no path inside it reaches from any seed, a point the
+            // wandering outline cut off, joins the craton the same metric reaches it from across
+            // the water between, so every point of the assembled continent has a craton.
+            var stranded = 0
+            for (cell in 0 until cellCount) if (superCells[cell] && craton[cell] < 0) stranded++
+            if (stranded > 0) {
+                val acrossCraton = craton.copyOf()
+                floodCratons(cost.copyOf(), acrossCraton, roughness) { true }
+                for (cell in 0 until cellCount) if (superCells[cell] && craton[cell] < 0) craton[cell] = acrossCraton[cell]
+            }
+            trace?.invoke("craton flood: $stranded supercontinent points reached only across the water")
+            for (cell in 0 until cellCount) {
+                if (craton[cell] >= 0 && blockOf[cell] >= 0) craton[cell] += blockOf[cell] * cratonCount
+            }
+            return craton
+        }
+
+        /**
+         * Grows every labeled point's craton over the points [passable] admits, a step costing its
+         * length times the mean [roughness] of its two ends, until each point it reaches holds the
+         * craton of its cheapest path: [cost], km, and [craton] hold the labeled points on entry
+         * (every other point at [Double.MAX_VALUE] and -1) and the domains on return.
+         */
+        private inline fun floodCratons(cost: DoubleArray, craton: IntArray, roughness: DoubleArray, passable: (Int) -> Boolean) {
+            val heap = LongMinHeap(cellCount)
+            for (cell in 0 until cellCount) if (craton[cell] >= 0) heap.push(floodKey(cost[cell], cell))
             while (!heap.isEmpty()) {
                 val key = heap.pop()
                 val cell = (key and 0xFFFFFFFFL).toInt()
-                val here = Float.fromBits((key ushr 32).toInt()).toDouble()
-                if (here > cost[cell] + 1e-6) continue
+                // An entry is live only while its key is the one the point's cost makes now. The key
+                // holds the cost rounded to single precision, so the test is on that rounding, and the
+                // path is grown from the cost itself: compared with the cost at a tolerance, the
+                // rounding up threw out about half of the live entries.
+                if (key != floodKey(cost[cell], cell)) continue
+                val here = cost[cell]
                 for (index in sphere.neighborStart[cell] until sphere.neighborStart[cell + 1]) {
                     val next = sphere.neighbors[index]
-                    if (!superCells[next]) continue
+                    if (!passable(next)) continue
                     val step = sphere.distanceKm(cell, next) * 0.5 * (roughness[cell] + roughness[next]).coerceAtLeast(0.1)
                     if (here + step < cost[next]) {
                         cost[next] = here + step
@@ -533,10 +562,6 @@ internal object TectonicHistory {
                     }
                 }
             }
-            for (cell in 0 until cellCount) {
-                if (craton[cell] >= 0 && blockOf[cell] >= 0) craton[cell] += blockOf[cell] * cratonCount
-            }
-            return craton
         }
 
         /** When each pair of cratons welded, Myr before the present, by the pair's place in a hashed list. */
@@ -2490,7 +2515,11 @@ internal object TectonicHistory {
             val candidates = (0 until plates.size)
                 .filter {
                     plates[it].alive && sizes[it] >= MIN_SPLIT_CELLS && plates[it].heldTogetherUntilMyrAgo > agoEnd &&
-                        (!plates[it].assembled || (tooLarge && it == largest))
+                        (!plates[it].assembled || (tooLarge && it == largest)) &&
+                        // A planet with its count splits only a plate larger than Earth's largest:
+                        // trying the next largest whenever that one held together made a plate a
+                        // step while the largest went on growing.
+                        (live < targetPlates || sizes[it] > LARGEST_PLATE_SHARE * cellCount)
                 }
                 .sortedByDescending { sizes[it] }
                 .take(SPLIT_PLATES_TRIED)

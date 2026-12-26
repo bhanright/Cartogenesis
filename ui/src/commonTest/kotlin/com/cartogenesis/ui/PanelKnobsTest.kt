@@ -794,6 +794,20 @@ class PanelKnobsTest {
         assertEquals("100%", Knobs.rainShadow.show(defaults.climate.rainShadowScale))
     }
 
+    /**
+     * A save made with acceleration, opened where no device can take it, shows the switch on. It can
+     * be turned off there, and once off it stays off: nothing on that machine can honor it.
+     */
+    @Test
+    fun `acceleration carried in by a save can be turned off without a device`() {
+        val switch = Knobs.graphicsAcceleration
+        val off = switch.set(WorldGenConfig(), false)
+        val on = switch.set(off, true)
+        assertTrue(switch.movable(on, acceleratorPresent = false), "the switch is stuck on")
+        assertFalse(switch.movable(off, acceleratorPresent = false), "the switch offers what this machine cannot do")
+        assertTrue(switch.movable(off, acceleratorPresent = true) && switch.movable(on, acceleratorPresent = true))
+    }
+
     /** Zooming about a point has to leave that point where it was, or the map slides away. */
     @Test
     fun `zooming about a point keeps that point under the cursor`() {

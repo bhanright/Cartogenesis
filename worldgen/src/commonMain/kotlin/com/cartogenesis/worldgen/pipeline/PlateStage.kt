@@ -829,7 +829,7 @@ object PlateStage {
             provinceAmplitudeMeters = provinceAmplitude,
             softness = softness,
             weakZoneKm = terraneBoundaryKm(config, crust.terrane, continentalShare),
-            ridgeWavelengthsKm = doubleArrayOf(RIDGE_LONGEST_WAVELENGTH_KM, RIDGE_LONGEST_WAVELENGTH_KM / 2),
+            ridgeWavelengthsKm = ridgeWavelengthsKm(cellKm),
             ridgeOctaveWeights = BeltFields.octaveWeights(RIDGE_OCTAVES, tectonics.topographyHurstExponent),
             provinceWavelengthKm = provinceWavelengthKm,
             elongation = RIDGE_ELONGATION,
@@ -916,6 +916,19 @@ object PlateStage {
      */
     private const val RIDGE_LONGEST_WAVELENGTH_KM = 150.0
     private const val RIDGE_OCTAVES = 2
+
+    /**
+     * The ridges' octaves' wavelengths on cells [cellKm] across, km, longest first: each half the
+     * one before, and none finer than [PROVINCE_NYQUIST_CELLS] cells, the province's floor. The
+     * noise is read at cell centers, so an octave finer than that folds back at a false bearing: on
+     * the Earth-sized planet at 512 rows the 75 km octave is 1.9 cells, and 29% of its power lies
+     * past the grid's Nyquist, 54% where its crests run along a row or a column; at 256 rows it is
+     * under a cell and folds whole. An octave held at the floor keeps its weight, so the ridges'
+     * variance is what it was and only its finest wavelength is the grid's. At 1,024 rows both
+     * octaves clear the floor and are the stated 150 and 75 km.
+     */
+    internal fun ridgeWavelengthsKm(cellKm: Double): DoubleArray =
+        DoubleArray(RIDGE_OCTAVES) { octave -> maxOf(RIDGE_LONGEST_WAVELENGTH_KM / (1 shl octave), PROVINCE_NYQUIST_CELLS * cellKm) }
 
     /**
      * How many crests long a ridge kernel runs: three, the length over the spacing of the Basin and

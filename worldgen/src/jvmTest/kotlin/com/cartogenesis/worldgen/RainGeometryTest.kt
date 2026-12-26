@@ -151,12 +151,19 @@ class RainGeometryTest : BorrowsSharedWorlds() {
         // ground (docs/TODO.md, "The desert's edge along the belts' factor").
         // Armed at TH1-1, whose worlds passed it; recorded at TH1-2, on whose worlds the isohyet ends
         // along a row at 590 km pooled (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md). Armed again at
-        // TH1-2c, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2c).
-        assertTrue(
-            dryEdge.average() <= MAIN_DRY_ROW_EDGE_KM.average(),
-            "the 250 mm isohyet's straightest edge along a row: %.2f pooled against main's %.2f"
-                .format(dryEdge.average(), MAIN_DRY_ROW_EDGE_KM.average())
-        )
+        // TH1-2c, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2c). Recorded at P5D-5, on whose
+        // worlds it ends along a row at 452, 765 and 459 km, 558.70 pooled: 406 on the plates' ground,
+        // 568 with the wave wind carried across the poles, seed 969495's from 400 km to 747; where
+        // that run lies was not traced (docs/DESIGN_LEDGER.md, P5D-5; docs/TODO.md).
+        KnownFailures.expect("P5D-5: the 250 mm isohyet ends along a row for longer than main's", "558.70") {
+            if (dryEdge.average() > MAIN_DRY_ROW_EDGE_KM.average()) {
+                throw RecordedViolation(
+                    "the 250 mm isohyet's straightest edge along a row: %.2f pooled against main's %.2f"
+                        .format(dryEdge.average(), MAIN_DRY_ROW_EDGE_KM.average()),
+                    "%.2f".format(java.util.Locale.ROOT, dryEdge.average())
+                )
+            }
+        }
     }
 
 

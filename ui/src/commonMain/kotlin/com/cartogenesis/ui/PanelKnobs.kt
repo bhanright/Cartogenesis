@@ -165,6 +165,14 @@ internal class Latch(
     private val write: (WorldGenConfig, Boolean) -> WorldGenConfig
 ) : Knob() {
     fun set(config: WorldGenConfig, value: Boolean): WorldGenConfig = write(config, value)
+
+    /**
+     * Whether the switch can be moved on a machine that has an accelerator or, [acceleratorPresent]
+     * false, has none. One that is on can always be turned off: a save made with acceleration
+     * carries it on to a machine that has no device for it, and must not be stuck there.
+     */
+    fun movable(config: WorldGenConfig, acceleratorPresent: Boolean): Boolean =
+        !needsAccelerator || acceleratorPresent || read(config)
 }
 
 /**

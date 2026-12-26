@@ -240,6 +240,18 @@ internal object GeometryFindings {
      */
     const val HISTORY_LINES_AT_THE_POLES = "near a pole the history's lines run along the map's rows"
 
+    /**
+     * What [HISTORY_LINES_AT_THE_POLES] says of the history's lines, of the lines drawn on the ground
+     * they make: on phase 5's worlds at 512 rows, whose land reaches a pole more often, the lake fans
+     * beside an ice margin at 83 north and under the ice at 89 south, a floodplain's edge at 87 south
+     * and the satellite's bare rock at 89 south each run 48 to 70 steps along the rows or fold back
+     * along them, and the coldest isotherm runs 65 to 120 steps along the last rows before the pole,
+     * recorded under [ISOTHERMS_ALONG_ROWS]. A hundred and twenty columns of the last row are 15 km
+     * of ground. The pictures of each are the census's; the bearing counts of the same layers and of
+     * the isobaths are recorded with them and not traced to the poles (docs/TODO.md).
+     */
+    const val LINES_AT_THE_POLES = "near a pole the ground's lines run along the map's rows"
+
     /** A plate boundary bends in a circular arc to within a quarter of a cell. */
     const val PLATE_BOUNDARY_ARC = "a plate boundary bends in a circular arc"
 

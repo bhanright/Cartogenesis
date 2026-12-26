@@ -838,12 +838,13 @@ internal object BoundaryLayer {
      * one column's, the boundary layer's 0.38 of the vapor on the surface wind.
      *
      * - **Each layer** blows the circulation's zonal wind and the stationary waves' own wind at that
-     *   level ([WaveResponse.eastward], [WaveResponse.northwardAtCenters]), carried up to the map as
-     *   the pressure is ([AtmosphereRemap.outputToGround]): the waves are the departures from the
-     *   zonal mean at every level. The circulation's zonal wind is held up through the vapor's depth,
-     *   where the trades are deep, since the model carries no zonal mean of its own above the boundary
-     *   layer but the basic state's, Jablonowski and Williamson's prescribed jets, which are not the
-     *   trades.
+     *   level ([WaveResponse.eastward], [WaveResponse.northwardAtCenters]), carried up to the map
+     *   through the pressure's filters but as a vector ([AtmosphereRemap.vectorOutputToGround]),
+     *   since its eastward and northward components are not scalars at the poles and each carried
+     *   alone is forced to zero there: the waves are the departures from the zonal mean at every
+     *   level. The circulation's zonal wind is held up through the vapor's depth, where the trades
+     *   are deep, since the model carries no zonal mean of its own above the boundary layer but the
+     *   basic state's, Jablonowski and Williamson's prescribed jets, which are not the trades.
      * - **The circulation's meridional wind** is the boundary layer's alone up to
      *   [UPPER_BRANCH_BASE_PA], since the cells' whole inflow runs in the layer and their ascent is
      *   carried up unchanged from its top ([HadleyCirculation]); above it the same mass returns,
@@ -874,8 +875,7 @@ internal object BoundaryLayer {
                 eddyNorthward[cell] += share * northward[cell]
             }
         }
-        val eddyEastwardGround = atmosphere.remap.outputToGround(eddyEastward)
-        val eddyNorthwardGround = atmosphere.remap.outputToGround(eddyNorthward)
+        val (eddyEastwardGround, eddyNorthwardGround) = atmosphere.remap.vectorOutputToGround(eddyEastward, eddyNorthward)
         // The upper branch's speed per unit of the lower branch's, against it: the same mass over its own depth.
         val returnPerInflow = if (upperThicknessPa > 0.0) -levels.thicknessPa[boundaryLayer] / upperThicknessPa else 0.0
         val cellCount = half.eastwardMps.size

@@ -331,6 +331,8 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
 
             const float PI = 3.141592653589793;
             const int TABLE_ENTRIES = ${SphereNoise.PERMUTATION_ENTRIES};
+            const int WIDE_SALT_ENTRY = ${SphereNoise.WIDE_SALT_ENTRY};
+            const float TABLE_LATTICE_RADIUS_BOUND = ${SphereNoise.TABLE_LATTICE_RADIUS_BOUND};
             const float OCTAVE_OFFSET = ${SphereNoise.OCTAVE_OFFSET};
             const int MAX_NEAR = $MAX_PLATES_NEAR;
             const int MARGIN_NOISE = 3;
@@ -343,6 +345,36 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
                 float first = selector < 8 ? x : y;
                 float second = selector < 4 ? y : ((selector == 12 || selector == 14) ? x : z);
                 return ((selector & 1) == 0 ? first : -first) + ((selector & 2) == 0 ? second : -second);
+            }
+            // SphereNoise.mixBits, Wellons's lowbias32, in unsigned arithmetic, which gives its bits.
+            uint mixBits(uint value) {
+                uint bits = value;
+                bits ^= bits >> 16;
+                bits *= 0x7feb352du;
+                bits ^= bits >> 15;
+                bits *= 0x846ca68bu;
+                bits ^= bits >> 16;
+                return bits;
+            }
+            // A corner hashed whole, as SphereNoise's wide octaves hash it: the column, the row, the layer.
+            int wideHash(uint salt, int x, int y, int z) {
+                return int(mixBits(mixBits(mixBits(salt ^ uint(x)) ^ uint(y)) ^ uint(z)));
+            }
+            float wideNoise3(int n, float x, float y, float z) {
+                float fx = floor(x); float fy = floor(y); float fz = floor(z);
+                int cx = int(fx); int cy = int(fy); int cz = int(fz);
+                float ox = x - fx; float oy = y - fy; float oz = z - fz;
+                float bx = fade(ox); float by = fade(oy); float bz = fade(oz);
+                uint salt = uint(permutation(n, WIDE_SALT_ENTRY));
+                float near = lerpTo(
+                    lerpTo(gradientDot(wideHash(salt, cx, cy, cz), ox, oy, oz), gradientDot(wideHash(salt, cx + 1, cy, cz), ox - 1.0, oy, oz), bx),
+                    lerpTo(gradientDot(wideHash(salt, cx, cy + 1, cz), ox, oy - 1.0, oz), gradientDot(wideHash(salt, cx + 1, cy + 1, cz), ox - 1.0, oy - 1.0, oz), bx),
+                    by);
+                float far = lerpTo(
+                    lerpTo(gradientDot(wideHash(salt, cx, cy, cz + 1), ox, oy, oz - 1.0), gradientDot(wideHash(salt, cx + 1, cy, cz + 1), ox - 1.0, oy, oz - 1.0), bx),
+                    lerpTo(gradientDot(wideHash(salt, cx, cy + 1, cz + 1), ox, oy - 1.0, oz - 1.0), gradientDot(wideHash(salt, cx + 1, cy + 1, cz + 1), ox - 1.0, oy - 1.0, oz - 1.0), bx),
+                    by);
+                return lerpTo(near, far, bz);
             }
             float noise3(int n, float x, float y, float z) {
                 float fx = floor(x); float fy = floor(y); float fz = floor(z);
@@ -371,7 +403,10 @@ class GpuCrustMap private constructor(override val name: String) : CrustMapAccel
                 float sum = 0.0;
                 float amplitudes = 0.0;
                 for (int octave = 0; octave < octaves; ++octave) {
-                    sum += amplitude * noise3(n, p.x * frequency + OCTAVE_OFFSET * float(octave), p.y * frequency, p.z * frequency);
+                    float x = p.x * frequency + OCTAVE_OFFSET * float(octave);
+                    sum += amplitude * (frequency >= TABLE_LATTICE_RADIUS_BOUND
+                        ? wideNoise3(n, x, p.y * frequency, p.z * frequency)
+                        : noise3(n, x, p.y * frequency, p.z * frequency));
                     amplitudes += amplitude;
                     frequency *= 2.0;
                     amplitude *= persistence;

@@ -4,6 +4,7 @@ import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BeltErosion
 import com.cartogenesis.worldgen.pipeline.BeltReplay
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
+import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
@@ -83,6 +84,57 @@ class BeltReplayTest {
         assertTrue("the eroded depth still changes by $fine m a cell at a quarter step, over $CONVERGED_SHARE of its mean $mean", fine <= CONVERGED_SHARE * mean)
     }
 
+    /**
+     * A belt cell's window opens where the plate stage's own column stands its crust without the
+     * window's thickening, on the margin and under the sea as on the continent: the replay's
+     * lowering is read against [Isostasy.Columns.altitudeMetres], an independent reading of the
+     * same column, for a cell all continental above the sea, a margin half continental above it, and
+     * a margin a third continental below it, each thickened by [THICKENED_KM] and worn by
+     * [WORN_KM], with none of today's uplift left for the rounds.
+     *
+     * The replay that lowered every belt cell by a whole continental column's freeboard in air,
+     * 141 m a kilometer, fails it on both margins.
+     */
+    @Test
+    fun `a belt opens the window where the plate stage's column stood it`() {
+        val isostasy = WorldGenConfig.forRows(SEED, ROWS).isostasy
+        val columns = Isostasy.Columns(isostasy)
+        for ((share, extraKm) in listOf(1.0f to 8f, 0.5f to 6f, 0.3f to 2f)) {
+            val standing = columns.altitudeMetres(share, SEAFLOOR_AGE_MYR, extraKm).toDouble()
+            val opened = columns.altitudeMetres(share, SEAFLOOR_AGE_MYR, extraKm - THICKENED_KM + WORN_KM).toDouble()
+            val unworn = columns.altitudeMetres(share, SEAFLOOR_AGE_MYR, extraKm + WORN_KM).toDouble()
+            val window = BeltErosion.windowOpening(isostasy, standing, share.toDouble(), THICKENED_KM.toDouble(), WORN_KM.toDouble(), 0.0)
+            println(
+                "WINDOW share %.1f: stood at %.0f m, opens at %.0f m against the column's %.0f, ends at %.0f against %.0f"
+                    .format(Locale.ROOT, share, standing, window.startMeters, opened, window.startMeters + window.riseMeters, unworn)
+            )
+            assertTrue("a cell $share continental at $standing m opens at ${window.startMeters} m, not the column's $opened", abs(window.startMeters - opened) <= COLUMN_ROUNDING_METERS)
+            assertTrue("a cell $share continental at $standing m ends at ${window.startMeters + window.riseMeters} m, not the column's $unworn", abs(window.startMeters + window.riseMeters - unworn) <= COLUMN_ROUNDING_METERS)
+        }
+    }
+
+    /**
+     * A belt being thickened does not sink over the replay: where today's uplift over the rounds,
+     * [ROUNDS_UPLIFT_METERS], outruns the freeboard of the window's thickening, the cell rises by
+     * nothing and opens the window where the replay leaves it, and it still ends where the plate
+     * stage put it once the rounds have raised it.
+     *
+     * The replay that subtracted the rounds' share from the thickening's freeboard lowered such a
+     * cell over the window by the difference: on seed 42 at 256 rows 2,923 of its 13,937 belt cells,
+     * by 1,029 m on average and 5,755 m at the most. It fails this.
+     */
+    @Test
+    fun `a belt the rounds raise faster than its thickening does not sink`() {
+        val isostasy = WorldGenConfig.forRows(SEED, ROWS).isostasy
+        val standing = 1_500.0
+        val window = BeltErosion.windowOpening(isostasy, standing, 1.0, THIN_BELT_KM, 0.0, ROUNDS_UPLIFT_METERS)
+        assertTrue("a belt thickened by $THIN_BELT_KM km rises by ${window.riseMeters} m over the replay", window.riseMeters >= 0.0)
+        assertTrue(
+            "the belt ends the rounds at ${window.startMeters + window.riseMeters + ROUNDS_UPLIFT_METERS} m, not at $standing",
+            abs(window.startMeters + window.riseMeters + ROUNDS_UPLIFT_METERS - standing) <= COLUMN_ROUNDING_METERS
+        )
+    }
+
     private fun platesOf(config: WorldGenConfig): PlateResult = PlateStage.generate(config, TerrainStage.generate(config))
 
     private fun replayOf(config: WorldGenConfig, plates: PlateResult): BeltReplay {
@@ -107,5 +159,23 @@ class BeltReplayTest {
 
         /** The finest change, as a share of the mean eroded depth, under which the step no longer shapes the cut. */
         const val CONVERGED_SHARE = 0.1
+
+        /** What the synthetic belt cells' window thickened and wore, km: a young collision belt's. */
+        const val THICKENED_KM = 10f
+        const val WORN_KM = 3f
+
+        /** The ocean floor's age under the margins' oceanic part, Myr: any age serves, the same on both readings. */
+        const val SEAFLOOR_AGE_MYR = 40f
+
+        /**
+         * The plate stage reads its column in single precision: a float's last place on a column's
+         * mass of up to some 2e7 kg a square meter is 2 kg, under a millimeter of ground; a tenth of
+         * a meter leaves room for the few roundings of each reading.
+         */
+        const val COLUMN_ROUNDING_METERS = 0.1
+
+        /** A thin belt and a stamped feature's uplift over the rounds: 141 m of freeboard against 4 km. */
+        const val THIN_BELT_KM = 1.0
+        const val ROUNDS_UPLIFT_METERS = 4_000.0
     }
 }

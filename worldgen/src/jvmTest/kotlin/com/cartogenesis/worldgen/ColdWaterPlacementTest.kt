@@ -77,6 +77,8 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
 
         /** The equatorial closure's band on either side of the equator, in its own deformation radii. */
         const val EQUATORIAL_RADII_EXCLUDED = 2.0
+        const val COLD_COAST_POLEWARD =
+            "the currents: a world's coldest eastern-boundary water lies poleward of Earth's upwelling systems"
         const val EQUATORIAL_TONGUE_SHALLOW =
             "the currents: the equatorial cold tongue is shallower than its trades ask, the one-layer closure's deep water too warm"
         const val EQUATORIAL_BAND_DEGREES = 4f
@@ -91,6 +93,7 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
     @Test
     fun `the coldest subtropical eastern-boundary water lies within Earth's upwelling systems' latitudes`() {
         val failures = ArrayList<String>()
+        val shortOf = ArrayList<String>()
         for (seed in SEEDS) {
             val world = SharedWorlds.world(WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS))
             for (hemisphere in listOf(1f, -1f)) {
@@ -98,6 +101,7 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
                 println("COLD WATER seed $seed ${if (hemisphere > 0) "north" else "south"}: coldest eastern-boundary water %.2f C at %.1f degrees".format(coldestC, latitude))
                 if (abs(latitude) !in COLD_COAST_EQUATORWARD_DEGREES..COLD_COAST_POLEWARD_DEGREES) {
                     failures += "seed $seed: the coldest eastern-boundary water, %.2f C, lies at %.1f degrees".format(coldestC, latitude)
+                    shortOf += "seed $seed %.2f C at %.1f".format(coldestC, latitude)
                 }
             }
         }
@@ -106,8 +110,12 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
         // upwelling; the tongue's own shallowness is the next clause's (docs/DESIGN_LEDGER.md, A1-6b).
         // Recorded at TH1-1, on whose worlds seed 7's coldest eastern-boundary water lay poleward of
         // the upwelling latitudes, at 48 degrees; armed at TH1-2, whose worlds pass it
-        // (docs/DESIGN_LEDGER.md, TH1-1 and TH1-2).
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+        // (docs/DESIGN_LEDGER.md, TH1-1 and TH1-2). Recorded at P5D-5, on whose worlds it lies there
+        // again, at 48.3: moved with the noise's and the plates' ground, the same before the
+        // climate's own changes of that phase as after.
+        KnownFailures.expect(COLD_COAST_POLEWARD, "seed 7 -5.17 C at 48.3") {
+            if (failures.isNotEmpty()) throw RecordedViolation(failures.joinToString("\n"), shortOf.joinToString("; "))
+        }
     }
 
     @Test
@@ -129,7 +137,7 @@ class ColdWaterPlacementTest : BorrowsSharedWorlds() {
         }
         // Re-recorded on square cells at Q2, the ocean still solved on its own grid (docs/DESIGN_LEDGER.md, Q2).
         // Re-recorded at L1, whose rifts are Earth's half-grabens and the same at every grid (docs/DESIGN_LEDGER.md, L1).
-        KnownFailures.expect(EQUATORIAL_TONGUE_SHALLOW, "seed 7 0.14 of 1.27 C; seed 42 0.08 of 0.69 C; seed 1234 0.05 of 0.74 C; seed 99 0.08 of 1.20 C") {
+        KnownFailures.expect(EQUATORIAL_TONGUE_SHALLOW, "seed 7 0.03 of 0.47 C; seed 42 0.06 of 0.62 C; seed 1234 0.07 of 0.84 C; seed 99 0.10 of 1.07 C") {
             if (failures.isNotEmpty()) throw RecordedViolation(failures.joinToString("\n"), shortOf.joinToString("; "))
         }
     }

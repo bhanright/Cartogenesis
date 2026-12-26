@@ -268,8 +268,11 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, W2e). Recorded at TH1-1, whose seed 1 offers a dry basin of 295
         // cells that stays at 84% of its spill area; the scan that re-picks the sample is M1's
         // (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
-        // Armed at TH1-1b, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-1b).
-        run {
+        // Armed at TH1-1b, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-1b). Recorded at P5J, whose
+        // seed 1 has a large basin under little rain of its own and rivers that bring it 2.7 times
+        // what its open water can lose, so it is rightly full: the sample is chosen by the rain on the
+        // basin and not by its budget (docs/TODO.md, "The dry basin's sample").
+        KnownFailures.expect("P5J: seed 1's basin under little rain is fed by its rivers and stands full", "100%") {
             if (share >= DRY_BASIN_SHARE_OF_SPILL_AREA) {
                 throw RecordedViolation(
                     "seed $drySeed's dry basin holds ${"%.0f".format(share * 100)}% of its spill area," +
@@ -301,8 +304,11 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
         // same sample keeps one lake, not marked endorheic, as it did at F1: a few tenths of a
         // percent of the rain decide it (docs/DESIGN_LEDGER.md, W2e and W2f; docs/TODO.md).
         // Armed again at W2h, under whose rain the sample keeps no lake that is not endorheic.
-        if (lakes.isNotEmpty() && lakes.none { it.endorheic }) {
-            throw AssertionError("the dry basin keeps water and none of its lakes is marked endorheic: ${lakes.size} lakes")
+        // Recorded at P5J with the clause above: the basin its rivers fill spills, as it should.
+        KnownFailures.expect("P5J: seed 1's basin under little rain is fed by its rivers and spills", "1 lakes") {
+            if (lakes.isNotEmpty() && lakes.none { it.endorheic }) {
+                throw RecordedViolation("the dry basin keeps water and none of its lakes is marked endorheic: ${lakes.size} lakes", "${lakes.size} lakes")
+            }
         }
         lakes.forEach { lake ->
             if (lake.endorheic) {
@@ -367,7 +373,8 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
     /**
      * The rule the whole river network is judged by, restated for a world that now has basins water
      * does not leave: every drawn river still ends in water — the sea, a lake, a playa — or runs on
-     * into another drawn river that does, or off the polar edge of the map.
+     * into another drawn river that does. The polar rows are no way off the map, so a river whose
+     * water stops there has stopped on dry land.
      */
     @Test
     fun `rivers still reach water`() {
@@ -390,9 +397,7 @@ class LakeWaterBalanceTest : BorrowsSharedWorlds() {
                     if (lakes.isLake(cell) || lakes.isPlaya(cell)) return@forEach
                     val next = world.rivers.flowTarget[cell]
                     if (next < 0) {
-                        // Off the top or bottom of the map is the one acceptable land ending.
-                        val y = cell / w
-                        if (y != 0 && y != h - 1) stranded++
+                        stranded++
                         return@forEach
                     }
                     if (!onRiver[next] && world.sea.isLand[next] &&

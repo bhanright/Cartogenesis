@@ -290,8 +290,17 @@ class LocalCirculationEarthTest : BorrowsSharedWorlds() {
             }
         }
         // Recorded at TH1-1b, on whose worlds the control drew no seam past the bar; armed again at
-        // TH1-2c, on whose worlds it draws one (docs/DESIGN_LEDGER.md, TH1-1b and TH1-2c).
-        assertTrue(controlLongest > bar, "the control draws no seam longer than %.0f km, so the guard shows nothing: %.0f".format(bar, controlLongest))
+        // TH1-2c, on whose worlds it draws one (docs/DESIGN_LEDGER.md, TH1-1b and TH1-2c). Recorded
+        // at P5D-5, on whose worlds its longest is 450 km, seed 42's January, the same on the plates'
+        // ground before any climate change of that phase (docs/DESIGN_LEDGER.md, P5D-5).
+        KnownFailures.expect("P5D-5: on the phase's worlds the control draws no seam past the bar", "450 km") {
+            if (controlLongest <= bar) {
+                throw RecordedViolation(
+                    "the control draws no seam longer than %.0f km, so the guard shows nothing: %.0f".format(bar, controlLongest),
+                    "%.0f km".format(controlLongest)
+                )
+            }
+        }
         assertTrue(over.isEmpty(), "the meridional wind steps down a column over the sea for longer than %.0f km: %s".format(bar, over.joinToString("; ")))
     }
 

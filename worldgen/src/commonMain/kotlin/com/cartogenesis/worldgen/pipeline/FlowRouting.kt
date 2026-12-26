@@ -34,20 +34,33 @@ internal object FlowRouting {
     const val FLAT_GRADIENT_STEP = 1e-6f
 
     /**
+     * Where water stands on every field this object routes over: the shoreline, which is zero on a
+     * shoreline-relative field, the only kind any caller hands it.
+     *
+     * A water cell of such a field holds its depth, on the sea's own ruler, and the land beside it
+     * its height on the land's, so the two are not one surface: on the default rulers land at
+     * -0.01 stands 60 m below the shoreline and sea at -0.008 stands 80 m below it, and a flood
+     * reading the field as one surface took the land for the lower and raised it. Nor is either
+     * depth where a river ends. Water leaves the land at the water's surface, so the routing puts
+     * every water cell there, which is what the erosion's fall (`HydraulicErosion`) and the
+     * channel heads (`ChannelInitiation.gradientToReceiver`) read for it.
+     */
+    const val WATER_LEVEL = 0f
+
+    /**
      * Raises every hollow to the level of its lowest outlet, so no cell is left without a downhill
      * path. Priority-flood (Barnes et al.): start from the outlets and work inward, always taking
      * the lowest cell still on the frontier.
      *
-     * The sea is the outlet, and it joins the flood at its own level rather than being treated as
-     * a rim of already-drained land. That distinction is the whole of the rule below: touching
-     * water is not the same as being able to drain into it. The enclosed-water rule turns
-     * unreachable sea into land without raising it, so a converted cell keeps a level *below* the
-     * shoreline; where a whole component of such cells is ringed by water standing higher, it has
-     * no cell that could be called an outlet at all, and seeding only from the land would leave it
-     * unvisited with its sinks intact and its rivers draining to nothing. Letting the water in
-     * raises that component to its spill level, which is what a priority flood over the whole grid
-     * does anyway. Ordinary coasts are untouched: land at or above the shoreline is reached from
-     * the lower water beside it and keeps its own elevation, exactly as seeding it directly did.
+     * The sea is the outlet, and it joins the flood at its surface, [WATER_LEVEL], rather than being
+     * treated as a rim of already-drained land. That distinction is the whole of the rule below:
+     * touching water is not the same as being able to drain into it. Land below the shoreline —
+     * the enclosed-water rule turns unreachable sea into land without raising it, and the ice
+     * carves troughs below it — cannot drain into water standing above it, so the flood raises it
+     * to the water's surface, and a component of it with no cell that could be called an outlet is
+     * raised to its spill level, rather than left unvisited with its sinks intact and its rivers
+     * draining to nothing. Ordinary coasts are untouched: land at or above the shoreline is reached
+     * from the water beside it and keeps its own elevation, exactly as seeding it directly did.
      */
     fun fillDepressions(
         width: Int,
@@ -71,47 +84,72 @@ internal object FlowRouting {
             if (!isLand[cell]) visited[cell] = true
         }
 
-        // Outlets: the sea wherever it meets land, plus land running off the top and bottom edges.
-        // Only water that touches land is pushed. Open water deeper in has nothing but visited
-        // neighbours whatever order it is popped in, so leaving it out is an economy and not a
-        // change: the flood reaches exactly the same cells at exactly the same levels.
+        // Outlets: the sea wherever it meets land. Only water that touches land is pushed. Open
+        // water deeper in has nothing but visited neighbors whatever order it is popped in, so
+        // leaving it out is an economy and not a change: the flood reaches exactly the same cells
+        // at exactly the same levels.
+        //
+        // The top and bottom rows are not outlets. Each is a ring of cells round its pole, every
+        // one a neighbor of the next, and nothing lies beyond it for water to run off to: a hollow
+        // against the pole fills and spills like a hollow anywhere else.
         for (row in 0 until height) {
             for (column in 0 until width) {
                 val cell = row * width + column
-                if (!isLand[cell]) {
-                    var touchesLand = false
-                    forEachNeighbour(width, height, column, row) { neighbour ->
-                        if (isLand[neighbour]) touchesLand = true
-                    }
-                    if (touchesLand) heap.push(encode(filled.data[cell], cell))
-                    continue
+                if (isLand[cell]) continue
+                var touchesLand = false
+                forEachNeighbour(width, height, column, row) { neighbour ->
+                    if (isLand[neighbour]) touchesLand = true
                 }
-                if (row == 0 || row == height - 1) seedOutlet(cell)
+                if (touchesLand) heap.push(encode(WATER_LEVEL, cell))
             }
         }
 
-        while (!heap.isEmpty()) {
-            val lowest = heap.pop()
-            val cell = decodeIndex(lowest)
-            val cellElevation = filled.data[cell]
-            val cellColumn = cell % width
-            val cellRow = cell / width
+        fun flood() {
+            while (!heap.isEmpty()) {
+                val lowest = heap.pop()
+                val cell = decodeIndex(lowest)
+                val cellElevation = if (isLand[cell]) filled.data[cell] else WATER_LEVEL
+                val cellColumn = cell % width
+                val cellRow = cell / width
 
-            forEachNeighbour(width, height, cellColumn, cellRow) { neighbour ->
-                if (!visited[neighbour]) {
-                    visited[neighbour] = true
-                    if (filled.data[neighbour] <= cellElevation) {
-                        filled.data[neighbour] = cellElevation + FLAT_GRADIENT_STEP
+                forEachNeighbour(width, height, cellColumn, cellRow) { neighbour ->
+                    if (!visited[neighbour]) {
+                        visited[neighbour] = true
+                        if (filled.data[neighbour] <= cellElevation) {
+                            filled.data[neighbour] = cellElevation + FLAT_GRADIENT_STEP
+                        }
+                        heap.push(encode(filled.data[neighbour], neighbour))
                     }
-                    heap.push(encode(filled.data[neighbour], neighbour))
                 }
+            }
+        }
+        flood()
+
+        // Land the sea never reached is a land with no sea, and its water has to end somewhere:
+        // at its lowest cell, where the routing gives it no receiver, as it does a closed basin's
+        // lake. Lowest first, so each such land is seeded from its own lowest cell and flooded
+        // before any higher cell of it could be taken for another outlet; ties fall to the cell
+        // index, which `encode` breaks them by.
+        var stranded = 0
+        for (cell in visited.indices) if (!visited[cell]) stranded++
+        if (stranded > 0) {
+            val byLevel = LongArray(stranded)
+            var next = 0
+            for (cell in visited.indices) if (!visited[cell]) byLevel[next++] = encode(filled.data[cell], cell)
+            byLevel.sort()
+            for (key in byLevel) {
+                val cell = decodeIndex(key)
+                if (visited[cell]) continue
+                seedOutlet(cell)
+                flood()
             }
         }
         return filled
     }
 
     /**
-     * Which neighbour each land cell drains into, or -1 where the water leaves the map.
+     * Which neighbor each land cell drains into, or -1 where nothing is lower: the lowest cell of a
+     * land with no sea, which [fillDepressions] leaves as the one place its water ends.
      *
      * Not simply the steepest of the eight, because eight bearings cannot express a slope that
      * faces between two of them. Over ground that is smooth at the cell scale — the apron below a
@@ -197,7 +235,7 @@ internal object FlowRouting {
                     width, height, isLand, elevation, filled, seed, cellHeightInCellWidths, smoothFieldLatticeColumns
                 ).heights
             } else {
-                DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else elevation.data[it]).toDouble() }
+                DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else WATER_LEVEL).toDouble() }
             }
         val trueGround = elevation.data
         val steps = GroundSteps(cellHeightInCellWidths)
@@ -331,7 +369,7 @@ internal object FlowRouting {
         var steepestDrop = 0.0
         val here = routingSurface[row * width + column]
         forEachNeighbourWithDistance(width, height, column, row, steps) { neighbour, distance ->
-            // Ocean cells carry their true elevation on the surface, so coastal cells drain to sea.
+            // Water cells stand at the shoreline on the surface, so coastal cells drain to sea.
             val there = routingSurface[neighbour]
             val drop = (here - there) / distance
             if (drop > steepestDrop) {
@@ -635,8 +673,8 @@ internal object FlowRouting {
             }
 
             // Down the outflow's path from the entry, across whatever of the margin the fill raised,
-            // to the first cell it did not: the lip. A path that reaches the sea or the map's edge
-            // first has no lip of land, and the entry stands for it as it always did.
+            // to the first cell it did not: the lip. A path that reaches the sea or a sink first has
+            // no lip of land, and the entry stands for it as it always did.
             var pourPoint = spill
             if (spill >= 0) {
                 var cell = spill

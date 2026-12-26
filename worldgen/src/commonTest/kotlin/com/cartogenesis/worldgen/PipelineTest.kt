@@ -3,6 +3,7 @@ package com.cartogenesis.worldgen
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.Biome
 import com.cartogenesis.worldgen.pipeline.ClimateStage
+import com.cartogenesis.worldgen.pipeline.RiverStage
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -127,16 +128,15 @@ class PipelineTest {
             val mouth = river.cells.last()
             val reachedSea = !world.sea.isLand[mouth]
             val joinedAnother = claimedByOtherRiver.contains(mouth)
-            val leftTheMap = mouth / world.width == 0 || mouth / world.width == world.height - 1
             // E2: a river may also end in standing water that has no outlet. A basin held below
             // its rim by evaporation is where a real desert river stops — the Amu Darya in the
             // Aral, the Chari in Chad — and stopping there is reaching water, not dead-ending.
             val reachedClosedWater = world.rivers.lakes.isLake(mouth) ||
                 world.rivers.lakes.isPlaya(mouth)
             assertTrue(
-                reachedSea || joinedAnother || leftTheMap || reachedClosedWater,
+                reachedSea || joinedAnother || reachedClosedWater,
                 "river ending at cell $mouth neither reached the sea or a closed lake, " +
-                    "joined another river, nor ran off the polar edge"
+                    "nor joined another river"
             )
         }
     }
@@ -148,9 +148,12 @@ class PipelineTest {
      * E2 drains a basin whose catchment cannot keep it full to the brim, and re-routes the ground
      * it exposes toward the lake that is left rather than over the rim the fill invented. Those
      * cells no longer descend on the *filled* elevation, because the filled elevation there is a
-     * level that never existed. They are identified the same way the lake step identifies them —
-     * the filled surface standing at least a minimum depth above the real ground — and held to the
-     * weaker rule that their water must reach standing water rather than stop on dry land.
+     * level that never existed. They are the lake step's own closed basins, read off it
+     * (`RiverStage.solvedBasins`) rather than guessed at from the fill's depth: a closed basin is its
+     * cells at a lake's minimum depth and the shallow margin round them, and the margin is raised
+     * by less than that depth. Those cells are held to the weaker rule that their water must reach
+     * standing water rather than stop on dry land; every other land cell, the polar rows included,
+     * to the strict one. The polar rows are no outlet, so a cell there with no receiver is stranded.
      */
     @Test
     fun `every land cell drains downhill`() = runTest(timeout = 10.minutes) {
@@ -162,6 +165,10 @@ class PipelineTest {
         val lakes = world.rivers.lakes
         var stranded = 0
         val minDepth = config.scale.reliefShareOfMetres(config.lakes.minDepthMetres)
+        val inClosedBasin = BooleanArray(target.size)
+        RiverStage.solvedBasins(config, world.sea, world.climate).basins
+            .filter { it.endorheic }
+            .forEach { basin -> basin.cells.forEach { inClosedBasin[it] = true } }
         var insideBasins = 0
         // Every stranded cell is printed rather than counted, because the count on its own says
         // nothing about which of the two rules below let it through, and a handful of cells in four
@@ -186,18 +193,15 @@ class PipelineTest {
         }
         for (i in target.indices) {
             if (!world.sea.isLand[i]) continue
-            val row = i / world.width
-            // Polar rows drain off the map, so -1 is legitimate there.
-            if (row == 0 || row == world.height - 1) continue
 
-            if (filled.data[i] - ground.data[i] >= minDepth) {
+            if (inClosedBasin[i]) {
                 insideBasins++
-                // A cell under, or on the drained floor of, a basin the flood had to raise.
+                // A cell under, or on the drained floor of, a basin the balance closed.
                 if (lakes.isLake(i) || lakes.isPlaya(i)) continue
                 val t = target[i]
                 if (t < 0 || (world.sea.isLand[t] && !reachesWater(world, t))) {
                     stranded++
-                    report(i, "inside a filled basin and its water reaches no standing water")
+                    report(i, "inside a closed basin and its water reaches no standing water")
                 }
                 continue
             }
@@ -205,7 +209,7 @@ class PipelineTest {
             val t = target[i]
             if (t < 0) {
                 stranded++
-                report(i, "no receiver at all, away from the poles")
+                report(i, "no receiver at all, outside a closed basin")
             } else if (world.sea.isLand[t] && filled.data[t] >= filled.data[i]) {
                 // A flat the fill raised is routed on its own potential and not on the fill's
                 // staircase (FlatRouting), so across one a receiver may stand level with the cell
@@ -219,11 +223,11 @@ class PipelineTest {
                 }
             }
         }
-        println("PIPELINE $insideBasins cells inside filled basins, $stranded stranded")
-        assertEquals(0, stranded, "interior land cells with no downhill neighbour")
+        println("PIPELINE $insideBasins cells inside closed basins, $stranded stranded")
+        assertEquals(0, stranded, "land cells with no downhill neighbor")
     }
 
-    /** Whether following the flow from [start] arrives at the sea, a lake, a playa or the edge. */
+    /** Whether following the flow from [start] arrives at the sea, a lake or a playa. */
     private fun reachesWater(
         world: com.cartogenesis.worldgen.model.WorldMap,
         start: Int
@@ -235,10 +239,7 @@ class PipelineTest {
             if (!world.sea.isLand[cell]) return true
             if (world.rivers.lakes.isLake(cell) || world.rivers.lakes.isPlaya(cell)) return true
             val next = world.rivers.flowTarget[cell]
-            if (next < 0) {
-                val row = cell / world.width
-                return row == 0 || row == world.height - 1
-            }
+            if (next < 0) return false
             cell = next
         }
         return false

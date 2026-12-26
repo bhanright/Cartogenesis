@@ -215,6 +215,7 @@ object ChannelInitiation {
         filled: FloatField,
         flowTarget: IntArray,
         climate: ClimateResult,
+        lakes: LakeResult?,
         isOpenWater: (Int) -> Boolean
     ): BooleanArray {
         val cellsAcross = config.width
@@ -227,7 +228,7 @@ object ChannelInitiation {
             cellsAcross, cellsDown, isLand, landCellCount, filled, flowTarget,
             climate.precipitationMm, config.squareKilometresPerCell
         )
-        val gradient = gradientToReceiver(config, isLand, ground, flowTarget)
+        val gradient = gradientToReceiver(config, isLand, ground, flowTarget, lakes)
         val vegetationDensity = climate.vegetationDensity
 
         for (cell in 0 until cellCount) {
@@ -260,7 +261,7 @@ object ChannelInitiation {
      */
     fun channelMaskOf(world: WorldMap): BooleanArray = channelMask(
         world.config, world.sea.isLand, world.sea.landCellCount, world.sea.relativeElevation,
-        world.rivers.filledElevation, world.rivers.flowTarget, world.climate
+        world.rivers.filledElevation, world.rivers.flowTarget, world.climate, world.rivers.lakes
     ) { world.rivers.lakes.isOpenWater(it) }
 
     /**
@@ -311,12 +312,20 @@ object ChannelInitiation {
      *
      * Zero, too, where the ground *rises* to the receiver, which is every cell inside a filled
      * basin below its rim. That is the same statement.
+     *
+     * Water is not ground. A cell draining into the sea falls to the shoreline, not to the sea
+     * floor: the water's surface is where a river ends. [ground] holds a sea cell's depth, and on
+     * the sea's ruler rather than the land's, so reading it as land gave every coastal cell a share
+     * of the depth of the sea beside it as fall, and a channel head on the strength of it. A cell draining into a lake falls to the lake's surface out of [lakes],
+     * for the same reason, and a lake cell stands at its own surface. Without [lakes] a lake's
+     * cells are read as their ground, which is all a caller that has none can say.
      */
     fun gradientToReceiver(
         config: WorldGenConfig,
         isLand: BooleanArray,
         ground: FloatField,
-        flowTarget: IntArray
+        flowTarget: IntArray,
+        lakes: LakeResult? = null
     ): FloatArray {
         val cellsAcross = config.width
         val scale = config.scale
@@ -324,13 +333,19 @@ object ChannelInitiation {
         val cellHeightMetres = (config.cellHeightKm * 1000.0).toFloat()
         val diagonalMetres =
             sqrt(cellWidthMetres * cellWidthMetres + cellHeightMetres * cellHeightMetres)
+        // The level water stands at in a cell, in meters above the shoreline: the shoreline itself
+        // at sea, a lake's surface over its cells, and the ground everywhere else.
+        fun levelMeters(cell: Int): Float = when {
+            !isLand[cell] -> 0f
+            lakes != null && lakes.isLake(cell) -> scale.metresAboveShoreline(lakes.surfaceAt(cell))
+            else -> scale.metresAboveShoreline(ground.data[cell])
+        }
         val gradient = FloatArray(cellsAcross * config.height)
         for (cell in gradient.indices) {
             if (!isLand[cell]) continue
             val receiver = flowTarget[cell]
             if (receiver < 0) continue
-            val fallMetres = scale.metresAboveShoreline(ground.data[cell]) -
-                scale.metresAboveShoreline(ground.data[receiver])
+            val fallMetres = levelMeters(cell) - levelMeters(receiver)
             if (fallMetres <= 0f) continue
             var columnStep = (receiver % cellsAcross) - (cell % cellsAcross)
             if (columnStep > cellsAcross / 2) columnStep -= cellsAcross

@@ -87,6 +87,12 @@ class TectonicHistoryTest {
      * Main's plates were drawn, not grown, and stood inside this (0.13 to 0.25 on the design's three
      * seeds); the design's prototype, which welded whole plates at every collision, did not, at 0.27
      * to 0.35, and that is the failure this guard is for.
+     *
+     * And no more than [PLATES_OVER_COUNT] past the count the planet asks for: a planet with its
+     * count splits only a plate larger than Earth's largest, and stands one over while that split's
+     * halves live. The history that split the next largest plate whenever the largest held together
+     * stood 4 over on seed 1234 and 11 over on seed 99, one plate a step through 55 Myr while the
+     * largest grew from 0.21 to 0.25 of the sphere; it fails this.
      */
     @Test
     fun `the plates are Earth's in number and size`() {
@@ -97,8 +103,37 @@ class TectonicHistoryTest {
             val live = counts.count { it > 0 }
             val largest = counts.max().toDouble() / history.plateOf.size
             println("HISTORY PLATES seed %d: %d plates, the largest %.3f of the sphere".format(Locale.ROOT, seed, live, largest))
+            val config = configOf(seed)
+            val target = config.tectonics.plateCount(config.scale)
             assertTrue("seed $seed: $live plates, fewer than $FEWEST_PLATES", live >= FEWEST_PLATES)
+            assertTrue("seed $seed: $live plates, more than $PLATES_OVER_COUNT past the $target asked for", live <= target + PLATES_OVER_COUNT)
             assertTrue("seed $seed: the largest plate is $largest of the sphere", largest <= LARGEST_PLATE_SHARE)
+        }
+    }
+
+    /**
+     * Every point of the supercontinent the history begins with belongs to a craton, wherever the
+     * history carries it: the continental crust formed before the history all carries a terrane.
+     *
+     * The cratons are grown over the supercontinent from their seeds by a flood whose heap keys hold
+     * each cost in single precision. Its stale test threw out an entry whose rounded cost stood more
+     * than a millionth of a kilometer above the point's cost, which about half the live entries do,
+     * so points were never reached: 3.2 to 5.5% of the supercontinent at 256 rows on the standard
+     * seeds, 1,002 of 31,647 points on seed 42 and 1,746 on seed 99. That flood fails this.
+     */
+    @Test
+    fun `every point of the supercontinent has a craton`() {
+        for (seed in SEEDS) {
+            val history = historyOf(seed)
+            var formedBefore = 0
+            var unlabeled = 0
+            for (point in history.plateOf.indices) {
+                if (!history.continental[point] || history.formedMyrAgo[point] <= history.historyMyr) continue
+                formedBefore++
+                if (history.terrane[point] < 0) unlabeled++
+            }
+            println("HISTORY CRATONS seed %d: %d of %d points of the supercontinent's crust have no craton".format(Locale.ROOT, seed, unlabeled, formedBefore))
+            assertEquals("seed $seed: points of the supercontinent's crust with no craton", 0, unlabeled)
         }
     }
 
@@ -305,6 +340,9 @@ class TectonicHistoryTest {
         const val NET_BAR_IN_EARTH_GAINS = 2.0
 
         const val FEWEST_PLATES = 12
+
+        /** How many plates past its count a planet may stand: the two halves of one oversized plate's split. */
+        const val PLATES_OVER_COUNT = 1
 
         /**
          * Earth's Pacific's 0.205 and the five hundredths of the sphere a world's largest plate may

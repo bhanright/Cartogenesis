@@ -223,6 +223,45 @@ object NameForge {
     private fun streamFor(cultureSeed: Long, salt: Long): Random =
         Random(cultureSeed * CULTURE_STRIDE + salt * GOLDEN_RATIO_32)
 
+    /**
+     * The salt of a name's [attempt]th draw: [salt] itself at attempt 0, so a name that collides
+     * with nothing is the name it always was, and [RETRY_SALT_STRIDE] further on for each attempt
+     * after, past any index a caller passes as a salt, so a redraw does not land on the stream of
+     * the next thing in the list.
+     */
+    fun retrySalt(salt: Long, attempt: Int): Long = salt + attempt * RETRY_SALT_STRIDE
+
+    /**
+     * The first of `draw(0)`, `draw(1)`, ... whose [keyOf] [taken] does not hold, with that key
+     * added to [taken]; the key is what makes two names the same name, the whole name or a shared
+     * stem. A pure function of the draws and of what was taken before, so a world that names its
+     * things in a fixed order names them the same way every time and on every platform, and only
+     * the later of two colliding names is redrawn.
+     *
+     * Bounded at [MAX_NAME_DRAWS]. Past it a vocabulary is exhausted, and `draw(0)` is returned and
+     * repeats a name already in use, as real maps repeat names, rather than looping without end.
+     */
+    fun <T> firstUnused(taken: MutableSet<String>, keyOf: (T) -> String, draw: (attempt: Int) -> T): T {
+        for (attempt in 0 until MAX_NAME_DRAWS) {
+            val drawn = draw(attempt)
+            if (taken.add(keyOf(drawn))) return drawn
+        }
+        return draw(0)
+    }
+
     private const val CULTURE_STRIDE = 31L
     private const val GOLDEN_RATIO_32 = 2_654_435_761L
+
+    /** Beyond any index a caller salts a name with: the panel allows 200 landmarks and 40 realms. */
+    private const val RETRY_SALT_STRIDE = 1L shl 20
+
+    /**
+     * Draws a name gets before a repeat is let stand.
+     *
+     * The landmark stems, a single style's one- and two-syllable words, are the most crowded set:
+     * they repeat in about one pair in 1,200 (a repeat among 28 in 544 worlds of 2,000), so against
+     * the 200 stems the panel allows a fresh draw collides about one time in six, and thirty-two
+     * collisions in a row are about one chance in 10^25.
+     */
+    private const val MAX_NAME_DRAWS = 32
 }

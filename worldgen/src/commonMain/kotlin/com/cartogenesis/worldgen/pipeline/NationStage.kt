@@ -6,6 +6,7 @@ import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.naming.NameForge
 import com.cartogenesis.worldgen.naming.NameKind
+import kotlin.math.PI
 import kotlin.math.roundToLong
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
@@ -198,6 +199,19 @@ object NationStage {
     private const val HINTERLAND_RADIUS_KM = 187.5
     private const val RELIEF_RADIUS_KM = 125.0
 
+    /**
+     * The least land, in square kilometers, a realm left by [leaveWilderness] still counts as a
+     * country on: the hinterland a capital is fed from, a disc of [HINTERLAND_RADIUS_KM], about
+     * 110,000 km², the size of Iceland or Bulgaria.
+     *
+     * Smaller than that, a realm is a capital without the country this stage itself says a capital
+     * needs around it. Measured on the ground rather than in cells, so the same realm survives or
+     * is released on every grid; a share of the land would be the other way to state it, and was
+     * not taken because a realm's need for country to feed its capital does not grow with the
+     * planet's land.
+     */
+    private const val SMALLEST_REALM_KM2 = PI * HINTERLAND_RADIUS_KM * HINTERLAND_RADIUS_KM
+
     /** Smallest useful blur radius, so a small map still averages more than a single cell. */
     private const val MIN_BLUR_RADIUS = 2
 
@@ -287,17 +301,24 @@ object NationStage {
 
         // Wilderness first, enclaves second. Releasing poor ground can cut a realm into pieces,
         // and dissolving enclaves before that happened left the fragments it made behind.
-        val capitals = origins.toMutableList()
         stopIfAsked()
-        if (nationsConfig.wilderness != WildernessMode.CLAIM_ALL_LAND) {
-            leaveWilderness(config, sea, habitability, nationId, capitals)
+        val keptRealms = if (nationsConfig.wilderness != WildernessMode.CLAIM_ALL_LAND) {
+            leaveWilderness(config, sea, habitability, nationId, origins)
+        } else {
+            origins.indices.toList()
         }
+        val capitals = keptRealms.mapTo(ArrayList()) { origins[it] }
         stopIfAsked()
         dissolveEnclaves(config, sea, habitability, nationId, capitals)
         checkRealmIds(nationId, capitals.size, "dissolveEnclaves")
+        // What each realm is named by: the id it was assigned, so a realm keeps the name and the
+        // atlas entry that id draws when a realm released before it closes the ids up. The realms
+        // the enclave pass adds are named on from the assigned count, as they were numbered before
+        // any realm could be released.
+        val namedAs = keptRealms + (origins.size until origins.size + capitals.size - keptRealms.size)
         return NationResult(
             nationId,
-            describe(config, sea, climate, rivers, habitability, nationId, capitals),
+            describe(config, sea, climate, rivers, habitability, nationId, capitals, namedAs),
             habitability
         )
     }
@@ -366,8 +387,10 @@ object NationStage {
      * removed almost none of them.
      *
      * Only pieces you can *walk* out of are given away. A realm's overseas islands touch no other
-     * realm by land, and they stay — that is the difference between an accident and a colony. Nor
-     * is the piece holding a realm's capital ever given away, whatever its size.
+     * realm by land, and they stay — that is the difference between an accident and a colony —
+     * unless one is larger than the piece the realm is kept on and large enough for a flag of its
+     * own ([BasinRealms.smallestRealmCells]): that island becomes a realm of its own. Nor is the
+     * piece holding a realm's capital ever given away, whatever its size.
      *
      * A piece goes to a neighbour only within `NationsConfig.maxRealmShare`, or, when it is smaller
      * than the smallest realm, within the cap plus less than the smallest realm counted over all
@@ -500,10 +523,20 @@ object NationStage {
                         }
                     }
                 }
-                // No land neighbours at all means an island, not an enclave. Leave it be.
+                // No land neighbors at all means an island, not an enclave, and it stays its
+                // realm's colony. Not one larger than the piece the realm is kept on: the capital's
+                // piece is kept against a larger one under [CAPITAL_KEEP_SHARE] because the larger
+                // would be given away, and an island is not, so the realm would end with its
+                // capital on a home smaller than its colony, the home reading as a stranded piece
+                // of a realm that lies overseas. Such an island is a realm of its own, below, when
+                // it is the size of the smallest realm, the least land given a flag when it has
+                // nowhere else to go; a rock under that stays a colony, however small the home.
                 // Ties go to the lower realm id: a HashMap's iteration order differs between the
                 // JVM and Wasm, and "whichever came first" is not a tie-break, it is a coin toss.
-                if (edgeHeldBy.isEmpty()) return@forEachIndexed
+                val keptCells = keptPieceOfRealm[realm]?.let { pieces[it].size } ?: 0
+                if (edgeHeldBy.isEmpty() && (pieceCells.size <= keptCells || pieceCells.size < smallestRealm)) {
+                    return@forEachIndexed
+                }
                 // A neighbour the piece would take past the realm cap is passed over for the next:
                 // the cap is enforced on the catchments before this pass, and giving pieces away is
                 // the one step after it that can grow a realm (docs/DESIGN_LEDGER.md, chunk 6,
@@ -556,14 +589,19 @@ object NationStage {
      *
      * Released by habitability rather than by distance from a capital, which is the honest reason
      * such country is empty: nobody bothers with it, however near it happens to be.
+     *
+     * [nationId] is row-major, one realm id per cell, and is rewritten in place; [origins] is one
+     * capital cell per realm, indexed by id. Returns the ids the realms that are left had in
+     * [origins], in the order of their new ids, every one holding at least [SMALLEST_REALM_KM2] of
+     * land.
      */
-    private fun leaveWilderness(
+    internal fun leaveWilderness(
         config: WorldGenConfig,
         sea: SeaLevelResult,
         habitability: FloatField,
         nationId: IntArray,
         origins: List<Int>
-    ) {
+    ): List<Int> {
         val settleableFrom = config.nations.minSeedHabitability
         val capitals = origins.toHashSet()
         for (cell in nationId.indices) {
@@ -572,6 +610,28 @@ object NationStage {
             if (cell in capitals) continue
             if (habitability.data[cell] < settleableFrom) nationId[cell] = NationResult.UNCLAIMED
         }
+
+        // A realm whose land was nearly all too poor to settle keeps its capital and little else,
+        // down to a single cell given a government, a census and an atlas entry. One left with
+        // less than [SMALLEST_REALM_KM2] is released whole, and the realms after it are numbered
+        // down so an id is still a realm's place in the list.
+        val realmCells = IntArray(origins.size)
+        for (cell in nationId.indices) {
+            if (sea.isLand[cell] && nationId[cell] != NationResult.UNCLAIMED) realmCells[nationId[cell]]++
+        }
+        val kept = ArrayList<Int>(origins.size)
+        val renumbered = IntArray(origins.size) { NationResult.UNCLAIMED }
+        for (realm in origins.indices) {
+            if (realmCells[realm] * config.squareKilometresPerCell < SMALLEST_REALM_KM2) continue
+            renumbered[realm] = kept.size
+            kept.add(realm)
+        }
+        if (kept.size < origins.size) {
+            for (cell in nationId.indices) {
+                if (nationId[cell] != NationResult.UNCLAIMED) nationId[cell] = renumbered[nationId[cell]]
+            }
+        }
+        return kept
     }
 
     /**
@@ -736,16 +796,22 @@ object NationStage {
      * neighbours, biome shares, a capital, a population and the prose.
      *
      * [origins] is one cell per realm, indexed by realm id, and every per-realm array below is
-     * sized by it — which is what [checkRealmIds] exists to protect.
+     * sized by it — which is what [checkRealmIds] exists to protect. A realm's capital is sought
+     * only on the piece of its land that holds its origin, the piece [dissolveEnclaves] keeps for
+     * it, so a realm is not governed from a colony across the water.
+     *
+     * [namedAs] is, per realm, the id its names, government and prose are drawn by: its own id
+     * unless a realm before it was released.
      */
-    private fun describe(
+    internal fun describe(
         config: WorldGenConfig,
         sea: SeaLevelResult,
         climate: ClimateResult,
         rivers: RiverResult,
         habitability: FloatField,
         nationId: IntArray,
-        origins: List<Int>
+        origins: List<Int>,
+        namedAs: List<Int> = origins.indices.toList()
     ): List<Nation> {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -787,6 +853,7 @@ object NationStage {
         // rather than how much frozen waste the realm happens to enclose.
         val heartlandBiome = Array(origins.size) { HashMap<Biome, Float>() }
         val highGround = IntArray(origins.size)
+        val homePiece = homePieces(cellsAcross, cellsDown, sea, nationId, origins)
 
         for (row in 0 until cellsDown) {
             for (column in 0 until cellsAcross) {
@@ -835,21 +902,21 @@ object NationStage {
                 val relief = sea.relativeElevation.data[cell] - smoothedElevation.data[cell]
                 score += relief.coerceIn(0f, MOST_USEFUL_RELIEF) * CAPITAL_DEFENSIBILITY
 
-                if (score > bestCapital[owner]) {
+                if (homePiece[cell] && score > bestCapital[owner]) {
                     bestCapital[owner] = score
                     capitalCell[owner] = cell
                 }
             }
         }
 
+        val namesTaken = HashSet<String>()
         return origins.indices.mapNotNull { id ->
             if (counts[id] == 0) return@mapNotNull null
             val realmCells = counts[id].toFloat()
-            val cultureSeed = config.seed * CULTURE_SEED_MULTIPLIER + id * CULTURE_SEED_STRIDE
+            val cultureSeed = cultureSeedOf(config.seed, namedAs[id])
             val random = Random(cultureSeed * ATLAS_SEED_MULTIPLIER + ATLAS_SEED_OFFSET)
 
-            val name = NameForge.name(cultureSeed, NameKind.REALM, 0L)
-            val capitalName = NameForge.name(cultureSeed, NameKind.SETTLEMENT, 1L)
+            val (name, capitalName) = realmAndCapitalName(cultureSeed, namesTaken)
             // Every tie among biomes goes to the lower ordinal. The tallies are hash maps keyed by
             // an enum, whose hash is the object's identity on the JVM and changes between program
             // starts, so a sort that left ties in iteration order listed tied biomes in a
@@ -915,6 +982,74 @@ object NationStage {
                 )
             )
         }
+    }
+
+    /** The naming style of realm [id] in the world of [worldSeed]; see [CULTURE_SEED_MULTIPLIER]. */
+    internal fun cultureSeedOf(worldSeed: Long, id: Int): Long =
+        worldSeed * CULTURE_SEED_MULTIPLIER + id * CULTURE_SEED_STRIDE
+
+    /**
+     * A realm's name and its capital's, in the realm's own naming style [cultureSeed], neither of
+     * them one [namesTaken] already holds; both are added to it.
+     *
+     * Realm and capital names are one set, because an atlas that lists one realm's capital under
+     * another realm's name reads as an error, and a collision is an identical full name. Called in
+     * id order, so a realm keeps the name its id has always given it unless a realm before it took
+     * that name first, and then it is drawn again from its own style.
+     */
+    internal fun realmAndCapitalName(cultureSeed: Long, namesTaken: MutableSet<String>): Pair<String, String> {
+        val name = NameForge.firstUnused(namesTaken, { it }) { attempt ->
+            NameForge.name(cultureSeed, NameKind.REALM, NameForge.retrySalt(REALM_NAME_SALT, attempt))
+        }
+        val capitalName = NameForge.firstUnused(namesTaken, { it }) { attempt ->
+            NameForge.name(cultureSeed, NameKind.SETTLEMENT, NameForge.retrySalt(CAPITAL_NAME_SALT, attempt))
+        }
+        return name to capitalName
+    }
+
+    /** The salts of a realm's two names in its own style, so the two are separate draws. */
+    private const val REALM_NAME_SALT = 0L
+    private const val CAPITAL_NAME_SALT = 1L
+
+    /**
+     * True on every cell of the run of land, joined over the eight neighbors and across the
+     * east-west seam, that holds its realm's origin: the realm's home piece, which
+     * [dissolveEnclaves] keeps. A realm whose origin is not on its own land, which neither
+     * [BasinRealms.assign] nor [dissolveEnclaves] leaves, has all its land marked, so it is never
+     * left without a capital. Row-major, one entry per cell.
+     */
+    private fun homePieces(
+        cellsAcross: Int,
+        cellsDown: Int,
+        sea: SeaLevelResult,
+        nationId: IntArray,
+        origins: List<Int>
+    ): BooleanArray {
+        val home = BooleanArray(nationId.size)
+        val homeless = BooleanArray(origins.size)
+        val toVisit = ArrayDeque<Int>()
+        origins.forEachIndexed { realm, origin ->
+            if (origin !in nationId.indices || nationId[origin] != realm || !sea.isLand[origin]) {
+                homeless[realm] = true
+                return@forEachIndexed
+            }
+            home[origin] = true
+            toVisit.addLast(origin)
+            while (toVisit.isNotEmpty()) {
+                val cell = toVisit.removeLast()
+                FlowRouting.forEachNeighbour(cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross) { neighbor ->
+                    if (!home[neighbor] && sea.isLand[neighbor] && nationId[neighbor] == realm) {
+                        home[neighbor] = true
+                        toVisit.addLast(neighbor)
+                    }
+                }
+            }
+        }
+        for (cell in nationId.indices) {
+            val realm = nationId[cell]
+            if (realm != NationResult.UNCLAIMED && homeless[realm]) home[cell] = true
+        }
+        return home
     }
 
 }

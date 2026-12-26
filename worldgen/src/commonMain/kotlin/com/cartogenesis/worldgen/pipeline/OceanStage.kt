@@ -213,7 +213,7 @@ object OceanStage {
             OceanCirculation.relax(stencil, values, passes)
             values
         }
-        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC))
+        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC, solved.heatByRelaxation))
     }
 
     /** [processorRound], asking before every batch of passes whether the generation was cancelled. */
@@ -231,7 +231,7 @@ object OceanStage {
             OceanCirculation.relax(stencil, values, passes)
             values
         }
-        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC))
+        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC, solved.heatByRelaxation))
     }
 
     /** [processorRound] relaxed on [device], which may decline a batch and give it back to the processor. */
@@ -256,7 +256,7 @@ object OceanStage {
                     values
                 }
         }
-        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC))
+        return Round(onTheMap(config, sea, zonal, solved, FloatField(config.width, config.height, baseTemperature.data.copyOf())), SolveStart(solved.stream, solved.temperatureC, solved.heatByRelaxation))
     }
 
     /** One round's answer: the stage's result on the map, and where the next round's solves start. */
@@ -287,7 +287,9 @@ object OceanStage {
          * divergence of its transport ([upwellingMps]). Zero on land, and everywhere with
          * `OceanConfig.upwelling` off.
          */
-        val upwellingMps: FloatArray
+        val upwellingMps: FloatArray,
+        /** Whether the heat was solved by [HEAT_RESCUE_PASSES]' relaxation alone, the cycle having failed it. */
+        val heatByRelaxation: Boolean = false
     )
 
     private inline fun generateOcean(
@@ -425,8 +427,25 @@ object OceanStage {
      */
     internal const val HEAT_SOLVE_RESTARTS = 3
 
-    /** Where a round's two solves start: the stream function and the water's temperature an earlier round left, on the solve grid. */
-    internal class SolveStart(val stream: FloatArray, val temperatureC: FloatArray)
+    /**
+     * Gauss-Seidel passes in each preconditioning of the heat's rescue ([circulateUnder]), the solve
+     * by relaxation alone that takes over where the cycle fails: eight, four times the two the cycle
+     * relaxes each way. Eight settles within one budget of [OceanCirculation.MOST_CYCLES] iterations
+     * where two needs restarts, in a third of the time; the measurements are the ledger's
+     * (docs/DESIGN_LEDGER.md, P5D-5).
+     */
+    internal const val HEAT_RESCUE_PASSES = 8
+
+    /** The heat's solves in the order [circulateUnder] tries them, `true` for the rescue. */
+    private val CYCLE_THEN_RESCUE = listOf(false, true)
+    private val RESCUE_ONLY = listOf(true)
+
+    /**
+     * Where a round's two solves start: the stream function and the water's temperature an earlier
+     * round left, on the solve grid, and whether that round's heat needed the rescue, so a round
+     * after it does not spend the cycle's whole budget failing again first.
+     */
+    internal class SolveStart(val stream: FloatArray, val temperatureC: FloatArray, val heatByRelaxation: Boolean = false)
 
     /**
      * The circulation and its heat on the solve grid under a given [stress] on that grid, the
@@ -501,24 +520,44 @@ object OceanStage {
         // its overlap with it the iteration stalls short of the tolerance: on a world of 64 rows
         // whose tilt is twice Earth's the heat stood at 0.059 after the whole budget, and started
         // again from where it stalled, the residual left its new shadow, it settled in 89 more.
-        var heatSolved = OceanCirculation.solveByKrylov(
-            heatLevels, startFrom?.temperatureC?.copyOf() ?: targetC.copyOf(), OceanCirculation.RESIDUAL_TOLERANCE, poleIsWall = false,
-            OceanCirculation.waterBodies(isWater, across, down), relax = relax
-        )
-        var restarts = 0
-        while (heatSolved.relativeResidual >= OceanCirculation.RESIDUAL_TOLERANCE && restarts < HEAT_SOLVE_RESTARTS &&
-            heatSolved.values.all { it.isFinite() }
-        ) {
-            heatSolved = OceanCirculation.solveByKrylov(
-                heatLevels, heatSolved.values.copyOf(), OceanCirculation.RESIDUAL_TOLERANCE, poleIsWall = false,
-                OceanCirculation.waterBodies(isWater, across, down), relax = relax
-            )
-            restarts++
+        // The rescue, for a sea the cycle cannot solve, and only there, so every sea the cycle
+        // solves is the answer it was. The cycle's coarse grids are a correction the heat's operator
+        // does not promise to take: where a current runs along one row of solve cells for hundreds of
+        // cells, nearly all of each cell's weight on its upstream neighbor, the cycle as an iteration
+        // diverges there, and BiCGSTAB preconditioned by it stalls (docs/DESIGN_LEDGER.md, P5D-5).
+        // Relaxation alone needs no such promise: the operator exceeds its neighbors' weights by `1/τ` in every row, so
+        // Gauss-Seidel on it converges, and as a preconditioner its own iteration's eigenvalues lie
+        // inside the unit circle about one, which keeps the preconditioned operator off zero. From
+        // the round's own start and not from where the cycle left it, which may be far from any
+        // answer. One call of the solve for both, since each is written out in full where
+        // it is called and a second would not fit the round's method.
+        val heatBodies = OceanCirculation.waterBodies(isWater, across, down)
+        var heatByRelaxation = false
+        var heatSolved: OceanCirculation.Solution? = null
+        for (rescue in if (startFrom?.heatByRelaxation == true) RESCUE_ONLY else CYCLE_THEN_RESCUE) {
+            heatByRelaxation = rescue
+            val levels = if (rescue) heatLevels.subList(0, 1) else heatLevels
+            var solved: OceanCirculation.Solution? = null
+            var restarts = 0
+            while (true) {
+                val from = solved?.values ?: startFrom?.temperatureC ?: targetC
+                val next = OceanCirculation.solveByKrylov(
+                    levels, from.copyOf(), OceanCirculation.RESIDUAL_TOLERANCE, poleIsWall = false, heatBodies,
+                    singleGridPasses = if (rescue) HEAT_RESCUE_PASSES else OceanCirculation.PASSES_EACH_WAY, relax = relax
+                )
+                solved = next
+                if (!(next.relativeResidual >= OceanCirculation.RESIDUAL_TOLERANCE && restarts < HEAT_SOLVE_RESTARTS &&
+                        next.values.all { it.isFinite() })
+                ) break
+                restarts++
+            }
+            heatSolved = solved
+            if (solved!!.relativeResidual < OceanCirculation.RESIDUAL_TOLERANCE && solved.values.all { it.isFinite() }) break
         }
-        val heat = OceanCirculation.requireSolved("the sea's heat", heatSolved, OceanCirculation.RESIDUAL_TOLERANCE)
+        val heat = OceanCirculation.requireSolved("the sea's heat", checkNotNull(heatSolved), OceanCirculation.RESIDUAL_TOLERANCE)
         return Circulation(
             across, down, widthMeters, heightMeters, isWater, stream, eastward, northward, heat.values, flow, heat,
-            stress, upwelling
+            stress, upwelling, heatByRelaxation
         )
     }
 

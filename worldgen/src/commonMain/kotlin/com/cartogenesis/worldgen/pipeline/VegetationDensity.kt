@@ -279,7 +279,14 @@ object VegetationDensity {
          * `VegetationConfig.permafrost`. False leaves every cell outside the zones, so nothing is
          * capped and the mask is empty — the control the permafrost figures are reported against.
          */
-        permafrostEnabled: Boolean = true
+        permafrostEnabled: Boolean = true,
+        /**
+         * The land the climate's classifier puts under an ice sheet, one entry per cell, or null
+         * for none. Nothing grows there whatever the months say: a glacier's summer melts snow at
+         * its surface, and the cover the temperatures would give the ground beneath is a cover
+         * on ground the ice has taken.
+         */
+        underIce: BooleanArray? = null
     ): Field {
         val cellsAcross = meanAnnualC.width
         val cellsDown = meanAnnualC.height
@@ -294,6 +301,7 @@ object VegetationDensity {
                     Permafrost.NONE
                 }
                 permafrost[cell] = zone.ordinal.toByte()
+                if (underIce?.get(cell) == true) continue
                 density.data[cell] = density(
                     biotemperatureC(
                         meanAnnualC.data[cell],

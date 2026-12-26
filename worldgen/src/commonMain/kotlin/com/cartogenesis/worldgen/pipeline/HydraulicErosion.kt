@@ -1096,7 +1096,8 @@ internal object HydraulicErosion {
                 var carried = if (carryingSediment) load[cell] else 0.0
 
                 if (receiver < 0) {
-                    // Water runs off the polar edge, and whatever it carries goes with it.
+                    // The lowest cell of a land with no sea, the one cell the fill leaves without
+                    // a way down: what reaches it goes no further, and is counted as lost.
                     lost += carried
                     continue
                 }

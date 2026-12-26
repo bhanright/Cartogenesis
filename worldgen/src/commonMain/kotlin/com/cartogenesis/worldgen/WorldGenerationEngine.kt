@@ -213,7 +213,11 @@ object WorldGenerationEngine {
                     it.config.isostasy == config.isostasy &&
                     it.config.seaLevel == config.seaLevel &&
                     // Every altitude the stage writes is read off the world's own ruler.
-                    it.config.scale == config.scale
+                    it.config.scale == config.scale &&
+                    // The crust is read onto the map on the graphics device when the switch asks for
+                    // it, and the device's reading is not the processor's to the last bit
+                    // (`CrustMap`), so plates read under the other answer are not this world's.
+                    it.config.erosion.acceleration == config.erosion.acceleration
             }
             ?.plates
             ?: PlateStage.generate(config, terrain, crustAccelerator)

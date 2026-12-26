@@ -2089,8 +2089,7 @@ private fun KnobControl(
         is Stepper -> StepperRow(knob, config, busy, onConfig)
 
         is Latch -> {
-            val available = !knob.needsAccelerator || platform.accelerator != null
-            Toggle(knob.label, knob.read(config), enabled = available) {
+            Toggle(knob.label, knob.read(config), enabled = knob.movable(config, platform.accelerator != null)) {
                 onConfig(knob.set(config, it))
             }
             if (knob.needsAccelerator) AcceleratorNote(platform, knob.read(config))

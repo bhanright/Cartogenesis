@@ -34,17 +34,6 @@
   -Precord --no-daemon`, then `./gradlew :worldgen:applyPinRecords --no-daemon`, and read the
   diff of `GeometryExpectations.at2048` by hand: record mode writes a new violation only where its
   layer and detector name a finding. 2026-12-18, P1d.
-- **The plate guard does not read the acceleration switch (P1e, recorded as a known failure; the
-  guard is a later phase's to change).** `PlateStage.generate` reads `erosion.acceleration` where it
-  would call the crust device, and the engine's plate guard names `tectonics`, `isostasy`, `seaLevel`
-  and `scale` only. Turning graphics acceleration on therefore keeps the crust the processor read
-  under every stage the card then re-runs, and turning it off keeps the card's crust in a world whose
-  settings say the processor made it, which is not the world that seed and those settings make on
-  another machine. `IncrementalReuseTest`, "turning acceleration on reads the crust again rather than
-  reusing the plates", hands the engine a crust device that counts what it is asked and declines it,
-  and records that it is never asked; with `it.config.erosion.acceleration ==
-  config.erosion.acceleration` added to the guard the clause passes and `KnownFailures` asks for it
-  to be armed. 2026-12-18, P1e.
 - **An ocean edit re-runs erosion and the sea for the answer they had (P1e, recorded; whether to
   drop the two clauses is not decided).** The erosion guard holds the `ocean` section while the
   climate feed is on, which is the default, and the sea guard holds it while the ice and its snow
@@ -85,20 +74,105 @@
   device's ocean solve that fails the processor's check is solved again on the processor with no
   line at all (`OceanStage.generate`), where the moisture march's same fallback prints one
   (`ClimateStage`). 2026-12-18, P1f.
-- **The craton flood drops live entries as stale (the 2026-12-18 audit, measured).**
-  `TectonicHistory.cratonDomains` packs each cost into its heap key as a 32-bit float (`floodKey`)
-  and skips a popped entry when it exceeds the 64-bit cost by more than an absolute `1e-6`; costs are
-  kilometers, where a float is good to about `6e-5` at a thousand. Measured on seeds 7, 42, 1234, 99,
-  5, 11, 2024 and 31337 at a6d5c379: about 44% of popped entries that were their point's current best
-  are discarded, 3.2 to 5.5% of the supercontinent's points are left with no craton where an exact
-  flood leaves none (one point on one seed), and 13 to 19% are given a different craton. The same
-  file's `shortestPath` uses a relative tolerance. 2026-12-18.
-- **The planar noise repeats every 256 lattice units, inside the map (the 2026-12-18 audit).**
-  `PerlinNoise.hashAt` masks lattice indices to 8 bits (`TABLE_MASK`), so a period over 256 repeats
-  at 256, and `fbm` doubles the period each octave. The terrain's base lattice on the Earth-sized
-  planet is 13 cycles round, so its three finest octaves (periods 416, 832 and 1,664) repeat at 61.5%,
-  31% and 15% of the map's width. Other lattices with periods over 256 (plate detail among them)
-  repeat the same way; not all counted here. Rule 13. 2026-12-18.
+- **Below 36% ocean the extra land is ocean floor (P5A, measured; whether to floor the dial is not
+  decided).** `TectonicHistory.targetContinentalShare` caps the crust at 0.9 of the sphere, with no
+  recorded reason, so below 1 - 0.9 x 0.71 = 36.1% ocean the crust stops growing (0.78 of the map on
+  seed 42). The sea cut still gives the coverage asked for: land 0.947 at 5% ocean, of which about
+  17% of the sphere is ocean floor above the cut. Below 29% ocean no crust share can keep its 29%
+  under water. Either floor the dial (0.05 to 0.95 today) at 0.36 or 0.29, or measure a history with
+  less than 10% ocean floor. 2026-12-25.
+- **The drawing's figures on phase 5's ground (P5J, recorded).** Mars's river and lake stand 4.9 off
+  the darkest tenth of its land against 5.0 (`WaterColorTest`); two cells of the satellite's world draw
+  less green under more cover (`SatelliteStyleTest`), a clause recorded three times before and never
+  traced; and the temperate rainforest's canopy spreads by 0.017 at a mean of 0.949, against a floor of
+  0.02 written for biomes with room above their mean (`VegetationTintTest`): the clause already excuses
+  a biome too bare to vary and not one too full. 2026-12-25.
+- **Two controls show less than they did on phase 5's worlds (P5J).** `BoundaryPairTest`'s wide cones
+  raise 4.46% of the ocean floor, short of the tenth that would read as a plateau, and the clearance
+  bar the control used to fail is one the chains fail too, so neither bar is shown to tell a chain from
+  a plateau. `RiftSillGeometryTest`'s seed, 13 since phase 5, has too few level lines along the
+  grid's bearings for the bearing count to read either way, where seed 29's east-west rifts were a
+  recorded violation of it (P1d). Each wants a world chosen for what it has to show. 2026-12-25.
+- **The ice is routed on the flat grid (P5J, for the ground metric's phase).** Seed 17's dome stands at
+  86 north on phase 5's worlds, and its sheet flows 48.5% outward at 88.6 degrees off radial, an
+  indifferent bearing's figures, where 468a0245's, farther from the pole, read 96.6% at 34.7
+  (`IceSheetTest`). The ice's receivers are chosen by the grid's own steps, on which every column is as
+  wide as at the equator. Domes at a pole itself read outward, every way being down the rows. Read on the
+  sphere the flow is 60% at 80 degrees, so the routing and not only the reading has to change. 2026-12-25.
+- **The dry basin's sample (P5J).** `LakeWaterBalanceTest` takes seed 1's largest basin under 300 mm of
+  rain; on phase 5's worlds that is 542 cells at 64 south with 725,000 mm-cells of runoff a year from
+  its catchment against the 272,000 its open water would lose, so it overflows as it should. The balance
+  does close others there (151 cells supplied 21,000 against 49,000). A sample chosen by its budget
+  would show what the case is for. 2026-12-25.
+- **Ruled bars of standing water in the ice's latitudes (P5J, rule 13, not traced).** Three lakes on seed
+  1234 at 512 rows and one on the reported world at 1,024 run 24 to 37 cells straight within a cell of a
+  line, at 68 degrees and beyond (`StraightRunTest`); W2d and W2e recorded one each there. Whether they
+  stand along the ice's margin is not read. Seed 42 at 1,024 rows holds one ice-made lake that is a
+  straight one-cell line, as six chunks before it have (`GlaciationCombTest`). 2026-12-25.
+- **Whether four layers' preference for the rows' bearing lies at the poles (P5J, not traced).** Lake
+  fans and isobaths on seed 99 and the satellite's rock on seed 7 at 512 rows project 1.54 to 1.64
+  times as far along the rows as their neighbors' bearings, recorded beside the polar lines
+  (`GeometryFindings.LINES_AT_THE_POLES`). The bearing count read within 60 degrees of the equator
+  would settle it. 2026-12-25.
+- **The rain's straight front along the polar front runs further on phase 5's land (P5D-5, traced to
+  the land; the front itself not fixed).** `RainGeometryTest` at 1,024 rows reads seed 42 at 1,377 km
+  and seed 7 at 1,290 where only 42 stood on the record, at 603. On eight seeds of neither (2001 to
+  2008, 512 rows) the longest front at 55 to 70 degrees averages 486 km on 468a0245, 508 after the
+  noise's fix, 672 once every point of the supercontinent has a craton, 973 at the end of the plates'
+  package and 983 at the phase's, so neither the climate's changes nor the water's lengthen it. The
+  front is no commoner: it covers 1.9% of that land before and 1.8% after. The land there stands lower
+  (mean relative height 0.147 to 0.119), smoother (a fifth) and wider (the longest stretch 4,980 km to
+  6,210), so less breaks a line that was there: the rain steps where the surface wind turns, one
+  latitude right across a continent (the entry on the boundary layer's rain at 57.5 S, W2e). The fix is
+  that entry's, the front placed by each sector's own baroclinicity. The 250 mm isohyet's edge went
+  with the wave wind instead, seed 969495's from 400 km to 747, not traced. 2026-12-25.
+- **Hadley edges do not move with the planet's radius (P5D, verified; not fixed).** The onset
+  criterion is free of the radius, so on worlds of 12,000 km or less round the rising branch is
+  clamped at a Gill radius inside fixed edges (240 of 512 columns on a 12,000 km world). It needs
+  Held (2000)'s criterion with the gradient that conserves angular momentum, a redesign.
+  `HadleyCirculationTest`'s smaller-planet clause should then test `forHalf` and not `cellsFor`.
+  2026-12-25.
+- **A small world's ocean solves on the full 1,920 by 960 grid (P5D, measured and declined).** At
+  256 rows a solve on twice the map's rows keeps the anomaly within 5.8 to 7.2% of the full solve's,
+  the coast's rain within 0.53% and the land's biomes within 0.41%, but takes 40 to 51% of its time
+  against a bar of half set beforehand, 1.7 to 4.5 s off a world of 24 to 27 s; and a small world's
+  ocean would stop matching its larger twin's, which `OceanStage` promises. Reopen it only if small
+  worlds' generation time becomes a priority. 2026-12-25.
+- **Lakes at sea level beside the sea (P5C, measured; whose they are is not decided).** Land below
+  the shoreline beside the sea, mostly troughs the ice carved, now fills to the shoreline and reads
+  as lakes touching the sea (4, 1, 0 and 3 at 256 rows and 15, 5, 1 and 4 at 512 on seeds 42, 7,
+  1234 and 99). The lake balance no longer holds one below its brim (P5G). Decide whether the
+  sea-level cut should make them sea. 2026-12-25.
+- **Separate pockets of one flood are separate basins (P5C, measured; not fixed).** One can stay
+  closed while its sibling overflows, so water leaves a closed basin through the sibling's outlet
+  (seed 987811 at 1,024 rows). Joining them changes the design of the lake balance. 2026-12-25.
+- **A realm with no cells is skipped, not reported (P5E, read; not fixed).** `NationStage.describe`
+  drops a realm with no cells and `CultureStage` a people with no settled area; either would part a
+  list's position from its id, which the atlas, the renderer and a save's overrides rely on, and
+  `checkRealmIds` checks only that ids are in range. It looks out of reach now, since every realm
+  kept holds at least `SMALLEST_REALM_KM2`. A check that every realm id has a cell would turn that
+  belief into an assertion. 2026-12-25.
+- **The history assembles about four worlds in ten (P5A, measured; the cause is not established).**
+  Over seeds 2001 to 2150 at 512 rows, the plate stage alone, the largest landmass holds three
+  quarters of the land on 62 of 150 worlds, 0.41 against the ensemble's hypothesis of 0.25 and the
+  0.31 of the cycle a supercontinent stands (`TectonicsConfig.assembledShareOfCycle`); 56 are
+  intermediate and 32 highly dispersed, the median 0.639 against Earth's 0.54. On the 49 worlds never
+  broken, 45 read assembled; so do 17 of the 101 that broke up. The code before phase 5 reads the same
+  on the same seeds (61, 55 and 34, median 0.650), so it is not the exact craton flood's doing, though
+  that flood took the calibration seeds from 13 to 17 of 30, past the test's bar of 15. TH1-1b read 9
+  and 10 of 30, so TH1-2's plates may have raised it. `ContinentalConfigurationEnsembleTest`'s
+  thirty seeds pass at this rate about seven times in eight: it needs more seeds to hold the rate, and
+  either the history or the hypothesis needs changing. 2026-12-25.
+- **Crust that escapes at a collision carries no terrane (P5A, read; its effect not measured).**
+  `TectonicHistory` turns floor samples continental where crust escapes onto the ocean floor and leaves
+  their terrane at -1, where arcs and stretched margins are given one. `PlateStage.terraneBoundaryKm`
+  takes such a cell for neither side of a boundary, so no weak zone is drawn along its edges, which lie
+  in collision zones, where weak zones belong. 2026-12-25.
+- **The terrain's noise has no path on the graphics card (P5B).** `PerlinNoise` runs on the
+  processor alone, which the rule for heavy per-cell work asks to change. Two smaller matters beside
+  it: `SphereNoise.OCTAVE_OFFSET`'s comment says the octaves' corners never coincide, and octaves 1
+  and 2 share some; and `fbm` leaves a seam where its lacunarity is not a whole number
+  (`TerrainConfig.lacunarity` is 2 by default). 2026-12-25.
 - **The ice age's sheet is left standing on today's map (the 2026-12-18 audit, measured).**
   `ClimateStage.provisionalSnowBalance` cools the world by `glacialMaximumC` by default;
   `GlaciationStage` builds `frozen` from that balance and `sheet` from `frozen`, carves with it
@@ -440,6 +514,7 @@
   0.50 and 0.56 (Earth 0.54), Korcak's K 0.40 and 0.42 (Earth 0.51). Some assembled supercontinents
   close round an interior sea (seeds 1, 9, 23): their blocks dock wherever they reach the assembly's
   edge inside one hemisphere, and the ring they make encloses ocean floor. 2026-10-21, TH1-1b.
+  The counts have moved since: see "The history assembles about four worlds in ten".
 - **The land's hemisphere over the cycle (TH1-1, measured; TH1-1b, the crowding closed).** The
   share of all land in each world's most land-rich hemisphere (`CrustMeasures.landHemisphereShare`,
   4,000 centers) reads a median of 0.82 over the sixty ensemble seeds at 512 rows (10th to 90th
@@ -577,11 +652,10 @@
   carries a stretched margin's heat per cell (`Isostasy.Columns.stretchedThermalBuoyancyMetres`); both
   are per-cell passes on the processor beside the plate stage's other raster work, and belong with it
   on the card when TH1-4 moves the plate stage there. 2026-10-21, TH1-1b.
-- **An assembled supercontinent left standing sheds its ocean floor into many plates (TH1-1b,
-  measured).** A plate of the supercontinent that grows past Earth's largest plate, as the ocean round
-  a world still assembled is consumed under it, now splits through its ocean floor only; on seed
-  718106 at the defaults, never broken, the history ends with 26 plates, the largest 0.246 of the
-  sphere. Earth's Panthalassa carried a dozen or so. 2026-10-21, TH1-1b.
+- **The largest plate of a world never broken stands above Earth's largest (TH1-1b, P5A).** The 26
+  plates TH1-1b recorded on seed 718106 came from the history splitting the next largest plate
+  whenever the oversized one held, which P5A fixed. The history now ends with 15 plates, the largest
+  0.243 of the sphere against the Pacific's 0.205. 2026-12-25.
 - **On the history's dispersed worlds the land's water cycle stands off Earth's (TH1-1b, recorded).**
   With the continents parting at Earth's speeds the standard worlds' land is smaller pieces spread
   over both hemispheres, and the land's rain reads 981 mm a year, x1.30 Earth's

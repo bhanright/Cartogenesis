@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Biome
@@ -513,5 +514,23 @@ class VegetationDensityTest : BorrowsSharedWorlds() {
             ) == VegetationDensity.PERMAFROST_CANOPY_CEILING,
             "continuous permafrost should cap the cover at the ceiling"
         )
+    }
+
+    @Test
+    fun `nothing grows on land under an ice sheet, whatever its warmest month`() {
+        // A cold year: an annual mean of -10 C with a warmest month of +6 and
+        // 300 mm, which carries a cover of about a third on open ground. The same two cells, one
+        // under the ice the classifier finds and one not: the ice has to be the field's reason.
+        val cells = 2
+        fun field(value: Float) = FloatField(cells, 1, FloatArray(cells) { value })
+        val made = VegetationDensity.field(
+            isLand = BooleanArray(cells) { true },
+            meanAnnualC = field(-10f), warmestMonthC = field(6f), coldestMonthC = field(-26f),
+            annualPrecipitationMm = field(300f),
+            underIce = booleanArrayOf(true, false)
+        )
+        val open = made.density.data[1]
+        assertTrue(open > BARREN_DENSITY, "the test case is too thin: open ground carries $open")
+        assertTrue(made.density.data[0] == 0f, "land under an ice sheet carries a cover of ${made.density.data[0]}")
     }
 }

@@ -6,9 +6,9 @@ import kotlin.test.Test
 /**
  * Classifies how every river ends.
  *
- * The existing correctness test accepts "ran off the polar edge" as a valid ending, which is why
- * it passes while rivers still visibly stop in the middle of a continent. This counts each case
- * separately so the visible problem can be told apart from the acceptable one.
+ * A river may reach the sea, a lake or playa, or another river; one that stops anywhere else stops
+ * in the middle of a continent. This counts each case separately, so that the visible problem can be
+ * told apart from the acceptable ones. A polar row is ground like any other and ends nothing.
  */
 class RiverEndingsTest {
 
@@ -99,7 +99,6 @@ class RiverEndingsTest {
 
             var reachedSea = 0
             var joined = 0
-            var polarEdge = 0
             var noOutflow = 0
             var stranded = 0
             // E2: a river that ends in an endorheic lake or on its playa has reached water, and is
@@ -110,12 +109,10 @@ class RiverEndingsTest {
             val lakes = world.rivers.lakes
             world.rivers.rivers.forEach { river ->
                 val mouth = river.cells.last()
-                val y = mouth / w
                 val target = world.rivers.flowTarget[mouth]
                 when {
                     !world.sea.isLand[mouth] -> reachedSea++
                     lakes.isLake(mouth) || lakes.isPlaya(mouth) -> endedInLake++
-                    target < 0 && (y == 0 || y == h - 1) -> polarEdge++
                     target < 0 -> noOutflow++
                     // Continues into a cell some other drawn river occupies: visually connected.
                     onRiver.contains(target) -> joined++
@@ -148,7 +145,7 @@ class RiverEndingsTest {
 
             println(
                 "ENDINGS seed=$seed rivers=${world.rivers.rivers.size} sea=$reachedSea " +
-                    "lake=$endedInLake joined=$joined polarEdge=$polarEdge " +
+                    "lake=$endedInLake joined=$joined " +
                     "noOutflow=$noOutflow stranded=$stranded"
             )
 

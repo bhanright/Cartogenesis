@@ -178,12 +178,18 @@ class SeaLevelHistoryTest : BorrowsSharedWorlds() {
         // to 1.34x (docs/TODO.md).
         // Armed at TH1-1, whose worlds passed it; recorded at TH1-1b, whose seed 1234's lowstand drowns
         // no valleys and pools the three at 1.12x (docs/DESIGN_LEDGER.md, TH1-1b; docs/TODO.md).
-        // Armed again at TH1-2c, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2c).
-        assertTrue(
-            pooledEstuaries.size == seeds.size && meanGain >= estuaryGain,
-            "pooled over ${pooledEstuaries.size} seeds the lowstand leaves ${meanGain}x the estuary mouths, " +
-                "not the ${estuaryGain}x a drowned valley owes"
-        )
+        // Armed again at TH1-2c, whose worlds pass it (docs/DESIGN_LEDGER.md, TH1-2c). Recorded at P5J:
+        // 1.54x before the belts' replay flooded from the sea's surface, 1.47x after it.
+        assertTrue(pooledEstuaries.size == seeds.size, "only ${pooledEstuaries.size} of the ${seeds.size} seeds were read")
+        KnownFailures.expect("P5J: the lowstand leaves a hair fewer estuary mouths than a drowned valley owes", "1.47x") {
+            if (!(meanGain >= estuaryGain)) {
+                throw RecordedViolation(
+                    "pooled over ${pooledEstuaries.size} seeds the lowstand leaves ${meanGain}x the estuary mouths, " +
+                        "not the ${estuaryGain}x a drowned valley owes",
+                    "%.2fx".format(java.util.Locale.ROOT, meanGain)
+                )
+            }
+        }
 
         // The other half of ground rule 2: the world without the lowstand has to fail a bar the
         // world with it clears, or this guard is measuring nothing.

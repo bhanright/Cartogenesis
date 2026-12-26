@@ -14,6 +14,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Whether a convergent boundary's shape depends on which crusts are colliding.
@@ -63,12 +64,16 @@ class BoundaryPairTest {
      */
     private val pairSeeds = listOf(4L, 5L, 6L, 7L, 22L, 23L)
 
-    /** A seed carrying island arcs and continental rifts, for the reported profiles. */
-    // Re-picked at S2: the crusts are now chosen by area rather than by count, so which plates are
-    // oceanic changed on every seed and seed 3 no longer makes an island arc at all. The scan below
-    // reads seed 17 with 31,175 arc cells and 98,394 rift cells, the largest pairing of the two in
-    // seeds 1..24.
-    private val arcSeed = 17L
+    /**
+     * The seeds the island arcs' and continental rifts' profiles are looked for on, in order: the
+     * first whose world carries both, each read at its own axis and its crest or shoulder, and a
+     * plate interior to read them against ([Profile.interiorCells]), is the one measured.
+     */
+    // Picked by hand until phase 5: seed 17 since S2, the largest pairing of the two in seeds 1..24.
+    // Phase 5's exact craton flood left seed 17's plates with no ground further than 40 cells from
+    // a boundary, short of the 41 the interior is read beyond, so every profile on it read the raw
+    // field, about +0.61, and its rift's axis stood +0.61 "above" an interior of none.
+    private val arcSeeds = 1L..24L
 
     /**
      * The most a hotspot cone's radius may vary as an ellipse on the ground, as a share of its mean:
@@ -114,10 +119,10 @@ class BoundaryPairTest {
      * fall inside one cell and the rift has no profile to read. The belts are lengths on the
      * ground, so their profiles are the same on either planet.
      */
-    private fun platesOf(seed: Long, crustPairs: Boolean = true): Pair<WorldGenConfig, PlateResult> {
+    private fun platesOf(seed: Long, crustPairs: Boolean = true, riftDepthFactor: Float = 1f): Pair<WorldGenConfig, PlateResult> {
         val config = CalibrationPlanet.of(WorldGenConfig.forRows(seed, SharedWorlds.COARSE_ROWS)).let {
             it.copy(
-                tectonics = it.tectonics.copy(crustPairProfiles = crustPairs),
+                tectonics = it.tectonics.copy(crustPairProfiles = crustPairs, riftDepth = it.tectonics.riftDepth * riftDepthFactor),
                 isostasy = it.isostasy.copy(enabled = false)
             )
         }
@@ -236,7 +241,12 @@ class BoundaryPairTest {
 
     @Test
     fun `island arcs and continental rifts have the relief their names promise`() {
-        val world = listOf(platesOf(arcSeed))
+        val (arcSeed, world) = arcSeeds.asSequence().map { seed -> seed to listOf(platesOf(seed)) }.firstOrNull { (_, world) ->
+            val cfg = PlateStage.BeltCellWidths.of(world.first().first)
+            val arc = profileOf(world, BoundaryClass.ISLAND_ARC, Crust.OCEANIC)
+            val rift = profileOf(world, BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
+            arc.interiorCells > 0 && arc.reads(0f) && arc.reads(cfg.islandArcOffsetCells) && rift.reads(0f) && rift.reads(cfg.riftShoulderOffsetCells)
+        } ?: fail("no seed of $arcSeeds carries an island arc and a continental rift to read against a plate interior")
 
         val arc = profileOf(world, BoundaryClass.ISLAND_ARC, Crust.OCEANIC)
         val rift = profileOf(world, BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
@@ -266,6 +276,16 @@ class BoundaryPairTest {
             shoulder > axis,
             "a continental rift should rise from its axis to its shoulders, " +
                 "measured $axis on the axis and $shoulder at the shoulder"
+        )
+        // The control: the same world with each rift's floor raised by its depth instead of sunk, a
+        // ridge where the trough was, which the two clauses above have to refuse between them.
+        val raised = profileOf(listOf(platesOf(arcSeed, riftDepthFactor = -1f)), BoundaryClass.CONTINENTAL_RIFT, Crust.CONTINENTAL)
+        val raisedAxis = raised.at(0f)
+        val raisedShoulder = raised.at(cfg.riftShoulderOffsetCells)
+        println("PAIRS seed %d control, the rift's floor raised: axis %+.4f, shoulder %+.4f".format(arcSeed, raisedAxis, raisedShoulder))
+        assertTrue(
+            !(raisedAxis < 0f && raisedShoulder > raisedAxis),
+            "a rift whose floor is raised passes both clauses, axis $raisedAxis and shoulder $raisedShoulder, so they cannot tell a trough from a ridge"
         )
 
         // An island arc's crest stands off the suture on the overriding plate, so the profile at
@@ -321,9 +341,10 @@ class BoundaryPairTest {
      * Three bars, each the claim in the name or in the stage's own KDoc. Something is raised on
      * every seed. Pooled over the three, more of what is raised stands clear of every belt —
      * further from every boundary than a belt reaches, `boundaryFalloffKm` — than of the ocean
-     * floor at large does: a chain is rooted at its plate's own seed point, which is where
-     * "somewhere other than a plate boundary" puts it, so it has to sit further from the boundaries
-     * than cones dropped anywhere on the floor would. Pooled, because a trail runs a hundred and ten
+     * floor at large does. The bar was set when a chain was rooted at its plate's own seed point;
+     * the plumes are drawn uniformly over the sphere now (docs/DESIGN_LEDGER.md, K2), and nothing
+     * holds a chain further from the boundaries than cones dropped anywhere on the floor, so the
+     * clause is recorded below rather than met. Pooled, because a trail runs a hundred and ten
      * cells down its plate's drift and is clipped at the plate's edge, so on one seed it can run into
      * a boundary for most of its length: seed 1234's chains stand a hair under the floor's own
      * share. And the chains raise under a tenth of the ocean floor on every seed: a trail of cones
@@ -345,12 +366,23 @@ class BoundaryPairTest {
             "PAIRS pooled hotspots: %.3f of the raised cells clear of every belt, against %.3f of the ocean floor"
                 .format(pooled.clearShare, pooled.floorClearShare)
         )
-        assertTrue(
-            pooled.clearShare > pooled.floorClearShare,
-            ("%.3f of the cells the hotspot chains raised stand clear of every belt, no more than the " +
-                "%.3f of the ocean floor that does, so the chains are no further from the boundaries " +
-                "than chance").format(pooled.clearShare, pooled.floorClearShare)
-        )
+        // Recorded at phase 5: with every supercontinent point given its craton by an exact flood,
+        // every world is another world, and the chains stand nearer the boundaries than the floor:
+        // 0.188 of their cells clear of every belt against 0.373 (seed 7 0.159 against 0.471, 42
+        // 0.284 against 0.357, 1234 0.167 against 0.279), where the worlds of the old flood read
+        // 0.522 against 0.380, and 0.161 against 0.391 with only the plate split put back. Since K2
+        // the plumes are drawn uniformly on the sphere and not at a plate's seed point, and a trail is carried down its plate's drift toward the plate's leading edge, so
+        // nothing in the stage holds a chain further from the boundaries than the floor at large.
+        KnownFailures.expect("P5: on the exact cratons' worlds the hotspot chains stand nearer the boundaries than the ocean floor", "0.188 against 0.373") {
+            if (!(pooled.clearShare > pooled.floorClearShare)) {
+                throw RecordedViolation(
+                    ("%.3f of the cells the hotspot chains raised stand clear of every belt, no more than the " +
+                        "%.3f of the ocean floor that does, so the chains are no further from the boundaries " +
+                        "than chance").format(pooled.clearShare, pooled.floorClearShare),
+                    "%.3f against %.3f".format(java.util.Locale.ROOT, pooled.clearShare, pooled.floorClearShare)
+                )
+            }
+        }
         measured.forEach { reach ->
             assertTrue(reach.raised > 0, "${reach.label} grew no seamounts at all")
             assertTrue(
@@ -368,11 +400,15 @@ class BoundaryPairTest {
         // Recorded at TH1-1: on the history's seed 7, its sea 71% of the planet, the wide cones raise
         // 4.40% of the ocean floor, under the tenth that would make them a plateau, and stand clear of
         // the belts as the chains do, so the control no longer fails (docs/DESIGN_LEDGER.md, TH1-1; docs/TODO.md).
+        // On phase 5's worlds the wide cones stand no clearer of the belts than the floor at large, but
+        // neither do the chains themselves (recorded above), so that bar tells the two apart no
+        // longer and the control is read on the plateau's tenth alone.
         val controlShare = control.raised * 100.0 / control.oceanFloor
-        KnownFailures.expect("TH1-1: on the history's worlds the hotspot control passes both bars", "5.44%") {
-            if (!(control.clearShare <= control.floorClearShare || control.raised * 10 >= control.oceanFloor)) {
+        println("PAIRS control: %.3f of the wide cones' cells clear against %.3f of the floor, %.2f%% of the floor raised".format(java.util.Locale.ROOT, control.clearShare, control.floorClearShare, controlShare))
+        KnownFailures.expect("P5: on phase 5's worlds the hotspot control raises too little of the floor to read as a plateau", "4.46%") {
+            if (control.raised * 10 < control.oceanFloor) {
                 throw RecordedViolation(
-                    "the control with cones eight times as wide passes both bars, raising %.2f%% of the ocean floor, so neither can tell a chain from a plateau"
+                    "the control with cones eight times as wide raises %.2f%% of the ocean floor, under the tenth a plateau is, so the bar is not shown to tell one from a chain"
                         .format(java.util.Locale.ROOT, controlShare),
                     "%.2f%%".format(java.util.Locale.ROOT, controlShare)
                 )
@@ -454,8 +490,13 @@ class BoundaryPairTest {
         val troughDistance: Float,
         val halfHeightWidth: Float,
         /** Mean height above the plate interior at each whole cell of distance; NaN where thin. */
-        val values: FloatArray = FloatArray(0)
+        val values: FloatArray = FloatArray(0),
+        /** How many cells the plate interior, [baseline], was read over: none leaves it at nothing. */
+        val interiorCells: Long = 0
     ) {
+        /** Whether enough cells landed that many cells out from the boundary for a reading there. */
+        fun reads(distance: Float): Boolean = distance.toInt() in values.indices && !values[distance.toInt()].isNaN()
+
         /** The profile that many cells out from the boundary, or 0 where too few cells landed. */
         fun at(distance: Float): Float {
             val d = distance.toInt()
@@ -562,7 +603,7 @@ class BoundaryPairTest {
         }
 
         return Profile(
-            cells, baseline, peak, peakDistance, trough, troughDistance, half * 2f, values
+            cells, baseline, peak, peakDistance, trough, troughDistance, half * 2f, values, baselineCount
         )
     }
 

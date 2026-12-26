@@ -102,6 +102,38 @@ class GeometryRecordTest {
         }
     }
 
+    /**
+     * Where the figures may move, the same stale table is listed and not failed, but for two
+     * violations: the one with no finding named, and the one whose finding is named and cleared,
+     * with no known failure left in any world.
+     */
+    @Test
+    fun `a moved census table is listed, and a new or a returned artifact fails`() {
+        val table = fixture().apply { finding("coast", Detector.COMBS, "record mode's cleared finding") }
+        val found = found().apply {
+            violations["7/coast/COMBS"] = Census.Violation("coast", Detector.COMBS, Signature(1, 20, 20, 9.0))
+        }
+        val report = Files.createTempFile("moved-figures", ".txt").toFile()
+        val tiersReport = System.getProperty(KnownFailures.REPORT_PROPERTY)
+        System.setProperty(KnownFailures.REPORT_PROPERTY, report.absolutePath)
+        PinRecords.forced = PinRecords.Mode.MOVING
+        try {
+            val failed = Census.record(table, found, "GeometryRecordTest")
+            assertEquals(2, failed.size, "only the unnamed and the returned artifact should fail: $failed")
+            assertTrue(failed.any { it.contains("42/coast/RECTANGLE") && it.contains("no finding named") }, "$failed")
+            assertTrue(failed.any { it.contains("7/coast/COMBS") && it.contains("record mode's cleared finding") }, "$failed")
+            val listed = report.readLines()
+            assertEquals(5, listed.size, "the five changes record mode writes should be listed: $listed")
+            assertTrue(listed.all { it.startsWith("MOVED [geometry census, GeometryRecordTest]") }, "$listed")
+            assertTrue(listed.any { it.contains("57.45") && it.contains("61.00") }, "the moved figure is not listed old and new: $listed")
+        } finally {
+            PinRecords.forced = null
+            if (tiersReport == null) System.clearProperty(KnownFailures.REPORT_PROPERTY)
+            else System.setProperty(KnownFailures.REPORT_PROPERTY, tiersReport)
+            report.delete()
+        }
+    }
+
     private fun <T> recording(records: File, block: () -> T): T {
         PinRecords.redirectedTo = records
         try {

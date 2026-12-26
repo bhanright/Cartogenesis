@@ -184,6 +184,51 @@ class RealmSpreadTest : BorrowsSharedWorlds() {
     }
 
     /**
+     * Realm A holds 400 cells of a coast beside realm B, its capital on them, and an island of 800
+     * cells across the water. The capital's piece is over a quarter of the island, so the enclave
+     * pass keeps it; the island touches no realm by land, so the pass never gave it away either.
+     *
+     * Before this case the island stayed A's, and A was a realm whose capital stood on a home half
+     * the size of its colony: read by its largest piece, A lay overseas and its home was a piece
+     * stranded beside B. That is seed 42 at 256 rows, a 1,450-cell home and a 3,089-cell island.
+     * An island larger than the piece its realm is kept on, and of a smallest realm's size or more,
+     * is now a realm of its own.
+     */
+    @Test
+    fun `an island larger than its realm's home is a realm of its own`() {
+        val config = HandMadeWorlds.config()
+        fun coast(x: Int, y: Int) = x in 0..39 && y in 10..29
+        fun island(x: Int, y: Int) = x in 0..49 && y in 40..55
+        val sea = HandMadeWorlds.sea(config, { x, y -> coast(x, y) || island(x, y) }) { x, y ->
+            if (coast(x, y) || island(x, y)) 0.1f else -0.1f
+        }
+        val nationId = IntArray(config.width * config.height) { cell ->
+            val x = cell % config.width
+            val y = cell / config.width
+            when {
+                island(x, y) -> 0
+                coast(x, y) -> if (x < 20) 0 else 1
+                else -> NationResult.UNCLAIMED
+            }
+        }
+        val capitalOfA = HandMadeWorlds.cellAt(config, 10, 20)
+        val origins = mutableListOf(capitalOfA, HandMadeWorlds.cellAt(config, 30, 20))
+        val habitability = FloatField(config.width, config.height)
+        for (cell in habitability.data.indices) if (sea.isLand[cell]) habitability.data[cell] = 0.5f
+
+        runBlocking { NationStage.dissolveEnclaves(config, sea, habitability, nationId, origins) }
+
+        val pieces = RealmPieces(config.width, config.height, sea.isLand, nationId, NationResult.UNCLAIMED)
+        val islandRealm = nationId[HandMadeWorlds.cellAt(config, 25, 48)]
+        println("ISLAND LARGER THAN HOME the island is realm $islandRealm; capitals $origins; ${pieces.describe()}")
+        assertEquals(0, pieces.stranded.size, "a piece was left stranded")
+        assertEquals(capitalOfA, origins[0], "realm A's capital moved off its home")
+        assertEquals(0, nationId[capitalOfA], "realm A lost its home")
+        assertEquals(2, islandRealm, "the island did not become a realm of its own")
+        assertTrue(island(origins[islandRealm] % config.width, origins[islandRealm] / config.width), "the island realm's capital is not on it")
+    }
+
+    /**
      * Two pieces of realm R, twenty cells each, inside realm H, which holds 760 cells against a cap
      * of 768 and is the only realm either piece touches. Twenty is under the smallest realm, so a
      * piece may take H past the cap by less than that; but only in total. The first piece takes H

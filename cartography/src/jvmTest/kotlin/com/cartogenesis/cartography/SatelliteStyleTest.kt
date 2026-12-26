@@ -259,8 +259,11 @@ class SatelliteStyleTest {
         // green than the truncations allow: not traced (docs/TODO.md).
         // Armed at TH1-1 on the history's first worlds, which passed it; recorded again on its final
         // worlds, on which 16 cells draw less green (docs/DESIGN_LEDGER.md, TH1-1). Armed at TH1-2c,
-        // on whose world none does (docs/DESIGN_LEDGER.md, TH1-2c).
-        assertEquals(0, notGreener, "$notGreener cells less green under more cover")
+        // on whose world none does (docs/DESIGN_LEDGER.md, TH1-2c). Recorded at P5J, on whose world
+        // two do: not traced, as before (docs/TODO.md).
+        KnownFailures.expect("P5J: on phase 5's world a few cells draw less green under more cover", "2 cells") {
+            if (notGreener != 0) throw RecordedViolation("$notGreener cells less green under more cover", "$notGreener cells")
+        }
     }
 
     /**

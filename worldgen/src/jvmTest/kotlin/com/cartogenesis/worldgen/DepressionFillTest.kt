@@ -18,11 +18,13 @@ import org.junit.Assert.assertTrue
  * pass stopped the seeding from mislabelling those cells as outlets, which took the symptom off the
  * real seeds and left the cause where it was.
  *
- * The cure is to let the water itself join the flood at its own level. Two patches here, and what
+ * The cure is to let the water itself join the flood, at its surface. Two patches here, and what
  * is measured is that one of them is repaired while the other does not move:
  *
- *  - a **submerged patch** lying below the sea floor that rings it, which must come up to its spill
- *    level and drain outward;
+ *  - a **submerged patch** lying below the sea that rings it, which must come up to the water's
+ *    surface, the shoreline, and drain outward. Not to the sea floor: the field holds the sea's
+ *    depth on the sea's ruler and the land's height on the land's, so the floor is not a level on
+ *    the land's surface at all, and no water drains out of land below the sea's surface;
  *  - an **ordinary coast**, a plateau standing above the water with a pit in the middle of it,
  *    whose rim must keep the exact height it was given and whose pit must be raised to that rim.
  *
@@ -53,7 +55,7 @@ class DepressionFillTest {
             FlowRouting.forEachNeighbour(SIDE, SIDE, cell % SIDE, cell / SIDE) { neighbour ->
                 val neighbourSurface =
                     if (grid.isLand[neighbour]) filled.data[neighbour]
-                    else grid.elevation.data[neighbour]
+                    else FlowRouting.WATER_LEVEL
                 if (neighbourSurface < filled.data[cell]) anyLower = true
             }
             if (!anyLower) sinks++
@@ -85,15 +87,15 @@ class DepressionFillTest {
         assertTrue(
             "the submerged patch's corner is still at" +
                 " ${"%.6f".format(filled.data[submergedCorner])}, below the" +
-                " ${"%.6f".format(SEA_FLOOR_FIELD_LEVEL)} of the water ringing it: the flood never" +
-                " reached it",
-            filled.data[submergedCorner] > SEA_FLOOR_FIELD_LEVEL
+                " ${"%.6f".format(FlowRouting.WATER_LEVEL)} surface of the water ringing it: the" +
+                " flood never reached it, or filled it only to the sea floor",
+            filled.data[submergedCorner] > FlowRouting.WATER_LEVEL
         )
         assertTrue(
             "the submerged patch came up to ${"%.6f".format(filled.data[submergedCorner])}, over" +
-                " the ${"%.6f".format(SEA_FLOOR_FIELD_LEVEL)} it spills into by more than the" +
+                " the ${"%.6f".format(FlowRouting.WATER_LEVEL)} it spills into by more than the" +
                 " flood's own staircase: it was filled from somewhere other than the water",
-            filled.data[submergedCorner] < SEA_FLOOR_FIELD_LEVEL + SPILL_TOLERANCE
+            filled.data[submergedCorner] < FlowRouting.WATER_LEVEL + SPILL_TOLERANCE
         )
         assertEquals(
             "an ordinary coast's rim was raised, so the water is being let in where it should not",
@@ -112,8 +114,8 @@ class DepressionFillTest {
      * A sea floor carrying two pieces of land: a patch lying wholly below it, and a plateau
      * standing above it with a pit in the middle.
      *
-     * Neither touches a polar row, so neither gets the free outlet the map's top and bottom edges
-     * give, and the two are far enough apart that the flood cannot walk from one to the other.
+     * Neither touches a polar row, and the two are far enough apart that the flood cannot walk from
+     * one to the other.
      */
     private fun syntheticCoastAndSubmergedPatch(): Grid {
         val isLand = BooleanArray(SIDE * SIDE)
@@ -164,8 +166,8 @@ class DepressionFillTest {
          * The flood raises each cell it takes to the last one's level plus
          * [FlowRouting.FLAT_GRADIENT_STEP], a millionth, so a patch eight cells across finishes a
          * few millionths above the level it spills over. A thousandth is far over that staircase
-         * and far under the nearest wrong answer, which is the plateau's 0.05 — a seventh of the
-         * field's whole span above the water the patch actually spills into.
+         * and far under the nearest wrong answers: the sea floor's -0.1, a tenth of the field below
+         * the surface the patch spills over, and the plateau's 0.05 above it.
          */
         const val SPILL_TOLERANCE = 1e-3f
     }

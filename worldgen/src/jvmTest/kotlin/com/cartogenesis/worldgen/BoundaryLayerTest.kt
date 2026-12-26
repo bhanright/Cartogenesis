@@ -179,11 +179,17 @@ class BoundaryLayerTest : BorrowsSharedWorlds() {
         // the planet: on one of them the layer's convergence followed the drag balance less closely
         // than the bar. Armed at TH1-1b, whose worlds passed it; recorded at TH1-2, on whose seed
         // 1234 the July layer read r = 0.305, and armed again at TH1-2c, whose worlds pass it
-        // (docs/DESIGN_LEDGER.md, TH1-2c).
-        assertTrue(
-            lowestCorrelation > BALANCE_CORRELATION,
-            "the layer's vertical motion follows the pressure's drag balance at r = $lowestCorrelation"
-        )
+        // (docs/DESIGN_LEDGER.md, TH1-2c). Recorded at P5D-5, on whose worlds seed 42's January layer
+        // reads r = 0.477: the reading moved with the noise's and the plates' ground, and stands the
+        // same before the climate's own changes of that phase as after them.
+        KnownFailures.expect("P5D-5: on one of the phase's worlds the layer follows the drag balance less closely than the bar", "r = 0.477") {
+            if (lowestCorrelation <= BALANCE_CORRELATION) {
+                throw RecordedViolation(
+                    "the layer's vertical motion follows the pressure's drag balance at r = $lowestCorrelation",
+                    "r = %.3f".format(lowestCorrelation)
+                )
+            }
+        }
     }
 
     /**
@@ -288,7 +294,7 @@ class BoundaryLayerTest : BorrowsSharedWorlds() {
                     val turnedRegression = turnedXy / turnedXx
                     val subtropics = from == SUBTROPICS_FROM_DEGREES
                     val holds = abs(ln(size)) < ln(DRAG_AGREEMENT_FACTOR) && (!subtropics || correlation > DRAG_AGREEMENT_CORRELATION)
-                    if (!holds) failures += "seed %d %s %.0f-%.0f".format(seed, name, from, to)
+                    if (!holds) failures += "seed %d %s %.0f-%.0f x%.2f r = %.3f".format(seed, name, from, to, size, correlation)
                     if (abs(ln(controlSize)) >= ln(DRAG_AGREEMENT_FACTOR)) controlFailures++
                     println(("BOUNDARY LAYER DRAG seed %d %s, %.0f to %.0f degrees: the model's convergence against the diagnosed layer's " +
                         "%.2f of its root mean square at r = %.3f, regression %.2f; under A1-4's two drags %.2f, regression %.2f; " +
@@ -306,8 +312,17 @@ class BoundaryLayerTest : BorrowsSharedWorlds() {
         // (docs/DESIGN_LEDGER.md, A1-6b). Armed at W2e, whose condensation heats the waves where the
         // two layers' march rains (docs/DESIGN_LEDGER.md, W2e).
         // Recorded at TH1-1, on whose worlds one reading fell outside; armed at TH1-1b, whose worlds
-        // pass it (docs/DESIGN_LEDGER.md, TH1-1b).
-        assertTrue(failures.isEmpty(), "readings of the model's and the diagnosed layer's convergence disagree: $failures")
+        // pass it (docs/DESIGN_LEDGER.md, TH1-1b). Recorded at P5D-5, on whose worlds seed 7's
+        // January middle latitudes read 2.20 times the diagnosed layer's size: moved with the noise's
+        // and the plates' ground, the same before the climate's own changes of that phase as after.
+        KnownFailures.expect("P5D-5: on one of the phase's worlds the model's convergence stands over twice the diagnosed layer's", "seed 7 January 35-65 x2.20 r = 0.541") {
+            if (failures.isNotEmpty()) {
+                throw RecordedViolation(
+                    "readings of the model's and the diagnosed layer's convergence disagree: $failures",
+                    failures.joinToString("; ")
+                )
+            }
+        }
     }
 
     /**

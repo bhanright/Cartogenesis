@@ -4,7 +4,12 @@ import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WildernessMode
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -132,7 +137,9 @@ internal object BasinRealms {
             // Returns a new count, because a wholly isolated island becomes a realm of its own.
             // Passing the old one here dropped those islands off the end of every later loop and
             // left them unclaimed after all — 3% of seed 7's land, which is what this was for.
-            realmCount = claimStragglers(units, realmOfUnit, realmCount, centroids(config, units))
+            realmCount = claimStragglers(
+                units, realmOfUnit, realmCount, centroids(config.width, units), config.width
+            )
         }
 
         val realms = schism(config, units, realmOfUnit, realmCount, quality, random)
@@ -219,7 +226,8 @@ internal object BasinRealms {
         units: BasinUnits,
         owner: IntArray,
         realmCount: Int,
-        centroids: Array<FloatArray>
+        centroids: Array<FloatArray>,
+        cellsAcross: Int
     ): Int {
         var changed = true
         while (changed) {
@@ -265,19 +273,26 @@ internal object BasinRealms {
                 val islandRealm = nextRealm++
                 island.forEach { owner[it] = islandRealm }
             } else {
-                val host = nearestRealm(units, owner, centroids, island)
+                val host = nearestRealm(units, owner, centroids, island, cellsAcross)
                 island.forEach { owner[it] = host }
             }
         }
         return nextRealm
     }
 
-    /** The realm whose nearest territory is closest to [island], by centroid distance. */
-    private fun nearestRealm(
+    /**
+     * The realm whose nearest territory is closest to [island], by centroid distance in cells.
+     *
+     * Measured the shorter way round, because the map wraps east to west on a grid [cellsAcross]
+     * wide: an island just across the antimeridian from a realm is that realm's neighbor, not the
+     * far side of the world's.
+     */
+    internal fun nearestRealm(
         units: BasinUnits,
         owner: IntArray,
         centroids: Array<FloatArray>,
-        island: List<Int>
+        island: List<Int>,
+        cellsAcross: Int
     ): Int {
         var nearest = 0
         var nearestDistanceSquared = Float.MAX_VALUE
@@ -285,7 +300,8 @@ internal object BasinRealms {
             val realm = owner[other]
             if (realm == NationResult.UNCLAIMED || units.area[other] == 0) continue
             island.forEach { mine ->
-                val across = centroids[other][CENTROID_COLUMN] - centroids[mine][CENTROID_COLUMN]
+                var across = abs(centroids[other][CENTROID_COLUMN] - centroids[mine][CENTROID_COLUMN])
+                if (across > cellsAcross / 2f) across = cellsAcross - across
                 val down = centroids[other][CENTROID_ROW] - centroids[mine][CENTROID_ROW]
                 val distanceSquared = across * across + down * down
                 if (distanceSquared < nearestDistanceSquared) {
@@ -322,22 +338,37 @@ internal object BasinRealms {
     private const val MIN_ISLAND_REALM_CELLS = 24
 
     /** The two slots of a centroid. */
-    private const val CENTROID_COLUMN = 0
-    private const val CENTROID_ROW = 1
+    internal const val CENTROID_COLUMN = 0
+    internal const val CENTROID_ROW = 1
 
-    /** Mean position of each unit's cells, for judging which realm an island lies nearest. */
-    private fun centroids(config: WorldGenConfig, units: BasinUnits): Array<FloatArray> {
-        val cellsAcross = config.width
+    /**
+     * Mean position of each unit's cells, in cells, for judging which realm an island lies nearest:
+     * [CENTROID_COLUMN] in 0 until [cellsAcross], [CENTROID_ROW] in 0 until the grid's rows.
+     *
+     * The column is a circular mean, the direction of the mean of each cell's column taken as an
+     * angle round the wrapped map, because an arithmetic mean puts a unit with cells either side of
+     * the antimeridian in the middle of the map, half a world from every cell it has. A unit spread
+     * evenly all the way round has no mean direction; it is given column 0, and such a unit is a
+     * polar band whose "nearest" is a question with no answer anyway.
+     */
+    internal fun centroids(cellsAcross: Int, units: BasinUnits): Array<FloatArray> {
         val centroids = Array(units.unitCount) { FloatArray(2) }
+        val eastward = DoubleArray(units.unitCount)
+        val northward = DoubleArray(units.unitCount)
+        val radiansPerColumn = 2.0 * PI / cellsAcross
         for (cell in units.unitOf.indices) {
             val unit = units.unitOf[cell]
             if (unit == BasinUnits.NONE) continue
-            centroids[unit][CENTROID_COLUMN] += (cell % cellsAcross).toFloat()
+            val angle = (cell % cellsAcross) * radiansPerColumn
+            eastward[unit] += cos(angle)
+            northward[unit] += sin(angle)
             centroids[unit][CENTROID_ROW] += (cell / cellsAcross).toFloat()
         }
         for (unit in 0 until units.unitCount) {
             val cellsInUnit = units.area[unit].coerceAtLeast(1).toFloat()
-            centroids[unit][CENTROID_COLUMN] /= cellsInUnit
+            val meanAngle = atan2(northward[unit], eastward[unit])
+            val column = meanAngle / radiansPerColumn
+            centroids[unit][CENTROID_COLUMN] = (if (column < 0.0) column + cellsAcross else column).toFloat()
             centroids[unit][CENTROID_ROW] /= cellsInUnit
         }
         return centroids

@@ -107,6 +107,46 @@ class ZonalClimate internal constructor(
         interpolate(water.at(season), latitudeDegrees)
 
     /**
+     * The warmest month ([warmest]) or the coldest of the air at [latitudeDegrees] that is part
+     * marine and part continental, for every marine share at once; null where either column was
+     * built without its year ([ZonalColumn.monthWindowsC]).
+     *
+     * The extreme of the blended year and not the blend of each column's own extreme: the marine
+     * air's warmest month runs a month or two behind the land's, so blending the two extremes
+     * describes a month that never happens, warmer than any the blended air has, and its coldest
+     * likewise colder. Each month-long window of the blended year is a line in the marine share,
+     * the land's departure from its annual mean where the share is zero and the sea's where it
+     * is one, so the extreme over the windows is their envelope ([BlendedMonthExtreme]). Both
+     * columns' windows are read between band centers as [landC] reads a band array.
+     */
+    internal fun blendedMonthExtreme(latitudeDegrees: Float, warmest: Boolean): BlendedMonthExtreme? {
+        val landWindows = land.monthWindowsC ?: return null
+        val seaWindows = sea.monthWindowsC ?: return null
+        val bands = land.annualC.size
+        val position = (EnergyBalance.POLE_DEGREES - latitudeDegrees) *
+            bands / EnergyBalance.POLE_TO_POLE_DEGREES - 0.5f
+        val lower = position.toInt().coerceIn(0, bands - 1)
+        val upper = (lower + 1).coerceAtMost(bands - 1)
+        val within = (position - lower).coerceIn(0f, 1f).toDouble()
+        fun between(windows: FloatArray, at: Int): Double =
+            windows[at + lower] + (windows[at + upper] - windows[at + lower]) * within
+        val landAnnualC = interpolate(land.annualC, latitudeDegrees).toDouble()
+        val seaAnnualC = interpolate(sea.annualC, latitudeDegrees).toDouble()
+        // The coldest month is the warmest of the year turned upside down.
+        val sign = if (warmest) 1.0 else -1.0
+        val windowCount = landWindows.size / bands
+        val atLand = DoubleArray(windowCount)
+        val towardSea = DoubleArray(windowCount)
+        for (window in 0 until windowCount) {
+            val landDepartureC = between(landWindows, window * bands) - landAnnualC
+            val seaDepartureC = between(seaWindows, window * bands) - seaAnnualC
+            atLand[window] = sign * landDepartureC
+            towardSea[window] = sign * (seaDepartureC - landDepartureC)
+        }
+        return BlendedMonthExtreme.over(sign, atLand, towardSea)
+    }
+
+    /**
      * A band array read at an arbitrary latitude, linearly between the two band centres either
      * side of it and flat beyond the outermost centres.
      *
@@ -122,6 +162,73 @@ class ZonalClimate internal constructor(
         val upper = (lower + 1).coerceAtMost(bands - 1)
         val within = (position - lower).coerceIn(0f, 1f)
         return bandValues[lower] + (bandValues[upper] - bandValues[lower]) * within
+    }
+}
+
+/**
+ * The extreme month of air at one latitude as a function of its marine share `w`, 0..1: the upper
+ * envelope of one line `atLand + w towardSea` per month-long window of the year, as a departure from
+ * the blended air's annual mean in degrees Celsius, times [sign] (minus one for the coldest month).
+ * The envelope is convex and piecewise linear; [startShares] holds where each of its pieces begins,
+ * rising from zero, and [intercepts] and [slopes] each piece's line.
+ */
+internal class BlendedMonthExtreme private constructor(
+    private val sign: Double,
+    private val startShares: DoubleArray,
+    private val intercepts: DoubleArray,
+    private val slopes: DoubleArray
+) {
+    /** The extreme month's departure from the annual mean of air [marineShare] marine, degrees Celsius. */
+    fun departureC(marineShare: Float): Float {
+        val share = marineShare.toDouble()
+        var piece = 0
+        while (piece + 1 < startShares.size && startShares[piece + 1] <= share) piece++
+        return (sign * (intercepts[piece] + slopes[piece] * share)).toFloat()
+    }
+
+    companion object {
+        /**
+         * The envelope of the lines [atLand] + `w` [towardSea] over `w` in 0..1, walked from zero:
+         * at each corner the line that overtakes the one on top soonest, the steeper of two that
+         * overtake together, is the next piece. Each piece is steeper than the last, so the walk
+         * ends after at most one step a line.
+         */
+        fun over(sign: Double, atLand: DoubleArray, towardSea: DoubleArray): BlendedMonthExtreme {
+            var top = 0
+            for (line in atLand.indices) {
+                if (atLand[line] > atLand[top] || (atLand[line] == atLand[top] && towardSea[line] > towardSea[top])) top = line
+            }
+            val starts = ArrayList<Double>()
+            val pieces = ArrayList<Int>()
+            starts += 0.0
+            pieces += top
+            var from = 0.0
+            while (true) {
+                var next = -1
+                var nextShare = 1.0
+                for (line in atLand.indices) {
+                    if (towardSea[line] <= towardSea[top]) continue
+                    // Where this steeper line meets the one on top; never before the corner already
+                    // passed, which only rounding could put it at.
+                    val meets = maxOf(from, (atLand[top] - atLand[line]) / (towardSea[line] - towardSea[top]))
+                    if (meets < nextShare || (next >= 0 && meets == nextShare && towardSea[line] > towardSea[next])) {
+                        next = line
+                        nextShare = meets
+                    }
+                }
+                if (next < 0) break
+                starts += nextShare
+                pieces += next
+                top = next
+                from = nextShare
+            }
+            return BlendedMonthExtreme(
+                sign,
+                starts.toDoubleArray(),
+                DoubleArray(pieces.size) { atLand[pieces[it]] },
+                DoubleArray(pieces.size) { towardSea[pieces[it]] }
+            )
+        }
     }
 }
 
@@ -160,7 +267,15 @@ class ZonalColumn internal constructor(
      * is: what the perennial sea ice is read on, the pack that survives a summer (see
      * `ClimateStage`'s perennial mask for why a half-year and not a month).
      */
-    val warmestHalfC: FloatArray
+    val warmestHalfC: FloatArray,
+    /**
+     * Every month-long window of the year, band by band: the mean over [EnergyBalance.MONTH_STEPS]
+     * steps from each step of the year on, round the year, indexed `start * bands + band`, degrees
+     * Celsius; [warmestMonthC] and [coldestMonthC] are its extremes. Kept so air that is part this
+     * column's and part another's can take the extreme of its own blended year
+     * ([ZonalClimate.blendedMonthExtreme]); null where a column was built without its year.
+     */
+    internal val monthWindowsC: FloatArray? = null
 ) {
     internal fun at(season: Season): FloatArray = when (season) {
         Season.ANNUAL -> annualC
@@ -1732,8 +1847,9 @@ object EnergyBalance {
      * the July half's complement, so those two average exactly to the annual mean; the months do
      * not, and nothing treats them as though they did.
      */
-    private fun splitIntoSeasons(year: DoubleArray): ZonalColumn {
+    internal fun splitIntoSeasons(year: DoubleArray): ZonalColumn {
         val annual = FloatArray(BANDS)
+        val monthWindows = FloatArray(STEPS_PER_YEAR * BANDS)
         val warmestMonth = FloatArray(BANDS)
         val coldestMonth = FloatArray(BANDS)
         val july = FloatArray(BANDS)
@@ -1750,12 +1866,14 @@ object EnergyBalance {
             for (step in 0 until MONTH_STEPS) monthTotal += year[step * BANDS + band]
             var warmestMonthTotal = monthTotal
             var coldestMonthTotal = monthTotal
+            monthWindows[band] = (monthTotal / MONTH_STEPS).toFloat()
             var halfTotal = 0.0
             for (step in 0 until HALF_YEAR_STEPS) halfTotal += year[step * BANDS + band]
             var warmestHalfTotal = halfTotal
             for (start in 1 until STEPS_PER_YEAR) {
                 monthTotal += year[((start + MONTH_STEPS - 1) % STEPS_PER_YEAR) * BANDS + band] -
                     year[(start - 1) * BANDS + band]
+                monthWindows[start * BANDS + band] = (monthTotal / MONTH_STEPS).toFloat()
                 if (monthTotal > warmestMonthTotal) warmestMonthTotal = monthTotal
                 if (monthTotal < coldestMonthTotal) coldestMonthTotal = monthTotal
                 halfTotal += year[((start + HALF_YEAR_STEPS - 1) % STEPS_PER_YEAR) * BANDS + band] -
@@ -1773,7 +1891,7 @@ object EnergyBalance {
             julyHalf[band] = (julyHalfTotal / HALF_YEAR_STEPS).toFloat()
             januaryHalf[band] = ((yearTotal - julyHalfTotal) / HALF_YEAR_STEPS).toFloat()
         }
-        return ZonalColumn(annual, warmestMonth, coldestMonth, july, january, julyHalf, januaryHalf, warmestHalf)
+        return ZonalColumn(annual, warmestMonth, coldestMonth, july, january, julyHalf, januaryHalf, warmestHalf, monthWindows)
     }
 
     /** The sum of one band's recorded [year] over [steps] steps from [firstStep], round the year. */

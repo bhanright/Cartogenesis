@@ -132,6 +132,18 @@ internal object GeometryExpectations {
             finding(layer, Detector.ALIGNED_SIDE, F.ISOTHERMS_ALONG_ROWS)
             finding(layer, Detector.CREASES, F.ISOTHERMS_ALONG_ROWS)
         }
+        // Phase 5's worlds carry land over a pole more often, and these layers' lines there: each place
+        // is within ten degrees of one (rows 19, 502 and 508 of 512). The bearing counts are of the
+        // whole layer, and that their preference lies at the poles is not traced.
+        finding("lake fans", Detector.ALIGNED_SIDE, F.LINES_AT_THE_POLES)
+        finding("lake fans", Detector.FACETS, F.LINES_AT_THE_POLES)
+        finding("floodplain deposits", Detector.CREASES, F.LINES_AT_THE_POLES)
+        for (layer in listOf("satellite rock", "satellite rock through the cover")) {
+            finding(layer, Detector.ALIGNED_SIDE, F.LINES_AT_THE_POLES)
+            finding(layer, Detector.ISOTROPY, F.LINES_AT_THE_POLES)
+        }
+        finding("lake fans", Detector.ISOTROPY, F.LINES_AT_THE_POLES)
+        finding("isobaths", Detector.ISOTROPY, F.LINES_AT_THE_POLES)
         for (layer in listOf("isohyets", "April to September isohyets", "October to March isohyets")) {
             finding(layer, Detector.CREASES, F.ISOHYET_CREASE)
             finding(layer, Detector.ALIGNED_SIDE, F.ISOHYETS_ALONG_ROWS)
@@ -190,6 +202,16 @@ internal object GeometryExpectations {
         known("7/crust edge/ALIGNED_SIDE", "4@(671,1)=222.0 +(537,2)(797,5)(917,11)")
         known("7/crust edge/FACETS", "4@(671,1)=222.5 +(808,5)(917,11)(1023,15)")
         known("7/crust edge/CREASES", "1@(782,1)=12.43")
+        // Phase 5's, by the poles: see [GeometryFindings.LINES_AT_THE_POLES].
+        known("7/ice as drawn/CREASES", "1@(452,508)=10.92")
+        known("7/floodplain deposits/CREASES", "1@(66,502)=7.140")
+        known("7/isotherms/ALIGNED_SIDE", "1@(418,508)=66.00")
+        known("7/July isotherms/ALIGNED_SIDE", "1@(418,507)=65.00")
+        known("7/January isotherms/ALIGNED_SIDE", "1@(418,508)=66.00")
+        known("7/satellite rock/ISOTROPY", "1@(0,-1)=1.622")
+        known("7/satellite rock/ALIGNED_SIDE", "1@(419,508)=65.00")
+        known("7/satellite rock through the cover/ISOTROPY", "1@(0,-1)=1.639")
+        known("7/satellite rock through the cover/ALIGNED_SIDE", "1@(419,508)=65.00")
         known("42/coast/ISOTROPY", "1@(0,-1)=1.620")
         known("42/coast/ALIGNED_SIDE", "3@(263,4)=106.0 +(121,2)(830,7)")
         known("42/coast/FACETS", "2@(189,3)=255.0 +(827,7)")
@@ -218,12 +240,18 @@ internal object GeometryExpectations {
         known("42/isotherms/CREASES", "1@(316,4)=12.60")
         known("42/January isotherms/CREASES", "1@(316,4)=12.63")
         known("42/satellite streaks/CREASES", "1@(442,230)=6.557")
+        // Phase 5's, by the poles: see [GeometryFindings.LINES_AT_THE_POLES].
+        known("42/isotherms/ALIGNED_SIDE", "1@(517,510)=84.00")
+        known("42/July isotherms/ALIGNED_SIDE", "1@(500,511)=120.0")
+        known("42/January isotherms/ALIGNED_SIDE", "1@(523,510)=71.00")
         known("1234/coast/FACETS", "1@(561,502)=86.00")
         known("1234/coast as drawn/FACETS", "1@(569,502)=55.02")
         known("1234/terrain contours/FACETS", "1@(514,503)=53.03")
         known("1234/plate boundaries/ALIGNED_SIDE", "1@(315,39)=39.00")
         known("1234/crust edge/ALIGNED_SIDE", "1@(747,508)=65.00")
         known("1234/crust edge/FACETS", "4@(494,492)=74.64 +(576,501)(637,502)(747,508)")
+        // Phase 5's, by the poles: see [GeometryFindings.LINES_AT_THE_POLES].
+        known("1234/lake fans/ALIGNED_SIDE", "1@(365,508)=48.00")
         known("99/coast/ALIGNED_SIDE", "3@(963,2)=95.00 +(885,3)(617,22)")
         known("99/coast/FACETS", "4@(922,3)=176.0 +(623,21)(910,31)(30,40)")
         known("99/coast as drawn/ALIGNED_SIDE", "2@(882,2)=47.97 +(617,21)")
@@ -242,6 +270,13 @@ internal object GeometryExpectations {
         known("99/crust edge/ISOTROPY", "1@(0,-1)=1.544")
         known("99/crust edge/ALIGNED_SIDE", "4@(966,2)=175.0 +(952,2)(88,4)(822,480)")
         known("99/crust edge/FACETS", "6@(966,2)=175.0 +(848,3)(88,4)(151,8)(472,18)(244,35)")
+        // Phase 5's: by the poles ([GeometryFindings.LINES_AT_THE_POLES]), but for the ice surface's
+        // arc, round bare ground in the sheet's margin at 78 north ([GeometryFindings.ICE_ARCS]).
+        known("99/isobaths/ISOTROPY", "1@(0,-1)=1.538")
+        known("99/ice surface/ARCS", "1@(230,35)=121.9")
+        known("99/lake fans/ISOTROPY", "1@(0,-1)=1.554")
+        known("99/lake fans/FACETS", "1@(74,19)=70.00")
+        known("99/July isotherms/CREASES", "2@(787,497)=13.49 +(830,509)")
         insufficient("coast", Detector.ISOTROPY, 1234L, 99L)
         insufficient("coast", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
         insufficient("coast as drawn", Detector.ISOTROPY, 7L, 1234L, 99L)

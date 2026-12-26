@@ -482,18 +482,15 @@ object CultureStage {
         }
 
         val described = ArrayList<Culture>()
+        val stemsTaken = HashSet<String>()
         hearths.forEachIndexed { id, hearthUnit ->
             val area = settledCells[id] ?: 0
             if (area == 0) return@forEachIndexed
-            val nameSeed = config.seed * NAME_SEED_MULTIPLIER +
-                id * NAME_SEED_STRIDE + NAME_SEED_OFFSET
+            val nameSeed = nameSeedOf(config.seed, id)
             described.add(
                 Culture(
                     id = id,
-                    // A bare stem rather than a region name: `NameKind.REGION` produces things
-                    // like "Expanse of Progrus", which reads as nonsense once "peoples" is added.
-                    // Real names for this are plain adjectives — Slavic, Turkic, Han.
-                    name = "${NameForge.stem(nameSeed, 0L).replaceFirstChar { it.uppercase() }} peoples",
+                    name = peopleName(nameSeed, stemsTaken),
                     hearthCell = hearthCell[id],
                     cellCount = area,
                     dominantBiome = biomeTally[id]?.entries
@@ -531,6 +528,30 @@ object CultureStage {
     private const val NAME_SEED_MULTIPLIER = 31L
     private const val NAME_SEED_STRIDE = 7919L
     private const val NAME_SEED_OFFSET = 13L
+
+    /** The naming style of the people from hearth [id] in the world of [worldSeed]. */
+    internal fun nameSeedOf(worldSeed: Long, id: Int): Long =
+        worldSeed * NAME_SEED_MULTIPLIER + id * NAME_SEED_STRIDE + NAME_SEED_OFFSET
+
+    /**
+     * What a people in the naming style [nameSeed] are called, "the Verrin peoples", on a stem
+     * [stemsTaken] does not already hold; the stem is added to it.
+     *
+     * A bare stem rather than a region name: `NameKind.REGION` produces things like "Expanse of
+     * Progrus", which reads as nonsense once "peoples" is added. Real names for this are plain
+     * adjectives — Slavic, Turkic, Han. Two peoples on one stem are one name, so the later of them,
+     * in hearth order, draws its stem again from its own style.
+     */
+    internal fun peopleName(nameSeed: Long, stemsTaken: MutableSet<String>): String {
+        val stem = NameForge.firstUnused(stemsTaken, { it }) { attempt ->
+            NameForge.stem(nameSeed, NameForge.retrySalt(PEOPLE_NAME_SALT, attempt))
+                .replaceFirstChar { it.uppercase() }
+        }
+        return "$stem peoples"
+    }
+
+    /** The salt of a people's name in its own style. */
+    private const val PEOPLE_NAME_SALT = 0L
 
     /**
      * Packs a spread cost and a culture-and-unit index into one sortable long: the cost's raw bits

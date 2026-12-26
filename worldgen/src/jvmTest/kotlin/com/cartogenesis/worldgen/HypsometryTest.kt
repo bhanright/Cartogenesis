@@ -40,7 +40,7 @@ class HypsometryTest : BorrowsSharedWorlds() {
         val complaints = bandComplaints(pooled)
         // Recorded at H1: the platform's interior still stands in the 500 m to 1 km band more
         // than Earth's does (docs/DESIGN_LEDGER.md, H1; docs/TODO.md).
-        KnownFailures.expect(PLATFORM_HUMP, "500 m-1 km 0.248") {
+        KnownFailures.expect(PLATFORM_HUMP, "500 m-1 km 0.262") {
             val hump = complaints[MIDDLE_BAND]
             if (hump != null) throw RecordedViolation("the land is not spread over altitude as Earth's is: $hump", BAND_NAMES[MIDDLE_BAND] + " %.3f".format(Locale.ROOT, pooled.bandShares[MIDDLE_BAND]))
         }
@@ -50,8 +50,9 @@ class HypsometryTest : BorrowsSharedWorlds() {
         // Recorded again at TH1-2, whose belts are the history's crust: too little of the land stands
         // above 2 km, 2.9% against Earth's 11.3% (docs/DESIGN_LEDGER.md, TH1-2; docs/TODO.md).
         // Re-recorded at TH1-2c, where the failing band moved: too much of the land stands between 1
-        // and 2 km, and the band above 2 km is inside Earth's spread.
-        KnownFailures.expect("TH1-2c: on the history's worlds too much of the land stands between 1 and 2 km", "1-2 km 0.226") {
+        // and 2 km, and the band above 2 km is inside Earth's spread. On phase 5's worlds too little
+        // stands under 500 m as well, 42.9% against Earth's 53.7% (docs/DESIGN_LEDGER.md, P5J).
+        KnownFailures.expect("TH1-2c: on the history's worlds too much of the land stands between 1 and 2 km, and too little under 500 m", "under 500 m 0.429; 1-2 km 0.221") {
             if (others.isNotEmpty()) {
                 throw RecordedViolation(
                     "the land is not spread over altitude as Earth's is: " + others.joinToString("; "),

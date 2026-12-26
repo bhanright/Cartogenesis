@@ -125,7 +125,11 @@ internal object DrownedValleys {
         if (cut.landCellCount == 0 || cut.landCellCount == cellCount) return cut
 
         val threshold = cut.shorelineHeight
-        val landRelief = (height.max() - threshold).coerceAtLeast(1e-6f)
+        // The land's half of the field as the world declares it, which is what every other land
+        // cell of [SeaLevelResult.relativeElevation] is divided by. The field's own highest ground
+        // less the shoreline is a different number on every world, so floors divided by it stood on
+        // a ruler of their own and could read above the walls they were kept under.
+        val landHalfOfField = scale.landHalfOfField.coerceAtLeast(SeaLevelStage.MIN_RANGE)
         // Everything the sea took when it came back up: ground within the postglacial rise of
         // today's shoreline. Nothing deeper is this pass's business, because a valley deeper than
         // the rise was an embayment before the sea moved.
@@ -185,7 +189,7 @@ internal object DrownedValleys {
         val isLand = cut.isLand.copyOf()
         val relative = cut.relativeElevation.copy()
         val filled = raiseTheValleyFloors(
-            unresolved, cut, height, isLand, relative, threshold, landRelief,
+            unresolved, cut, height, isLand, relative, threshold, landHalfOfField,
             scale.fieldShareOfMetres(1f), channelShareOfCell
         )
         lastRun = Census(drowned.size, filled, kept)
@@ -213,8 +217,8 @@ internal object DrownedValleys {
      * are no higher than the water at its mouth is a valley the sea is entitled to.
      *
      * [oneMetre] is one metre of altitude in the raw height field's units, which is that least
-     * fall; [landRelief] is the field's own span above the shoreline, which is what the raised
-     * floors are renormalised against so they read like every other land cell.
+     * fall; [landHalfOfField] is the land's half of the field, `WorldScale.landHalfOfField`, which is
+     * what the raised floors are divided by so they read like every other land cell.
      */
     private fun raiseTheValleyFloors(
         unresolved: List<Int>,
@@ -223,7 +227,7 @@ internal object DrownedValleys {
         isLand: BooleanArray,
         relative: FloatField,
         threshold: Float,
-        landRelief: Float,
+        landHalfOfField: Float,
         oneMetre: Float,
         channelShareOfCell: FloatArray
     ): Int {
@@ -269,7 +273,7 @@ internal object DrownedValleys {
 
                 isLand[cell] = true
                 raised[cell] = floor
-                relative.data[cell] = (floor - threshold) / landRelief
+                relative.data[cell] = (floor - threshold) / landHalfOfField
                 filled++
                 neighboursOf(cell, cellsAcross, cellsDown).forEach { neighbour ->
                     if (neighbour in wanted && !isLand[neighbour]) next.add(neighbour)

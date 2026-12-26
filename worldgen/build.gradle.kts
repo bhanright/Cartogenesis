@@ -270,7 +270,9 @@ val deepClassesByStage: Map<String, List<String>> = mapOf(
     "ocean" to listOf(
         "com.cartogenesis.worldgen.OceanLeavesTheGroundTest.the ground is the same with the currents and without them",
         // A control world of its own at 256 rows, the one MeridionalWindTest's deep cases build.
-        "com.cartogenesis.worldgen.CirculationRescueTest"
+        "com.cartogenesis.worldgen.CirculationRescueTest",
+        // A drawn sea whose heat spends the cycle's whole budget failing before the rescue, two minutes.
+        "com.cartogenesis.worldgen.HeatRescueTest"
     ),
     "climate" to listOf(
         "com.cartogenesis.worldgen.AtmosphereCouplingTest.the plain iteration does not settle, and where the loop starts does not move where it settles",
@@ -380,6 +382,10 @@ tasks.register<Test>("deepTest") {
     // The deep tier's own share (see the root build script): fewer, larger workers.
     maxParallelForks = rootProject.extra["worldgenDeepTestForks"] as Int
     maxHeapSize = rootProject.extra["worldgenDeepTestHeap"] as String
+    // A worker of its own for each class. A class's worlds outlive it in the worker (the shared ones
+    // and what a test keeps in its companion), and with several classes to a worker a 1,024-row climate
+    // ran out of heap in whichever class came last; the disk cache hands the next worker its worlds.
+    forkEvery = 1
 }
 
 tasks.register<Test>("audit") {

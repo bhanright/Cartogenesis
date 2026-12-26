@@ -28,9 +28,7 @@ class PinRecordsTest {
 
     @Test
     fun `a stale pin fails, is recorded under record mode, and holds once the rewriter writes it`() {
-        // Under `-Precord` the whole task records, and a stale pin cannot be shown failing.
-        if (PinRecords.recording) return
-        val stale = assertFailsWith<AssertionError> { stalePin(sink) }
+        val stale = under(PinRecords.Mode.EXACT) { assertFailsWith<AssertionError> { stalePin(sink) } }
         assertTrue(stale.message!!.contains("a different violation"), "the stale pin did not fail as a stale pin: ${stale.message}")
 
         val directory = Files.createTempDirectory("pin-records").toFile()
@@ -72,6 +70,59 @@ class PinRecordsTest {
             assertEquals(listOf(FINDING, FINDING), reported, "the rewritten pin does not hold")
         } finally {
             directory.deleteRecursively()
+        }
+    }
+
+    /**
+     * Where the figures may move, the stale pin passes and is listed with both its figures, a
+     * same failure on another seed is set apart from a moved number, and a clause that no longer
+     * fails is listed too. Held exactly, each of the three fails. A second kind of violation beside
+     * the recorded one, whatever the clause throws besides its own violation, and a signature that
+     * measures nothing, fail in both.
+     */
+    @Test
+    fun `figures that may move are listed and pass, and nothing else does`() {
+        val listed = ArrayList<String>()
+        fun held(clause: () -> Unit) = KnownFailures.held(
+            FINDING, "seed 7 at 0.198", clause, recordable = true, sink, listed = { heading, detail -> listed.add("$heading $detail") }
+        )
+        val moved = { throw RecordedViolation("a seed under the pin", measured) }
+        val another = { throw RecordedViolation("two seeds under the pin", "seed 7 at 0.198, seed 42 at 0.150") }
+        val anotherKind = { throw RecordedViolation("a seed under the pin and the mean over it", "seed 7 at 0.198; the mean 0.5") }
+        val unmeasured = { throw RecordedViolation("a seed under the pin", "a seed") }
+
+        under(PinRecords.Mode.EXACT) {
+            for (clause in listOf(moved, another, anotherKind, { })) assertFailsWith<AssertionError> { held(clause) }
+        }
+        assertEquals(emptyList(), listed + reported, "a pin held exactly was let through")
+
+        under(PinRecords.Mode.MOVING) {
+            held(moved)
+            held(another)
+            held { }
+            val refused = assertFailsWith<AssertionError> { held(anotherKind) }
+            assertTrue(refused.message!!.contains("[the mean #]"), "refused as: ${refused.message}")
+            assertFailsWith<AssertionError> { held(unmeasured) }
+            assertFailsWith<AssertionError> { held { assertEquals(1, 2) } }
+            assertFailsWith<IllegalStateException> { held { error("setup") } }
+        }
+        assertEquals(
+            listOf(
+                "MOVED [$FINDING] [seed 7 at 0.198] -> [$measured]",
+                "MOVED AND SPREAD [$FINDING] [seed 7 at 0.198] -> [seed 7 at 0.198, seed 42 at 0.150]",
+                "NO LONGER FAILS [$FINDING] recorded as [seed 7 at 0.198]"
+            ),
+            listed
+        )
+        assertEquals(listOf(FINDING, FINDING), reported, "the two that still fail are known failures still")
+    }
+
+    private fun <T> under(mode: PinRecords.Mode, block: () -> T): T {
+        PinRecords.forced = mode
+        try {
+            return block()
+        } finally {
+            PinRecords.forced = null
         }
     }
 

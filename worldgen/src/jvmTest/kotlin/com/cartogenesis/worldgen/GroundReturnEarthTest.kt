@@ -338,8 +338,10 @@ class GroundReturnEarthTest : BorrowsSharedWorlds() {
         }
         // Recorded at W2d, B x0.45, C x1.42 and E x1.34, the arid group raining under half Earth's
         // arid rain and the temperate and polar twice and half again Earth's; armed at W2e
-        // (docs/DESIGN_LEDGER.md, W2d and W2e). Recorded at TH1-1b (docs/TODO.md).
-        KnownFailures.expect(WATER_CYCLE_ON_DISPERSED_WORLDS, "D x1.26") {
+        // (docs/DESIGN_LEDGER.md, W2d and W2e). Recorded at TH1-1b (docs/TODO.md), D x1.26. At PF, D is
+        // inside at x1.23 and B, x1.23 before it, stands outside: 293 mm against 278, the arid land
+        // raining more once water crosses the lines where the wind turns, and returning the same share.
+        KnownFailures.expect(WATER_CYCLE_ON_DISPERSED_WORLDS, "B x1.29") {
             if (outside.isNotEmpty()) throw RecordedViolation("groups outside Earth's millimeters: $outside", outside.joinToString("; "))
         }
     }

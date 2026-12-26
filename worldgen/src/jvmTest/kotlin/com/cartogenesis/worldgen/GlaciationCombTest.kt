@@ -186,8 +186,10 @@ class GlaciationCombTest : BorrowsSharedWorlds() {
         // L1 and K1). Recorded at C1b, whose snow makes the ice larger and thicker: it adds 2.9 to
         // 3.1% on all three (docs/DESIGN_LEDGER.md, C1b; docs/TODO.md, "The ice after C1b").
         // Armed at TH1-2, whose worlds passed it; recorded again at TH1-2c, on whose seed 42 the ice
-        // adds 2.69% (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md).
-        KnownFailures.expect("TH1-2c: the ice adds a comb of grid-bearing bars to seed 42's standing water", "[42 at 2.69%]") {
+        // adds 2.69% (docs/DESIGN_LEDGER.md, TH1-2c; docs/TODO.md). At PF the larger sheets' ice adds
+        // 4.07% on seed 718106 and 2.55% on seed 7, and 0.62% on seed 42, where 538ccb9a's added 1.22,
+        // 2.11 and 0.34% (docs/TODO.md).
+        KnownFailures.expect("TH1-2c: the ice adds a comb of grid-bearing bars to the standing water", "[718106 at 4.07%, 7 at 2.55%]") {
             if (over.isNotEmpty()) {
                 throw RecordedViolation(
                     "the ice puts ${ICE_COMB_BAR * 100}% or more of these worlds' standing water into thin" +

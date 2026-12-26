@@ -248,7 +248,8 @@ internal object GeometryFindings {
      * along them, and the coldest isotherm runs 65 to 120 steps along the last rows before the pole,
      * recorded under [ISOTHERMS_ALONG_ROWS]. A hundred and twenty columns of the last row are 15 km
      * of ground. The pictures of each are the census's; the bearing counts of the same layers and of
-     * the isobaths are recorded with them and not traced to the poles (docs/TODO.md).
+     * the isobaths are recorded with them and not traced to the poles (docs/TODO.md). The lakes' open
+     * water is: 99's lakes at the northern ice's margin, 80 to 85 degrees north.
      */
     const val LINES_AT_THE_POLES = "near a pole the ground's lines run along the map's rows"
 

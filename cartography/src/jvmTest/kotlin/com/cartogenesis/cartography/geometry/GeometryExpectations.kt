@@ -144,6 +144,9 @@ internal object GeometryExpectations {
         }
         finding("lake fans", Detector.ISOTROPY, F.LINES_AT_THE_POLES)
         finding("isobaths", Detector.ISOTROPY, F.LINES_AT_THE_POLES)
+        // Traced to the pole (99 at 512 rows since PF): poleward of 75 degrees the lakes' edges run twice
+        // as far along the rows as down the columns, and 0.9 to 1.3 times as far nearer the equator.
+        finding("lakes' open water", Detector.ISOTROPY, F.LINES_AT_THE_POLES)
         for (layer in listOf("isohyets", "April to September isohyets", "October to March isohyets")) {
             finding(layer, Detector.CREASES, F.ISOHYET_CREASE)
             finding(layer, Detector.ALIGNED_SIDE, F.ISOHYETS_ALONG_ROWS)
@@ -210,6 +213,10 @@ internal object GeometryExpectations {
         known("7/January isotherms/ALIGNED_SIDE", "1@(418,508)=66.00")
         known("7/satellite rock/ISOTROPY", "1@(0,-1)=1.622")
         known("7/satellite rock/ALIGNED_SIDE", "1@(419,508)=65.00")
+        // PF's, in the last six rows before the pole, where its rain moved the ice's edge.
+        known("7/ice sheet ground/RIGHT_ANGLES", "1@(209,506)=1.000")
+        known("7/ice carving/RIGHT_ANGLES", "1@(209,506)=1.000")
+        known("7/peoples' borders/FACETS", "1@(314,508)=78.00")
         known("7/satellite rock through the cover/ISOTROPY", "1@(0,-1)=1.639")
         known("7/satellite rock through the cover/ALIGNED_SIDE", "1@(419,508)=65.00")
         known("42/coast/ISOTROPY", "1@(0,-1)=1.620")
@@ -277,6 +284,9 @@ internal object GeometryExpectations {
         known("99/lake fans/ISOTROPY", "1@(0,-1)=1.554")
         known("99/lake fans/FACETS", "1@(74,19)=70.00")
         known("99/July isotherms/CREASES", "2@(787,497)=13.49 +(830,509)")
+        // PF's: the lakes at the northern ice's margin, and a level line round a bay in the ice at 75 north.
+        known("99/lakes' open water/ISOTROPY", "1@(0,-1)=1.698")
+        known("99/terrain contours/ARCS", "1@(354,43)=122.5")
         insufficient("coast", Detector.ISOTROPY, 1234L, 99L)
         insufficient("coast", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
         insufficient("coast as drawn", Detector.ISOTROPY, 7L, 1234L, 99L)
@@ -286,7 +296,7 @@ internal object GeometryExpectations {
         insufficient("lakes", Detector.RECTANGLE, 7L, 42L, 1234L, 99L)
         insufficient("lakes", Detector.FACETS, 42L, 1234L)
         insufficient("lakes", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
-        insufficient("lakes' open water", Detector.ISOTROPY, 7L, 42L, 1234L, 99L)
+        insufficient("lakes' open water", Detector.ISOTROPY, 7L, 42L, 1234L)
         insufficient("lakes' open water", Detector.ALIGNED_SIDE, 7L, 42L, 1234L)
         insufficient("lakes' open water", Detector.RECTANGLE, 7L, 42L, 1234L, 99L)
         insufficient("lakes' open water", Detector.FACETS, 7L, 42L, 1234L)

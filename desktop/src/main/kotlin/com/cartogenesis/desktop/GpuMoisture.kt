@@ -158,6 +158,7 @@ class GpuMoisture private constructor(
         header.append("#define ROWS_PER_THREAD ${(rows + workgroupRows - 1) / workgroupRows}\n")
         header.append("#define CROSSING_GROUP $CROSSING_GROUP\n")
         header.append("#define STEP_WIDTH ${MoistureDeviceRun.STEP_WIDTH}\n")
+        header.append("#define REVERSAL_FIELDS ${MoistureDeviceRun.REVERSAL_FIELDS}\n")
         header.append("uniform double RAIN_SHADOW_SCALE;\n")
         header.append("const double SINGLE_BALANCE_TOLERANCE = ${literal(SINGLE_BALANCE_TOLERANCE)};\n")
         if (leakShareForTheControl > 0.0) header.append("#define CONTROL_LEAK_SHARE ${literal(leakShareForTheControl)}\n")
@@ -383,8 +384,8 @@ class GpuMoisture private constructor(
             }
             put(INTS_BINDING, intOffset(season, KIND), Int.SIZE_BYTES, kind)
             put(INTS_BINDING, intOffset(season, TURN_SLOT), Int.SIZE_BYTES, fields.turnSlot)
-            put(INTS_BINDING, intOffset(season, BL_SENT_SLOT), Int.SIZE_BYTES, fields.boundary.sentSlot)
-            put(INTS_BINDING, intOffset(season, FT_SENT_SLOT), Int.SIZE_BYTES, fields.free.sentSlot)
+            put(INTS_BINDING, intOffset(season, BL_REVERSAL_SLOT), Int.SIZE_BYTES, fields.boundary.reversalSlot)
+            put(INTS_BINDING, intOffset(season, FT_REVERSAL_SLOT), Int.SIZE_BYTES, fields.free.reversalSlot)
         }
 
         private fun uploadAirFields(season: Int, fields: MoistureDeviceSeason) {
@@ -468,6 +469,7 @@ class GpuMoisture private constructor(
             for (row in 0 until rows) {
                 small[smallLayout.rowConstants + row] = run.secondsPerColumn[row]
                 small[smallLayout.rowConstants + rows + row] = run.faceMixing[row]
+                small[smallLayout.rowConstants + 2 * rows + row] = run.reversalFollowing
             }
             put(SMALL_BINDING, 0L, Double.SIZE_BYTES, small)
         }
@@ -529,14 +531,14 @@ class GpuMoisture private constructor(
 
     /**
      * Where each season's small arrays stand in the small buffer, as the shader's layout table
-     * reads them: the turns' condensate banks, the sent parcels, the rows' parcels; then the
+     * reads them: the turns' condensate banks, the reversals' faces, the rows' parcels; then the
      * per-row constants and the faces' working space.
      */
     private class SmallLayout(run: MoistureDeviceRun) {
         val rows = run.cellsDown
         val turnBase = IntArray(SEASONS)
-        val boundarySentBase = IntArray(SEASONS)
-        val freeSentBase = IntArray(SEASONS)
+        val boundaryReversalBase = IntArray(SEASONS)
+        val freeReversalBase = IntArray(SEASONS)
         val boundaryParcelBase = IntArray(SEASONS)
         val freeParcelBase = IntArray(SEASONS)
         val rowConstants: Int
@@ -548,8 +550,8 @@ class GpuMoisture private constructor(
             var cursor = 0
             for ((season, fields) in run.seasons.withIndex()) {
                 turnBase[season] = cursor; cursor += TURN_FIELDS * fields.turnCells
-                boundarySentBase[season] = cursor; cursor += BOUNDARY_SENT_FIELDS * fields.boundary.sentSlots
-                freeSentBase[season] = cursor; cursor += FREE_SENT_FIELDS * fields.free.sentSlots
+                boundaryReversalBase[season] = cursor; cursor += MoistureDeviceRun.REVERSAL_FIELDS * fields.boundary.reversalSlots
+                freeReversalBase[season] = cursor; cursor += MoistureDeviceRun.REVERSAL_FIELDS * fields.free.reversalSlots
                 boundaryParcelBase[season] = cursor; cursor += SWEEPS * BOUNDARY_PARCEL_FIELDS * rows
                 freeParcelBase[season] = cursor; cursor += SWEEPS * FREE_PARCEL_FIELDS * rows
             }
@@ -559,8 +561,8 @@ class GpuMoisture private constructor(
             table = IntArray(SEASONS * LAYOUT_PER_SEASON + 2)
             for (season in 0 until SEASONS) {
                 table[season * LAYOUT_PER_SEASON] = turnBase[season]
-                table[season * LAYOUT_PER_SEASON + 1] = boundarySentBase[season]
-                table[season * LAYOUT_PER_SEASON + 2] = freeSentBase[season]
+                table[season * LAYOUT_PER_SEASON + 1] = boundaryReversalBase[season]
+                table[season * LAYOUT_PER_SEASON + 2] = freeReversalBase[season]
                 table[season * LAYOUT_PER_SEASON + 3] = boundaryParcelBase[season]
                 table[season * LAYOUT_PER_SEASON + 4] = freeParcelBase[season]
             }
@@ -579,18 +581,23 @@ class GpuMoisture private constructor(
             listOf(it.vapor, it.vaporLand)
         }
 
-        /** Copies [fields]' turn banks and parcels into [small]. */
+        /** Copies [fields]' turn banks, reversals and parcels into [small]. */
         fun scatter(season: Int, fields: MoistureDeviceSeason, small: DoubleArray) {
             for ((index, array) in turnArrays(fields).withIndex()) array.copyInto(small, turnBase[season] + index * fields.turnCells)
+            fields.boundary.reversal.copyInto(small, boundaryReversalBase[season])
+            fields.free.reversal.copyInto(small, freeReversalBase[season])
             for ((index, array) in boundaryParcels(fields).withIndex()) array.copyInto(small, boundaryParcelBase[season] + index * rows)
             for ((index, array) in freeParcels(fields).withIndex()) array.copyInto(small, freeParcelBase[season] + index * rows)
         }
 
-        /** Copies [small]'s turn banks and parcels back into [fields]. */
+        /** Copies [small]'s turn banks, reversals and parcels back into [fields]. */
         fun gather(season: Int, small: DoubleArray, fields: MoistureDeviceSeason) {
             for ((index, array) in turnArrays(fields).withIndex()) {
                 val start = turnBase[season] + index * fields.turnCells
                 small.copyInto(array, 0, start, start + fields.turnCells)
+            }
+            for ((array, start) in listOf(fields.boundary.reversal to boundaryReversalBase[season], fields.free.reversal to freeReversalBase[season])) {
+                small.copyInto(array, 0, start, start + array.size)
             }
             for ((index, array) in boundaryParcels(fields).withIndex()) {
                 val start = boundaryParcelBase[season] + index * rows
@@ -739,19 +746,17 @@ class GpuMoisture private constructor(
         private const val INT_FIELDS = 4
         private const val KIND = 0
         private const val TURN_SLOT = 1
-        private const val BL_SENT_SLOT = 2
-        private const val FT_SENT_SLOT = 3
+        private const val BL_REVERSAL_SLOT = 2
+        private const val FT_REVERSAL_SLOT = 3
         private const val BOUNDARY_EAST_BIT = 4
         private const val FREE_EAST_BIT = 8
         private const val LEDGER_FIELDS = 6
         private const val LAYOUT_PER_SEASON = 5
         private const val TURN_FIELDS = 4
-        private const val BOUNDARY_SENT_FIELDS = 3
-        private const val FREE_SENT_FIELDS = 2
         private const val BOUNDARY_PARCEL_FIELDS = 7
         private const val FREE_PARCEL_FIELDS = 2
-        private const val ROW_CONSTANT_FIELDS = 2
-        private const val HANDOVER_FIELDS = 11
+        private const val ROW_CONSTANT_FIELDS = 3
+        private const val HANDOVER_FIELDS = 13
 
 
 

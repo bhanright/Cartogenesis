@@ -1,5 +1,21 @@
 # To do
 
+- **The ice after PF, larger on more snow (recorded, traced).** The rain now crosses the polar front,
+  and at 512 rows the land poleward of 60 degrees rains 282, 208 and 274 mm a year on seeds 7, 42
+  and 1234 against 216, 176 and 229 before. The sheets stand on 5.0, 5.5 and 7.9% of the land
+  (4.4, 4.8 and 6.9) and 1,382, 960 and 1,708 m thick on average (1,098, 804 and 1,502). Four clauses
+  moved with them: the fjords take 13 and 14% of the shelf off seed 7's and 1234's north- and
+  south-facing coasts, over the clause's tenth (`ContinentalShelfTest`; with the ice off the shelf is
+  whole, on both trees); seed 7 keeps 0.53 of its water past the notch, 0.49 before, against a half
+  (`OutletIncisionTest`); the ice's parallel bars add 4.07% to seed 718106's standing water and 2.55%
+  to seed 7's, 1.22 and 2.11% before, against 2% (`GlaciationCombTest`; 718106's lakes at 1,024 rows
+  cover 4,438 cells against 2,026); and the lakes at 99's northern ice margin now
+  measure as running along the rows (the geometry guard). Whether a tenth is the right share of a
+  glaciated shelf for fjords to take is not checked against Earth. Lakes cover more cells on
+  all three (1,891, 757 and 2,904 against 1,467, 614 and 2,624), which the entry on lakes covering
+  twice Earth's share already holds against the model.
+  The longest straight ice edge, seed 42's 168 cells at 1,024 rows (`IceSheetTest`), is 25 km of coast
+  0.4 degrees from the south pole, 163 cells before. 2026-12-26, PF.
 - **The nightly's generator job does not finish (read from the runs, not fixed).** Every run of
   `.github/workflows/nightly.yml` read, from 2026-10-05 to 2026-12-04, cancelled the generator's
   audit job at its 300 minutes; the desktop's job finished on 2026-10-05 (151 min) and 2026-10-11
@@ -114,18 +130,8 @@
   times as far along the rows as their neighbors' bearings, recorded beside the polar lines
   (`GeometryFindings.LINES_AT_THE_POLES`). The bearing count read within 60 degrees of the equator
   would settle it. 2026-12-25.
-- **The rain's straight front along the polar front runs further on phase 5's land (P5D-5, traced to
-  the land; the front itself not fixed).** `RainGeometryTest` at 1,024 rows reads seed 42 at 1,377 km
-  and seed 7 at 1,290 where only 42 stood on the record, at 603. On eight seeds of neither (2001 to
-  2008, 512 rows) the longest front at 55 to 70 degrees averages 486 km on 468a0245, 508 after the
-  noise's fix, 672 once every point of the supercontinent has a craton, 973 at the end of the plates'
-  package and 983 at the phase's, so neither the climate's changes nor the water's lengthen it. The
-  front is no commoner: it covers 1.9% of that land before and 1.8% after. The land there stands lower
-  (mean relative height 0.147 to 0.119), smoother (a fifth) and wider (the longest stretch 4,980 km to
-  6,210), so less breaks a line that was there: the rain steps where the surface wind turns, one
-  latitude right across a continent (the entry on the boundary layer's rain at 57.5 S, W2e). The fix is
-  that entry's, the front placed by each sector's own baroclinicity. The 250 mm isohyet's edge went
-  with the wave wind instead, seed 969495's from 400 km to 747, not traced. 2026-12-25.
+- **The 250 mm isohyet's straight edge (P5D-5, not traced).** Seed 969495's went from 400 km to 747
+  with phase 5's wave wind (`RainGeometryTest`). 2026-12-25.
 - **Hadley edges do not move with the planet's radius (P5D, verified; not fixed).** The onset
   criterion is free of the radius, so on worlds of 12,000 km or less round the rising branch is
   clamped at a Gill radius inside fixed edges (240 of 512 columns on a 12,000 km world). It needs
@@ -664,7 +670,9 @@
   x0.79 and x0.78 of Earth's share and the polar evaporating x1.51 its millimeters
   (`GroundReturnEarthTest`); the land's desert x0.44 Earth's share (it was x0.36 at TH1-1). Each runs
   as a known failure under TH1-1b; which part is the new layout and which the sea's share taken by
-  area is not separated. 2026-10-21, TH1-1b.
+  area is not separated. 2026-10-21, TH1-1b. **At PF** the humid continental group's millimeters are
+  inside the bar and the arid group's outside it, x1.29 Earth's where 538ccb9a read x1.23: arid land
+  rains more and returns the same share of it. 2026-12-26.
 - **Other clauses the TH1-1b worlds moved (recorded).** Seed 42's steep ground falls 19.2 m a km down
   a column against 15.8 along a row, 1.22 apart against `GroundIsotropyTest`'s 1.2, its land now
   reaching the south pole under ice, the cause not traced; seed 7 leaves 11% of its habitable land
@@ -766,7 +774,9 @@
      continent or ocean of uniform land share, and the whole hemisphere falls back to the zonal edge
      where either column never turns unstable (LocalCirculation.kt:520). The two W2h edges are this
      term: fixed in part (the cells' edges by sector); the jet's and the front's own placement by the
-     sector's baroclinicity is the next step (the entries above on 57.5 S and 19 S).
+     sector's baroclinicity is the next step (the entries above on 57.5 S and 19 S). **PF** found the
+     step across the turn itself to be the march's, which passed a single row's water there, and
+     mended it; what is left of this term is the kink in the convergence.
   3. **The sea ice's mask** (`ClimateStage`, the `<= SEA_FREEZING_C` test at 1131, perennial ice
      850-856) on the row's sea temperature plus the weather noise and the current: a switch on an
      isotherm the noise bends at 2,400 km. Sharp; rain downwind and the biome.
@@ -1021,13 +1031,6 @@
   layer as a third layer, would let the observed mass flux stand. The trades' surface air now stands
   at 0.68 of saturation and 14.2 g/kg over a 26.5 to 28 C sea against EUREC4A's 0.716 and 15.1
   (`RainPlacementEarthTest`, inside). 2026-10-17, W2e.
-- **A world drying toward nothing ends in the westward sweep's debt (W2e, measured).** The westward
-  sweep's faces draw on the eastward rows beside them, and what the eastward row cannot pay waits in
-  its bank (A1-6b). In `MoistureClosureTest`'s world with no source, run past three laps since W2e's
-  march settles on the whole planet's rain, the march's storage falls below zero, to -1.6 of a start
-  of 38.6 after ten laps, while every lap still closes its budget: the debts of rows that dried
-  before they could repay. In a world with sources the next lap's parcel pays them. The clause now
-  reads its closure against the water each lap moved. 2026-10-17, W2e.
 - **The march settles in more laps than W2d's, by less (W2e, W2f).** The two layers exchanged their
   water a lap behind each other at W2e and the march settled in 15 to 17 laps on seeds 42, 969495
   and 7 at 512 rows against W2d's 10 to 12. At W2f the free troposphere takes in the boundary
@@ -1187,9 +1190,9 @@
   W2f has the measures. What W2f did not bring back: the 46 laps against 38 (the entry "The march
   settles in more laps than W2d's"); the lap's march itself, which at 657 ms is bound by the machine's cores (the row pieces' scaling
   flattens from 680 ms in eight to 650 in twelve and 676 in sixteen); and the heaps. The deep worldgen tier's four 3.5 GB workers lose five tests in three classes to the heap (`GlacialBasinShapeTest`, `RealmIdRangeTest`, `StraightRunTest`; W2e: nine in six classes) and, at 4 GB each, two in two (`RealmIdRangeTest`, `StraightRunTest`), every one of which passes alone at 3.5 GB: a worker that has run other classes keeps their worlds, 0.37 to 0.48 GB live for each of 1,024 rows, beside the climate's 1.69 GB over its world, so what it needs is more than 4 GB (not measured above that: four workers over 4 GB do not fit the machine's free memory beside the rest of the tier). The deep desktop tier's 3 GB worker runs out of heap in `WorldLinkDesktopTest`, which passes alone; at 4 GB the whole tier of 24 tests passes. The deep drawing tier's `EarthSizeGeometryReport`, which W2e could not run in its 2 GB heap even alone, passes. The remedies still
-  open, in order of reach: the banks (five double arrays a season, kept whole because a bank can hold
-  a rounding residual anywhere; a bank kept apart from its residuals would be sparse like the sent
-  parcels; not tried); the graphics path, whose kernel form the arithmetic keeps; or the budget itself, which
+  open, in order of reach: the banks (five double arrays a season; since PF a bank holds only what a
+  turn or the mean wind left in a row of the other sweep, so they could be kept for those cells alone;
+  not tried); the graphics path, whose kernel form the arithmetic keeps; or the budget itself, which
   is the maintainer's. 2026-10-17, W2e; 2026-10-18, W2f.
 - **The sea from the equator to 40 degrees still stands under Earth's (W2c, two causes fixed, the
   rest measured).** W2c gave the slab's water Kara's air-sea difference and the ITCZ's cloud its
@@ -1535,7 +1538,9 @@
   each half's jet (seed 42's at 62.4 N and 56.4 S in July) and the march carries water across the
   wind's reversal, and the longest straight front at 55 to 70 degrees fell from A1-6a's 1,123 km at
   57.6 S, 1,402 at 62.8 N and 981 at 61.8 N to 904 km at 63.9 S, 694 at 67.1 N and 680 at 63.5 N,
-  still over the 600 km bar (`RainGeometryTest`, recorded). Not traced further. 2026-10-11, A1-6b.
+  still over the 600 km bar (`RainGeometryTest`, recorded). Not traced further. 2026-10-11, A1-6b. **Traced at PF**: the march
+  passed no more than one row's water across a line where the zonal wind turns, now mended; the
+  longest front reads 426, 88 and 541 km on seeds 42, 969495 and 7, and the clause is armed.
 - **Rain piles onto the polar rows (A1-6b, rule 13).** On seed 969495 at 1,024 rows the zonal-mean
   rain rises from 113 mm at 83 S to 1,007 mm on the last row, a straight wet band along the map's
   bottom edge in the rain view, fainter in A1-6a's render; on 42 it rises from 84 to 170 mm. Over
@@ -2543,7 +2548,7 @@
 - **The desert left the horse latitudes (C1b).** `GeographyAuditTest`'s band clause, asserted from Fix 3b, is a C1b known failure: pooled over the audit's worlds at 512 rows the desert's share of the 0 to 15 degree band's land is 2.95 times its share of all land, where Earth's is 0.27, and seed 42's 15 to 45 degree band holds 0.23 times it against Earth's 2.05. Measured causes, not fixed: in the warm half the belts' meridional wind converges from 10 to 25 degrees (the half sine peaks mid-belt, and the thermal equator stands at the tilt), so the subtropics take a monsoon's water in summer, and the orographic term rains it out of moist air on any climb; and the tropical continents' interiors are high dry plateaus some 900 km inland, which the march reaches with its water already rained out on the windward rise. The atmosphere's subsidence (the entry "Build the atmosphere") is what dries the horse latitudes on Earth, and the march has only the inversion's lid for it. `MeridionalWindTest`'s monsoon coast and `RainGeometryTest` print the figures. 2026-10-08, C1b. C1b2 restored the descent on every sink and measured the bands (the entry "The march's misses against Earth, after C1b2"). 2026-10-09, C1b2.
 - **The ice after C1b.** The march that closes its budget snows on the polar land the water the old march's cold cap dropped, and the ice grew: the ice-sheet biome covers 8.6 to 10.0% of the land's area on seeds 42, 969495 and 7 at 256, 512 and 1,024 rows alike (Earth 10.1; main 1.8 to 2.5); `SnowBalanceTest`'s share, a count of the grid's cells that weighs the polar land several times over, reads 24.4% on its four seeds at 256 rows and fails its bar of twice Earth's, where by area it reads 7.86% against the control's 17.48%, so on the sphere the control sits inside the bar too and the guard wants a control that fails it (or the bar re-derived) when it is moved to area; the sheets stand 7.0 to 7.8 km at their thickest against Earth's envelope (`IceSheetTest`); 6% of the cold dry interior is ice (`SnowBalanceTest`, against 2%); the ice adds 2.9 to 3.1% of the standing water as parallel grid-bearing bars (`GlaciationCombTest`, bar 2%); the sheets cut a trough's depth into 36 to 45% of seed 718106's flat frozen country (`GlaciationLatticeTest`, bar 15%); and the geometry census's ice surface, measurable now on seeds 7 and 1234 at 512 rows, holds a crease and a round rim on each and a round rim on 99. All are C1b known failures; the brief measured the ice and left it. The thickness and the lattice are the ice's own physics (`GlaciationStage`'s flow law and scour, set when the sheets were a few percent of the land), the share is the snow's, and which to move first is the ice chunk's to measure: the snow's resolution dependence first, since a law cannot depend on the cell. 2026-10-08, C1b. The thickness is Glen's law's at C1b2 (the entry "The ice after C1b2"). 2026-10-09, C1b2.
 - **The lakes on the wetter land (C1b).** The lakes take the annual runoff (`Runoff.annualRunoffMm`, Budyko against the march's potential evapotranspiration) and lose Penman's open-water evaporation, and the land rains more than Earth's and returns less of it (the entry "The march's misses against Earth"), so the catchments shed about twice Earth's runoff. C1b known failures: seed 59758's largest lake stands 1.10, 3.42 and 7.16 times the Caspian's share at 256, 512 and 1,024 rows, pooled over `OutletResolutionTest`'s six worlds 2.25 times it; two of `OutletIncisionTest`'s seeds start over the Caspian's share again and the notch takes their worlds' water to 0.68 and 0.76 of the control rather than under half; `LakeWaterBalanceTest`'s dry basin (217 mm of rain against 825 mm of open-water evaporation) holds 85% of its footprint against a bar of 50; `EarthLikenessTest` reads a lake-size exponent of 0.87 over 711 lakes against Downing's 1.06 and the drainage density peaking in humid country on seeds 42 and 99. Read as the rain's and not the lake balance's, since the largest lake grows with the grid as the orographic rain does; not separated further. 2026-10-08, C1b.
-- **Dry branches add too little water to widen their trunks (C1b).** The drawn network's discharge is the annual runoff, which has no floor, so on seed 1234 at 512 rows 15.9% of confluences draw the trunk no wider than its larger branch: the branch's share of the trunk's water is under the float's last digit of the pen. A C1b known failure in `RiverWidthTest`. A pen that reads the storm weight (`Runoff.annualWeightMm`), which is what cuts the channel, or one with a floor on the ground, is the question; the discharge itself is right. 2026-10-08, C1b.
+- **Dry branches add too little water to widen their trunks (C1b; armed at TH1-1, recorded again at PF, seed 1234 at 98.3%).** The drawn network's discharge is the annual runoff, which has no floor, so on seed 1234 at 512 rows 15.9% of confluences draw the trunk no wider than its larger branch: the branch's share of the trunk's water is under the float's last digit of the pen. A C1b known failure in `RiverWidthTest`. A pen that reads the storm weight (`Runoff.annualWeightMm`), which is what cuts the channel, or one with a floor on the ground, is the question; the discharge itself is right. 2026-10-08, C1b.
 - **A world six degrees colder is no drier (C1b).** `AbsoluteRainfallTest`'s arid config (global mean 6 degrees colder, a glacial maximum's depth) carries 4.67% desert at 256 rows against the lush config's 5.26%, where Earth's glacial deserts were wider than today's; a C1b known failure. Why was not measured: the colder world's sea evaporates less and its air holds less, and the ice and the biome's thresholds move with the cold too, and which of them wins here is the question. 2026-10-08, C1b.
 - **A pocket of water the ocean cannot reach survives the cut on seed 1234 (C1b).** `SeaLevelHistoryTest`: one body of 370 cells at 512 rows, under the enclosure cap, after the sea stage; which pass leaves it (the post-cut outlet, the lowstand or the ice) was not traced. A C1b known failure. 2026-10-08, C1b.
 - **The march's misses against Earth, after C1b2.** C1b2 took out the three causes the entry "The march's misses against Earth, after C1b" measured: the column's rain is Bretherton, Peters and Back's (2004) relation to its relative humidity, so no lifetime is imposed; the sea evaporates against Dai's (2006) marine surface humidity, not the column's; and the climb condenses at Smith and Barstad's (2004) rate on the column's saturated share, with their two delays, so `orographicStrength` is gone. On the Earth-sized planet at 1,024 rows, seeds 42, 969495 and 7, on the sphere: land 471, 345 and 511 mm against Earth's 715 to 756; open sea 792, 822 and 708 against 1,032; the sea evaporates 872, 883 and 827 against 1,143; the land returns 0.68, 0.69 and 0.61 of its rain against 0.645; recycling 0.48, 0.46 and 0.44 against 0.40; the atmosphere holds 14.6 to 14.9 mm against 24.7 and turns it over in 7.8 to 8.4 days against 8.9, a result; desert 30.7, 39.9 and 39.4% of the land against Earth's BW 19.1 (Peel and others 2007). Measured causes, not fixed (scope):

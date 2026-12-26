@@ -254,9 +254,9 @@ class MoistureClosureTest : BorrowsSharedWorlds() {
         ledger.laps.forEach { lap ->
             assertEquals(0.0, lap.sources, 0.0, "a world with no source evaporated something")
             assertTrue(lap.storageAtEnd <= lap.storageAtStart, "lap ${lap.lap}: the storage grew with no source")
-            // Against the water the lap moved: the storage it started with and what it rained. A dry
-            // eastward row cannot repay what the westward sweep's faces drew from it the lap before,
-            // so a world drying toward nothing ends a few hundredths of its start in debt (docs/TODO.md).
+            // Against the water the lap moved: the storage it started with and what it rained. The
+            // storage counts what waits at the faces where the wind turns, given by one sweep and not
+            // yet taken by the other, or taken first, so it can stand a little to either side of nothing.
             assertTrue(abs(lap.unaccounted) <= CLOSURE_TOLERANCE * (abs(lap.storageAtStart) + lap.totalRain), "lap ${lap.lap}: unaccounted water")
             assertEquals(0, lap.negativeParcels + lap.tracerOutOfBounds + lap.nonFinite, "lap ${lap.lap}: a guard tripped")
         }

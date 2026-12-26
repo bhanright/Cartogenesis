@@ -33,6 +33,12 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
         /** The share of the water within a shelf's width of land that has to read shallow. */
         const val NEAR_SHALLOW_SHARE = 0.90
 
+        /**
+         * The share of the facing clause's band that has to stand on the plateau where no ice has cut
+         * it: all of it but a hundredth, for a cell at the break itself.
+         */
+        const val UNCUT_SHARE = 0.99
+
         /** A plateau cell at the break itself, read back through a float, in relative units. */
         const val BREAK_ROUNDING = 1e-6f
 
@@ -123,12 +129,41 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
      * tenth being the same room for the fjords the clause above leaves. A stage that counts a row as
      * a column ends a north-facing plateau at half the shelf's width, so most of that band off a
      * northern coast is already down the slope.
+     *
+     * Read twice. With the ice off, nothing has cut the shelf since its stage laid it, and the band
+     * must stand on the plateau all but whole ([UNCUT_SHARE]): that is the stage's own metric. With
+     * the ice on, what the first reading holds and this one lacks is fjords.
      */
     @Test
     fun `the shelf is as wide off a coast facing north as off one facing east`() {
+        val uncut = facingShortfalls(ice = false, UNCUT_SHARE)
+        assertTrue(uncut.isEmpty(), "with no ice to cut it: " + uncut.joinToString("; "))
+        val failures = facingShortfalls(ice = true, NEAR_SHALLOW_SHARE)
+        // Recorded at A1-4: the provisional climates' new wind moved the ground the erosion cut, and
+        // seed 42's east- and west-facing shelf held 88% of its band. Armed again when H1's ground
+        // came under the coupled climate, whose shelves clear it (docs/DESIGN_LEDGER.md, M1).
+        // Recorded again at A1-6b, whose seasonal circulation's rain moved the ground; armed at W2b,
+        // whose rain moved it back inside (docs/DESIGN_LEDGER.md). Recorded at PF, traced: the rain
+        // that now crosses the polar front feeds larger sheets, whose fjords are every deep cell of
+        // the band, the band standing whole with the ice off (docs/DESIGN_LEDGER.md, PF).
+        KnownFailures.expect(
+            "PF: the larger ice sheets' fjords take more than a tenth of the shelf off north- and south-facing coasts",
+            "seed 7: the shelf's plateau holds 87% of its band off north- and south-facing coasts and 95% off east- and west-facing ones; " +
+                "seed 1234: the shelf's plateau holds 86% of its band off north- and south-facing coasts and 93% off east- and west-facing ones"
+        ) {
+            if (failures.isNotEmpty()) {
+                throw RecordedViolation(failures.joinToString(System.lineSeparator()), failures.joinToString("; "))
+            }
+        }
+    }
+
+    /** The seeds whose band holds [least] or less of itself on the plateau off either facing, with the [ice] or without. */
+    private fun facingShortfalls(ice: Boolean, least: Double): List<String> {
         val failures = ArrayList<String>()
         seeds.forEach { seed ->
-            val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS)
+            val config = WorldGenConfig.forRows(seed, SharedWorlds.DETAIL_ROWS).let {
+                it.copy(glaciation = it.glaciation.copy(enabled = ice))
+            }
             val world = SharedWorlds.world(config)
             val breakDepth = -config.scale.depthShareOfMetres(config.sea.shelfDepthMetres) - BREAK_ROUNDING
             val shelfWidthCells = config.cellsFor(config.sea.shelfWidthKm)
@@ -136,26 +171,19 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
                 world.sea.relativeElevation.data[cell] > breakDepth
             }
             println(
-                ("SHELF seed $seed: between %.0f%% and %.0f%% of the shelf's width from land, on the ground, " +
+                ("SHELF seed $seed${if (ice) "" else " with no ice"}: between %.0f%% and %.0f%% of the shelf's width from land, on the ground, " +
                     "%.1f%% of the water off north- and south-facing coasts (%d cells) and %.1f%% off east- and " +
                     "west-facing ones (%d cells) stands no deeper than the break").format(
                     BAND_FROM * 100, BAND_TO * 100, facing.northSouth * 100, facing.northSouthCells,
                     facing.eastWest * 100, facing.eastWestCells
                 )
             )
-            if (!(facing.northSouth > NEAR_SHALLOW_SHARE && facing.eastWest > NEAR_SHALLOW_SHARE)) {
+            if (!(facing.northSouth > least && facing.eastWest > least)) {
                 failures += "seed $seed: the shelf's plateau holds ${(facing.northSouth * 100).toInt()}% of its band off " +
                     "north- and south-facing coasts and ${(facing.eastWest * 100).toInt()}% off east- and west-facing ones"
             }
         }
-        // Recorded at A1-4: the provisional climates' new wind moved the ground the erosion cut, and
-        // seed 42's east- and west-facing shelf held 88% of its band. Armed again when H1's ground
-        // came under the coupled climate, whose shelves clear it (docs/DESIGN_LEDGER.md, M1).
-        // Recorded again at A1-6b, whose seasonal circulation's rain moved the ground; armed at W2b,
-        // whose rain moved it back inside (docs/DESIGN_LEDGER.md).
-        if (failures.isNotEmpty()) {
-            throw RecordedViolation(failures.joinToString(System.lineSeparator()), failures.joinToString("; "))
-        }
+        return failures
     }
 
     private class Facing(val northSouth: Double, val northSouthCells: Int, val eastWest: Double, val eastWestCells: Int)

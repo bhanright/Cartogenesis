@@ -19,6 +19,8 @@ class MoistureDeviceRun internal constructor(
     val secondsPerColumn: DoubleArray,
     /** The eddies' share of a row's water traded through the face below each row ([MoistureMarch.eddyMixingShare]). */
     val faceMixing: DoubleArray,
+    /** How much of a change in its own water a sweep supposes the other side of a reversal's face follows, 0..1 ([MoistureDeviceLayer.reversal]). */
+    val reversalFollowing: Double,
     /** `ClimateConfig.rainShadowScale`, which the cloud's conversion is slowed by. */
     val rainShadowScale: Double,
     /** Whether the device measures each lap's budget ([MoistureAccelerator.measuresBudget], or a ledger asked). */
@@ -73,6 +75,9 @@ class MoistureDeviceRun internal constructor(
          * kernel holds no number of its own but its precision's.
          */
         val CONSTANTS: Map<String, Double> by lazy { MoistureMarch.deviceConstants() }
+
+        /** Arrays [MoistureDeviceLayer.reversal] holds, each an entry a face. */
+        const val REVERSAL_FIELDS = MoistureMarch.REVERSAL_FIELDS
 
         /** Entries a step of [steps] holds. */
         const val STEP_WIDTH = 4
@@ -179,9 +184,19 @@ class MoistureDeviceLayer internal constructor(
     val isBoundary: Boolean,
     /** Each cell's sweep, held through the run: +1 east, -1 west. */
     val direction: ByteArray,
-    /** Each cell's place among the cells whose sent parcel the westward sweep reads, or -1; [sentSlots] of them. */
-    val sentSlot: IntArray,
-    val sentSlots: Int,
+    /**
+     * Each face's place among the faces between a row of one sweep and a row of the other, by the
+     * cell above it, or -1; [reversalSlots] of them.
+     */
+    val reversalSlot: IntArray,
+    val reversalSlots: Int,
+    /**
+     * What the two sweeps last left at each of those faces, [MoistureMarch.REVERSAL_FIELDS] arrays of
+     * [reversalSlots]: the eddies' flux southward and the water beyond, each of the water, its
+     * land-origin part and the air (none in the free troposphere), and the water and land-origin
+     * water held there.
+     */
+    val reversal: DoubleArray,
     /** `U / |u|` at each cell, every lap. */
     val stretch: FloatArray,
     /** The meridional wind's share through the face below each cell, every lap. */

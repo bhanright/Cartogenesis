@@ -234,16 +234,13 @@ class RainGeometryTest : BorrowsSharedWorlds() {
         }
         // Recorded at A1-6b: the front moves with the seasons and the march carries water across the
         // wind's reversal, yet the year's rain still steps along a row near 64 degrees on every seed
-        // (docs/TODO.md).
-        KnownFailures.expect("A1-6b: the rain still ends along a row at the polar front", "42 603 km at 60.7") {
-            if (over.isNotEmpty()) {
-                throw RecordedViolation(
-                    "fronts hold a row at the polar front for longer than a quarter of the weather's wavelength: " +
-                        over.joinToString("; "),
-                    over.joinToString("; ")
-                )
-            }
-        }
+        // (docs/TODO.md). Armed at PF, whose march carries the eddies' water across the line where the
+        // zonal wind turns: 426, 88 and 541 km on seeds 42, 969495 and 7 (docs/DESIGN_LEDGER.md, PF).
+        assertTrue(
+            over.isEmpty(),
+            "fronts hold a row at the polar front for longer than a quarter of the weather's wavelength: " +
+                over.joinToString("; ")
+        )
     }
 
     /** The largest row step of [rain] over land within [MAX_LATITUDE], over the median step. */

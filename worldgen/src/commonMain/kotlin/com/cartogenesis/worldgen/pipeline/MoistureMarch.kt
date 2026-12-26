@@ -69,8 +69,10 @@ import kotlin.time.TimeSource
  * face is solved in its own sweep's system, implicitly, beside the inflow its own sweep's rows give
  * it in the same column, and banked at the receiving cell, the eastward sweep's for the westward
  * one this lap and the westward sweep's for the eastward one the next (docs/DESIGN_LEDGER.md,
- * A1-6b). The eddies' mixing between the two sweeps' rows is solved by the westward sweep with the
- * eastward rows beside its own in one system.
+ * A1-6b). The eddies' mixing across such a face has no one system to be solved in, so each sweep
+ * solves its own side against the other's last answer, the flux it drew through the face and the
+ * water it left beyond it, and the two agree on one flux at the steady state
+ * ([SeasonMarch.Layer.reversal]).
  *
  * # The exchange inside the lap
  *
@@ -458,11 +460,11 @@ object MoistureMarch {
     /**
      * A half's water in flight at the end of a lap, which the next lap starts from, each layer's:
      * the bank at every cell, kilograms a square meter of column water in the march's own units
-     * (row-major), which holds what the westward sweep's faces moved between rows, the boundary
+     * (row-major), which holds what the mean wind carried into a row of the other sweep, the boundary
      * layer's with its cloud and falling water banked at a turn and the free troposphere's with what
      * the boundary layer sent it last, and the boundary layer's with what the free troposphere sent it;
-     * and each row's parcel arriving at the map's first column in each sweep, vapor, cloud and falling
-     * water.
+     * each row's parcel arriving at the map's first column in each sweep, vapor, cloud and falling
+     * water; and what the sweeps last left at the faces between them ([ReversalMemory]).
      *
      * Started cold, the first lap marches with an empty bank and its rows exchange nothing they did
      * not exchange within the lap, so it condenses a quarter differently from the settled lap
@@ -480,8 +482,19 @@ object MoistureMarch {
         val westwardFalling: DoubleArray,
         val freeBank: FloatArray,
         val freeEastwardVapor: DoubleArray,
-        val freeWestwardVapor: DoubleArray
+        val freeWestwardVapor: DoubleArray,
+        val reversals: ReversalMemory,
+        val freeReversals: ReversalMemory
     )
+
+    /**
+     * What a layer's two sweeps last left at the faces between them, for a later march to start
+     * from: each face by the row-major cell above it, whether that cell is the eastward sweep's, and
+     * the eddies' flux of water southward through the face with the water beyond it. Without it a
+     * march started where another settled opened every such face on nothing, and its first lap drew
+     * the rows beside them down. The later march reads the faces its own winds turn at the same way.
+     */
+    class ReversalMemory(val cellAbove: IntArray, val eastwardAbove: BooleanArray, val flux: DoubleArray, val waterBeyond: DoubleArray)
 
     /**
      * The atmosphere solved again between laps from the march's condensation (`AtmosphereCoupling`).
@@ -575,7 +588,7 @@ object MoistureMarch {
         val device = if (accelerator != null && !config.climate.convergenceRain) {
             accelerator.open(
                 MoistureDeviceRun(
-                    cellsAcross, cellsDown, july.schedule, grid.secondsPerColumn, grid.faceMixing,
+                    cellsAcross, cellsDown, july.schedule, grid.secondsPerColumn, grid.faceMixing, grid.reversalFollowing,
                     config.climate.rainShadowScale.toDouble(), measuring,
                     july.deviceSeason(measuring), january.deviceSeason(measuring)
                 )
@@ -1090,6 +1103,12 @@ object MoistureMarch {
             eddyMixingShare(config, 90.0 - 180.0 * (row + 1) / cellsDown)
         }
 
+        /**
+         * How much of a change in its own water a sweep supposes the other side of a reversal's face
+         * follows, 0..1: all but a row's share of [REVERSAL_REACH_KM].
+         */
+        val reversalFollowing = (1.0 - config.cellHeightKm / REVERSAL_REACH_KM).coerceAtLeast(0.0)
+
         /** See [MoistureLedger.millimetersPerYearPerUnit]. */
         val millimetersPerYearPerUnit =
             TRANSPORT_SPEED_MPS * SECONDS_PER_YEAR /
@@ -1103,10 +1122,26 @@ object MoistureMarch {
     private const val OPEN_SEA: Byte = 1
     private const val SEA_ICE: Byte = 2
 
-    /** How a row takes part in one sweep's column: marched, solved for its faces only, or not at all. */
-    private const val OUTSIDE: Byte = 0
-    private const val MARCHED: Byte = 1
-    private const val ACROSS: Byte = 2
+    /**
+     * The length on the ground, kilometers, over which a sweep supposes the other sweep's water
+     * answers a change in the eddies' flux through a face between them ([SeasonMarch.Layer.reversal]):
+     * how fast the two sides agree and not what they agree on, so it is a choice and not a figure of
+     * the air's. Of 250, 500 and 1,000 km, the lengths tried, the last
+     * settles two worlds at 512 rows in the fewest laps, twelve, and the rain each settles to stands
+     * within the march's own tolerance of the others' (docs/DESIGN_LEDGER.md, PF).
+     */
+    private const val REVERSAL_REACH_KM = 1_000.0
+
+    /** What [SeasonMarch.Layer.reversal] holds of each face: water, its land-origin part and air of each of two, then what is held. */
+    private const val WATER = 0
+    private const val LAND_WATER = 1
+    private const val AIR = 2
+    private const val TRACERS = 3
+    private const val REVERSAL_FLUX = 0
+    private const val REVERSAL_WATER = REVERSAL_FLUX + TRACERS
+    private const val REVERSAL_HELD = REVERSAL_WATER + TRACERS
+    private const val REVERSAL_HELD_LAND = REVERSAL_HELD + 1
+    internal const val REVERSAL_FIELDS = REVERSAL_HELD_LAND + 1
 
     /**
      * Both seasons' marches under [firstSeasons], July's then January's, each cell held in the sweeps
@@ -1625,6 +1660,8 @@ object MoistureMarch {
             boundary.startFrom(start.bank, start.eastwardVapor, start.eastwardCloud, start.eastwardFalling,
                 start.westwardVapor, start.westwardCloud, start.westwardFalling)
             free.startFrom(start.freeBank, start.freeEastwardVapor, null, null, start.freeWestwardVapor, null, null)
+            boundary.recall(start.reversals)
+            free.recall(start.freeReversals)
             boundary.resetAir()
         }
 
@@ -1634,7 +1671,8 @@ object MoistureMarch {
             boundary.eastParcel.vapor.copyOf(), boundary.eastParcel.cloud.copyOf(), boundary.eastParcel.falling.copyOf(),
             boundary.westParcel.vapor.copyOf(), boundary.westParcel.cloud.copyOf(), boundary.westParcel.falling.copyOf(),
             free.bankRowMajor(toFree),
-            free.eastParcel.vapor.copyOf(), free.westParcel.vapor.copyOf()
+            free.eastParcel.vapor.copyOf(), free.westParcel.vapor.copyOf(),
+            boundary.remembered(), free.remembered()
         )
 
         /** The ground's return at [cell] (row-major), millimeters a second. */
@@ -1680,7 +1718,7 @@ object MoistureMarch {
                 freeEntry?.let(entry::add)
                 entry.storageAtEnd = storage()
                 entry.landStorageAtEnd = landStorage()
-                entry.bankAtEnd = boundary.bank.sum() + free.bank.sum() + toFree.sum() + toBoundary.sum()
+                entry.bankAtEnd = boundary.banked() + free.banked() + toFree.sum() + toBoundary.sum()
             }
             cells?.let { record ->
                 for (cell in 0 until cellCount) {
@@ -1846,32 +1884,53 @@ object MoistureMarch {
             val bankFallingLand = DoubleArray(turnCells)
 
             /**
-             * Each cell's place among the cells whose sent parcel the westward sweep reads, or -1
-             * (column-major). The westward sweep's faces read what an eastward row sent on only in
-             * the cells where it stands beside a westward row of the same column, a few hundredths of
-             * the map's with the sweeps held; kept for every cell the arrays below would hold 84 MB a
-             * half-year over the two layers at 1,024 rows, most of it never read.
+             * Each face's place among the faces between a row of one sweep and a row of the other, by
+             * the cell above it (column-major), or -1: a few hundredths of the map's faces, fixed
+             * with the sweeps held.
              */
-            val sentSlot = IntArray(cellCount) { -1 }
-            val sentSlots: Int = run {
+            val reversalSlot = IntArray(cellCount) { -1 }
+            val reversalSlots: Int = run {
                 var count = 0
                 for (here in 0 until cellCount) {
-                    if (direction[here] <= 0) continue
-                    val row = here % cellsDown
-                    val westwardAbove = row > 0 && direction[here - 1] < 0
-                    val westwardBelow = row < cellsDown - 1 && direction[here + 1] < 0
-                    if (westwardAbove || westwardBelow) sentSlot[here] = count++
+                    if (here % cellsDown < cellsDown - 1 && direction[here] != direction[here + 1]) reversalSlot[here] = count++
                 }
                 count
             }
 
-            /** The parcel each of those cells sent on, by [sentSlot], for the westward sweep's faces to read. */
-            val sentParcel = DoubleArray(sentSlots)
-            val sentParcelLand = DoubleArray(sentSlots)
-            val sentParcelAir: DoubleArray? = if (isBoundary) DoubleArray(sentSlots) else null
+            /**
+             * What the two sweeps last left at each of those faces, [REVERSAL_FIELDS] arrays of
+             * [reversalSlots]: the eddies' flux southward through it and the water beyond it as the sweep
+             * that crossed it last solved them, each of the water, its land-origin part and the air
+             * (parcels, and millimeters of column water); and the water and land-origin water that one
+             * side has given and the other not yet taken, less than nothing where it took first.
+             *
+             * **Why a face needs a memory.** The eddies' flux is `m (W_a - W_b)`, `m` the face's mixing
+             * share, and `m` is large: a row trades its whole water with its neighbor many times in the
+             * crossing of one column, so a column's mixing is right only where every row it reaches is
+             * solved at once. The two sweeps cannot be, since they cross the column at different times,
+             * and a face solved with the other sweep's nearest row alone passes no more than that one
+             * row's water a column: a wall along every line where the zonal wind turns, which the rain
+             * steps across (docs/DESIGN_LEDGER.md, PF).
+             *
+             * **What each sweep solves.** With `F` the flux into its row at the other's last crossing,
+             * `W'` the water that left beyond the face, and `a` from 0 to 1, the flux into its row is
+             * `a F + m (1 - a) (W' - W)`, implicit in its own water `W`. When the two sides agree this is
+             * `F = m (W' - W)` whatever `a` is, so `a` sets the laps and not the answer: a Schwarz
+             * iteration between the sweeps under Robin conditions. At `a = 0` each side solves against
+             * the other's water as if it could not move, and the laps are many times more; `a` near
+             * one ([Grid.reversalFollowing]) lets it follow.
+             *
+             * **Positive.** `a` is lowered at a face until `a F + m (1 - a) W'` is no less than nothing
+             * for the land-origin water, the rest of the water and the air, so a row's right-hand side
+             * and with it its water stay positive, and its tracer inside its water.
+             *
+             * **Conserved.** Until they agree, one side gives what the other has not taken; it is held at
+             * the face and counted with the march's water, and stops changing as the laps settle.
+             */
+            val reversal = DoubleArray(REVERSAL_FIELDS * reversalSlots)
 
             // Working space for one column's solve.
-            val role = ByteArray(cellsDown)
+            val marched = BooleanArray(cellsDown)
             val water = DoubleArray(cellsDown)
             val waterLand = DoubleArray(cellsDown)
             val waterAir = DoubleArray(cellsDown)
@@ -1882,9 +1941,10 @@ object MoistureMarch {
             val sweepSolved = DoubleArray(cellsDown)
             val sweepSolvedLand = DoubleArray(cellsDown)
             val sweepSolvedAir = DoubleArray(cellsDown)
-            val acrossBefore = DoubleArray(cellsDown)
-            val acrossBeforeLand = DoubleArray(cellsDown)
-            val acrossBeforeAir = DoubleArray(cellsDown)
+
+            /** The `a` each marched row was solved with at its face with the other sweep above and below ([reversal]). */
+            val followingAbove = DoubleArray(cellsDown)
+            val followingBelow = DoubleArray(cellsDown)
 
             /**
              * Each marched row's outflow by the mean wind, per unit of its solved parcel, through its
@@ -1913,7 +1973,7 @@ object MoistureMarch {
             fun deviceLayer(measuring: Boolean): MoistureDeviceLayer {
                 if (measuring && deviceBudget == null) deviceBudget = MoistureDeviceCellBudget(cellCount)
                 return MoistureDeviceLayer(
-                    isBoundary, direction, sentSlot, sentSlots, stretch, faceShare,
+                    isBoundary, direction, reversalSlot, reversalSlots, reversal, stretch, faceShare,
                     eastParcel.deviceParcels(), westParcel.deviceParcels(), bank, bankLand, bankAir,
                     if (measuring) deviceBudget else null
                 )
@@ -1983,7 +2043,7 @@ object MoistureMarch {
                 return 0.5 * (own + eastward[row * cellsAcross + downwindColumn] * sweep.toDouble())
             }
 
-            /** The boundary layer's air at its own mass in every row's parcels, and none banked. */
+            /** The boundary layer's air at its own mass in every row's parcels and beyond every reversal's face, and none banked. */
             fun resetAir() {
                 if (!isBoundary) return
                 for (row in 0 until cellsDown) {
@@ -1991,6 +2051,37 @@ object MoistureMarch {
                     westParcel.air[row] = ColumnWater.BOUNDARY_LAYER_MASS_KG_PER_M2 / stretch[index(row, cellsAcross - 1)]
                 }
                 bankAir?.fill(0.0)
+                for (slot in 0 until reversalSlots) {
+                    reversal[(REVERSAL_FLUX + AIR) * reversalSlots + slot] = 0.0
+                    reversal[(REVERSAL_WATER + AIR) * reversalSlots + slot] = ColumnWater.BOUNDARY_LAYER_MASS_KG_PER_M2
+                }
+            }
+
+            /** What the sweeps last left at their faces, for a later march ([ReversalMemory]). */
+            fun remembered(): ReversalMemory {
+                val above = IntArray(reversalSlots)
+                for (here in 0 until cellCount) if (reversalSlot[here] >= 0) above[reversalSlot[here]] = here
+                return ReversalMemory(
+                    IntArray(reversalSlots) { (above[it] % cellsDown) * cellsAcross + above[it] / cellsDown },
+                    BooleanArray(reversalSlots) { direction[above[it]] > 0 },
+                    DoubleArray(reversalSlots) { reversal[(REVERSAL_FLUX + WATER) * reversalSlots + it] },
+                    DoubleArray(reversalSlots) { reversal[(REVERSAL_WATER + WATER) * reversalSlots + it] }
+                )
+            }
+
+            /**
+             * Starts the reversals' faces from an earlier march's end, where this layer's winds turn at
+             * the same face the same way; the land-origin water at none, as the rest of the water's.
+             */
+            fun recall(memory: ReversalMemory) {
+                reversal.fill(0.0)
+                for (face in memory.cellAbove.indices) {
+                    val here = index(memory.cellAbove[face] / cellsAcross, memory.cellAbove[face] % cellsAcross)
+                    val slot = reversalSlot[here]
+                    if (slot < 0 || (direction[here] > 0) != memory.eastwardAbove[face]) continue
+                    reversal[(REVERSAL_FLUX + WATER) * reversalSlots + slot] = memory.flux[face]
+                    reversal[(REVERSAL_WATER + WATER) * reversalSlots + slot] = memory.waterBeyond[face]
+                }
             }
 
             fun bankParcelIfTurned(parcel: RowState, row: Int, first: Int, sweep: Int) {
@@ -2036,15 +2127,24 @@ object MoistureMarch {
                 (bank[here] + (extra?.get(here) ?: 0.0) + if (slot >= 0) bankCloud[slot] + bankFalling[slot] else 0.0).toFloat()
             }
 
-            fun storage(): Double = eastParcel.total() + westParcel.total() + bank.sum() + bankCloud.sum() + bankFalling.sum()
+            /** The water held at the reversals' faces ([reversal]), or its land-origin part. */
+            private fun heldAtReversals(field: Int): Double {
+                var sum = 0.0
+                for (slot in 0 until reversalSlots) sum += reversal[field * reversalSlots + slot]
+                return sum
+            }
+
+            fun banked(): Double = bank.sum() + heldAtReversals(REVERSAL_HELD)
+            fun storage(): Double = eastParcel.total() + westParcel.total() + banked() + bankCloud.sum() + bankFalling.sum()
             fun landStorage(): Double =
-                eastParcel.totalLand() + westParcel.totalLand() + bankLand.sum() + bankCloudLand.sum() + bankFallingLand.sum()
+                eastParcel.totalLand() + westParcel.totalLand() + bankLand.sum() + heldAtReversals(REVERSAL_HELD_LAND) +
+                    bankCloudLand.sum() + bankFallingLand.sum()
 
             /**
-             * The faces of one column, solved: every row this sweep marches, and in the westward
-             * sweep every eastward row beside one of them, as one tridiagonal system in the parcels
-             * (see the class comment). [water] holds the parcels going in and comes out with them
-             * solved; [waterLand] and the boundary layer's [waterAir] the same, which the same matrix
+             * The faces of one column, solved: every row this sweep marches, as one tridiagonal
+             * system in the parcels (see the class comment), the other sweep's rows beside them
+             * standing as they last left the column ([reversal]). [water] holds the parcels going in
+             * and comes out with them solved; [waterLand] and the boundary layer's [waterAir] the same, which the same matrix
              * moves.
              */
             private fun solveFaces(base: Int) {
@@ -2058,31 +2158,32 @@ object MoistureMarch {
                 for (face in 0 until cellsDown - 1) {
                     val above = face
                     val below = face + 1
-                    val roleAbove = role[above]
-                    val roleBelow = role[below]
-                    // A face is solved when a marched row is on either side of it; between two rows
-                    // of the other sweep it is that sweep's.
-                    if (roleAbove != MARCHED && roleBelow != MARCHED) continue
+                    // Between two rows of the other sweep the face is that sweep's.
+                    if (!marched[above] && !marched[below]) continue
+                    val mixing = grid.faceMixing[face]
+                    val advection = faceShare[base + face].toDouble()
+                    if (marched[above] != marched[below]) {
+                        val own = if (marched[above]) above else below
+                        val ownStretch = stretch[base + own].toDouble()
+                        // The mean wind out of a marched row into the other sweep's row beside it,
+                        // implicit in the marched row's own equation and handed to the bank.
+                        if (own == above && advection > 0.0) {
+                            sentBelow[above] = advection * ownStretch
+                            diagonal[above] += sentBelow[above]
+                        }
+                        if (own == below && advection < 0.0) {
+                            sentAbove[below] = -advection * ownStretch
+                            diagonal[below] += sentAbove[below]
+                        }
+                        meetReversal(reversalSlot[base + face], own, own == above, mixing, ownStretch)
+                        continue
+                    }
                     val stretchAbove = stretch[base + above].toDouble()
                     val stretchBelow = stretch[base + below].toDouble()
-                    val advection = faceShare[base + face].toDouble()
-                    // The mean wind out of a marched row into the other sweep's row beside it,
-                    // implicit in the marched row's own equation and handed to the bank.
-                    if (roleAbove == MARCHED && roleBelow != MARCHED && advection > 0.0) {
-                        sentBelow[above] = advection * stretchAbove
-                        diagonal[above] += sentBelow[above]
-                    }
-                    if (roleBelow == MARCHED && roleAbove != MARCHED && advection < 0.0) {
-                        sentAbove[below] = -advection * stretchBelow
-                        diagonal[below] += sentAbove[below]
-                    }
-                    if (roleAbove == OUTSIDE || roleBelow == OUTSIDE) continue
-                    val mixing = grid.faceMixing[face]
                     // Out of the row above, into the row below, as coefficients on each row's parcel:
-                    // the eddies' mixing, and the mean wind's where both rows are this sweep's.
-                    val oneSweep = roleAbove == MARCHED && roleBelow == MARCHED
-                    val fromAbove = mixing * stretchAbove + (if (oneSweep && advection > 0.0) advection * stretchAbove else 0.0)
-                    val fromBelow = mixing * stretchBelow + (if (oneSweep && advection < 0.0) -advection * stretchBelow else 0.0)
+                    // the eddies' mixing and the mean wind's.
+                    val fromAbove = mixing * stretchAbove + (if (advection > 0.0) advection * stretchAbove else 0.0)
+                    val fromBelow = mixing * stretchBelow + (if (advection < 0.0) -advection * stretchBelow else 0.0)
                     diagonal[above] += fromAbove
                     diagonal[below] += fromBelow
                     upper[above] -= fromBelow
@@ -2116,19 +2217,58 @@ object MoistureMarch {
                 }
             }
 
+            /**
+             * The marched row [own]'s side of the eddies' flux through the reversal's face [slot], the
+             * face below it when [ownAbove]: what the other side's last answer brings it on its
+             * right-hand side, and what it gives on its diagonal ([reversal]).
+             */
+            private fun meetReversal(slot: Int, own: Int, ownAbove: Boolean, mixing: Double, ownStretch: Double) {
+                // Into the row above a face is northward through it, and the flux is kept southward.
+                val inward = if (ownAbove) -1.0 else 1.0
+                fun flux(tracer: Int) = inward * reversal[(REVERSAL_FLUX + tracer) * reversalSlots + slot]
+                fun beyond(tracer: Int) = reversal[(REVERSAL_WATER + tracer) * reversalSlots + slot]
+                var following = grid.reversalFollowing
+                fun keepPositive(flux: Double, beyond: Double) {
+                    if (flux < 0.0) following = minOf(following, mixing * beyond / (mixing * beyond - flux))
+                }
+                keepPositive(flux(LAND_WATER), beyond(LAND_WATER))
+                keepPositive(flux(WATER) - flux(LAND_WATER), (beyond(WATER) - beyond(LAND_WATER)).coerceAtLeast(0.0))
+                if (isBoundary) keepPositive(flux(AIR), beyond(AIR))
+                val facing = mixing * (1.0 - following)
+                diagonal[own] += facing * ownStretch
+                water[own] += following * flux(WATER) + facing * beyond(WATER)
+                waterLand[own] += following * flux(LAND_WATER) + facing * beyond(LAND_WATER)
+                if (isBoundary) waterAir[own] += following * flux(AIR) + facing * beyond(AIR)
+                if (ownAbove) followingBelow[own] = following else followingAbove[own] = following
+            }
+
+            /** Leaves the solved row [own]'s side of the reversal's face [slot] for the other sweep, as [meetReversal] was solved. */
+            private fun leaveReversal(slot: Int, own: Int, ownAbove: Boolean, mixing: Double, ownStretch: Double) {
+                val inward = if (ownAbove) -1.0 else 1.0
+                val following = if (ownAbove) followingBelow[own] else followingAbove[own]
+                val facing = mixing * (1.0 - following)
+                for (tracer in 0 until (if (isBoundary) TRACERS else AIR)) {
+                    val solved = when (tracer) { WATER -> water[own]; LAND_WATER -> waterLand[own]; else -> waterAir[own] } * ownStretch
+                    val fluxAt = (REVERSAL_FLUX + tracer) * reversalSlots + slot
+                    val waterAt = (REVERSAL_WATER + tracer) * reversalSlots + slot
+                    val taken = following * inward * reversal[fluxAt] + facing * (reversal[waterAt] - solved)
+                    if (tracer == WATER) reversal[REVERSAL_HELD * reversalSlots + slot] -= taken
+                    if (tracer == LAND_WATER) reversal[REVERSAL_HELD_LAND * reversalSlots + slot] -= taken
+                    reversal[fluxAt] = inward * taken
+                    reversal[waterAt] = solved
+                }
+            }
+
             fun sweepColumn(column: Int, sweep: Int) {
                 val base = column * cellsDown
                 val parcel = if (sweep > 0) eastParcel else westParcel
                 val air = bankAir
 
-                // What arrives: the row's parcel from the column behind and whatever was banked here;
-                // and, in the westward sweep, the eastward rows beside them as they left this column.
+                // What arrives: the row's parcel from the column behind and whatever was banked here.
                 for (row in 0 until cellsDown) {
                     val here = base + row
-                    if (direction[here].toInt() == sweep) {
-                        role[row] = MARCHED
-                        // A bank the westward sweep's faces drew on can hold less than nothing; what
-                        // the parcel cannot pay of it waits there for the next lap's.
+                    marched[row] = direction[here].toInt() == sweep
+                    if (marched[row]) {
                         val slot = turnSlot[here]
                         if (slot >= 0) {
                             parcel.cloud[row] += bankCloud[slot]
@@ -2140,50 +2280,32 @@ object MoistureMarch {
                             bankFalling[slot] = 0.0
                             bankFallingLand[slot] = 0.0
                         }
-                        val arriving = parcel.vapor[row] + bank[here]
-                        val arrivingLand = parcel.vaporLand[row] + bankLand[here]
-                        water[row] = arriving.coerceAtLeast(0.0)
-                        waterLand[row] = arrivingLand.coerceIn(0.0, water[row])
-                        bank[here] = arriving - water[row]
-                        bankLand[here] = arrivingLand - waterLand[row]
+                        water[row] = parcel.vapor[row] + bank[here]
+                        waterLand[row] = parcel.vaporLand[row] + bankLand[here]
+                        bank[here] = 0.0
+                        bankLand[here] = 0.0
                         if (air != null) {
-                            val arrivingAir = parcel.air[row] + air[here]
-                            waterAir[row] = arrivingAir.coerceAtLeast(0.0)
-                            air[here] = arrivingAir - waterAir[row]
+                            waterAir[row] = parcel.air[row] + air[here]
+                            air[here] = 0.0
                         }
                     } else {
-                        role[row] = OUTSIDE
                         water[row] = 0.0
                         waterLand[row] = 0.0
                         waterAir[row] = 0.0
                     }
                 }
-                if (sweep < 0) {
-                    val sentAir = sentParcelAir
-                    for (row in 0 until cellsDown) {
-                        if (role[row] != OUTSIDE) continue
-                        val besideMarched = (row > 0 && role[row - 1] == MARCHED) ||
-                            (row < cellsDown - 1 && role[row + 1] == MARCHED)
-                        if (!besideMarched) continue
-                        role[row] = ACROSS
-                        // What the eastward row will bring here, net of what it already owes here.
-                        val sentPlace = sentSlot[base + row]
-                        val bringing = (sentParcel[sentPlace] + bank[base + row]).coerceAtLeast(0.0)
-                        water[row] = bringing
-                        waterLand[row] = (sentParcelLand[sentPlace] + bankLand[base + row]).coerceIn(0.0, bringing)
-                        acrossBefore[row] = water[row]
-                        acrossBeforeLand[row] = waterLand[row]
-                        if (air != null && sentAir != null) {
-                            waterAir[row] = (sentAir[sentPlace] + air[base + row]).coerceAtLeast(0.0)
-                            acrossBeforeAir[row] = waterAir[row]
-                        }
-                    }
-                }
                 solveFaces(base)
                 // What the marched rows' mean wind sent into the other sweep's rows waits in those
-                // rows' bank: the westward sweep's this lap, the eastward sweep's the next.
+                // rows' bank, the westward sweep's this lap, the eastward sweep's the next; and what
+                // the eddies took through the same faces waits at the face.
                 for (row in 0 until cellsDown) {
-                    if (role[row] != MARCHED) continue
+                    if (!marched[row]) continue
+                    if (row < cellsDown - 1 && !marched[row + 1]) {
+                        leaveReversal(reversalSlot[base + row], row, true, grid.faceMixing[row], stretch[base + row].toDouble())
+                    }
+                    if (row > 0 && !marched[row - 1]) {
+                        leaveReversal(reversalSlot[base + row - 1], row, false, grid.faceMixing[row - 1], stretch[base + row].toDouble())
+                    }
                     if (sentAbove[row] > 0.0) {
                         bank[base + row - 1] += sentAbove[row] * water[row]
                         bankLand[base + row - 1] += sentAbove[row] * waterLand[row]
@@ -2195,16 +2317,6 @@ object MoistureMarch {
                         if (air != null) air[base + row + 1] += sentBelow[row] * waterAir[row]
                     }
                 }
-                // What the solve's mixing gave or took from the eastward rows waits in their bank.
-                if (sweep < 0) {
-                    for (row in 0 until cellsDown) {
-                        if (role[row] != ACROSS) continue
-                        bank[base + row] += water[row] - acrossBefore[row]
-                        bankLand[base + row] += waterLand[row] - acrossBeforeLand[row]
-                        if (air != null) air[base + row] += waterAir[row] - acrossBeforeAir[row]
-                    }
-                }
-
                 // The column's physics, row by row, and the water it sends on. The rows share
                 // nothing here: each reads its own arrivals and writes its own parcel and its own
                 // cell of every field, and what it banks lands in the next column's cells, so they
@@ -2225,7 +2337,7 @@ object MoistureMarch {
             /** The crossings of rows [firstRow] to [lastRow] (exclusive) of one column, each solved on [budget]. */
             private fun marchRows(firstRow: Int, lastRow: Int, budget: ColumnCrossing, base: Int, sweep: Int, parcel: RowState, downwindBase: Int) {
                 for (row in firstRow until lastRow) {
-                    if (role[row] != MARCHED) {
+                    if (!marched[row]) {
                         parcel.clear(row)
                         continue
                     }
@@ -2415,12 +2527,6 @@ object MoistureMarch {
                 val sent = vapor * perParcel
                 val sentLand = vaporLand * perParcel
                 val sentAirParcel = layerMass * perParcel
-                val sentPlace = sentSlot[here]
-                if (sentPlace >= 0) {
-                    sentParcel[sentPlace] = sent
-                    sentParcelLand[sentPlace] = sentLand
-                    sentParcelAir?.let { it[sentPlace] = sentAirParcel }
-                }
                 val downwind = downwindBase + row
                 if (direction[downwind].toInt() == sweep) {
                     parcel.vapor[row] = sent
@@ -2540,11 +2646,6 @@ object MoistureMarch {
                 val perParcel = 1.0 / toColumnWater
                 val sent = vapor * perParcel
                 val sentLand = vaporLand * perParcel
-                val sentPlace = sentSlot[here]
-                if (sentPlace >= 0) {
-                    sentParcel[sentPlace] = sent
-                    sentParcelLand[sentPlace] = sentLand
-                }
                 val downwind = downwindBase + row
                 if (direction[downwind].toInt() == sweep) {
                     parcel.vapor[row] = sent

@@ -33,7 +33,7 @@ layout(std430, binding = 2) buffer CellFields { float fields[]; };
 layout(std430, binding = 3) writeonly buffer CellResults { float results[]; };
 // The surface and the sweeps (KIND), and the places in the small buffer: INT_FIELDS arrays of CELLS a season.
 layout(std430, binding = 4) readonly buffer CellInts { int cellInts[]; };
-// The turns' condensate banks, the sent parcels, the rows' parcels, the per-row constants and what
+// The turns' condensate banks, the reversals' faces, the rows' parcels, the per-row constants and what
 // the faces hand the crossings, doubles, at the places the layout table holds.
 layout(std430, binding = 5) buffer Small { double small[]; };
 // A lap's steps: STEP_WIDTH entries a step.
@@ -71,30 +71,34 @@ const int GROUND_RETURN = 13, REPLACED = 14;
 const int RESULT_FIELDS = 7;
 const int RAIN = 0, LAND_RAIN = 1, CONDENSATION = 2, HUMIDITY = 3, SOURCE = 4, FREE_RAIN = 5, FREE_LAND_RAIN = 6;
 const int INT_FIELDS = 4;
-const int KIND = 0, TURN_SLOT = 1, BL_SENT_SLOT = 2, FT_SENT_SLOT = 3;
+const int KIND = 0, TURN_SLOT = 1, BL_REVERSAL_SLOT = 2, FT_REVERSAL_SLOT = 3;
 const int LEDGER_FIELDS = 6;
 const int ADDED = 0, LEDGER_RAIN = 1, LEDGER_LAND_RAIN = 2, CONDENSED = 3, REEVAPORATED = 4, IMBALANCE = 5;
 const int FLAG_NEGATIVE = 1, FLAG_TRACER = 2, FLAG_NON_FINITE = 4;
 
 // LAYOUT_PER_SEASON entries a season, then the per-row constants' and the hand-over's places.
 const int LAYOUT_PER_SEASON = 5;
-const int TURN_BASE = 0, BL_SENT_BASE = 1, FT_SENT_BASE = 2, BL_PARCEL_BASE = 3, FT_PARCEL_BASE = 4;
+const int TURN_BASE = 0, BL_REVERSAL_BASE = 1, FT_REVERSAL_BASE = 2, BL_PARCEL_BASE = 3, FT_PARCEL_BASE = 4;
 const int ROW_CONSTANTS_BASE = 2 * LAYOUT_PER_SEASON, HANDOVER_BASE = ROW_CONSTANTS_BASE + 1;
-// The turns' banks, the sent parcels and the rows' parcels.
+// The turns' banks, the reversals' faces and the rows' parcels.
 const int BANK_CLOUD = 0, BANK_CLOUD_LAND = 1, BANK_FALLING = 2, BANK_FALLING_LAND = 3;
 const int TURN_FIELDS = 4;
-const int SENT_PARCEL = 0, SENT_LAND = 1, SENT_AIR = 2;
-const int BL_SENT_FIELDS = 3, FT_SENT_FIELDS = 2;
+// Of each face, three of flux and three of water beyond (water, its land-origin part, air), then what is held:
+// REVERSAL_FIELDS arrays, defined ahead of this source.
+const int REVERSAL_FLUX = 0, REVERSAL_WATER = 3, REVERSAL_HELD = 6, REVERSAL_HELD_LAND = 7;
 const int BL_PARCEL_FIELDS = 7, FT_PARCEL_FIELDS = 2;
 const int VAPOR = 0, VAPOR_LAND = 1, CLOUD = 2, CLOUD_LAND = 3, FALLING = 4, FALLING_LAND = 5, AIR = 6;
-// The per-row constants: seconds a column, and the eddies' share through the face below.
-const int SECONDS_PER_COLUMN = 0, FACE_MIXING = 1;
+// The per-row constants: seconds a column, the eddies' share through the face below, and how much
+// of a change the other side of a reversal's face is supposed to follow, one figure on every row.
+const int SECONDS_PER_COLUMN = 0, FACE_MIXING = 1, REVERSAL_FOLLOWING = 2;
 // What a step's dispatches hand each other, ROWS each, a queue: the faces' system (its right-hand
-// sides, the rows' water as it arrived, and its matrix), what each row sends through its faces into
-// the other sweep's rows, and the solve's answer.
-const int HANDOVER_FIELDS = 11;
+// sides, the rows' water as it arrived with what the reversals' faces bring it, and its matrix),
+// what each row's mean wind sends through its faces into the other sweep's rows, the solve's answer,
+// and the following each row was solved with at a reversal's face above and below it.
+const int HANDOVER_FIELDS = 13;
 const int RIGHT_WATER = 0, RIGHT_LAND = 1, RIGHT_AIR = 2, LOWER = 3, DIAGONAL = 4, UPPER = 5;
 const int SENT_ABOVE = 6, SENT_BELOW = 7, SOLVED_WATER = 8, SOLVED_LAND = 9, SOLVED_AIR = 10;
+const int FOLLOWING_ABOVE = 11, FOLLOWING_BELOW = 12;
 
 // The faces' system in singles: the matrix and the right-hand sides (the residual's, in the second
 // solve), the first solve's answer and the second's correction.
@@ -103,8 +107,8 @@ const int REDUCED_LOWER_ROW = 0, REDUCED_DIAGONAL_ROW = 1, REDUCED_UPPER_ROW = 2
 const int REDUCED_SOLVED = 6, REDUCED_CORRECTION = 9;
 int reducedAt(int queue, int field, int row) { return (queue * REDUCED_FIELDS + field) * ROWS + row; }
 
-// A row's part in a column: marched by this sweep, solved for its faces only, or neither.
-const int OUTSIDE = 0, MARCHED = 1, ACROSS = 2;
+// A row's part in a column: marched by this sweep or not.
+const int OUTSIDE = 0, MARCHED = 1;
 const int LAND = 0, OPEN_SEA = 1, SEA_ICE = 2;
 
 int stateAt(int season, int field, int here) { return (season * STATE_FIELDS + field) * CELLS + here; }
@@ -114,26 +118,31 @@ int resultAt(int season, int field, int here) { return (season * RESULT_FIELDS +
 int intAt(int season, int field, int here) { return (season * INT_FIELDS + field) * CELLS + here; }
 
 // The places in the small buffer for the season an invocation marches, read once (readLayout).
-int turnBase, turnCount, blSentBase, blSentCount, ftSentBase, ftSentCount, blParcelBase, ftParcelBase;
+int turnBase, turnCount, blReversalBase, blReversalCount, ftReversalBase, ftReversalCount, blParcelBase, ftParcelBase;
 int rowConstantsBase, handoverBase;
 
 void readLayout(int season) {
     int first = season * LAYOUT_PER_SEASON;
     turnBase = layoutTable[first + TURN_BASE];
-    blSentBase = layoutTable[first + BL_SENT_BASE];
-    ftSentBase = layoutTable[first + FT_SENT_BASE];
+    blReversalBase = layoutTable[first + BL_REVERSAL_BASE];
+    ftReversalBase = layoutTable[first + FT_REVERSAL_BASE];
     blParcelBase = layoutTable[first + BL_PARCEL_BASE];
     ftParcelBase = layoutTable[first + FT_PARCEL_BASE];
-    turnCount = (blSentBase - turnBase) / TURN_FIELDS;
-    blSentCount = (ftSentBase - blSentBase) / BL_SENT_FIELDS;
-    ftSentCount = (blParcelBase - ftSentBase) / FT_SENT_FIELDS;
+    turnCount = (blReversalBase - turnBase) / TURN_FIELDS;
+    blReversalCount = (ftReversalBase - blReversalBase) / REVERSAL_FIELDS;
+    ftReversalCount = (blParcelBase - ftReversalBase) / REVERSAL_FIELDS;
     rowConstantsBase = layoutTable[ROW_CONSTANTS_BASE];
     handoverBase = layoutTable[HANDOVER_BASE];
 }
 
 int turnAt(int field, int slot) { return turnBase + field * turnCount + slot; }
-int blSentAt(int field, int slot) { return blSentBase + field * blSentCount + slot; }
-int ftSentAt(int field, int slot) { return ftSentBase + field * ftSentCount + slot; }
+int reversalAt(bool boundary, int field, int slot) {
+    return boundary ? blReversalBase + field * blReversalCount + slot : ftReversalBase + field * ftReversalCount + slot;
+}
+// Three of a face's fields from [field] on: the water, its land-origin part and the air.
+dvec3 reversalOf(bool boundary, int field, int slot) {
+    return dvec3(small[reversalAt(boundary, field, slot)], small[reversalAt(boundary, field + 1, slot)], small[reversalAt(boundary, field + 2, slot)]);
+}
 int parcelAt(bool boundary, int sweep, int field, int row) {
     int sweepIndex = sweep > 0 ? 0 : 1;
     if (boundary) return blParcelBase + (sweepIndex * BL_PARCEL_FIELDS + field) * ROWS + row;
@@ -703,20 +712,39 @@ bool finite(double value) { return !isinf(value) && !isnan(value); }
 
 // ---- A column's arrivals and its faces' system (sweepColumn's arrivals and solveFaces' matrix) ----
 
-// A row's role, from the sweeps of the rows about it alone: MARCHED where this sweep marches it,
-// ACROSS where it is an eastward row beside a marched row of the westward sweep, OUTSIDE else.
+// A row's role: MARCHED where this sweep marches it, OUTSIDE else.
 int roleOf(int season, bool boundaryLayer, int sweep, int base, int row) {
     if (row < 0 || row >= ROWS) return OUTSIDE;
-    if (directionOf(season, boundaryLayer, base + row) == sweep) return MARCHED;
-    if (sweep > 0) return OUTSIDE;
-    bool besideMarched = (row > 0 && directionOf(season, boundaryLayer, base + row - 1) == sweep) ||
-        (row < ROWS - 1 && directionOf(season, boundaryLayer, base + row + 1) == sweep);
-    return besideMarched ? ACROSS : OUTSIDE;
+    return directionOf(season, boundaryLayer, base + row) == sweep ? MARCHED : OUTSIDE;
 }
 
 #ifdef ARRIVALS
 
 layout(local_size_x = CROSSING_GROUP) in;
+
+// The following lowered until what the face brings a row is no less than nothing (meetReversal's keepPositive).
+double keptPositive(double following, double flux, double beyond) {
+    return flux < 0.0LF ? min(following, beyond / (beyond - flux)) : following;
+}
+
+// The marched row's side of the eddies' flux through a reversal's face: what the other side's last
+// answer brings it, added to [water], and what it gives, to [diagonal]; the following it was met
+// with (MoistureMarch's meetReversal). [face] is the cell above the face, [inward] the flux's sign
+// into the row, southward being positive.
+double meetReversal(int season, bool boundaryLayer, int face, int faceRow, double inward, double ownStretch, inout dvec3 water, inout double diagonal) {
+    int slot = cellInts[intAt(season, boundaryLayer ? BL_REVERSAL_SLOT : FT_REVERSAL_SLOT, face)];
+    double mixing = small[rowConstantAt(FACE_MIXING, faceRow)];
+    dvec3 flux = inward * reversalOf(boundaryLayer, REVERSAL_FLUX, slot);
+    dvec3 beyond = reversalOf(boundaryLayer, REVERSAL_WATER, slot);
+    double following = small[rowConstantAt(REVERSAL_FOLLOWING, faceRow)];
+    following = keptPositive(following, flux.y, mixing * beyond.y);
+    following = keptPositive(following, flux.x - flux.y, mixing * max(beyond.x - beyond.y, 0.0LF));
+    if (boundaryLayer) following = keptPositive(following, flux.z, mixing * beyond.z);
+    double facing = mixing * (1.0LF - following);
+    diagonal += facing * ownStretch;
+    water += following * flux + facing * beyond;
+    return following;
+}
 
 void main() {
     int row = int(gl_GlobalInvocationID.x);
@@ -737,13 +765,10 @@ void main() {
     int role = roleOf(season, boundaryLayer, sweep, base, row);
     int roleBelow = roleOf(season, boundaryLayer, sweep, base, row + 1);
 
-    // What arrives: the row's parcel from the column behind and whatever was banked here; and, in
-    // the westward sweep, the eastward rows beside them as they left this column.
+    // What arrives: the row's parcel from the column behind and whatever was banked here.
     dvec3 water = dvec3(0.0LF);
     if (role == MARCHED) {
         if (boundaryLayer) {
-            // A bank the westward sweep's faces drew on can hold less than nothing; what the parcel
-            // cannot pay of it waits there for the next lap's.
             int slot = cellInts[intAt(season, TURN_SLOT, here)];
             if (slot >= 0) {
                 for (int field = BANK_CLOUD; field <= BANK_FALLING_LAND; field++) {
@@ -752,25 +777,14 @@ void main() {
                 }
             }
         }
-        double arriving = small[parcelAt(boundaryLayer, sweep, VAPOR, row)] + state[stateAt(season, bankField, here)];
-        double arrivingLand = small[parcelAt(boundaryLayer, sweep, VAPOR_LAND, row)] + state[stateAt(season, bankLandField, here)];
-        water.x = max(arriving, 0.0LF);
-        water.y = clamp(arrivingLand, 0.0LF, water.x);
-        state[stateAt(season, bankField, here)] = arriving - water.x;
-        state[stateAt(season, bankLandField, here)] = arrivingLand - water.y;
+        water.x = small[parcelAt(boundaryLayer, sweep, VAPOR, row)] + state[stateAt(season, bankField, here)];
+        water.y = small[parcelAt(boundaryLayer, sweep, VAPOR_LAND, row)] + state[stateAt(season, bankLandField, here)];
+        state[stateAt(season, bankField, here)] = 0.0LF;
+        state[stateAt(season, bankLandField, here)] = 0.0LF;
         if (boundaryLayer) {
-            double arrivingAir = small[parcelAt(true, sweep, AIR, row)] + state[stateAt(season, BL_BANK_AIR, here)];
-            water.z = max(arrivingAir, 0.0LF);
-            state[stateAt(season, BL_BANK_AIR, here)] = arrivingAir - water.z;
+            water.z = small[parcelAt(true, sweep, AIR, row)] + state[stateAt(season, BL_BANK_AIR, here)];
+            state[stateAt(season, BL_BANK_AIR, here)] = 0.0LF;
         }
-    } else if (role == ACROSS) {
-        // What the eastward row will bring here, net of what it already owes here.
-        int place = cellInts[intAt(season, boundaryLayer ? BL_SENT_SLOT : FT_SENT_SLOT, here)];
-        double sent = boundaryLayer ? small[blSentAt(SENT_PARCEL, place)] : small[ftSentAt(SENT_PARCEL, place)];
-        double sentLand = boundaryLayer ? small[blSentAt(SENT_LAND, place)] : small[ftSentAt(SENT_LAND, place)];
-        water.x = max(sent + state[stateAt(season, bankField, here)], 0.0LF);
-        water.y = clamp(sentLand + state[stateAt(season, bankLandField, here)], 0.0LF, water.x);
-        if (boundaryLayer) water.z = max(small[blSentAt(SENT_AIR, place)] + state[stateAt(season, BL_BANK_AIR, here)], 0.0LF);
     }
 
     // The row of the faces' system, in the processor's order of its sums: the face above, then the
@@ -781,36 +795,40 @@ void main() {
     double upper = 0.0LF;
     double sentAbove = 0.0LF;
     double sentBelow = 0.0LF;
+    double followingAbove = 0.0LF;
+    double followingBelow = 0.0LF;
     if (row > 0 && (roleAbove == MARCHED || role == MARCHED)) {
         double stretchAbove = double(fields[fieldAt(season, boundaryLayer ? BL_STRETCH : FT_STRETCH, here - 1)]);
         double advection = double(fields[fieldAt(season, boundaryLayer ? BL_FACE : FT_FACE, here - 1)]);
-        if (role == MARCHED && roleAbove != MARCHED && advection < 0.0LF) {
-            sentAbove = -advection * stretchHere;
-            diagonal += sentAbove;
-        }
-        if (roleAbove != OUTSIDE && role != OUTSIDE) {
+        if (role == MARCHED && roleAbove == MARCHED) {
             double mixing = small[rowConstantAt(FACE_MIXING, row - 1)];
-            bool oneSweep = roleAbove == MARCHED && role == MARCHED;
-            double fromAbove = mixing * stretchAbove + ((oneSweep && advection > 0.0LF) ? advection * stretchAbove : 0.0LF);
-            double fromBelow = mixing * stretchHere + ((oneSweep && advection < 0.0LF) ? -advection * stretchHere : 0.0LF);
+            double fromAbove = mixing * stretchAbove + (advection > 0.0LF ? advection * stretchAbove : 0.0LF);
+            double fromBelow = mixing * stretchHere + (advection < 0.0LF ? -advection * stretchHere : 0.0LF);
             diagonal += fromBelow;
             lower = -fromAbove;
+        } else if (role == MARCHED) {
+            if (advection < 0.0LF) {
+                sentAbove = -advection * stretchHere;
+                diagonal += sentAbove;
+            }
+            followingAbove = meetReversal(season, boundaryLayer, here - 1, row - 1, 1.0LF, stretchHere, water, diagonal);
         }
     }
     if (row < ROWS - 1 && (role == MARCHED || roleBelow == MARCHED)) {
         double stretchBelow = double(fields[fieldAt(season, boundaryLayer ? BL_STRETCH : FT_STRETCH, here + 1)]);
         double advection = double(fields[fieldAt(season, boundaryLayer ? BL_FACE : FT_FACE, here)]);
-        if (role == MARCHED && roleBelow != MARCHED && advection > 0.0LF) {
-            sentBelow = advection * stretchHere;
-            diagonal += sentBelow;
-        }
-        if (role != OUTSIDE && roleBelow != OUTSIDE) {
+        if (role == MARCHED && roleBelow == MARCHED) {
             double mixing = small[rowConstantAt(FACE_MIXING, row)];
-            bool oneSweep = role == MARCHED && roleBelow == MARCHED;
-            double fromAbove = mixing * stretchHere + ((oneSweep && advection > 0.0LF) ? advection * stretchHere : 0.0LF);
-            double fromBelow = mixing * stretchBelow + ((oneSweep && advection < 0.0LF) ? -advection * stretchBelow : 0.0LF);
+            double fromAbove = mixing * stretchHere + (advection > 0.0LF ? advection * stretchHere : 0.0LF);
+            double fromBelow = mixing * stretchBelow + (advection < 0.0LF ? -advection * stretchBelow : 0.0LF);
             diagonal += fromAbove;
             upper = -fromBelow;
+        } else if (role == MARCHED) {
+            if (advection > 0.0LF) {
+                sentBelow = advection * stretchHere;
+                diagonal += sentBelow;
+            }
+            followingBelow = meetReversal(season, boundaryLayer, here, row, -1.0LF, stretchHere, water, diagonal);
         }
     }
     small[handoverAt(queue, RIGHT_WATER, row)] = water.x;
@@ -821,6 +839,8 @@ void main() {
     small[handoverAt(queue, UPPER, row)] = upper;
     small[handoverAt(queue, SENT_ABOVE, row)] = sentAbove;
     small[handoverAt(queue, SENT_BELOW, row)] = sentBelow;
+    small[handoverAt(queue, FOLLOWING_ABOVE, row)] = followingAbove;
+    small[handoverAt(queue, FOLLOWING_BELOW, row)] = followingBelow;
     roles[queue * ROWS + row] = role;
 #if MIXED
     reduced[reducedAt(queue, REDUCED_LOWER_ROW, row)] = float(lower);
@@ -1106,26 +1126,37 @@ dvec3 waterAfterFaces(int queue, int row) {
 }
 
 // A row this sweep does not march: what the marched rows' mean wind sent it through their faces
-// waits in its bank, the row above's first, and what the solve's mixing gave or took from an
-// eastward row beside the westward sweep's waits there too, after them.
-void bankWhatTheFacesSent(int season, bool boundaryLayer, int queue, int column, int row, int role) {
+// waits in its bank, the row above's first.
+void bankWhatTheFacesSent(int season, bool boundaryLayer, int queue, int column, int row) {
     int here = column * ROWS + row;
     int bankField = boundaryLayer ? BL_BANK : FT_BANK;
     int bankLandField = boundaryLayer ? BL_BANK_LAND : FT_BANK_LAND;
     bool fromAbove = row > 0 && roles[queue * ROWS + row - 1] == MARCHED && small[handoverAt(queue, SENT_BELOW, row - 1)] > 0.0LF;
     bool fromBelow = row < ROWS - 1 && roles[queue * ROWS + row + 1] == MARCHED && small[handoverAt(queue, SENT_ABOVE, row + 1)] > 0.0LF;
-    if (!fromAbove && !fromBelow && role != ACROSS) return;
+    if (!fromAbove && !fromBelow) return;
     dvec3 bank = dvec3(state[stateAt(season, bankField, here)], state[stateAt(season, bankLandField, here)],
         boundaryLayer ? state[stateAt(season, BL_BANK_AIR, here)] : 0.0LF);
     if (fromAbove) bank += small[handoverAt(queue, SENT_BELOW, row - 1)] * solvedWater(queue, row - 1);
     if (fromBelow) bank += small[handoverAt(queue, SENT_ABOVE, row + 1)] * solvedWater(queue, row + 1);
-    if (role == ACROSS) {
-        bank += waterAfterFaces(queue, row) - dvec3(small[handoverAt(queue, RIGHT_WATER, row)],
-            small[handoverAt(queue, RIGHT_LAND, row)], small[handoverAt(queue, RIGHT_AIR, row)]);
-    }
     state[stateAt(season, bankField, here)] = bank.x;
     state[stateAt(season, bankLandField, here)] = bank.y;
     if (boundaryLayer) state[stateAt(season, BL_BANK_AIR, here)] = bank.z;
+}
+
+// Leaves a marched row's side of a reversal's face for the other sweep, as it was met (MoistureMarch's
+// leaveReversal): one row of the column marches at such a face, so one invocation writes it.
+void leaveReversal(int season, bool boundaryLayer, int queue, int face, int faceRow, int row, double inward, double following) {
+    int slot = cellInts[intAt(season, boundaryLayer ? BL_REVERSAL_SLOT : FT_REVERSAL_SLOT, face)];
+    double facing = small[rowConstantAt(FACE_MIXING, faceRow)] * (1.0LF - following);
+    dvec3 solved = solvedWater(queue, row) * double(fields[fieldAt(season, boundaryLayer ? BL_STRETCH : FT_STRETCH, face - faceRow + row)]);
+    dvec3 taken = following * inward * reversalOf(boundaryLayer, REVERSAL_FLUX, slot) +
+        facing * (reversalOf(boundaryLayer, REVERSAL_WATER, slot) - solved);
+    small[reversalAt(boundaryLayer, REVERSAL_HELD, slot)] -= taken.x;
+    small[reversalAt(boundaryLayer, REVERSAL_HELD_LAND, slot)] -= taken.y;
+    for (int tracer = 0; tracer < (boundaryLayer ? 3 : 2); tracer++) {
+        small[reversalAt(boundaryLayer, REVERSAL_FLUX + tracer, slot)] = inward * taken[tracer];
+        small[reversalAt(boundaryLayer, REVERSAL_WATER + tracer, slot)] = solved[tracer];
+    }
 }
 
 void boundaryCell(int season, int column, int row, int sweep, int queue) {
@@ -1261,12 +1292,6 @@ void boundaryCell(int season, int column, int row, int sweep, int queue) {
     double sent = vapor * perParcel;
     double sentLand = vaporLand * perParcel;
     double sentAirParcel = layerMass * perParcel;
-    int sentPlace = cellInts[intAt(season, BL_SENT_SLOT, here)];
-    if (sentPlace >= 0) {
-        small[blSentAt(SENT_PARCEL, sentPlace)] = sent;
-        small[blSentAt(SENT_LAND, sentPlace)] = sentLand;
-        small[blSentAt(SENT_AIR, sentPlace)] = sentAirParcel;
-    }
     int downwind = ((column + sweep + COLUMNS) % COLUMNS) * ROWS + row;
     if (directionOf(season, true, downwind) == sweep) {
         small[parcelAt(true, sweep, VAPOR, row)] = sent;
@@ -1364,11 +1389,6 @@ void freeCell(int season, int column, int row, int sweep, int queue) {
     double perParcel = 1.0LF / toColumnWater;
     double sent = vapor * perParcel;
     double sentLand = vaporLand * perParcel;
-    int sentPlace = cellInts[intAt(season, FT_SENT_SLOT, here)];
-    if (sentPlace >= 0) {
-        small[ftSentAt(SENT_PARCEL, sentPlace)] = sent;
-        small[ftSentAt(SENT_LAND, sentPlace)] = sentLand;
-    }
     int downwind = ((column + sweep + COLUMNS) % COLUMNS) * ROWS + row;
     if (directionOf(season, false, downwind) == sweep) {
         small[parcelAt(false, sweep, VAPOR, row)] = sent;
@@ -1394,8 +1414,15 @@ void main() {
     int role = roles[queue * ROWS + row];
     if (role != MARCHED) {
         clearParcel(boundaryLayer, sweep, row);
-        bankWhatTheFacesSent(season, boundaryLayer, queue, column, row, role);
+        bankWhatTheFacesSent(season, boundaryLayer, queue, column, row);
         return;
+    }
+    int here = column * ROWS + row;
+    if (row < ROWS - 1 && roles[queue * ROWS + row + 1] != MARCHED) {
+        leaveReversal(season, boundaryLayer, queue, here, row, row, -1.0LF, small[handoverAt(queue, FOLLOWING_BELOW, row)]);
+    }
+    if (row > 0 && roles[queue * ROWS + row - 1] != MARCHED) {
+        leaveReversal(season, boundaryLayer, queue, here - 1, row - 1, row, 1.0LF, small[handoverAt(queue, FOLLOWING_ABOVE, row)]);
     }
     if (boundaryLayer) boundaryCell(season, column, row, sweep, queue);
     else freeCell(season, column, row, sweep, queue);

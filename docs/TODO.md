@@ -1021,13 +1021,6 @@
   layer as a third layer, would let the observed mass flux stand. The trades' surface air now stands
   at 0.68 of saturation and 14.2 g/kg over a 26.5 to 28 C sea against EUREC4A's 0.716 and 15.1
   (`RainPlacementEarthTest`, inside). 2026-10-17, W2e.
-- **A world drying toward nothing ends in the westward sweep's debt (W2e, measured).** The westward
-  sweep's faces draw on the eastward rows beside them, and what the eastward row cannot pay waits in
-  its bank (A1-6b). In `MoistureClosureTest`'s world with no source, run past three laps since W2e's
-  march settles on the whole planet's rain, the march's storage falls below zero, to -1.6 of a start
-  of 38.6 after ten laps, while every lap still closes its budget: the debts of rows that dried
-  before they could repay. In a world with sources the next lap's parcel pays them. The clause now
-  reads its closure against the water each lap moved. 2026-10-17, W2e.
 - **The march settles in more laps than W2d's, by less (W2e, W2f).** The two layers exchanged their
   water a lap behind each other at W2e and the march settled in 15 to 17 laps on seeds 42, 969495
   and 7 at 512 rows against W2d's 10 to 12. At W2f the free troposphere takes in the boundary

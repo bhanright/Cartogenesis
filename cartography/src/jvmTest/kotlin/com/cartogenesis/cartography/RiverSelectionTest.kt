@@ -179,10 +179,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
         val wanted = HashSet<Int>()
         rivers.indices.filter { RiverSelection.peakWidthRatio(rivers[it]) >= cut }.forEach { course ->
             var link = course
-            while (link != RiverSelection.NO_TRUNK) {
-                wanted += link
-                link = chosen.trunkOf[link]
-            }
+            while (link != RiverSelection.NO_TRUNK && wanted.add(link)) link = chosen.trunkOf[link]
         }
         return wanted
     }
@@ -271,7 +268,8 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
         val strong = River(IntArray(4) { at(64, 39 + it) }, floatArrayOf(0.5f, 0.5f, 0.5f, 0.6f))
         val independent = River(IntArray(4) { at(10 + it, 10) }, FloatArray(4) { 0.4f })
         // 3 + 40 + 3 + 3 steps for the four that belong, and too little left for the brook's 3.
-        val map = networkOf(listOf(largest, trunk, brook, strong, independent), budgetSteps = 49.5)
+        val courses = listOf(largest, trunk, brook, strong, independent)
+        val map = networkOf(courses, budgetSteps = 49.5)
         val sheet = MapSheet.UNGENERALISED
         val chosen = RiverSelection.select(map, sheet)
         assertEquals(
@@ -282,6 +280,11 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
         assertEquals(1, chosen.trunkOf[3])
         assertEquals(listOf(true, true, false, true, true), chosen.drawn.toList())
         assertTrue(chosen.drawnKilometres <= chosen.budgetKilometres * (1.0 + 1e-9))
+        // Three steps more is the brook's own length and nothing for a trunk already drawn, so all
+        // five fit only if the brook is not charged for the trunk a second time.
+        val roomForAll = RiverSelection.select(networkOf(courses, budgetSteps = 52.5), sheet)
+        assertEquals(List(5) { true }, roomForAll.drawn.toList())
+        assertEquals(52 * map.config.cellWidthKm, roomForAll.drawnKilometres, 1e-6 * map.config.cellWidthKm * 52)
         // The control: under the former ranking the brook spends the ink one of the others needs.
         assertTrue(RiverSelection.select(formerlyRanked(map), sheet).drawn[2])
     }
@@ -706,7 +709,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
     }
 
     @Test
-    fun `the top of the scale is F14's drawing and the trunks below it`() {
+    fun `the top of the scale is the radical law's rivers and the trunks below them`() {
         SEEDS.forEach { seed ->
             val map = world(seed)
             val traced = map.rivers.rivers
@@ -734,7 +737,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
                     )
                     // Course for course and not merely count for count: the two are built out of
                     // the same cut on peak discharge, and the only course the top may add is a trunk
-                    // below one the law kept (C1). Where it adds none this is F14's drawing exactly.
+                    // below one the law kept (C1). Where it adds none this is the law's drawing exactly.
                     assertEquals(
                         wanted, top.drawn.indices.filter { top.drawn[it] }.toSet(),
                         "seed $seed at $where: the top of the scale drew different courses"

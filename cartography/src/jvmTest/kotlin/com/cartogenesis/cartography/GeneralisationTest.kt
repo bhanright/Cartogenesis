@@ -5,7 +5,6 @@ import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldScale
 import com.cartogenesis.worldgen.model.WorldMap
-import com.cartogenesis.worldgen.pipeline.River
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -265,11 +264,10 @@ class GeneralisationTest : BorrowsSharedWorlds() {
     }
 
     /**
-     * Which rivers the sheet at fit draws, against which it drops: the smallest peak among the
-     * drawn has to be at least the largest among the dropped, but for a trunk that is drawn because
-     * a river above the cut runs into it (C1). Read off the rivers the drawing
-     * chooses ([RiverSelection.drawnOn], the call [MapRasterizer.overlay] makes, tied to the
-     * overlay by its count), so a selection that kept the right number of the wrong rivers fails.
+     * Which rivers the sheet at fit draws: the widest, and the trunks below them (C1), exactly.
+     * Read off the rivers the drawing chooses ([RiverSelection.drawnOn], the call
+     * [MapRasterizer.overlay] makes, tied to the overlay by its count), so a selection that kept
+     * the right number of the wrong rivers fails.
      */
     @Test
     fun `the rivers that survive are the ones carrying the most water`() {
@@ -279,34 +277,30 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         val overlay = MapRasterizer.overlay(map, options, sheet)
         val drawn = RiverSelection.drawnOn(map, sheet, options.riverInkStep)
         assertEquals(overlay.riversDrawn, drawn.size, "the overlay drew another selection than the one read here")
-        val drawnSet = drawn.toSet()
-        val dropped = map.rivers.rivers.filterNot { it in drawnSet }
-        assertTrue(dropped.isNotEmpty(), "the sheet at fit dropped no river, so there is no cut to measure")
-        // Read the stroke starts independently of the ranking that made the cut.
-        fun peak(river: River): Float = (0 until river.cells.lastIndex)
-            .maxOfOrNull { river.widthRatio[it] } ?: 0f
-        val largestDropped = dropped.maxOf(::peak)
-        val trunkOf = RiverSelection.select(map, sheet, options.riverInkStep).trunkOf
+        // Worked out here from the strokes' own widths, not from the ranking that made the cut: the
+        // widest courses, as many as the law keeps with ties at the cut included, and every trunk
+        // below them.
         val rivers = map.rivers.rivers
-        val trunksOfTheKept = HashSet<River>()
-        rivers.indices.filter { rivers[it] in drawnSet && peak(rivers[it]) >= largestDropped }.forEach { course ->
-            var link = trunkOf[course]
-            while (link != RiverSelection.NO_TRUNK) {
-                trunksOfTheKept += rivers[link]
-                link = trunkOf[link]
-            }
+        val peaks = rivers.map { river ->
+            (0 until river.cells.lastIndex).maxOfOrNull { river.widthRatio[it] } ?: 0f
         }
-        val brought = drawn.filter { peak(it) < largestDropped && it in trunksOfTheKept }
-        val smallestDrawn = (drawn - brought.toSet()).minOf(::peak)
+        val cut = peaks.sortedDescending()[sheet.featuresKept(rivers.size) - 1]
+        val kept = rivers.indices.filter { peaks[it] >= cut }
+        assertTrue(kept.size < rivers.size, "the sheet at fit dropped no river, so there is no cut to measure")
+        val trunkOf = RiverSelection.select(map, sheet, options.riverInkStep).trunkOf
+        val wanted = HashSet<Int>()
+        kept.forEach { course ->
+            var link = course
+            while (link != RiverSelection.NO_TRUNK && wanted.add(link)) link = trunkOf[link]
+        }
         println(
-            "SCALE at fit ${drawn.size} of ${map.rivers.rivers.size} rivers drawn: the smallest drawn " +
-                "peaks at a width ratio of ${smallestDrawn.round()}, the largest dropped at ${largestDropped.round()}, " +
-                "and ${brought.size} smaller trunks came with a river that joins them"
+            "SCALE at fit ${drawn.size} of ${rivers.size} rivers drawn: ${kept.size} peak at a width ratio " +
+                "of ${cut.round()} or more, and ${wanted.size - kept.size} smaller trunks came with them"
         )
-        assertTrue(
-            smallestDrawn >= largestDropped,
-            "a river peaking at ${largestDropped.round()} was dropped while one peaking at " +
-                "${smallestDrawn.round()} was drawn"
+        val drawnSet = drawn.toSet()
+        assertEquals(
+            wanted, rivers.indices.filter { rivers[it] in drawnSet }.toSet(),
+            "the sheet at fit drew other rivers than the widest and the trunks below them"
         )
     }
 

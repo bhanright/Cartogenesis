@@ -160,7 +160,9 @@ object ErosionStage {
         /** See `HydraulicErosion.apply`: what the belts' replay did. */
         onReplay: ((BeltReplay) -> Unit)? = null,
         /** See the public [apply]. */
-        notices: StageNotices? = null
+        notices: StageNotices? = null,
+        /** See `HydraulicErosion.apply`: the rain each stretch of the rounds cuts with, and its ground. */
+        onWeather: ((Int, FloatField, FloatArray) -> Unit)? = null
     ): ErosionResult {
         if (!config.erosion.enabled) return ErosionResult(height)
 
@@ -180,7 +182,7 @@ object ErosionStage {
         return ErosionResult(
             HydraulicErosion.apply(
                 config, weathered.height, config.seaLevel, tectonics, onRound, log,
-                receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, notices
+                receiverClamp, weightSums, shieldCut, incisionWatch, moistureAccelerator, onReplay, notices, onWeather
             ) { field ->
                 thermalErosion(config, field, accelerator, sweepsPerRound).height
             },

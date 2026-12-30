@@ -172,8 +172,9 @@ internal object PitStage {
  *
  * The water that does all this is the water the sky actually delivers. The circle — the climate
  * depends on terrain the erosion has not shaped yet — is cut by running a provisional climate on
- * the thermally weathered uplift once, before the first round, and holding its answer for all of
- * them. Discharge is then `Q = P * A` rather than `A`: a cell contributes its own rainfall to
+ * the ground as the stage has it so far: the thermally weathered uplift, for the young belts' replay
+ * ([BeltErosion]); the ground the replay leaves, for the first half of the rounds; and the ground
+ * halfway down, for the rest. Discharge is then `Q = P * A` rather than `A`: a cell contributes its own rainfall to
  * everything downstream of it, so a wet flank's channels carry more water than a dry one's at the
  * same catchment and cut harder for it. And the cover on the ground resists the cut, so a forested
  * slope wears more slowly than a bare one at the same discharge and gradient. See
@@ -402,14 +403,16 @@ internal object HydraulicErosion {
     )
 
     /**
-     * Today's rain and today's plant cover over the terrain as the thermal sweeps left it, for the
-     * hydraulic rounds to cut with.
+     * Today's rain and today's plant cover over [terrain], for the belts' replay and the hydraulic
+     * rounds to cut with.
      *
      * The circle this breaks is that the climate wants a finished terrain and the erosion wants a
      * climate. It is broken the same way [GlaciationStage]'s provisional snow balance breaks it:
      * take the sea the first round will take, solve the ocean without its gyres — the expensive
      * half, and the one the rainfall is least sensitive to — and run the real climate machinery
-     * over that. Nothing computed here reaches the saved world; it is read once, by the rounds.
+     * over that. Nothing computed here reaches the saved world. It is run on the ground the thermal
+     * sweeps left, for the replay; on the ground the replay leaves, for the first rounds; and halfway
+     * down, for the rest.
      *
      * No glacial cooling. These are the valleys today's rivers cut, and today's rivers run under
      * today's sky; the ice has its own stage and its own colder world.
@@ -639,6 +642,12 @@ internal object HydraulicErosion {
         onReplay: ((BeltReplay) -> Unit)? = null,
         /** Where the provisional weather's march says it stopped at its cap unsettled. An observer on the same terms. */
         notices: StageNotices? = null,
+        /**
+         * Handed the round about to begin, the ground it begins on and the rain it will cut with
+         * ([Weather.rainfallMm]), at the first round and at every round that takes new weather. Both
+         * are the stage's own arrays, to be read and not kept. An observer on the same terms.
+         */
+        onWeather: ((Int, FloatField, FloatArray) -> Unit)? = null,
         relax: suspend (FloatField) -> FloatField
     ): FloatField {
         val erosion = config.erosion
@@ -655,39 +664,40 @@ internal object HydraulicErosion {
         val deltaMinCells = (erosion.deltaMinCatchmentKm2 / config.squareKilometresPerCell).toFloat()
         val drawnRiverCells = drawnRiverCellsOn(config.scale, cellsAcross, cellsDown)
 
-        // The sky the rounds work under, solved on the terrain the thermal sweeps left and taken
-        // again halfway through.
+        // The sky the belts' replay works under, solved on the terrain the thermal sweeps left; the
+        // rounds' own is solved again on the ground the replay leaves, and once more halfway down.
         //
-        // Twice and not once, on measurement. A single march at the top was the cheaper design and
-        // it was tried: the rainfall the last round would have cut with differs from the rainfall
-        // the first round cut with by a third of the land's mean, because twelve rounds take
-        // enough off a range to change how much lift it forces out of the wind crossing it. A
-        // third is too much to hold fixed. Twice and not per round because a march is not free and
-        // the drift is not where the value is — the rain shadow's *place* is set by the coastlines
-        // and the belts, which no round moves. See docs/DESIGN_LEDGER.md, S3, for the drift
-        // figures and the cost.
+        // Twice over the rounds and not once, on measurement. A single march at the top was the
+        // cheaper design and it was tried: the rainfall the last round would have cut with differs
+        // from the rainfall the first round cut with by a third of the land's mean, because twelve
+        // rounds take enough off a range to change how much lift it forces out of the wind crossing
+        // it. A third is too much to hold fixed. Twice and not per round because a march is not free
+        // and the drift is not where the value is — the rain shadow's *place* is set by the
+        // coastlines and the belts, which no round moves. See docs/DESIGN_LEDGER.md, S3, for the
+        // drift figures and the cost, and H8 for the replay's.
         //
         // Switched off, the weights are all ones and the cover is nothing, which is the world this
         // stage cut before it could see the weather, to the last bit.
         val refreshAtRound =
             if (erosion.climateFeed && erosion.hydraulicRounds > 1) erosion.hydraulicRounds / 2
             else -1
-        // The two marches are whole climate runs inside this stage, and the round boundary below
+        // The marches are whole climate runs inside this stage, and the round boundary below
         // is the only other place it asks whether the generation is still wanted.
         val stopIfAsked = stopCheck()
-        // Held as the arrays rather than inside an opening Weather wrapper so the opening weather
-        // and its warm-start snapshot can be released before the midpoint provisional climate runs.
-        var openingClimateStart: ClimateStage.WarmStart? = null
+        // Held as the arrays rather than inside a Weather wrapper so that each weather and its
+        // warm-start snapshot can be released before the next provisional climate runs.
+        var nextClimateStart: ClimateStage.WarmStart? = null
+        val window = tectonics?.window
         var rainfallMm: FloatArray
         var vegetationDensity: FloatArray
         if (erosion.climateFeed) {
             val opening = provisionalWeather(
                 config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator, notices = notices,
-                stopIfAsked = stopIfAsked, keepClimateStart = refreshAtRound >= 0
+                stopIfAsked = stopIfAsked, keepClimateStart = window != null || refreshAtRound >= 0
             )
             rainfallMm = opening.rainfallMm
             vegetationDensity = opening.vegetationDensity
-            openingClimateStart = opening.climateStart
+            nextClimateStart = opening.climateStart
         } else {
             rainfallMm = FloatArray(cellsAcross * cellsDown) { 1f }
             vegetationDensity = FloatArray(cellsAcross * cellsDown)
@@ -707,13 +717,28 @@ internal object HydraulicErosion {
 
         // The young belts' rise and wear over the exposure window, before the rounds cut the last
         // four million years everywhere (see [BeltErosion]).
-        val window = tectonics?.window
         if (window != null) {
             val replay = BeltErosion.replay(
                 config, working.data, window, upliftRateMmPerYear?.data, rainfallMm, vegetationDensity, rockErodibility,
                 provisionalSeaLevel, shieldCut, unresolvedRelief, notices
             )
             onReplay?.invoke(replay)
+            // The replay lowers, raises and dissects every young belt, which moves the lift each
+            // forces out of the wind crossing it by more than the rounds do, so the rain solved
+            // before it is not the rain of the ground the rounds open on.
+            if (erosion.climateFeed && replay.rounds > 0) {
+                rainfallMm = FloatArray(0)
+                vegetationDensity = FloatArray(0)
+                val start = nextClimateStart
+                nextClimateStart = null
+                val replayed = provisionalWeather(
+                    config, working, provisionalSeaLevel, climateStart = start, moistureAccelerator = moistureAccelerator,
+                    notices = notices, stopIfAsked = stopIfAsked, keepClimateStart = refreshAtRound >= 0
+                )
+                rainfallMm = replayed.rainfallMm
+                vegetationDensity = replayed.vegetationDensity
+                nextClimateStart = replayed.climateStart
+            }
         }
 
         // The solid earth's two answers to what the water is doing, both of them off by default
@@ -830,16 +855,16 @@ internal object HydraulicErosion {
             standAside()
 
             // Halfway down, the sky is asked again — against the ground as the rounds have left
-            // it and the sea as this round will take it, which is the same pair the march at the
-            // top was given.
+            // it and the sea as this round will take it, which is the same pair the march before
+            // the first round was given.
             if (round == refreshAtRound) {
-                // Release the opening weather arrays and the flexure's padded FFT buffers before
-                // the second provisional climate allocates its two-layer march beside the rounds.
+                // Release the first rounds' weather arrays and the flexure's padded FFT buffers before
+                // this provisional climate allocates its two-layer march beside the rounds.
                 rainfallMm = FloatArray(0)
                 vegetationDensity = FloatArray(0)
                 flexure?.releaseWorkBuffers()
-                val start = openingClimateStart
-                openingClimateStart = null
+                val start = nextClimateStart
+                nextClimateStart = null
                 val refreshed = provisionalWeather(
                     config, working, provisionalSeaLevel, round, start, moistureAccelerator, notices, stopIfAsked,
                     keepClimateStart = false
@@ -847,6 +872,7 @@ internal object HydraulicErosion {
                 rainfallMm = refreshed.rainfallMm
                 vegetationDensity = refreshed.vegetationDensity
             }
+            if (round == 0 || round == refreshAtRound) onWeather?.invoke(round, working, rainfallMm)
 
             // The rock rises first, before the water is routed over it: a round is a span of time,
             // and what the rivers of that span work on is the ground the tectonics of that span

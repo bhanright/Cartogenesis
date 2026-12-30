@@ -153,10 +153,15 @@ internal object BeltErosion {
             risePerRoundField[local] = (riseMeters / (rounds - first) / metersPerFieldUnit).toFloat()
         }
 
-        // The sea the belts' rivers reach, cut once on the ground as the window opens.
+        // The shoreline the belts' rivers reach, cut once on the ground as the window opens, and the
+        // land it leaves, which the rain and the cover are weighed over and the water from beyond the
+        // belts is routed over. Only the level is held: which belt ground stands in the sea is read
+        // off the ground every round ([standsInTheSea]), since a margin that opens the window under
+        // water is land from the round it rises out of it.
         val opening = SeaLevelStage.percentileCut(FloatField(cellsAcross, cellsDown, surface), provisionalSeaLevel, scale, 0f)
         val isLand = opening.isLand
         val shoreline = opening.shorelineHeight
+        fun standsInTheSea(cell: Int): Boolean = surface[cell] <= shoreline
         val landCells = opening.landCellCount.toFloat().coerceAtLeast(1f)
         val weights = FloatArray(cellCount)
         var rainSum = 0.0
@@ -255,7 +260,7 @@ internal object BeltErosion {
             // Water stands at the shoreline, as it does on the rounds' own routing
             // (`FlowRouting.WATER_LEVEL`): the sea's floor is not where a river ends.
             for (cell in swept) {
-                routing[cell] = (if (!isLand[cell] || surface[cell] <= shoreline) shoreline else surface[cell]).toDouble()
+                routing[cell] = (if (standsInTheSea(cell)) shoreline else surface[cell]).toDouble()
             }
 
             // Every belt cell's spill level, by a priority flood from the cells where its water can
@@ -264,7 +269,7 @@ internal object BeltErosion {
             visited.fill(false)
             for (local in 0 until beltCells) {
                 val cell = belt[local]
-                if (!isLand[cell] || surface[cell] <= shoreline) {
+                if (standsInTheSea(cell)) {
                     filled[local] = shoreline
                     visited[local] = true
                     heap.push(FlowRouting.encode(shoreline, local))
@@ -314,13 +319,13 @@ internal object BeltErosion {
             }
             for (local in 0 until beltCells) {
                 val cell = belt[local]
-                if (isLand[cell] && surface[cell] > shoreline) routing[cell] = filled[local].toDouble()
+                if (!standsInTheSea(cell)) routing[cell] = filled[local].toDouble()
             }
             // Where each land cell's water goes: the facet rule over the filled ground.
             parallelChunks(0, beltCells) { from, to ->
                 for (local in from until to) {
                     val cell = belt[local]
-                    receiver[local] = if (!isLand[cell] || surface[cell] <= shoreline) -1
+                    receiver[local] = if (standsInTheSea(cell)) -1
                     else FlowRouting.facetReceiver(cellsAcross, cellsDown, routing, cell % cellsAcross, cell / cellsAcross, steps, config.seed)
                 }
             }
@@ -367,7 +372,7 @@ internal object BeltErosion {
                 // the grid, and under a land receiver's by that one's ([UnresolvedRelief]).
                 val ownRelief = unresolvedRelief?.get(cell) ?: 0f
                 val base = when {
-                    !isLand[down] || surface[down] <= shoreline -> shoreline + ownRelief
+                    standsInTheSea(down) -> shoreline + ownRelief
                     downLocal >= 0 && filled[downLocal] - surface[down] > pondDepthField -> filled[downLocal] + ownRelief
                     else -> surface[down] + ownRelief - (unresolvedRelief?.get(down) ?: 0f)
                 }
@@ -389,13 +394,13 @@ internal object BeltErosion {
                 val down = receiver[local]
                 if (down < 0) {
                     val cell = belt[local]
-                    if (!isLand[cell] || surface[cell] <= shoreline) toSea += flux[local] else toLand += flux[local]
+                    if (standsInTheSea(cell)) toSea += flux[local] else toLand += flux[local]
                     continue
                 }
                 val downLocal = localOf[down]
                 when {
                     downLocal >= 0 -> flux[downLocal] += flux[local]
-                    !isLand[down] || surface[down] <= shoreline -> toSea += flux[local]
+                    standsInTheSea(down) -> toSea += flux[local]
                     else -> toLand += flux[local]
                 }
             }

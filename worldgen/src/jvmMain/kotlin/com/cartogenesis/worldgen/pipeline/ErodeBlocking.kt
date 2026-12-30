@@ -120,3 +120,17 @@ internal fun erodeBlockingWatchingIncision(
         incisionWatch = watch
     )
 }
+
+/**
+ * The whole stage, handing [onWeather] the ground the rounds open on and the rain they are about to
+ * cut with, at the first round and at every refresh: what the guard on the rain's own ground
+ * observes production through. Both are the stage's own; copy them to keep them.
+ */
+internal fun erodeBlockingWatchingWeather(
+    config: WorldGenConfig,
+    height: FloatField,
+    tectonics: ErosionTectonics?,
+    onWeather: (Int, FloatField, FloatArray) -> Unit
+): ErosionResult = runBlocking {
+    ErosionStage.apply(config, height, tectonics, null, onRound = null, onWeather = onWeather)
+}

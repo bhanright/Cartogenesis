@@ -39,7 +39,7 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
     val period: Int = wholeCycles(config.scale.worldWidthKm, wavelengthKm)
 
     private val cyclesPerColumn = period.toFloat() / config.width
-    private val cyclesPerRow = (period.toFloat() * config.cellHeightInCellWidths / config.width).toFloat()
+    private val cyclesPerRow = (period * config.cellHeightInCellWidths / config.width).toFloat()
 
     /** The wavelength the whole count of cycles actually draws round the equator, in kilometers. */
     val wavelengthAcrossKm: Double = config.scale.worldWidthKm / period
@@ -54,8 +54,10 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
     /**
      * The lattice's period down the map for a field that is transformed as a periodic one in both
      * directions: [cyclesDown] when it is whole, so the pole-to-pole stretch joins up at the poles,
-     * and [period] when it is not, which the lattice never reaches, so the poles meet the
-     * transform's seam unjoined. Only the terrain's base field is transformed that way.
+     * and [period] when it is not, so the poles meet the transform's seam unjoined. The lattice
+     * never reaches [period] down the map because the map is half as tall as it is wide
+     * (`WorldScale.poleToPoleKm`); on one taller than wide it would, and would repeat inside the
+     * map. Only the terrain's base field is transformed that way.
      */
     val periodDownJoiningPoles: Int = round(cyclesDown).toInt().let { whole ->
         if (whole >= 1 && kotlin.math.abs(cyclesDown - whole) < WHOLE_TOLERANCE) whole else period
@@ -80,9 +82,14 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
          * Nearest rather than fewer, so a planet a little smaller than a whole count keeps the
          * wavelength it nearly fits rather than losing a cycle; never zero, because a lattice of no
          * cycles is a constant, and a planet smaller than one wavelength still has weather.
+         *
+         * [wavelengthKm] must be above zero. Several come from the settings, and a zero read as the
+         * largest count an integer holds, where one below zero or not a number read as one cycle.
          */
-        fun wholeCycles(lengthKm: Double, wavelengthKm: Double): Int =
-            round(lengthKm / wavelengthKm).toInt().coerceAtLeast(1)
+        fun wholeCycles(lengthKm: Double, wavelengthKm: Double): Int {
+            require(wavelengthKm > 0.0) { "a noise wavelength of $wavelengthKm km" }
+            return round(lengthKm / wavelengthKm).toInt().coerceAtLeast(1)
+        }
 
         /**
          * How near a whole number [cyclesDown] must be to count as whole: the terrain's own figure,

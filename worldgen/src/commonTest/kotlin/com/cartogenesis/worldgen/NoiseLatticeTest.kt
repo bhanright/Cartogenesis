@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.noise.GroundLattice
 import com.cartogenesis.worldgen.noise.PerlinNoise
 import com.cartogenesis.worldgen.noise.SphereNoise
 import kotlin.math.floor
@@ -157,6 +158,15 @@ class NoiseLatticeTest {
                 sphere.fbmOnSphere(0.0, 0.6, 0.8, 6371.0, wavelengthKm, octaves)
             }
         }
+    }
+
+    @Test
+    fun `a lattice of no wavelength is refused and not given a count of cycles`() {
+        for (wavelengthKm in listOf(0.0, -500.0, Double.NaN)) {
+            assertFailsWith<IllegalArgumentException>("$wavelengthKm km") { GroundLattice.wholeCycles(40_075.0, wavelengthKm) }
+        }
+        assertEquals(80, GroundLattice.wholeCycles(40_075.0, 500.0))
+        assertEquals(1, GroundLattice.wholeCycles(40_075.0, 100_000.0), "a planet smaller than one wavelength")
     }
 
     @Test

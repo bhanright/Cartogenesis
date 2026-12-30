@@ -178,6 +178,9 @@ affect how the map is drawn without changing the generated world.
   and a pixel covers the same ground either way — quoted at the equator because east–west distance
   on an equirectangular map shrinks with latitude. An export's bar says so in its own label
   (`500 km at the equator`), since the cartouche does not leave with the picture.
+- **Accuracy notes.** On a world where one of the generator's repeated calculations stopped at its
+  limit before it settled, a button under the cartouche says how many did and opens what each
+  reported. A save keeps them and the bug report lists them.
 - **True shape.** The world is twice as wide as it is tall on the ground, and its grid is twice as
   many cells across as down, so a cell is square: 19.6 km a side on the grid of 1024 rows. Every
   picture — on screen and exported — draws a cell to a pixel, copying its color exactly, and lays
@@ -383,9 +386,9 @@ not matter. The apt repository the `.deb` is served from is rebuilt by the site 
 
 ## Save format
 
-A save is an uncompressed JSON header (format version, settings, overrides, labels, title, which
-front end wrote it, and a directory of the payload's sections) followed by the payload: the world's
-lists (rivers, lakes, realms, peoples, landmarks) as JSON, then one little-endian binary section per
+A save is an uncompressed JSON header (format version, settings, overrides, labels, title, the
+world's accuracy notes, which front end wrote it, and a directory of the payload's sections)
+followed by the payload: the world's lists (rivers, lakes, realms, peoples, landmarks) as JSON, then one little-endian binary section per
 per-cell array, 154 bytes a cell in all. The payload is cut into one-mebibyte chunks, each gzipped
 and checksummed on its own, so a save is written and read a chunk at a time: a 4096 world, 5.2 GB
 of arrays, saves and opens without any array its size existing in between. The header is

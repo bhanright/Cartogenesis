@@ -1,6 +1,7 @@
 package com.cartogenesis.worldgen.noise
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import kotlin.math.ceil
 import kotlin.math.round
 
 /**
@@ -27,15 +28,12 @@ import kotlin.math.round
  * ground a lattice cell is `cos(latitude)` as wide as it is tall, half at 60 degrees, and every
  * field drawn from it is squeezed east-west by that factor. The latitude correction is missing
  * (SphereNoise samples on the sphere and has none of this). Down the map the lattice covers [cyclesDown], half of [period] on an equirectangular
- * world, which is not whole in general; the same [period] is handed to [PerlinNoise] on both axes,
- * and the lattice never reaches it north-south, so no row meets the lattice's own seam.
+ * world, which is not whole in general; [PerlinNoise] is handed [periodDown] on that axis, which the
+ * lattice never reaches, so no row meets the lattice's own seam.
  */
 class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
 
-    /**
-     * Lattice cycles round the map east to west, whole, and the period handed to [PerlinNoise] on
-     * both axes.
-     */
+    /** Lattice cycles round the map east to west, whole: the period for [PerlinNoise] along a row. */
     val period: Int = wholeCycles(config.scale.worldWidthKm, wavelengthKm)
 
     private val cyclesPerColumn = period.toFloat() / config.width
@@ -52,15 +50,21 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
     val cyclesDown: Double = period * config.cellHeightInCellWidths * config.height / config.width
 
     /**
+     * The period for [PerlinNoise] down a column: one the lattice does not reach between the map's
+     * top and its bottom ([periodPast]), so that nothing repeats inside the map. For two cycles or
+     * more it is [period] on a map half as tall as it is wide, which is every map now, and it is more
+     * on one nearly as tall as it is wide or taller.
+     */
+    val periodDown: Int = periodPast(period, cyclesDown)
+
+    /**
      * The lattice's period down the map for a field that is transformed as a periodic one in both
      * directions: [cyclesDown] when it is whole, so the pole-to-pole stretch joins up at the poles,
-     * and [period] when it is not, so the poles meet the transform's seam unjoined. The lattice
-     * never reaches [period] down the map because the map is half as tall as it is wide
-     * (`WorldScale.poleToPoleKm`); on one taller than wide it would, and would repeat inside the
-     * map. Only the terrain's base field is transformed that way.
+     * and [periodDown] when it is not, so the poles meet the transform's seam unjoined. Only the
+     * terrain's base field is transformed that way.
      */
     val periodDownJoiningPoles: Int = round(cyclesDown).toInt().let { whole ->
-        if (whole >= 1 && kotlin.math.abs(cyclesDown - whole) < WHOLE_TOLERANCE) whole else period
+        if (whole >= 1 && kotlin.math.abs(cyclesDown - whole) < WHOLE_TOLERANCE) whole else periodDown
     }
 
     /** The lattice's x at [column]. */
@@ -90,6 +94,13 @@ class GroundLattice(config: WorldGenConfig, wavelengthKm: Double) {
             require(wavelengthKm > 0.0) { "a noise wavelength of $wavelengthKm km" }
             return round(lengthKm / wavelengthKm).toInt().coerceAtLeast(1)
         }
+
+        /**
+         * The shortest period no less than [period] that a lattice of [cyclesDown] cycles from top to
+         * bottom does not reach. The last row reads the corner below it, number `ceil(cyclesDown)` at
+         * most, and a period of that many would read it as the first row's.
+         */
+        internal fun periodPast(period: Int, cyclesDown: Double): Int = maxOf(period, ceil(cyclesDown).toInt() + 1)
 
         /**
          * How near a whole number [cyclesDown] must be to count as whole: the terrain's own figure,

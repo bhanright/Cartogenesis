@@ -103,6 +103,9 @@ class SphereNoise private constructor(private val permutation: IntArray) {
      * An octave whose sphere has a radius of [TABLE_LATTICE_RADIUS_BOUND] lattice cells or more is
      * read wide, its corners hashed whole; one under it reads Perlin's table and gives the values it
      * always gave.
+     *
+     * [octaves] and [wavelengthKm] must be above zero: there is no sum to normalize without an
+     * octave, and no lattice without a wavelength.
      */
     fun fbmOnSphere(
         x: Double,
@@ -113,6 +116,8 @@ class SphereNoise private constructor(private val permutation: IntArray) {
         octaves: Int,
         persistence: Double = 0.5
     ): Double {
+        require(octaves > 0) { "a sum of $octaves octaves" }
+        require(wavelengthKm > 0.0) { "a longest wavelength of $wavelengthKm km" }
         // A lattice cell spans one wavelength, so a unit vector is scaled by the radius in wavelengths.
         var frequency = radiusKm / wavelengthKm
         var amplitude = 1.0
@@ -201,7 +206,13 @@ class SphereNoise private constructor(private val permutation: IntArray) {
             return bits
         }
 
-        /** Moves each octave off the others' lattice, so their corners never coincide. */
+        /**
+         * How far along x, in its own lattice cells, each octave is moved from the last, so that the
+         * octaves do not all fall to zero together at one corner. It parts every two of the first
+         * twelve octaves but one: the second and third (1 and 2, counted from 0) are moved 17.31 and
+         * 34.62 on lattices of which one is twice as fine as the other, so every corner of the second
+         * is a corner of the third. Along y and z nothing is moved.
+         */
         const val OCTAVE_OFFSET = 17.31
 
         private fun fade(fraction: Double): Double = fraction * fraction * fraction * (fraction * (fraction * 6 - 15) + 10)

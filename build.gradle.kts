@@ -440,6 +440,13 @@ subprojects {
 
     tasks.withType<Test>().configureEach { systemProperty("cartogenesis.recordedFigures", recordedFigures) }
 
+    // One locale for every test JVM, whatever the machine's. The recorded figures are formatted text,
+    // and "0.588" is "0,588" where the decimal mark is a comma (`TestLocaleTest`).
+    tasks.withType<Test>().configureEach {
+        systemProperty("user.language", "en")
+        systemProperty("user.country", "US")
+    }
+
     if (recordingPins) {
         tasks.withType<Test>().configureEach {
             val records = layout.buildDirectory.dir("pin-records/$name").get().asFile

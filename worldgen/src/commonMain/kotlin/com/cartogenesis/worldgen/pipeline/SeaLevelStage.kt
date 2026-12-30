@@ -248,25 +248,7 @@ object SeaLevelStage {
         notices: StageNotices? = null
     ): SeaLevelResult {
         val seaConfig = config.sea
-        // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
-        // cutting, not to the map that is drawn.
-        val plainCut = percentileCut(height, config.seaLevel, config.scale)
-        val enclosed =
-            if (seaConfig.enclosedSeaIsLand) {
-                markUnreachableWaterAsLand(
-                    plainCut, height, seaConfig, config.scale, config.squareKilometresPerCell
-                )
-            } else {
-                plainCut
-            }
-        // The basins the line above turned into land get their outlets cut, once, now that there is
-        // a shoreline for them to be measured against.
-        val drained =
-            if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
-                drainDrownedBasins(enclosed, height, config, notices)
-            } else {
-                enclosed
-            }
+        val drained = cutBeforeValleys(height, config, notices)
         // Then the two passes that decide what the coastline the map draws actually is. First the
         // drowned valleys the grid cannot hold: the lowstand cut a channel to every shore and the
         // transgression flooded all of them, and a channel a kilometre wide has no business filling
@@ -277,7 +259,7 @@ object SeaLevelStage {
         // water into land, and neither will touch a cell whose filling would cut the water around it
         // in two, so no body of water can be enclosed by them. See [WaterTopology], and
         // `LittoralCoastTest`, which counts the bodies the ocean cannot reach on both sides.
-        val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell, notices)
+        val resolved = DrownedValleys.apply(drained.cut, drained.height, config, resolvedShareOfCell, notices)
         val beforeShelf = LittoralGrading.apply(resolved, config)
         if (seaConfig.shelfWidthKm <= 0.0) return beforeShelf
 
@@ -339,6 +321,35 @@ object SeaLevelStage {
         }
 
         return beforeShelf.copy(relativeElevation = withShelf)
+    }
+
+    /** Outlet cuts can lower both a channel floor and its walls. Keep the cut with that same ground. */
+    internal class DrainedTerrain(val cut: SeaLevelResult, val height: FloatField)
+
+    internal fun cutBeforeValleys(
+        height: FloatField,
+        config: WorldGenConfig,
+        notices: StageNotices? = null
+    ): DrainedTerrain {
+        val seaConfig = config.sea
+        // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
+        // cutting, not to the map that is drawn.
+        val plainCut = percentileCut(height, config.seaLevel, config.scale)
+        val enclosed =
+            if (seaConfig.enclosedSeaIsLand) {
+                markUnreachableWaterAsLand(
+                    plainCut, height, seaConfig, config.scale, config.squareKilometresPerCell
+                )
+            } else {
+                plainCut
+            }
+        // The basins the line above turned into land get their outlets cut, once, now that there is
+        // a shoreline for them to be measured against.
+        return if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
+            drainDrownedBasins(enclosed, height, config, notices)
+        } else {
+            DrainedTerrain(enclosed, height)
+        }
     }
 
     /**
@@ -441,7 +452,8 @@ object SeaLevelStage {
         return SeaLevelResult(base.shorelineHeight, isLand, relativeElevation, landCellCount)
     }
 
-    /**     * Cuts the outlet of every basin the enclosure rule just made, on the far side of the cut.
+    /**
+     * Cuts the outlet of every basin the enclosure rule just made, on the far side of the cut.
      *
      * [markUnreachableWaterAsLand] hands the river stage a hollow whose floor lies below sea level
      * and whose rim is ordinary land, and the depression fill then raises the hollow to that rim —
@@ -485,7 +497,7 @@ object SeaLevelStage {
         height: FloatField,
         config: WorldGenConfig,
         notices: StageNotices?
-    ): SeaLevelResult {
+    ): DrainedTerrain {
         val cellsAcross = height.width
         val cellsDown = height.height
         val shorelineHeight = enclosed.shorelineHeight
@@ -498,8 +510,8 @@ object SeaLevelStage {
 
         var current = enclosed
         var workingHeight: FloatField? = null
-        repeat(MAX_POST_CUT_OUTLET_PASSES) {
-            if (current.landCellCount == 0) return current
+        for (pass in 0 until MAX_POST_CUT_OUTLET_PASSES) {
+            if (current.landCellCount == 0) break
             // A copy, because the breach lowers the surface it is handed along with the terrain and
             // the next pass takes its own from the re-cut.
             val relativeElevation = current.relativeElevation.copy()
@@ -547,7 +559,7 @@ object SeaLevelStage {
                 if (spillways.floor[basin] >= 0f) spillways.spill[basin] = -1
                 else if (spillways.spill[basin] >= 0) drownedBasinCount++
             }
-            if (drownedBasinCount == 0) return current
+            if (drownedBasinCount == 0) break
 
             val terrain = workingHeight ?: height.copy().also { workingHeight = it }
             val breached = HydraulicErosion.breach(
@@ -558,7 +570,7 @@ object SeaLevelStage {
             )
             // Nothing left that the outflow can take off a sill: every basin still here is one the
             // water cannot open, and another pass would only cost a priority flood.
-            if (breached.cells == 0) return current
+            if (breached.cells == 0) break
             current = markUnreachableWaterAsLand(
                 landAndWaterAt(terrain, shorelineHeight, scale),
                 terrain,
@@ -567,7 +579,7 @@ object SeaLevelStage {
                 config.squareKilometresPerCell
             )
         }
-        return current
+        return DrainedTerrain(current, workingHeight ?: height)
     }
 
     /**

@@ -1371,8 +1371,8 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 - **The terrain's noise has no path on the graphics card (P5B).** `PerlinNoise` runs on the
   processor alone, which the rule for heavy per-cell work asks to change. Two smaller matters beside
-  it: `SphereNoise.OCTAVE_OFFSET`'s comment says the octaves' corners never coincide, and octaves 1
-  and 2 share some; and `fbm` leaves a seam where its lacunarity is not a whole number
+  it: `SphereNoise.OCTAVE_OFFSET` leaves octaves 1 and 2 sharing corners, as its comment now says, and
+  parting them would move every world; and `fbm` leaves a seam where its lacunarity is not a whole number
   (`TerrainConfig.lacunarity` is 2 by default). 2026-12-25.
 
 <a id="note-387"></a>

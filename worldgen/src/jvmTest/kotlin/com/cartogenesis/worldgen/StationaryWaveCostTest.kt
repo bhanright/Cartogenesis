@@ -16,8 +16,8 @@ import kotlin.test.Test
  *
  * Nothing reads the model yet, so the counts per world are the design's (its sections 4 and 11): the
  * basic state is fixed within a climate run, so each calendar half's waves are factored once per run
- * and then solved by back-substitution at each of about ten coupling updates; a default world runs four
- * climates (`PressureWindCostTest` counts them). Run in the audit tier, whose pool has the machine's
+ * and then solved by back-substitution at each of about ten coupling updates; a default world runs five
+ * climates (`BoundaryLayerCostTest` counts them). Run in the audit tier, whose pool has the machine's
  * threads, as a world's generation does; the per-merge tier's workers have two each.
  */
 class StationaryWaveCostTest {
@@ -31,7 +31,7 @@ class StationaryWaveCostTest {
 
         const val UPDATES_PER_CLIMATE = 10
         const val HALVES = 2
-        const val CLIMATES_PER_WORLD = 4
+        const val CLIMATES_PER_WORLD = 5
 
         /** A complex number's two doubles, in bytes. */
         const val BYTES_PER_COMPLEX = 16

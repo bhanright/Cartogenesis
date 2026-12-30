@@ -222,25 +222,26 @@ on the same screen* came out at three densities depending on whether the world b
 generated at 512, 1024 or 2048 — 0.010182, 0.012508 and 0.012781 km/km² on seed 7, a spread of
 20.3%, against 0.001814, 0.001813 and 0.001814 now, a spread under a tenth of a per cent.
 
-Which courses survive is decided by discharge, largest first, on the peak width ratio — the square
-root of discharge normalised over the network. Two rules sit on top of that. The budget is spread by
+Courses rank by the greatest width ratio at the start of any segment, largest first.
+The ratio is the square root of discharge normalised over the network. Two rules sit on top of that.
+The budget is spread by
 a crowding lattice whose pitch is the mean spacing the reference's own course density implies (645
 km at 1:50M, 475 km at 1:22M, 366 km at 1:11M): the first pass takes at most one course per square, the second
 spends what is left, and the fullest square on the four standard seeds falls from 49–70 drawn
 courses to 2 — which is what stops a straight coastal front from keeping every gully it has cut.
-And a drawn tributary's trunk is drawn, always: ranking by discharge alone would give that for
-nothing, because a trunk's peak is never below its tributaries', but the crowding pass can defer a
-trunk and reach its tributary afterwards, so the chain below a course is taken with it and charged
-to the budget.
+The last vertex connects the course to its outlet but starts no segment. Its width may belong
+to a larger river or a lake. A downstream trunk can rank below its tributary where a lake loses
+water to evaporation, or the lattice can defer it. Each selected course brings the whole chain
+downstream with it, and the budget pays for each link only once.
 
 **The reader can turn the ink up or down, and Earth's figure is the default mark.** The Cartography
 panel's River density slider multiplies the budget in half-octave steps, √2 a mark, from a quarter
 of Earth's figure to four times it, with a tenth mark at the top that removes the budget. The bottom
 is the reference's own sparsest sheet: Natural Earth's 1:110 000 000 tier draws 13 courses and
 42,873 km, 0.000288 km/km², where the law carried from the 1:50M anchor asks 0.001151 of that scale
-— a quarter. The top is the rule that preceded this one, to the course, because there the budget
-gives way to the radical law's cut on the traced count: every course on an export, 71% of them in a
-pane at half a pixel to the cell, every course tied at the cut kept. The cut applies at the top
+— a quarter. At the top mark the radical law ranks courses by outgoing widths. It keeps every
+course on an export and about 71% in a pane at half a pixel to the cell, including ties at the
+cut. All downstream trunks of the winners are drawn too. The cut applies at the top
 alone. The largest river and the trunks below it are drawn at every mark, since the budget never
 falls below that chain, so Earth's mark is the selection described above to the course wherever
 that chain fits Earth's budget. Nothing bounds the chain, so the floor could bind at any mark, the
@@ -249,8 +250,8 @@ pane, and 969495 at 2048 - it binds at none, the longest such chain being 5,755 
 smallest bottom-mark budget of 8,791 km. The lattice runs at every mark, and it spreads rather than
 caps: on the four standard seeds at 512 the fullest square
 holds one or two drawn courses up to Earth's mark, 7–12 at twice it, 18–25 at four times, and 49–70
-at the top, which is the law's own. So a reader who asks for every river asks for the coastal comb
-back, and the mark says so.
+at the top, which on an export is the law's own. So a reader who asks for every
+river asks for the coastal comb back, and the mark says so.
 
 **The coast is generalised by its own rule**, Douglas–Peucker at half a drawn pixel, which is a
 tolerance in the plane of the drawing and needs no reference outside it: 19,634 vertices at fit

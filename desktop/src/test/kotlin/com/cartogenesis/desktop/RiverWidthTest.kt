@@ -116,6 +116,16 @@ class RiverWidthTest {
         }
 
         /**
+         * Whether [cell] lies in a hollow the fill raised, which is the only ground a full lake's
+         * water leaves by, and so the only place the discharge may fall. A hollow too small to be
+         * drawn as a lake evaporates like any other, so this asks the fill and not the lakes drawn;
+         * that the fall is a lake's own loss and no more is `LakeOutflowTest`'s, in `:worldgen`.
+         */
+        fun liesInAHollow(cell: Int): Boolean =
+            world.sea.isLand[cell] &&
+                world.rivers.filledElevation.data[cell] > world.sea.relativeElevation.data[cell]
+
+        /**
          * Where two or more drawn channels meet, as the trunk cell below and the branches above.
          *
          * Only cells that carry water of their own. A river's last point sits in the sea, where the
@@ -159,9 +169,14 @@ class RiverWidthTest {
 
     /**
      * How many drawn steps of [rivers] narrow, how many of those narrow where the water did not
-     * fall, and how many steps there are: the counts the monotone clause holds to zero.
+     * fall, and how many steps there are: the counts the monotone clause holds to zero. A step onto
+     * a cell where [aLakeMayLetItsWaterOut] is not a narrowing: the lake has evaporated the difference.
      */
-    private fun narrowingsDownstream(rivers: List<River>, discharge: FloatArray): Triple<Int, Int, Int> {
+    private fun narrowingsDownstream(
+        rivers: List<River>,
+        discharge: FloatArray,
+        aLakeMayLetItsWaterOut: (Int) -> Boolean = { false }
+    ): Triple<Int, Int, Int> {
         var narrowings = 0
         var againstTheWater = 0
         var steps = 0
@@ -169,6 +184,7 @@ class RiverWidthTest {
             for (k in 1 until river.widthRatio.size) {
                 steps++
                 if (river.widthRatio[k] >= river.widthRatio[k - 1]) continue
+                if (discharge[river.cells[k]] < discharge[river.cells[k - 1]] && aLakeMayLetItsWaterOut(river.cells[k])) continue
                 narrowings++
                 if (discharge[river.cells[k]] >= discharge[river.cells[k - 1]]) againstTheWater++
             }
@@ -189,6 +205,11 @@ class RiverWidthTest {
         assertEquals(Triple(1, 0, 1), narrowingsDownstream(listOf(intoLess), discharge))
         assertEquals(Triple(1, 1, 1), narrowingsDownstream(listOf(againstIt), discharge))
         assertEquals(Triple(0, 0, 1), narrowingsDownstream(listOf(monotone), discharge))
+        // A lake's outlet excuses the water it has lost there, and neither a river drawn narrower
+        // on the same water nor a fall anywhere else.
+        assertEquals(Triple(0, 0, 1), narrowingsDownstream(listOf(intoLess), discharge) { it == 1 })
+        assertEquals(Triple(1, 1, 1), narrowingsDownstream(listOf(againstIt), discharge) { it == 3 })
+        assertEquals(Triple(1, 0, 1), narrowingsDownstream(listOf(intoLess), discharge) { it == 0 })
     }
 
     private fun world(seed: Long, side: Int = SIDE): WorldMap =
@@ -316,22 +337,23 @@ class RiverWidthTest {
     }
 
     @Test
-    fun `a trunk is wider than the branches that feed it, and never narrows downstream`() {
+    fun `a trunk is wider than the branches that feed it, and narrows downstream only in a hollow`() {
         var worstShareNow = 1.0
         var worstShareBefore = 1.0
         SEEDS.forEach { seed ->
             val network = Network(world(seed))
 
-            // Monotone downstream. A drawn river never crosses standing water — the trace stops at
-            // the shore and the outflow below a lake is a channel of its own — so there is no
-            // interruption to make an exception for, and the width must never fall.
-            //
-            // Nor can the water: every step of a traced course follows `flowTarget`, and the
-            // accumulation walks the routing's own order and adds every cell's runoff, which is
-            // never negative, so a cell carries no less than any cell that drains into it. The allowance this clause once made
-            // for a routing that handed a cell a neighbour carrying less has no premise, and the
-            // count is held to zero.
-            val (narrowings, againstTheWater, steps) = narrowingsDownstream(network.world.rivers.rivers, network.discharge)
+            // Monotone downstream, but where a lake lets its water out. Every step of a traced course
+            // follows `flowTarget`, and the accumulation walks the routing's own order and adds every
+            // cell's runoff, which is never negative, so a cell carries no less than any cell that
+            // drains into it unless a full lake has evaporated part of it, which is taken off where
+            // the lake's water leaves. A course stops at open water, but runs through an arm of a lake
+            // one cell wide (`LakeResult.openWater`) and a hollow too small to be drawn as one, and
+            // there it can meet the outlet. Every other narrowing is held to zero.
+            val (narrowings, againstTheWater, steps) = narrowingsDownstream(
+                network.world.rivers.rivers, network.discharge, network::liesInAHollow
+            )
+            val (withTheLakes, _, _) = narrowingsDownstream(network.world.rivers.rivers, network.discharge)
             assertTrue(
                 againstTheWater == 0,
                 "seed $seed: a drawn river narrowed at $againstTheWater points " +
@@ -339,13 +361,13 @@ class RiverWidthTest {
             )
             val landCells = network.world.sea.isLand.count { it }
             println(
-                "RIVERWIDTH seed=$seed $steps drawn steps, $narrowings of them into less water, " +
-                    "on $landCells land cells"
+                "RIVERWIDTH seed=$seed $steps drawn steps, $narrowings of them into less water and " +
+                    "${withTheLakes - narrowings} more in a hollow, on $landCells land cells"
             )
             assertEquals(
                 0, narrowings,
-                "seed $seed: $narrowings drawn steps narrow into less water than the step above, " +
-                    "which the routing's order cannot produce"
+                "seed $seed: $narrowings drawn steps narrow into less water than the step above, on " +
+                    "ground no lake stands on, which the routing's order cannot produce"
             )
 
             // Only the confluences the flow graph agrees are confluences: the same handful of cells

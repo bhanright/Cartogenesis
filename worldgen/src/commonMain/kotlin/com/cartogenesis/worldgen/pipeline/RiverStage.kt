@@ -700,7 +700,8 @@ object RiverStage {
                     }
                 } else if (water.full[pocket] && above >= 0 && !water.merged[above]) {
                     // Full to its saddle and spilling into the pocket across it: a lake with an
-                    // outlet, whose water the routing carries on over the saddle.
+                    // outlet, whose water the routing carries on over the saddle. It evaporates whether or
+                    // not it is large enough to be drawn below.
                     spillingCells += pockets.layout.copyOfRange(start, pockets.regionEnd[pocket])
                     spillingLossMm += pockets.lossWhenFullMm(pocket)
                     for (piece in piecesOf(pockets, pocket)) {

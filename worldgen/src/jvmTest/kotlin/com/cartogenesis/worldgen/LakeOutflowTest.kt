@@ -194,6 +194,20 @@ class LakeOutflowTest : BorrowsSharedWorlds() {
         )
         assertTrue(evaporated > 0.0, "no lake on this world loses any water, so the case asks nothing")
         assertEquals(ranOff - evaporated, delivered, ranOff * SUMMING_ROUNDING, "the rivers' books do not close")
+        // Down every step the discharge grows, but for what a lake is booked as losing at its outlet.
+        val discharge = rivers.flowAccumulation.data
+        var falls = 0
+        for (cell in world.sea.isLand.indices) {
+            val below = rivers.flowTarget[cell]
+            if (!world.sea.isLand[cell] || below < 0 || !world.sea.isLand[below] || discharge[below] >= discharge[cell]) continue
+            falls++
+            val shortBy = discharge[cell] - discharge[below]
+            assertTrue(
+                shortBy <= solved.lakeLossMm[below] + discharge[cell] * SUMMING_ROUNDING,
+                "the discharge falls by $shortBy from cell $cell to $below, where lakes lose ${solved.lakeLossMm[below]}"
+            )
+        }
+        assertTrue(falls > 0, "no course on this world loses water at a lake, so the rule is not asked about")
         assertTrue(rivers.flowAccumulation.data.all { it >= 0f }, "a river carries less than no water")
     }
 

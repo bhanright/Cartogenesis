@@ -72,8 +72,8 @@ internal class BeltReplay(
  * **The belts only.** The cells whose crust thickened in the window, by more than the history
  * marks a deformation by; everything else is held as it stands, and a belt's rivers leave it where
  * it meets that ground. The rain is the opening climate's and the water from beyond the belts is
- * the opening routing's: the drainage and the climate are refreshed by the rounds that follow, over
- * the whole map, as the brief allows.
+ * the opening routing's: the climate is solved again on the ground the replay leaves, before the
+ * rounds that follow, and those rounds route the drainage afresh over the whole map.
  *
  * **The same laws as the rounds.** The stream-power law at the rounds' coefficient and time step,
  * spent by Braun and Willett's implicit update over the facet routing ([FlowRouting.facetReceiver])

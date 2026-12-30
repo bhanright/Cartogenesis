@@ -142,6 +142,10 @@ a strip was painted in flat water with no river over it, and a whole catchment's
 a one-pixel thread between two thick channels (a dotted one where the strip ran diagonally and the
 cells met only at their corners). Over seeds 7/42/1234/99 at 512, 237 channel cells stand under
 water one cell wide; before, none of them was drawn and every line that reached one stopped dead.
+A lake with no outlet needs one thing more: each of its wet cells keeps the water it is given, so the
+routing ends at the first of them and a river that came in by an arm stopped at the arm's far end.
+It is carried on down the arm to the lake's open water, the shortest way on the ground, as a river is
+down a drowned valley too narrow to draw as sea (`LakeArms`, `ClosedLakeArmTest`).
 
 **A river's ink stops at the shoreline.** A traced course ends *in* the water, so that the line
 reaches it rather than stopping a step short; drawn literally that put the stroke's centre a whole

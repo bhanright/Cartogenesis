@@ -1698,6 +1698,16 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 ## Map design and settlement
 
+- **What a map of other proportions would ask (open).** Every map is half as tall as it is wide:
+  `WorldScale.WORLD_HEIGHT_AS_SHARE_OF_WIDTH`, one constant, which the scale's own figures and the
+  ocean's solve grid read. The terrain's noise and the plate stage's no longer rest on it:
+  `GroundLattice.periodDown` is a period the lattice does not reach however tall the map
+  (`NoiseLatticeTest`), and is the one they always had on today's maps. Three calls still hand
+  `period` to both axes and would repeat inside a map taller than it is wide: the ice's hummocks and
+  basins (`GlaciationStage`) and the weather (`ClimateStage`). Nothing beyond the constant and the
+  lattices has been looked at, above all what takes a map's rows to run from pole to pole.
+  2026-12-30.
+
 - **Where realms start hangs on a few river cells (LO, measured).** `NationStage.habitability` gives a
   cell its river bonus at one discharge and nothing under it, and the realms' starting places are
   picked from the result, so a small change of flow moves whole realms. Over eight worlds at 256 rows

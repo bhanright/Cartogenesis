@@ -14,7 +14,7 @@ data class Culture(
     val id: Int,
     /** What they are called collectively, as in "the Verrin peoples". */
     val name: String,
-    /** Where the people began: the most like-itself country they hold. */
+    /** Where the people began: a cell they settled in their hearth, the most like-itself country they hold. */
     val hearthCell: Int,
     val cellCount: Int,
     /** The country they mostly live in, which is what a culture is usually described by. */
@@ -470,15 +470,13 @@ object CultureStage {
             tally[biomeHere] = (tally[biomeHere] ?: 0) + 1
         }
 
-        // A cell of the hearth catchment, for a label to sit on.
+        // A cell of the hearth catchment for a label to sit on, and one the people settled: a hearth
+        // at the ice margin is part ice, which nobody lives on.
         val hearthCell = IntArray(hearths.size) { -1 }
-        val hearthOfUnit = IntArray(units.unitCount) { -1 }
-        hearths.forEachIndexed { id, unit -> hearthOfUnit[unit] = id }
         for (cell in 0 until cellCount) {
-            val unit = units.unitOf[cell]
-            if (unit == BasinUnits.NONE) continue
-            val id = hearthOfUnit[unit]
-            if (id >= 0 && hearthCell[id] < 0) hearthCell[id] = cell
+            val id = cultureId[cell]
+            if (id == CultureResult.UNSETTLED || units.unitOf[cell] != hearths[id]) continue
+            if (hearthCell[id] < 0) hearthCell[id] = cell
         }
 
         val described = ArrayList<Culture>()

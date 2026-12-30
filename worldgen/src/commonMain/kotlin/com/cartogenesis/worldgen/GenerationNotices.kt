@@ -6,7 +6,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 /**
  * A capped iteration that stopped at its cap before it settled, in one generation.
  *
- * The pipeline's iterations each run to a ceiling and hand on their last iterate when they reach
+ * The pipeline's iterations run to a ceiling and use a fallback or their last iterate when they reach
  * it, so that a world whose loop will not settle is still a world. This is what says that it
  * happened: which [loop] of which [stage], the [cap] it stopped at, and how far from settled it
  * stood there, as [reached] against [settledBelow] in the terms [measure] names. The world is the
@@ -41,7 +41,7 @@ class UnsettledLoop(
  *
  * A caller that wants them makes one of these for a generation and hands it to
  * [WorldGenerationEngine.generate], as it hands a [LayerCapture]; the stages fill it in as they run
- * and the caller reads [unsettledLoops] when the generation returns. It belongs to that one
+ * and the caller reads [unsettledLoops] and [routingFallbacks] when the generation returns. It belongs to that one
  * generation and to nothing else: no stage keeps one, so nothing a generation reported is there
  * for the next. A stage reused from `previous` rather than run reports nothing, so the notices
  * are whole only for a fresh generation.
@@ -52,10 +52,54 @@ class UnsettledLoop(
 @OptIn(ExperimentalAtomicApi::class)
 class GenerationNotices {
 
+    // The ceiling depends on flat size. Keep the cap and residual from the same solve.
+    private data class FlatSummary(
+        val capped: Int = 0,
+        val worst: UnsettledLoop? = null,
+        val other: Int = 0,
+        val example: String? = null
+    ) {
+        fun record(hit: UnsettledLoop): FlatSummary {
+            val replace = worst == null || hit.reached.compareTo(worst.reached) > 0
+            return copy(capped = capped + 1, worst = if (replace) hit else worst)
+        }
+
+        fun notice(): UnsettledLoop? {
+            val hit = worst ?: return null
+            val extra = if (other == 0) "" else ", $other other fallbacks including $example"
+            return UnsettledLoop(
+                hit.stage, hit.loop, hit.cap, hit.capUnit, hit.measure, hit.reached, hit.settledBelow,
+                "${capped + other} flat fallbacks across routing passes ($capped capped$extra). ${hit.also}"
+            )
+        }
+    }
+
+    private val flats = AtomicReference<Map<GenerationStage, FlatSummary>>(emptyMap())
+
+    /** Stages with only numerical or placement failures. Mixed failures share the cap notice. */
+    val routingFallbacks: List<String> get() = flats.load().mapNotNull { (stage, summary) ->
+        if (summary.capped > 0) null
+        else "${stage.shortLabel}: ${summary.other} flat fallbacks across routing passes. ${summary.example}"
+    }
+
+    private inline fun updateFlats(stage: GenerationStage, change: (FlatSummary) -> FlatSummary) {
+        while (true) {
+            val before = flats.load()
+            val next = change(before[stage] ?: FlatSummary())
+            if (flats.compareAndSet(before, before + (stage to next))) return
+        }
+    }
+
+    internal fun flatCap(hit: UnsettledLoop) = updateFlats(hit.stage) { it.record(hit) }
+
+    internal fun routingFallback(stage: GenerationStage, message: String) = updateFlats(stage) {
+        it.copy(other = it.other + 1, example = it.example ?: message)
+    }
+
     private val gathered = AtomicReference<List<UnsettledLoop>>(emptyList())
 
-    /** Every loop that stopped at its cap unsettled so far, in the order they were reported. */
-    val unsettledLoops: List<UnsettledLoop> get() = gathered.load()
+    /** Capped loops in report order, followed by one flat solver summary per affected stage. */
+    val unsettledLoops: List<UnsettledLoop> get() = gathered.load() + flats.load().values.mapNotNull { it.notice() }
 
     /** Where [stage]'s loops report to this generation. */
     internal fun during(stage: GenerationStage): StageNotices = StageNotices(this, stage)
@@ -77,6 +121,17 @@ class GenerationNotices {
  * which costs the loop one null check where it stops. Safe to report to from any thread.
  */
 class StageNotices internal constructor(private val notices: GenerationNotices, val stage: GenerationStage) {
+
+    internal fun routingFallback(message: String) = notices.routingFallback(stage, message)
+
+    internal fun flatCap(cap: Int, residual: Double, target: Double, cell: Int, size: Int) {
+        notices.flatCap(
+            UnsettledLoop(
+                stage, "the flat potential solver", cap, "iterations", "worst relative residual",
+                residual, target, "The flat at cell $cell ($size cells) kept the staircase"
+            )
+        )
+    }
 
     /** Reports that [loop] ran its [cap] iterations and stopped unsettled; the arguments are [UnsettledLoop]'s. */
     internal fun unsettled(loop: String, cap: Int, capUnit: String, measure: String, reached: Double, settledBelow: Double, also: String = "") {

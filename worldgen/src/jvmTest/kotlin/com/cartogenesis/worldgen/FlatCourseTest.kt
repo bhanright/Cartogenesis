@@ -28,6 +28,32 @@ import kotlin.test.assertTrue
  * `FlatCourseAuditTest`.
  */
 class FlatCourseTest : BorrowsSharedWorlds() {
+    @Test
+    fun `a long east west flat drains with decreasing slope toward its head`() {
+        // Column preconditioning cannot shorten this one-row solve. Its 512 unknowns
+        // outlast the former 245-step limit. Only the west end touches water.
+        val length = 512
+        val width = length + 2
+        val ground = FloatField(width, 3)
+        ground.data.fill(1f)
+        val land = BooleanArray(width * 3) { it != width }
+        for (column in 1..length) ground.data[width + column] = -0.1f
+        val filled = FlowRouting.fillDepressions(width, 3, land, ground)
+        val surface = FlatRouting.surfaceOf(width, 3, land, ground, filled, 7L, 1.0, 64)
+        assertEquals(length, surface.raisedCells)
+        assertEquals(0, surface.flatsKept)
+
+        // Each step toward the outlet carries another cell's rain. A staircase
+        // can drain too, but cannot satisfy this strict curvature.
+        var previous = Double.POSITIVE_INFINITY
+        for (column in 1..length) {
+            val cell = width + column
+            val slope = surface.heights[cell] - surface.heights[cell - 1]
+            assertTrue(slope > 0.0 && slope < previous, "unexpected slope at column $column")
+            previous = slope
+        }
+    }
+
 
     private companion object {
         val STANDARD_SEEDS = SharedWorlds.STANDARD_SEEDS
@@ -324,5 +350,53 @@ internal object FlatCourse {
             path.forEach { leaves[it] = 1 }
         }
         println("F30B $label: $raisedCells raised cells, every one with a way off the flat")
+    }
+}
+
+class FlatFallbackNoticeTest {
+    @Test
+    fun `passes share one notice per stage with the worst residual and its own cap`() {
+        val notices = GenerationNotices()
+        notices.during(GenerationStage.EROSION).flatCap(140, 0.01, 1e-7, 5, 6)
+        notices.during(GenerationStage.EROSION).flatCap(180, 0.3, 1e-7, 42, 14)
+        notices.during(GenerationStage.EROSION).flatCap(210, 0.02, 1e-7, 50, 21)
+        notices.during(GenerationStage.SEA_LEVEL).routingFallback("Drainage check failed.")
+        val erosion = notices.unsettledLoops.single()
+        assertEquals(GenerationStage.EROSION, erosion.stage)
+        assertEquals(180, erosion.cap)
+        assertEquals(0.3, erosion.reached)
+        assertTrue(erosion.also.contains("3 flat fallbacks"))
+        assertTrue(erosion.also.contains("cell 42"))
+        assertTrue(notices.routingFallbacks.single().contains("Drainage check failed"))
+        notices.during(GenerationStage.SEA_LEVEL).flatCap(160, 0.1, 1e-7, 3, 9)
+        assertTrue(notices.routingFallbacks.isEmpty())
+        val sea = notices.unsettledLoops.single { it.stage == GenerationStage.SEA_LEVEL }
+        assertTrue(sea.also.contains("2 flat fallbacks"))
+        assertTrue(sea.also.contains("Drainage check failed"))
+    }
+
+    @Test
+    fun `a capped flat reports the owning stage and keeps the same staircase with or without notices`() {
+        // Even the extended budget cannot reach the head of this one-ended trench.
+        val length = 2048
+        val width = length + 2
+        val ground = FloatField(width, 3)
+        ground.data.fill(1f)
+        val land = BooleanArray(width * 3) { it != width }
+        for (column in 1..length) ground.data[width + column] = -0.1f
+        val filled = FlowRouting.fillDepressions(width, 3, land, ground)
+        fun route(observer: StageNotices?) = FlatRouting.surfaceOf(
+            width, 3, land, ground, filled, 7L, 1.0, 64, observer
+        )
+        val notices = GenerationNotices()
+        val surface = route(notices.during(GenerationStage.RIVERS))
+        assertEquals(1, surface.flatsKept)
+        assertTrue(surface.heights.contentEquals(route(null).heights))
+        for (cell in width + 1..width + length) assertEquals(filled.data[cell].toDouble(), surface.heights[cell])
+        val notice = notices.unsettledLoops.single()
+        assertEquals(GenerationStage.RIVERS, notice.stage)
+        assertTrue(notice.reached > notice.settledBelow)
+        assertTrue(notice.also.contains("$length cells"))
+        assertTrue(notices.routingFallbacks.isEmpty())
     }
 }

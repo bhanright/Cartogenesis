@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -115,7 +116,8 @@ internal object DrownedValleys {
         cut: SeaLevelResult,
         height: FloatField,
         config: WorldGenConfig,
-        resolvedShareOfCell: Float = RESOLVED_SHARE_OF_A_CELL
+        resolvedShareOfCell: Float = RESOLVED_SHARE_OF_A_CELL,
+        notices: StageNotices? = null
     ): SeaLevelResult {
         if (!config.sea.drownedValleyFill) return cut
         val scale = config.scale
@@ -155,7 +157,7 @@ internal object DrownedValleys {
             catchmentArrivingByCell(
                 cut, cellCount, config.seed, config.cellHeightInCellWidths,
                 FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
-                config.flatPotential
+                config.flatPotential, notices
             )
         carryCatchmentDownTheValleys(drowned, arriving, cut.isLand, height)
 
@@ -408,7 +410,8 @@ internal object DrownedValleys {
         cellHeightInCellWidths: Double,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
-        overPotential: Boolean
+        overPotential: Boolean,
+        notices: StageNotices?
     ): FloatArray {
         val cellsAcross = cut.relativeElevation.width
         val cellsDown = cut.relativeElevation.height
@@ -418,7 +421,7 @@ internal object DrownedValleys {
         val directions = FlowRouting.flowDirections(
             cellsAcross, cellsDown, cut.isLand, cut.relativeElevation, filled, seed, cellHeightInCellWidths,
             smoothFieldLatticeColumns,
-            byFacet, overPotential
+            byFacet, overPotential, notices
         )
         val catchment = FlowRouting.accumulate(
             cellsAcross, cellsDown, cut.isLand, filled, directions, cut.landCellCount

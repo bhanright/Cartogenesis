@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.model.FloatField
 import kotlin.concurrent.Volatile
 import kotlin.math.sqrt
@@ -37,10 +38,9 @@ internal object FlatRouting {
      * flats, where it is the potential above.
      *
      * Land cells the fill left alone keep their filled value, and water cells stand at
-     * [FlowRouting.WATER_LEVEL], the level the fill flooded from. A flat whose potential cannot be laid
-     * without leaving one of its cells with no lower neighbour — which a converged solve cannot do,
-     * and a solve cut short by [MOST_ITERATIONS_FLOOR] might — keeps the staircase, and
-     * [Surface.flatsKept] counts how many did.
+     * [FlowRouting.WATER_LEVEL], the level the fill flooded from. A flat keeps the staircase if
+     * the solve fails to converge or laying it leaves a cell without a lower neighbour.
+     * [Surface.flatsKept] counts both kinds of fallback.
      */
     class Surface(val heights: DoubleArray, val flats: Int, val flatsKept: Int, val raisedCells: Int)
 
@@ -63,7 +63,8 @@ internal object FlatRouting {
         filled: FloatField,
         seed: Long,
         cellHeightInCellWidths: Double,
-        smoothFieldLatticeColumns: Int
+        smoothFieldLatticeColumns: Int,
+        notices: StageNotices? = null
     ): Surface {
         val cellCount = width * height
         val ground = elevation.data
@@ -115,15 +116,14 @@ internal object FlatRouting {
             val entryHeight = highestEntryOf(width, height, members, memberCount, localIndex, surface, entryLevel)
             val potential = solvePotential(
                 width, height, members, memberCount, localIndex, surface, entryLevel, seed, cellHeightInCellWidths,
-                smoothFieldLatticeColumns
+                smoothFieldLatticeColumns, notices
             )
 
-            if (potential != null &&
-                layInBand(width, height, members, memberCount, surface, potential, entryHeight, entryLevel)
-            ) {
-                // laid
-            } else {
+            if (potential == null) {
                 flatsKept++
+            } else if (!layInBand(width, height, members, memberCount, surface, potential, entryHeight, entryLevel)) {
+                flatsKept++
+                notices?.routingFallback("Flat at cell $start ($memberCount cells) failed the drainage check and kept the staircase.")
             }
             // The local index is per flat; clear it so the next flat's neighbours are not mistaken
             // for this one's. Raised cells of this flat stay marked as visited through `raised`.
@@ -213,9 +213,8 @@ internal object FlatRouting {
      * to the tolerance; see [ColumnRuns]. On cells taller than they are wide the stiff direction is
      * along the row instead, and the column runs precondition less; the answer is the same.
      *
-     * Returns null where the solve produced a non-positive value, which a converged solve cannot
-     * (the discrete maximum principle puts every member strictly above the average of its
-     * neighbours and so strictly above the entry) and which therefore means it was cut short.
+     * Returns null on an unfinished solve or an invalid potential. A partial solution can
+     * be positive and drain everywhere while still sending water in the wrong direction.
      */
     private fun solvePotential(
         width: Int,
@@ -227,7 +226,8 @@ internal object FlatRouting {
         entryLevel: Double,
         seed: Long,
         cellHeightInCellWidths: Double,
-        smoothFieldLatticeColumns: Int
+        smoothFieldLatticeColumns: Int,
+        notices: StageNotices?
     ): DoubleArray? {
         val stencil = stencil(cellHeightInCellWidths)
         val diagonal = stencil.diagonal
@@ -309,7 +309,8 @@ internal object FlatRouting {
             residualNorm += residual[member] * residual[member]
             residualAgainstPreconditioned += residual[member] * preconditioned[member]
         }
-        val stopAt = residualNorm * RESIDUAL_TOLERANCE * RESIDUAL_TOLERANCE
+        val initialNorm = residualNorm
+        val stopAt = initialNorm * RESIDUAL_TOLERANCE * RESIDUAL_TOLERANCE
         val mostIterations = MOST_ITERATIONS_FLOOR + (MOST_ITERATIONS_PER_ROOT_CELL * sqrt(memberCount.toDouble())).toInt()
 
         var iteration = 0
@@ -337,7 +338,20 @@ internal object FlatRouting {
             iteration++
         }
 
-        for (member in 0 until memberCount) if (!(x[member] > 0.0)) return null
+        if (!residualNorm.isFinite() || residualNorm > stopAt) {
+            if (iteration == mostIterations) {
+                notices?.flatCap(
+                    mostIterations, sqrt(residualNorm / initialNorm), RESIDUAL_TOLERANCE, members[0], memberCount
+                )
+            } else {
+                notices?.routingFallback("Flat at cell ${members[0]} ($memberCount cells) kept the staircase after solver breakdown at iteration $iteration.")
+            }
+            return null
+        }
+        for (value in x) if (!value.isFinite() || value <= 0.0) {
+            notices?.routingFallback("Flat at cell ${members[0]} ($memberCount cells) had an invalid potential and kept the staircase.")
+            return null
+        }
         return x
     }
 
@@ -497,8 +511,9 @@ internal object FlatRouting {
      * How far the solve is taken: to a residual this small relative to the rain put in, or to a
      * number of steps that grows with the flat's width. Conjugate gradients on a flat this shape
      * converge in about as many steps as the flat is cells across, and the square root of the
-     * member count is that width for a round flat and an underestimate for a long one; the
-     * multiplier covers the long ones and the floor the small ones.
+     * member count is that width for a round flat and an underestimate for a long one.
+     * Allow extra steps for elongated flats, especially across columns. Keep a square-root
+     * ceiling to bound the cost on very large basins. Settled flats stop immediately.
      */
     private const val RESIDUAL_TOLERANCE = 1e-7
 
@@ -511,7 +526,7 @@ internal object FlatRouting {
     private const val RAIN_RELIEF = 0.5
     private const val RAIN_RELIEF_SALT = 0x3c6ef372_fe94f82bL
     private const val MOST_ITERATIONS_FLOOR = 64
-    private const val MOST_ITERATIONS_PER_ROOT_CELL = 8.0
+    private const val MOST_ITERATIONS_PER_ROOT_CELL = 32.0
 
     /**
      * How much of the gap between the highest entry and the flat's lowest raised level the band

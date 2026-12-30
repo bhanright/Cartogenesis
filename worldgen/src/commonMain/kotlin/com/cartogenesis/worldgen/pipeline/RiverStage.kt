@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -196,9 +197,10 @@ object RiverStage {
          * Asked between the stage's four passes, and throws once the generation has been stopped
          * (`stopCheck`). Never inside a pass, so a stage that is not stopped computes the same rivers.
          */
+        notices: StageNotices? = null,
         stopIfAsked: () -> Unit = {}
     ): RiverResult {
-        val routed = routeAndSizeLakes(config, sea, climate, solved = null)
+        val routed = routeAndSizeLakes(config, sea, climate, solved = null, notices = notices)
         stopIfAsked()
         val flow = accumulateFlow(
             config.width, config.height, sea, climate, routed.filled, routed.flowTarget
@@ -230,7 +232,8 @@ object RiverStage {
         config: WorldGenConfig,
         sea: SeaLevelResult,
         climate: ClimateResult,
-        solved: SolvedBasins?
+        solved: SolvedBasins?,
+        notices: StageNotices? = null
     ): Routed {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -238,7 +241,7 @@ object RiverStage {
         val flowTarget = computeFlowDirections(
             cellsAcross, cellsDown, sea, filled, config.seed, config.cellHeightInCellWidths,
             FlowRouting.smoothFieldLatticeColumns(config),
-            config.facetRouting, config.flatPotential
+            config.facetRouting, config.flatPotential, notices
         )
         val shedding = if (config.lakes.enabled && config.lakes.waterBalance) {
             LakeWaterBalance.shedding(sea.isLand, climate, config.lakes.evaporationScale)
@@ -987,11 +990,12 @@ object RiverStage {
         cellHeightInCellWidths: Double,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean,
-        overPotential: Boolean
+        overPotential: Boolean,
+        notices: StageNotices?
     ): IntArray = FlowRouting.flowDirections(
         width, height, sea.isLand, sea.relativeElevation, filled, seed, cellHeightInCellWidths,
         smoothFieldLatticeColumns,
-        byFacet, overPotential
+        byFacet, overPotential, notices
     )
 
     /**

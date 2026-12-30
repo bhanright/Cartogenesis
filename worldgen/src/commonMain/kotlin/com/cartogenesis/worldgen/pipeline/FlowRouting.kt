@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.GroundSteps
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
@@ -224,7 +225,8 @@ internal object FlowRouting {
         cellHeightInCellWidths: Double,
         smoothFieldLatticeColumns: Int,
         byFacet: Boolean = true,
-        overPotential: Boolean = true
+        overPotential: Boolean = true,
+        notices: StageNotices? = null
     ): IntArray {
         val receiver = IntArray(width * height) { -1 }
         // The filled field, except across the flats the fill raised, where it is the potential
@@ -232,7 +234,7 @@ internal object FlowRouting {
         val routingSurface =
             if (overPotential) {
                 FlatRouting.surfaceOf(
-                    width, height, isLand, elevation, filled, seed, cellHeightInCellWidths, smoothFieldLatticeColumns
+                    width, height, isLand, elevation, filled, seed, cellHeightInCellWidths, smoothFieldLatticeColumns, notices
                 ).heights
             } else {
                 DoubleArray(width * height) { (if (isLand[it]) filled.data[it] else WATER_LEVEL).toDouble() }

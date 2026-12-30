@@ -318,7 +318,7 @@ object WorldGenerationEngine {
             // no field of its own to save - it rewrites `sea.relativeElevation`, which is already
             // stored and already the thing every later stage reads.
             ?: run {
-                val cut = SeaLevelStage.apply(erosion.height, config)
+                val cut = SeaLevelStage.apply(erosion.height, config, gathered.during(GenerationStage.SEA_LEVEL))
                 // The provisional climate. Ice is a mass balance, and a mass balance needs the
                 // rainfall as well as the temperature, so the ice cannot be decided from latitude
                 // and altitude alone: the whole climate stage runs here, on the terrain as it
@@ -397,7 +397,7 @@ object WorldGenerationEngine {
                     it.config.lakes == config.lakes
             }
             ?.rivers
-            ?: RiverStage.generate(config, sea, climate, stopIfAsked)
+            ?: RiverStage.generate(config, sea, climate, gathered.during(GenerationStage.RIVERS), stopIfAsked)
 
         report(GenerationStage.NATIONS)
         val nations = reusable
@@ -419,7 +419,10 @@ object WorldGenerationEngine {
             ?.landmarks
             ?: LandmarkStage.generate(config, sea, climate, rivers, plates, nations)
 
-        if (notices == null) gathered.unsettledLoops.forEach { println(it) }
+        if (notices == null) {
+            gathered.unsettledLoops.forEach { println(it) }
+            gathered.routingFallbacks.forEach { println(it) }
+        }
 
         return WorldMap(
             config = config,

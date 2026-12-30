@@ -705,7 +705,7 @@ internal object HydraulicErosion {
         if (window != null) {
             val replay = BeltErosion.replay(
                 config, working.data, window, upliftRateMmPerYear?.data, rainfallMm, vegetationDensity, rockErodibility,
-                provisionalSeaLevel, shieldCut, unresolvedRelief
+                provisionalSeaLevel, shieldCut, unresolvedRelief, notices
             )
             onReplay?.invoke(replay)
         }
@@ -942,7 +942,7 @@ internal object HydraulicErosion {
             val directions = FlowRouting.flowDirections(
                 cellsAcross, cellsDown, sea.isLand, sea.relativeElevation, filled,
                 config.seed, config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(config),
-                config.facetRouting, config.flatPotential
+                config.facetRouting, config.flatPotential, notices
             )
             // Discharge and not catchment: each cell hands on what falls on it, so what arrives
             // at a channel is `Q = P * A` and the accumulation is a rainfall-weighted cell count
@@ -1438,7 +1438,7 @@ internal object HydraulicErosion {
                             cellsAcross, cellsDown, after.isLand, spoilGround, spoilFilled,
                             config.seed, config.cellHeightInCellWidths, FlowRouting.smoothFieldLatticeColumns(config),
                             config.facetRouting,
-                            config.flatPotential
+                            config.flatPotential, notices
                         )
                     // The closing breach cuts the sill a fresh delta laid across a drainage, and
                     // what it has to cut with is the discharge behind that sill. Weighted as the
@@ -1480,7 +1480,7 @@ internal object HydraulicErosion {
                     rates.pondDepth, config.seed, config.cellHeightInCellWidths,
                     FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting,
                     config.flatPotential,
-                    rainfallMm, weightSums
+                    rainfallMm, weightSums, notices
                 )
                 incised += opened.removed
                 lost += opened.removed
@@ -1842,7 +1842,8 @@ internal object HydraulicErosion {
         overPotential: Boolean,
         /** The march's rainfall in millimetres, floored; this pass normalises it for itself. */
         rainfallMm: FloatArray,
-        weightSums: ((String, Double, Int) -> Unit)?
+        weightSums: ((String, Double, Int) -> Unit)?,
+        notices: StageNotices?
     ): Opened {
         val cellCount = cellsAcross * cellsDown
         val sea = SeaLevelStage.percentileCut(working, provisionalSeaLevel, scale)
@@ -1867,7 +1868,7 @@ internal object HydraulicErosion {
         val flow = FlowRouting.flowDirections(
             cellsAcross, cellsDown, isLand, sea.relativeElevation, filled, seed, cellHeightInCellWidths,
             smoothFieldLatticeColumns,
-            byFacet, overPotential
+            byFacet, overPotential, notices
         )
         // Weighted as the rounds weighted it, so a groove is cut where a river's water is and not
         // merely where a lot of ground drains — and normalised over this pass's own land, which is

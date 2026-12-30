@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.JumpFloodDistance
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.SeaConfig
@@ -233,8 +234,8 @@ object SeaLevelStage {
      * Shaping the shelf earlier, as a depression on oceanic crust before the percentile ran, was
      * tried and reverted; see [SeaConfig] and docs/DESIGN_LEDGER.md, B1.
      */
-    fun apply(height: FloatField, config: WorldGenConfig): SeaLevelResult =
-        applyWithValleyBar(height, config, DrownedValleys.RESOLVED_SHARE_OF_A_CELL)
+    fun apply(height: FloatField, config: WorldGenConfig, notices: StageNotices? = null): SeaLevelResult =
+        applyWithValleyBar(height, config, DrownedValleys.RESOLVED_SHARE_OF_A_CELL, notices)
 
     /**
      * The same cut with [DrownedValleys]' bar moved, which only the diagnosis that asks what the
@@ -243,7 +244,8 @@ object SeaLevelStage {
     internal fun applyWithValleyBar(
         height: FloatField,
         config: WorldGenConfig,
-        resolvedShareOfCell: Float
+        resolvedShareOfCell: Float,
+        notices: StageNotices? = null
     ): SeaLevelResult {
         val seaConfig = config.sea
         // Today's stand, always: the lowstand belongs to the rounds that carved the terrain this is
@@ -261,7 +263,7 @@ object SeaLevelStage {
         // a shoreline for them to be measured against.
         val drained =
             if (seaConfig.enclosedSeaIsLand && seaConfig.postCutOutlet) {
-                drainDrownedBasins(enclosed, height, config)
+                drainDrownedBasins(enclosed, height, config, notices)
             } else {
                 enclosed
             }
@@ -275,7 +277,7 @@ object SeaLevelStage {
         // water into land, and neither will touch a cell whose filling would cut the water around it
         // in two, so no body of water can be enclosed by them. See [WaterTopology], and
         // `LittoralCoastTest`, which counts the bodies the ocean cannot reach on both sides.
-        val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell)
+        val resolved = DrownedValleys.apply(drained, height, config, resolvedShareOfCell, notices)
         val beforeShelf = LittoralGrading.apply(resolved, config)
         if (seaConfig.shelfWidthKm <= 0.0) return beforeShelf
 
@@ -481,7 +483,8 @@ object SeaLevelStage {
     private fun drainDrownedBasins(
         enclosed: SeaLevelResult,
         height: FloatField,
-        config: WorldGenConfig
+        config: WorldGenConfig,
+        notices: StageNotices?
     ): SeaLevelResult {
         val cellsAcross = height.width
         val cellsDown = height.height
@@ -514,7 +517,7 @@ object SeaLevelStage {
                 config.cellHeightInCellWidths,
                 FlowRouting.smoothFieldLatticeColumns(config),
                 config.facetRouting,
-                config.flatPotential
+                config.flatPotential, notices
             )
             // The land count and the land mask must agree, because every walk below sizes its
             // arrays by the one and fills them from the other; a mismatch would surface as an index

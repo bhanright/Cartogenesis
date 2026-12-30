@@ -387,7 +387,7 @@ object GlaciationStage {
             config.cellHeightInCellWidths,
             FlowRouting.smoothFieldLatticeColumns(config),
             config.facetRouting,
-            config.flatPotential
+            config.flatPotential, notices
         )
         val order =
             FlowRouting.drainageOrder(cellsAcross, cellsDown, isLand, directions, sea.landCellCount)

@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen.pipeline
 
+import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.concurrent.parallelChunks
 import com.cartogenesis.worldgen.math.GaussianBlur
 import com.cartogenesis.worldgen.math.GroundSteps
@@ -107,7 +108,8 @@ internal object BeltErosion {
         rockErodibility: FloatArray?,
         provisionalSeaLevel: Float,
         shieldCut: Boolean,
-        unresolvedRelief: FloatArray? = null
+        unresolvedRelief: FloatArray? = null,
+        notices: StageNotices? = null
     ): BeltReplay {
         val erosion = config.erosion
         val scale = config.scale
@@ -178,7 +180,7 @@ internal object BeltErosion {
             val filled = FlowRouting.fillDepressions(cellsAcross, cellsDown, isLand, field)
             val directions = FlowRouting.flowDirections(
                 cellsAcross, cellsDown, isLand, field, filled, config.seed, config.cellHeightInCellWidths,
-                FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential
+                FlowRouting.smoothFieldLatticeColumns(config), config.facetRouting, config.flatPotential, notices
             )
             val area = FlowRouting.accumulate(cellsAcross, cellsDown, isLand, filled, directions, opening.landCellCount) { weights[it] }
             for (cell in 0 until cellCount) {

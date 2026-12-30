@@ -108,13 +108,18 @@ class ContinentalShelfTest : BorrowsSharedWorlds() {
         // Recorded at A1-6b, seeds 7 and 42 holding 89.3% and 87.7% on the seasonal circulation's
         // ground; armed at A1-6c, whose rain cut it back inside; recorded again at F1, whose rain by
         // longitude moved the ground; armed at W2b, whose rain moved it back inside (docs/DESIGN_LEDGER.md).
+        // Recorded at BR, traced: the replay's new ground moved some of seed 1234's fjords and the ice cut
+        // more, 1,627 deep cells of 16,106 where 1,529 of 16,029 stood, every added one poleward of 60
+        // degrees, and with the ice off the band stands whole (docs/KNOWN_FAILURES.md).
         val shares = short.joinToString { (seed, near) -> String.format(Locale.ROOT, "seed %d %.1f%%", seed, near * 100) }
-        if (short.isNotEmpty()) {
-            throw RecordedViolation(
-                "within a shelf's width of the coast on the ground, only $shares of the water stands no deeper " +
-                    "than the shelf break, against ${NEAR_SHALLOW_SHARE * 100}%",
-                shares
-            )
+        KnownFailures.expect("BR: the ice sheets' fjords take more than a tenth of the shelf's near band", "seed 1234 89.9%") {
+            if (short.isNotEmpty()) {
+                throw RecordedViolation(
+                    "within a shelf's width of the coast on the ground, only $shares of the water stands no deeper " +
+                        "than the shelf break, against ${NEAR_SHALLOW_SHARE * 100}%",
+                    shares
+                )
+            }
         }
     }
 

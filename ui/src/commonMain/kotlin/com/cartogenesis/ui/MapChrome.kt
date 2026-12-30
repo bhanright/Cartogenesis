@@ -412,7 +412,9 @@ internal fun ChartLegend(
      * there is no gesture anyone would guess for "show me all of it". Declared by [Arrangements]
      * rather than decided here, so the test can ask what a phone loses.
      */
-    parts: List<LegendPart>
+    parts: List<LegendPart>,
+    /** Opens the world's accuracy notes, from the button that counts them. */
+    onAccuracyNotes: () -> Unit
 ) {
     Surface(color = LocalChromeDetail.current.strip(), contentColor = OverMap.Parchment) {
         // Measured rather than assumed: the scale bar's length is a share of the frame, and the
@@ -483,6 +485,11 @@ internal fun ChartLegend(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (cartouche.accuracyNotes.isNotEmpty()) {
+                            Box(Modifier.padding(top = 4.dp)) {
+                                LegendButton(cartouche.accuracyNotes, onAccuracyNotes)
+                            }
+                        }
                     }
                 }
 
@@ -507,13 +514,13 @@ internal fun ChartLegend(
                         )
                     }
                     if (LegendPart.ZOOM_OUT in parts) {
-                        ZoomButton("−") { camera.step(1f / MapCamera.ZOOM_STEP) }
+                        LegendButton("−") { camera.step(1f / MapCamera.ZOOM_STEP) }
                     }
                     if (LegendPart.ZOOM_IN in parts) {
-                        ZoomButton("+") { camera.step(MapCamera.ZOOM_STEP) }
+                        LegendButton("+") { camera.step(MapCamera.ZOOM_STEP) }
                     }
                     if (LegendPart.FIT in parts) {
-                        ZoomButton("Fit") { camera.fit() }
+                        LegendButton("Fit") { camera.fit() }
                     }
                 }
             }
@@ -647,7 +654,7 @@ private const val SEGMENTS_PER_TURN = 36
 
 /** Deliberately plain: these sit over the map and should not compete with it. */
 @Composable
-private fun ZoomButton(label: String, onClick: () -> Unit) {
+private fun LegendButton(label: String, onClick: () -> Unit) {
     val minimum = LocalTouchTargets.current.minTarget
     Surface(
         onClick = onClick,

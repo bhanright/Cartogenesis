@@ -1,6 +1,8 @@
 package com.cartogenesis.ui
 
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.worldgen.GenerationStage
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,6 +76,21 @@ class BugReportTest {
             assertTrue(line in text, "the report does not say \"$line\":\n$text")
         }
         println("BUG REPORT for a known world:\n$text")
+    }
+
+    /**
+     * A world with notes carries them, and one with none says nothing of them: a report that listed
+     * an empty heading would be asking its reader whether something had been left out.
+     */
+    @Test
+    fun `a world's accuracy notes are in the text, and only where there are any`() {
+        val line = "climate: the moisture march stopped at its cap of 40 laps unsettled."
+        val noted = BugReport.of(
+            version = "3.0.1", host = "Desktop", world = "Ashenmoor", config = world(), options = RenderOptions(),
+            acceleration = "Off", notices = listOf(WorldNotice(GenerationStage.CLIMATE, line))
+        )
+        assertTrue("Accuracy notes:\n- $line\n" in noted.text, "the report leaves the note out:\n${noted.text}")
+        assertTrue("Accuracy notes" !in report().text, "a world with no notes has a heading for them")
     }
 
     @Test

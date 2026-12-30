@@ -4,6 +4,7 @@ import com.cartogenesis.worldgen.StageNotices
 import com.cartogenesis.worldgen.math.LongMinHeap
 import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 
@@ -342,6 +343,14 @@ object RiverStage {
     }
 
     /**
+     * The fewest cells a lake may cover on [config]'s grid:
+     * [com.cartogenesis.worldgen.model.LakesConfig.minLakeAreaKm2] rounded to the nearest whole
+     * cell, and never fewer than one.
+     */
+    internal fun minLakeCells(config: WorldGenConfig): Int =
+        (config.lakes.minLakeAreaKm2 / config.squareKilometresPerCell).roundToInt().coerceAtLeast(1)
+
+    /**
      * Finds the basins the flood had to raise, and works out how much water each of them holds.
      *
      * A cell is under water when the filled surface sits meaningfully above the real ground. The
@@ -394,11 +403,10 @@ object RiverStage {
         val cellCount = cellsAcross * cellsDown
         val lakesConfig = config.lakes
         // The two thresholds a lake has to clear, converted out of the world's own scale once: a
-        // depth in metres as a share of the land's relief, and an area in square kilometres as a
-        // count of cells of this grid.
+        // depth in meters as a share of the land's relief, and an area in square kilometers
+        // rounded to the nearest whole cell of this grid.
         val minDepth = config.scale.reliefShareOfMetres(lakesConfig.minDepthMetres)
-        val minLakeCells =
-            (lakesConfig.minLakeAreaKm2 / config.squareKilometresPerCell).toInt().coerceAtLeast(1)
+        val minLakeCells = minLakeCells(config)
         val lakeId = IntArray(cellCount) { LakeResult.NO_LAKE }
         val playa = BooleanArray(cellCount)
         if (!lakesConfig.enabled) return LakeResult(lakeId, emptyList(), playa, cellsAcross)

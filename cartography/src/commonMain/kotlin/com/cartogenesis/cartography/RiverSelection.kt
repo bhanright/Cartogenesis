@@ -27,7 +27,7 @@ import kotlin.math.sqrt
  * 2. At the top mark of the density scale only, where the budget is removed, a limit of another
  *    kind: no course below the peak discharge of the [MapSheet.featuresKept]'th largest is drawn.
  *    That is Töpfer's law read the way F14 read it, on the traced count, and it makes the top
- *    exactly the drawing F14 made. It is not applied below the top, because in a pane smaller
+ *    the drawing F14 made, and any trunk below one of its courses. It is not applied below the top, because in a pane smaller
  *    than the whole sheet it would refuse the short courses the second pass fills the last of
  *    Earth's budget with, and Earth's mark would no longer be the selection its guards measure.
  * 3. Courses ranked by discharge, largest first, on the peak width ratio.
@@ -37,9 +37,9 @@ import kotlin.math.sqrt
  * 5. Downstream closure: taking a course takes every trunk below it not already taken, charged to
  *    the budget, and a course is taken only if its whole chain fits.
  *
- * Closure is explicit because the crowding pass breaks the argument that would otherwise give it
- * for nothing. Ranking by discharge reaches a trunk before any of its tributaries, since a trunk's
- * peak is never below theirs — but reaching it is not taking it, and the lattice can defer it.
+ * Closure is explicit because nothing else gives it. Ranking by discharge usually reaches a trunk
+ * before its tributaries, but the lattice can defer it, and a trunk that has lost water to a lake's
+ * evaporation can carry less than a river that joins it.
  *
  * What the lattice is and is not: the first pass tests the *candidate's* own square, so a trunk
  * pulled in by closure may land in a square already taken, and the second pass ignores squares
@@ -153,9 +153,10 @@ object RiverSelection {
     /**
      * The mark at the top: no ink budget at all, and the radical law's cut in its place.
      *
-     * Which is to say F14's drawing, to the course: on the whole sheet
-     * [MapSheet.featuresKept] keeps everything, so every traced course is drawn, and on a smaller
-     * sheet it keeps Töpfer's share of the traced count. [drawnByTheRadicalLaw] is that rule
+     * Which is to say F14's drawing: on the whole sheet [MapSheet.featuresKept] keeps everything,
+     * so every traced course is drawn, and on a smaller sheet it keeps Töpfer's share of the traced
+     * count, and any trunk below one of those that carries too little to be kept on its own.
+     * [drawnByTheRadicalLaw] is that rule
      * written out on its own, and is what the guards measure this mark against.
      */
     const val EVERY_COURSE_STEP: Int = 9
@@ -332,8 +333,8 @@ object RiverSelection {
                 for (ranked in byDischarge.indices) {
                     val course = decodeCourse(byDischarge[ranked])
                     if (drawn[course]) continue
-                    // The top mark's cut. A trunk's peak is never below its tributaries', so
-                    // nothing refused here can be pulled in by the closure walk below either.
+                    // The top mark's cut. It refuses a course as a candidate only: the closure
+                    // walk below still brings it in where a river above the cut runs into it.
                     if (peakWidthRatio(rivers[course]) < leastDrawablePeak) continue
                     if (spreadByLattice &&
                         takenSquares.contains(latticeSquare(world, rivers[course], pitchKm))
@@ -344,7 +345,7 @@ object RiverSelection {
                     var cost = 0.0
                     for (link in chain) cost += courseKilometres[link]
                     // At the top of the density scale the budget is infinite and no finite chain
-                    // is ever refused, which is what makes that mark F14's drawing exactly.
+                    // is ever refused, which is what makes that mark F14's drawing and its trunks.
                     if (spentKilometres + cost > budgetKilometres) continue
                     spentKilometres += cost
                     for (link in chain) {
@@ -386,8 +387,8 @@ object RiverSelection {
      * [rivers] is the traced network in traced order and [sheet] the sheet's scale; the result is
      * the courses kept, in the same order. Nothing in the drawing calls this: [EVERY_COURSE_STEP]
      * reaches the same answer by removing the ink budget and putting [radicalLawCut] in its place, and
-     * `RiverSelectionTest` and `RiverSelectionAuditTest` assert that the two agree course for
-     * course. It is kept, and public, so those assertions have something to be against.
+     * adds only the trunks below these courses that the cut left out; `RiverSelectionTest` and
+     * `RiverSelectionAuditTest` assert that, course for course. It is kept, and public, so those assertions have something to be against.
      */
     fun drawnByTheRadicalLaw(rivers: List<River>, sheet: MapSheet): List<River> {
         val cut = radicalLawCut(rivers, sheet)

@@ -266,7 +266,8 @@ class GeneralisationTest : BorrowsSharedWorlds() {
 
     /**
      * Which rivers the sheet at fit draws, against which it drops: the smallest peak among the
-     * drawn has to be at least the largest among the dropped. Read off the rivers the drawing
+     * drawn has to be at least the largest among the dropped, but for a trunk that is drawn because
+     * a river above the cut runs into it (C1). Read off the rivers the drawing
      * chooses ([RiverSelection.drawnOn], the call [MapRasterizer.overlay] makes, tied to the
      * overlay by its count), so a selection that kept the right number of the wrong rivers fails.
      */
@@ -284,11 +285,23 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         // Read the stroke starts independently of the ranking that made the cut.
         fun peak(river: River): Float = (0 until river.cells.lastIndex)
             .maxOfOrNull { river.widthRatio[it] } ?: 0f
-        val smallestDrawn = drawn.minOf(::peak)
         val largestDropped = dropped.maxOf(::peak)
+        val trunkOf = RiverSelection.select(map, sheet, options.riverInkStep).trunkOf
+        val rivers = map.rivers.rivers
+        val trunksOfTheKept = HashSet<River>()
+        rivers.indices.filter { rivers[it] in drawnSet && peak(rivers[it]) >= largestDropped }.forEach { course ->
+            var link = trunkOf[course]
+            while (link != RiverSelection.NO_TRUNK) {
+                trunksOfTheKept += rivers[link]
+                link = trunkOf[link]
+            }
+        }
+        val brought = drawn.filter { peak(it) < largestDropped && it in trunksOfTheKept }
+        val smallestDrawn = (drawn - brought.toSet()).minOf(::peak)
         println(
             "SCALE at fit ${drawn.size} of ${map.rivers.rivers.size} rivers drawn: the smallest drawn " +
-                "peaks at a width ratio of ${smallestDrawn.round()}, the largest dropped at ${largestDropped.round()}"
+                "peaks at a width ratio of ${smallestDrawn.round()}, the largest dropped at ${largestDropped.round()}, " +
+                "and ${brought.size} smaller trunks came with a river that joins them"
         )
         assertTrue(
             smallestDrawn >= largestDropped,

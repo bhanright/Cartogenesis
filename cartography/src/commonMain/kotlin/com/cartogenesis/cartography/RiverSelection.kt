@@ -395,7 +395,9 @@ object RiverSelection {
     }
 
     /**
-     * The widest point of a river, which for a course traced source to mouth is its mouth.
+     * The widest outgoing segment of [river], or zero if it has none. The last vertex
+     * closes the line but starts no stroke. At a junction its flow belongs to the trunk,
+     * and at a lake it can include water from other courses.
      *
      * Held inside 0..1, which is what a width ratio is: [rankedByDischarge] packs its raw bits and
      * a value outside that range — or a not-a-number out of a degenerate network — would pack into
@@ -405,8 +407,11 @@ object RiverSelection {
      */
     fun peakWidthRatio(river: River): Float {
         var peak = 0f
-        river.widthRatio.forEach { if (it > peak) peak = it }
-        return if (peak.isNaN()) 0f else peak.coerceIn(0f, 1f)
+        val widths = river.widthRatio
+        for (step in 0 until widths.lastIndex) {
+            if (widths[step] > peak) peak = widths[step]
+        }
+        return peak.coerceAtMost(1f)
     }
 
     /**

@@ -6,6 +6,8 @@ import com.cartogenesis.worldgen.BorrowsSharedWorlds
 import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.LakeResult
+import com.cartogenesis.worldgen.pipeline.River
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,6 +114,81 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
      */
     private fun paneSheet(map: WorldMap): MapSheet =
         MapSheet.onScreen(PANE_PIXELS_ACROSS / SheetGeometry.of(map).widthPixels)
+
+    @Test
+    fun `a tributary cannot borrow discharge from its trunk to displace a larger river`() {
+        val map = SyntheticWorlds.of()
+        val sheet = MapSheet.UNGENERALISED
+        val denominator = MapScale.representativeFractionDenominator(
+            SheetGeometry.of(map), sheet.pixelsPerSheetPixel
+        )
+        // Three and a half steps buy the two-step trunk and either one-step course.
+        val inkPerCellKm = RiverSelection.drawnRiverKmPerSquareKm(denominator) *
+            map.config.squareKilometresPerCell
+        val landCells = (3.5 * map.config.cellWidthKm / inkPerCellKm).toInt()
+        val cells = map.width * map.height
+        val sea = map.sea.copy(isLand = BooleanArray(cells) { it < landCells }, landCellCount = landCells)
+        val lakes = LakeResult(IntArray(cells) { LakeResult.NO_LAKE }, emptyList(), cellsAcross = map.width)
+        val trunk = River(intArrayOf(1, 2, 3), floatArrayOf(0.8f, 1f, 1f))
+        val independent = River(intArrayOf(4, 5), floatArrayOf(0.5f, 0.5f))
+        for (terminal in listOf(0.8f, 0.1f)) {
+            val brook = River(intArrayOf(0, 1), floatArrayOf(0.1f, terminal))
+            val network = map.rivers.copy(rivers = listOf(trunk, brook, independent), lakes = lakes)
+            val chosen = RiverSelection.select(
+                map.copy(sea = sea, rivers = network), sheet, spreadByCrowdingLattice = false
+            )
+            assertEquals(0, chosen.trunkOf[1])
+            assertTrue(chosen.budgetKilometres >= 3 * map.config.cellWidthKm)
+            assertTrue(chosen.budgetKilometres < chosen.tracedKilometres)
+            assertEquals(listOf(true, false, true), chosen.drawn.toList(), "terminal width $terminal")
+        }
+    }
+
+    @Test
+    fun `only outgoing widths count even at an independent mouth`() {
+        val river = River(intArrayOf(0, 1, 2, 3), floatArrayOf(0.6f, 0.2f, 0.4f, 1f))
+        assertEquals(0.6f, RiverSelection.peakWidthRatio(river))
+        val lastReach = river.copy(widthRatio = floatArrayOf(0.1f, 0.2f, 0.7f, 1f))
+        assertEquals(0.7f, RiverSelection.peakWidthRatio(lastReach))
+        assertEquals(0f, RiverSelection.peakWidthRatio(River(intArrayOf(0), floatArrayOf(1f))))
+        assertEquals(0f, RiverSelection.peakWidthRatio(River(intArrayOf())))
+    }
+
+    @Test
+    fun `the discharge cut keeps the trunk of every qualifying tributary`() {
+        for (seed in SEEDS) {
+            val map = world(seed)
+            val rivers = map.rivers.rivers
+            val chosen = RiverSelection.select(map, MapSheet.UNGENERALISED)
+            // Give the first segment the old whole-course peak to replay the former
+            // ranking with exactly the same lengths, junctions and crowding lattice.
+            val former = rivers.map { river ->
+                val widths = river.widthRatio.copyOf()
+                if (widths.size > 1) widths[0] = widths.maxOrNull()!!
+                river.copy(widthRatio = widths)
+            }
+            val before = RiverSelection.select(
+                map.copy(rivers = map.rivers.copy(rivers = former)), MapSheet.UNGENERALISED
+            )
+            val added = rivers.indices.count { chosen.drawn[it] && !before.drawn[it] }
+            val dropped = rivers.indices.count { before.drawn[it] && !chosen.drawn[it] }
+            val peaks = rivers.map(RiverSelection::peakWidthRatio)
+            val inversions = rivers.indices.filter { course ->
+                val trunk = chosen.trunkOf[course]
+                trunk != RiverSelection.NO_TRUNK && peaks[course] > peaks[trunk]
+            }
+            val lakes = map.rivers.lakes
+            val involvingLakes = inversions.count { course ->
+                rivers[course].cells.any(lakes::isLake) ||
+                    rivers[chosen.trunkOf[course]].cells.any(lakes::isLake)
+            }
+            println(
+                "C1 seed $seed export at default density: $added added, $dropped dropped, " +
+                    "${inversions.size} tributaries wider than their trunks ($involvingLakes involving lakes)"
+            )
+            assertTrue(inversions.isEmpty(), "seed $seed: tributaries wider than their trunks: $inversions")
+        }
+    }
 
     // ---- the Earth figure --------------------------------------------------------------------
 
@@ -468,7 +545,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
 
     @Test
     fun `the top of the scale is F14's drawing, course for course`() {
-        listOf(7L, 42L).forEach { seed ->
+        SEEDS.forEach { seed ->
             val map = world(seed)
             val traced = map.rivers.rivers
             // An export, where the law keeps everything, and a pane where it does not. A 512

@@ -279,9 +279,11 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         val drawn = RiverSelection.drawnOn(map, sheet, options.riverInkStep)
         assertEquals(overlay.riversDrawn, drawn.size, "the overlay drew another selection than the one read here")
         val drawnSet = drawn.toSet()
-        fun peak(river: River): Float = river.widthRatio.maxOrNull() ?: 0f
         val dropped = map.rivers.rivers.filterNot { it in drawnSet }
         assertTrue(dropped.isNotEmpty(), "the sheet at fit dropped no river, so there is no cut to measure")
+        // Read the stroke starts independently of the ranking that made the cut.
+        fun peak(river: River): Float = (0 until river.cells.lastIndex)
+            .maxOfOrNull { river.widthRatio[it] } ?: 0f
         val smallestDrawn = drawn.minOf(::peak)
         val largestDropped = dropped.maxOf(::peak)
         println(

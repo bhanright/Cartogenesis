@@ -1183,8 +1183,9 @@ suggest.** This used to read that erosion could not see the weather at all: the 
 three stages before the climate and worked to flat rain, so a leeward slope wore down exactly as
 fast as the windward one above it and the dissection of a range followed nothing but the geometry of
 its divides. [S3 Erosion reads the climate](DESIGN_LEDGER.md) closed the circle the way H2 closed
-glaciation's: a provisional climate march runs on the weathered uplift before the first round and
-again at the midpoint, and the flow accumulation carries each cell's own rainfall, so discharge is
+glaciation's: a provisional climate march runs on the ground the young belts' replay leaves before
+the first round and again at the midpoint (the replay itself cuts with the weathered uplift's), and
+the flow accumulation carries each cell's own rainfall, so discharge is
 `Q = P * A` and the stream-power law is spent against the water rather than against the catchment.
 **The forcing itself is the law's.** Measured on the largest convergent belt of each of the four
 standard seeds at 512, on the first round — the one round where the two runs still share a terrain,

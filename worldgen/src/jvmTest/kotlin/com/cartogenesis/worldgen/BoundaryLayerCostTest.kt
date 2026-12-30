@@ -42,12 +42,12 @@ class BoundaryLayerCostTest {
         /**
          * Boundary layers a default world solves dry: the ocean's stress's, once a round of the sea
          * and the air over it, four rounds on seed 7 at 1,024 rows (`AirSeaEarthTest`). The climate runs,
-         * the provisional weather the hydraulic rounds cut with twice
+         * the provisional weather the belts' replay cuts with once and the hydraulic rounds twice
          * (`HydraulicErosion.provisionalWeather`), the glaciation's provisional snow balance and the
          * finished climate, each factor one and couple it to their march.
          */
         const val BOUNDARY_LAYERS_PER_WORLD = 4
-        const val COUPLED_CLIMATES_PER_WORLD = 4
+        const val COUPLED_CLIMATES_PER_WORLD = 5
 
         const val ROWS = 1024
 
@@ -184,8 +184,8 @@ class BoundaryLayerCostTest {
     }
 
     /**
-     * What a world's climate runs cost at the application's grid, lap by lap: each of the four runs a
-     * generation makes (the erosion's two provisional climates, the ice's and the finished one), its
+     * What a world's climate runs cost at the application's grid, lap by lap: each of the five runs a
+     * generation makes (the erosion's three provisional climates, the ice's and the finished one), its
      * laps and whether it started from the run before it ([ClimateStage.WarmStart]), the march's own
      * lap and the coupling's heating, solve and seasons between laps. A report: the per-cell clause
      * above holds the part rule 8 asks about.

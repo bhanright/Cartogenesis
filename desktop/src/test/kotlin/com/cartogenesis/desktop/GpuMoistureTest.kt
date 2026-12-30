@@ -5,6 +5,12 @@ import com.cartogenesis.worldgen.model.Acceleration
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.ClimateStage
+import com.cartogenesis.worldgen.pipeline.ErosionStage
+import com.cartogenesis.worldgen.pipeline.ErosionTectonics
+import com.cartogenesis.worldgen.pipeline.MoistureAccelerator
+import com.cartogenesis.worldgen.pipeline.MoistureDevice
+import com.cartogenesis.worldgen.pipeline.MoistureDeviceRun
+import com.cartogenesis.worldgen.pipeline.MoistureDeviceSeason
 import com.cartogenesis.worldgen.pipeline.MoistureLapBudget
 import com.cartogenesis.worldgen.pipeline.MoistureMarch
 import kotlin.math.PI
@@ -12,7 +18,9 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.extension.ExtendWith
 
 /**
@@ -35,6 +43,16 @@ import org.junit.jupiter.api.extension.ExtendWith
  *
  * **Determinism.** One world marched twice on the card gives the same rain to the bit: the order
  * of the crossings is the processor's, and the rows of a column share nothing a race could move.
+ *
+ * **A march started where another settled.** The erosion's later weathers start from the one before
+ * them (`ClimateStage.WarmStart`), and the cases above all start cold. One 512-row erosion runs with
+ * the card watched ([WatchedCard]): each later weather is held to starting with the water the one
+ * before it ended with, a settled march's and not a cold one's ([LEAST_START_SHARE]); to closing its
+ * budget from its first lap, whose storage at the start is summed on the processor before the card
+ * marches; and to raining what the processor rains from the same start on the same ground, within
+ * [SAME_START_TOLERANCE]. The loop settles near the same rain
+ * from any start, so the parity bound passes a card that drops the start and marches cold; the
+ * control is that card, and the closure and the tighter bound each catch it.
  *
  * On a machine with no usable device every case here is skipped; a machine that has a device and
  * cannot compile the kernels fails.
@@ -74,6 +92,31 @@ class GpuMoistureTest {
         /** The control's loss, as a share of the condensate's rain at each crossing. */
         const val CONTROL_LEAK_SHARE = 1e-4
 
+        /**
+         * How far the card's rain may stand from the processor's, on the same measure, where both
+         * march the same ground from the same start: a five thousandth. Two such marches differ by
+         * the rounding their laps carry on and not by where the loop stops: by 1e-6 of the rain in
+         * this erosion and by 5e-6 to 4e-5 in the standard worlds' cold marches. A card that lost
+         * part of its start settled 1.0e-3 to 3.0e-3 away (the eddies' memory of a reversal, a
+         * layer's parcels or its bank, each dropped in turn), inside [PARITY_TOLERANCE]. The bound
+         * is five times the one and a fifth of the other.
+         */
+        const val SAME_START_TOLERANCE = 2e-4
+
+        /**
+         * The least water a march may start with, as a share of what it ends with: a half. Two
+         * weathers over nearly the same ground hold nearly the same water, and a cold march opens
+         * with an eighth of it, which is what is handed on where the card's end was never read back.
+         */
+        const val LEAST_START_SHARE = 0.5
+
+        /**
+         * How far the water a march starts with may stand from the water the march before it ended
+         * with, as a share of it: a millionth, since the banks are handed over in single precision,
+         * each cell's within six parts in a hundred million.
+         */
+        const val HANDOVER_TOLERANCE = 1e-6
+
         val probed: GpuMoisture.Result by lazy { GpuMoisture.createOrNull() }
 
         /**
@@ -82,6 +125,24 @@ class GpuMoistureTest {
          * does not hold several of beside a climate.
          */
         val runs = HashMap<Pair<Long, Int>, Run>()
+
+        /** Every weather of one erosion marched on the card, made once ([erosionOnTheCard]). */
+        var erosionMarches: List<March>? = null
+
+        /**
+         * The water [season] holds between two laps: each layer's bank and parcels, the condensate
+         * banked at the turns and what the layers sent each other. Without what stands at the
+         * reversals' faces, which a later march is not handed (`MoistureMarch.WaterInFlight`).
+         */
+        fun waterArrays(season: MoistureDeviceSeason): List<DoubleArray> {
+            val parcels = listOf(season.boundary.eastParcel, season.boundary.westParcel, season.free.eastParcel, season.free.westParcel)
+            return parcels.flatMap { listOf(it.vapor, it.cloud, it.falling) } +
+                listOf(season.boundary.bank, season.free.bank, season.bankCloud, season.bankFalling, season.toFree, season.toBoundary)
+        }
+
+        /** Each half's water between two laps, July's first. */
+        fun waterInFlight(run: MoistureDeviceRun): List<Double> =
+            run.seasons.map { season -> waterArrays(season).sumOf { it.sum() } }
     }
 
     private class Run(
@@ -92,6 +153,110 @@ class GpuMoistureTest {
         val card: FloatArray,
         val budgets: List<MoistureLapBudget>
     )
+
+    /** One weather's march as [WatchedCard] saw it: what it was handed, what it rained and, on the card, its budgets. */
+    private class March(run: MoistureDeviceRun) {
+        val columns = run.cellsAcross
+        val rows = run.cellsDown
+
+        /** Row-major. */
+        val isLand = BooleanArray(run.cellCount) { run.julyHalf.surface[columnMajor(it)].toInt() == MoistureDeviceRun.LAND }
+
+        /** Each half's water as the march opened and, where the card marched it, as it ended; July's first. */
+        val waterAtStart = waterInFlight(run)
+        var waterAtEnd = emptyList<Double>()
+
+        /** A hash of the ground, the air, the wind and the water the march was handed. */
+        val handed = run.seasons.fold(0) { hash, season ->
+            val fields = listOf(season.boundaryCapMm, season.seaSurfaceHumidity, season.liftMps, season.groundReturnRate, season.boundary.stretch, season.free.stretch)
+            (fields.map { it.contentHashCode() } + waterArrays(season).map { it.contentHashCode() } + season.surface.contentHashCode())
+                .fold(hash) { running, next -> 31 * running + next }
+        }
+
+        /** Every lap's budget of both halves, where the card measured them. */
+        val budgets = ArrayList<MoistureLapBudget>()
+
+        /** The march's own arrays, which hold its last lap's rain once it has ended. */
+        private val rain = run.seasons.flatMap { listOf(it.boundaryRainMm, it.freeRainMm) }
+
+        /** The year's rain of the last lap, row-major, before the climate blurs it. */
+        fun annualRainMm() = FloatArray(isLand.size) { cell ->
+            val here = columnMajor(cell)
+            rain.fold(0f) { sum, layer -> sum + layer[here] } / 2f
+        }
+
+        private fun columnMajor(cell: Int) = (cell % columns) * rows + cell / columns
+    }
+
+    /** Thrown where a watched erosion asks for a weather past the last one wanted, so the rest of it is not run. */
+    private class LastMarchSeen : RuntimeException()
+
+    /**
+     * The card with every march it is handed watched ([marches]), the opening weather's first. It
+     * declines the march numbered [declined], which the processor then runs; it takes up the one
+     * numbered [startedDry] without the water it was handed, as a card that never received it would;
+     * and it ends the erosion at the first march past [last].
+     *
+     * The opening march is not measured. A measured march reads its water back after every lap, and
+     * the application's reads it once, at the end, which is the reading the next weather starts from.
+     */
+    private class WatchedCard(
+        private val gpu: GpuMoisture,
+        private val declined: Int? = null,
+        private val startedDry: Int? = null,
+        private val last: Int? = null
+    ) : MoistureAccelerator {
+        val marches = ArrayList<March>()
+
+        override val name get() = gpu.name
+        override val measuresBudget get() = marches.isNotEmpty() && marches.size != declined
+
+        override fun open(run: MoistureDeviceRun): MoistureDevice? {
+            val number = marches.size
+            if (last != null && number > last) throw LastMarchSeen()
+            val march = March(run).also { marches += it }
+            if (number == declined) return null
+            val device = checkNotNull(if (number == startedDry) openedDry(run) else gpu.open(run)) { "the card declined march $number" }
+            // A call that fails sends the whole march back to the processor, whose rain would then
+            // be compared with itself, so here it fails the test.
+            return object : MoistureDevice by device {
+                override fun startLap(fixedFieldsChanged: Boolean) = succeeded(device.startLap(fixedFieldsChanged))
+                override fun finishLap() = succeeded(device.finishLap())
+                override fun readState() = succeeded(device.readState()).also { march.waterAtEnd = waterInFlight(run) }
+                override fun budgetMeasured(budget: MoistureLapBudget) { march.budgets += budget }
+                private fun succeeded(answer: Boolean) = answer.also { check(it) { "the card failed in march $number" } }
+            }
+        }
+
+        /** Opens [run] on the card with no water in flight, and leaves the processor's own arrays as they were. */
+        private fun openedDry(run: MoistureDeviceRun): MoistureDevice? {
+            val arrays = run.seasons.flatMap { waterArrays(it) }
+            val kept = arrays.map { it.copyOf() }
+            arrays.forEach { it.fill(0.0) }
+            return try {
+                gpu.open(run)
+            } finally {
+                for ((array, water) in arrays.zip(kept)) water.copyInto(array)
+            }
+        }
+    }
+
+    /** The weathers of [APPLICATION_SEED]'s erosion at [ROWS] rows as [card] marched them, over the ground and the belts the engine erodes. */
+    private fun erode(card: WatchedCard): List<March> {
+        val world = SharedWorlds.world(configAt(APPLICATION_SEED, ROWS))
+        try {
+            runBlocking {
+                ErosionStage.apply(onTheCard(world.config), world.plates.height, ErosionTectonics.of(world.plates), moistureAccelerator = card)
+            }
+        } catch (_: LastMarchSeen) {
+            // Every march wanted has ended.
+        }
+        return card.marches
+    }
+
+    private fun erosionOnTheCard(gpu: GpuMoisture): List<March> =
+        (erosionMarches ?: erode(WatchedCard(gpu)).also { erosionMarches = it })
+            .also { assertTrue(it.size > 1, "the erosion ran ${it.size} weathers, so none started where another settled") }
 
     private fun deviceOrSkip(): GpuMoisture {
         val probe = probed
@@ -257,5 +422,64 @@ class GpuMoistureTest {
         val second = ClimateStage.generate(config, world.sea, world.ocean, gpu).precipitationMm.data
         assertContentEquals(first, second, "the card's rain moved between two runs of one world")
         assertTrue(first.any { it > 0f }, "the world rained nowhere, so nothing was compared")
+    }
+
+    @Test
+    fun `a march started where another settled starts on the card with its water and closes`() {
+        val marches = erosionOnTheCard(deviceOrSkip())
+        for ((before, march) in marches.zipWithNext()) {
+            val number = marches.indexOf(march)
+            val handover = march.waterAtStart.zip(before.waterAtEnd) { start, end -> abs(start - end) / end }
+            val startShare = march.waterAtStart.zip(march.waterAtEnd) { start, end -> start / end }.min()
+            val firstLap = march.budgets.filter { it.lap == 0 }.maxOf { abs(it.unaccounted) / it.sources }
+            val worstLap = march.budgets.maxOf { abs(it.unaccounted) / it.sources }
+            val worstCrossing = march.budgets.maxOf { it.worstCrossingImbalance }
+            println(
+                "MOISTURE WARM START march %d of seed %d's erosion, %d laps: starts with %.3f of the water it ends with, %.2e from the last one's end; first lap %.2e of its sources, worst %.2e, worst crossing %.2e"
+                    .format(number, APPLICATION_SEED, march.budgets.size / 2, startShare, handover.max(), firstLap, worstLap, worstCrossing)
+            )
+            assertTrue(startShare >= LEAST_START_SHARE, "march $number starts with %.3f of the water it ends with, as a cold march does".format(startShare))
+            assertTrue(handover.max() <= HANDOVER_TOLERANCE, "march $number starts %.2e from the water the one before it ended with".format(handover.max()))
+            assertTrue(worstLap <= CLOSURE_TOLERANCE, "march $number: a lap leaves %.2e of its sources unaccounted".format(worstLap))
+            assertTrue(worstCrossing <= CLOSURE_TOLERANCE, "march $number: a crossing leaves %.2e of its water unaccounted".format(worstCrossing))
+            assertTrue(march.budgets.all { it.negativeParcels == 0 && it.tracerOutOfBounds == 0 && it.nonFinite == 0 }, "march $number: a guard tripped")
+        }
+    }
+
+    @Test
+    fun `a march started where another settled rains on the card what it rains on the processor`() {
+        val gpu = deviceOrSkip()
+        val onCard = erosionOnTheCard(gpu)
+        for (number in 1 until onCard.size) {
+            val processor = erode(WatchedCard(gpu, declined = number, last = number))[number]
+            val card = onCard[number]
+            assertEquals(processor.handed, card.handed, "march $number was handed another ground, air or water on the processor")
+            val (land, planet) = meanChanges(card.columns, card.rows, card.isLand, processor.annualRainMm(), card.annualRainMm())
+            val (row, rowMoved) = worstRow(card.columns, card.rows, processor.annualRainMm(), card.annualRainMm())
+            println(
+                "MOISTURE WARM START march %d of seed %d's erosion against the processor's: land %.2e, planet %.2e of the mean rain against %.0e; worst row %d at %.2e of its own"
+                    .format(number, APPLICATION_SEED, land, planet, SAME_START_TOLERANCE, row, rowMoved)
+            )
+            assertTrue(maxOf(land, planet) <= SAME_START_TOLERANCE, "march $number: the card's rain stands %.2e from the processor's over the land and %.2e over the planet".format(land, planet))
+            // A polar row's own rain is small and is read here before the climate's blur, so a row is
+            // held to the bound the cold marches' rows are.
+            assertTrue(rowMoved <= PARITY_TOLERANCE, "march $number: the card's rain on row $row stands %.2e from the processor's".format(rowMoved))
+        }
+    }
+
+    @Test
+    fun `control - a card that drops the water it is started with fails the closure and the same-start bound`() {
+        val gpu = deviceOrSkip()
+        val whole = erosionOnTheCard(gpu)[1]
+        val dry = erode(WatchedCard(gpu, startedDry = 1, last = 1))[1]
+        assertEquals(whole.handed, dry.handed, "the control was handed another ground, air or water")
+        val firstLap = dry.budgets.filter { it.lap == 0 }.maxOf { abs(it.unaccounted) / it.sources }
+        val (land, planet) = meanChanges(whole.columns, whole.rows, whole.isLand, whole.annualRainMm(), dry.annualRainMm())
+        println(
+            "MOISTURE WARM START control, the water dropped: first lap %.2e of its sources, %d laps against %d, land %.2e and planet %.2e of the mean rain"
+                .format(firstLap, dry.budgets.size / 2, whole.budgets.size / 2, land, planet)
+        )
+        assertTrue(firstLap > CLOSURE_TOLERANCE, "a march that dropped its water closed its first lap")
+        assertTrue(land > SAME_START_TOLERANCE && planet > SAME_START_TOLERANCE, "a march that dropped its water passed the same-start bound")
     }
 }

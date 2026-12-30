@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
  *
  * Nothing in the pipeline carries a field yet, so the count per world is the design's: each
  * coupling update of each calendar half carries the forcing down and four fields up, ten updates a
- * climate run, and a default world runs four climates (`PressureWindCostTest` counts them). Carrying
+ * climate run, and a default world runs five climates (`BoundaryLayerCostTest` counts them). Carrying
  * down must stay under the measured exception's hundredth of a world; carrying up, the forcing's
  * filter and the coarse operators are printed. The filter and the operators are work on the coarse
  * grid's 45,000 cells, not the map's, and are the dry model's to budget.
@@ -37,8 +37,8 @@ class AtmosphereRemapCostTest {
         /** Calendar halves each update is made for. */
         const val HALVES = 2
 
-        /** Climate runs a default world makes, counted at the call sites in `PressureWindCostTest`. */
-        const val CLIMATES_PER_WORLD = 4
+        /** Climate runs a default world makes, as `BoundaryLayerCostTest` counts them. */
+        const val CLIMATES_PER_WORLD = 5
 
         /** Fields carried up each update and half: the pressure, the vertical motion, the storm activity and the wind's driver. */
         const val FIELDS_UP_PER_UPDATE = 4

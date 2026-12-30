@@ -45,12 +45,12 @@ class VegetationCostTest {
         /**
          * How many vegetation fields one default generation builds.
          *
-         * Three, counted at the call sites: the field is built inside
-         * `ClimateStage.generateWithSeasonalMm`, which runs twice as the provisional weather the
-         * hydraulic rounds cut with and once as the finished climate. The glaciation's provisional
+         * Four, counted at the call sites: the field is built inside
+         * `ClimateStage.generateWithSeasonalMm`, which runs three times as the provisional weather the
+         * belts' replay and the hydraulic rounds cut with and once as the finished climate. The glaciation's provisional
          * snow balance runs the seasonal fields without it.
          */
-        const val VEGETATION_FIELDS_PER_WORLD = 3
+        const val VEGETATION_FIELDS_PER_WORLD = 4
     }
 
     @Test

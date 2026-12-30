@@ -208,6 +208,10 @@ internal object GeometryFindings {
      *
      * On square cells at 2048 columns (Q4) no realm border is past its bars, 59758's run included;
      * the finding stays mapped so that a return is named.
+     *
+     * Returned at BR on seed 99 at 512 rows: 37 steps down column 46 at (47, 19), against a bar of 36.5,
+     * where a catchment's side runs straight down the smooth polar ice and two realms divide on it
+     * (docs/KNOWN_FAILURES.md).
      */
     const val REALM_BORDERS_STRAIGHT = "realm borders run ruler-straight"
 

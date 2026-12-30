@@ -17,6 +17,23 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 ## Recent changes and controls
 
+<a id="note-br"></a>
+
+- **Two narrow misses on the belts' new ground (BR, recorded, traced).** The replay of the young belts'
+  window now cuts what rises from the sea and is rained on by its own ground, which moves every world,
+  and two clauses of the everyday tier that stood just inside their bars now stand just outside. Neither
+  bar is moved. *Seed 1234's shelf*: within a shelf's width of the coast 89.9% of the water stands no
+  deeper than the break, against 90% (`ContinentalShelfTest`; 90.5% before, and seeds 7 and 42 hold 91.2
+  and 94.3%). The deep cells of that band are 1,627 of 16,106, 1,529 of 16,029 before: 149 went and 247
+  came, every one of the growth poleward of 60 degrees, and with the ice off the shelf is whole on every
+  seed. They are the ice's fjords, as in the entry below, and whether a tenth is the right share for them
+  to take is still not checked against Earth. *Seed 99's realm border*: one runs 37 steps straight down
+  column 46 at (47, 19), against a bar of 36.5 (`GeometryGuardTest`, under `REALM_BORDERS_STRAIGHT`). A
+  realm takes whole catchments, and on the smooth polar ice a catchment's side can run straight down a
+  column: seed 99 has three such sides of 20 rows or more on the ice, where it had six, the longest 38 rows
+  where it was 31, and this time the longest is a border between realms. What would settle it is a rule
+  for dividing ice that has no drainage of its own. 2026-12-30, BR.
+
 <a id="note-3"></a>
 
 - **The ice after PF, larger on more snow (recorded, traced).** The rain now crosses the polar front,

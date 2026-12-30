@@ -2189,12 +2189,13 @@ data class ErosionConfig(
      * Whether the hydraulic rounds cut with the rain that actually falls, and are held back by
      * what grows on the ground.
      *
-     * On, the stage solves a provisional climate over the weathered uplift before the first round
-     * and keeps two fields from it: rainfall, which weights the flow accumulation so that
-     * discharge is `Q = P * A` instead of the catchment alone, and plant cover, which resists the
-     * incision. What that buys is a rain shadow you can read off the terrain with the rain turned
-     * off — deep, close-set valleys on a range's windward flank and a smooth leeward one — rather
-     * than dissection that follows nothing but the geometry of the divides.
+     * On, the stage solves a provisional climate over the ground as it stands, for the young belts'
+     * replay, before the first round and again halfway down, and keeps two fields from it:
+     * rainfall, which weights the flow accumulation so that discharge is `Q = P * A` instead of
+     * the catchment alone, and plant cover, which resists the incision. What that buys is a rain
+     * shadow you can read off the terrain with the rain turned off — deep, close-set valleys on a
+     * range's windward flank and a smooth leeward one — rather than dissection that follows
+     * nothing but the geometry of the divides.
      *
      * Off, every land cell contributes the same water and nothing shields it, which is what this
      * stage did before it could see the weather and is the control every guard of the feature is

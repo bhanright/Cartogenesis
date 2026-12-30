@@ -521,9 +521,10 @@ object ClimateStage {
      * the atmosphere's grid, watts per square meter, as the last run's condensation asked for it,
      * and the march's ground return ([MoistureMarch.StartState]).
      *
-     * The erosion's halfway weather starts from its opening weather (`HydraulicErosion`): the same
-     * stage's two runs over nearly the same ground, always made together, so the world is the same
-     * function of its configuration however the engine reaches it. Each run's loop is a fixed point,
+     * Each of the erosion's weathers after its first starts from the one before it
+     * (`HydraulicErosion`): the same stage's runs over the same coast, its belts reworked between them,
+     * always made together, so the world is the same function of its configuration however the engine
+     * reaches it. Each run's loop is a fixed point,
      * the heating its own condensation asks for and the year its own ground returns, so starting it
      * where the last run settled moves where it starts and not where it settles: the loop's own test,
      * `|g(Q) - Q|` and the land's rain, still decides when it stops. The answer stands within the

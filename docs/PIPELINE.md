@@ -36,8 +36,11 @@ then runs a provisional copy of that later stage, and nothing outside the stage 
 - **Erosion runs the climate.** With `erosion.climateFeed` on, `HydraulicErosion.provisionalWeather`
   cuts a provisional sea level (`SeaLevelStage.percentileCut`) and runs the whole climate
   (`ClimateStage.generateWithSeasonalMm`) over a still ocean (`OceanStage.withoutCurrents`), then
-  cuts with that rain. So a change to the climate, ocean or vegetation code or settings moves the
-  terrain itself, and through it everything below.
+  cuts with that rain. It does so three times: on the weathered uplift, for the young belts' replay
+  (`BeltErosion`); on the ground the replay leaves, for the first half of the rounds; and halfway
+  down, for the rest, each run after the first starting where the one before it settled. A world
+  with no belts to replay skips the second. So a change to the climate, ocean or vegetation code or
+  settings moves the terrain itself, and through it everything below.
 - **Sea level runs the climate for the ice.** With glaciation and `climate.snowBalance` on, the
   engine runs `ClimateStage.provisionalSnowBalance` on the freshly cut sea over a still ocean, and
   `GlaciationStage` decides the ice from it and carves `relativeElevation`. Glaciation also reads

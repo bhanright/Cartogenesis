@@ -674,7 +674,7 @@ internal object HydraulicErosion {
         // it. A third is too much to hold fixed. Twice and not per round because a march is not free
         // and the drift is not where the value is — the rain shadow's *place* is set by the
         // coastlines and the belts, which no round moves. See docs/DESIGN_LEDGER.md, S3, for the
-        // drift figures and the cost, and H8 for the replay's.
+        // drift figures and the cost, and BR for the replay's.
         //
         // Switched off, the weights are all ones and the cover is nothing, which is the world this
         // stage cut before it could see the weather, to the last bit.

@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
  * The belts' replay of their uplift and wear over the exposure window (`BeltErosion`,
  * docs/DESIGN_LEDGER.md, TH1-2): its sediment books close, what it cuts does not depend on the length
  * of its step, a margin that rises out of the sea is cut as the rest of the belt is, and the rounds
- * after it cut with the rain of the ground it leaves (H8).
+ * after it cut with the rain of the ground it leaves (the same ledger, BR).
  *
  * All but the last read the replay alone, on seed [SEED]'s plate stage at [ROWS] rows under an even rain of
  * [RAIN_MM] and no cover, so the figures are the replay's and nothing else's: the rounds after it,

@@ -1998,14 +1998,12 @@ internal object HydraulicErosion {
             var fall = 0f
             var lengthCellWidths = 0f
             var cellsWalked = 0
-            var lastStep = steps.eastWest
             var cell = spill
             while (cell >= 0 && isLand[cell] && lengthCellWidths < rates.outletReachCells) {
                 fall = level - relative[cell]
                 if (fall > level - floor) break
                 val next = directions[cell]
-                lastStep = if (next >= 0) steps.between(cell, next, cellsAcross) else steps.eastWest
-                lengthCellWidths += lastStep
+                lengthCellWidths += if (next >= 0) steps.between(cell, next, cellsAcross) else steps.eastWest
                 cellsWalked++
                 cell = next
             }
@@ -2020,7 +2018,10 @@ internal object HydraulicErosion {
             // unmoved over every pass it was given.
             //
             // So where the walk found no fall the fill did not put there, the step into the water
-            // counts. One flat-gradient step a cell is the staircase the flood leaves on a flat, so
+            // counts: down to the water's surface, the base level a river grades to, and not to the
+            // bed under it, whose depth is on the sea's half of the ruler and is no part of the
+            // fall. The walk has already counted the step's length, which is the last land cell's
+            // own. One flat-gradient step a cell is the staircase the flood leaves on a flat, so
             // the test is that whole staircase and no more, and what it changes is only outlets
             // that were cutting nothing whatever. An outlet that measured a real gradient keeps the
             // answer it had: re-rating those as well hands every coastal sill the whole fall to sea
@@ -2029,8 +2030,7 @@ internal object HydraulicErosion {
                 fall <= FlowRouting.FLAT_GRADIENT_STEP * cellsWalked &&
                 cell >= 0 && !isLand[cell]
             ) {
-                fall = level - relative[cell]
-                lengthCellWidths += lastStep
+                fall = level - FlowRouting.WATER_LEVEL
             }
             if (cellsWalked == 0) continue
             val slope = (fall / lengthCellWidths * cellsAcross).coerceAtLeast(0f)

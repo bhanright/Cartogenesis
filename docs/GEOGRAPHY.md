@@ -678,6 +678,13 @@ lowstand read as a share of each world's land relief; the ceiling the pass actua
 sixteen the metre-deep stand needs, and a pass that cuts more can only shorten the retreat under it.
 See `OutletIncisionTest`.
 
+The fall is to the water's *surface*, the base level a river grades to, however deep the sea stands
+offshore, and each step of the channel counts once. The rule first read it down to the sea floor, on
+the sea's half of the vertical ruler against a sill on the land's (the 2.5e-2 above is that reading),
+and counted the last step twice, so a drawn sill 60 m high and four cells long was cut 24, 44 and
+55 m behind 10, 100 and 4,000 m of water where stream power asks 27.6 m of it behind any. See
+`OutletFallTest`.
+
 **A glacier is where the snow outlasts the year, not where it is cold.** Ice used to be simply
 "the mean annual temperature is at or below freezing", which made an ice sheet of every cold
 interior — 41.9% of seed 7's land, against the 10.1% of Earth's that carries glacier ice, nearly

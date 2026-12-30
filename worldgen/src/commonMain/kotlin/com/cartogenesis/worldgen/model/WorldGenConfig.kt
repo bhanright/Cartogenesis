@@ -2428,7 +2428,8 @@ data class ErosionConfig(
      * fill nudges a flat by, which is not a small gradient but the absence of one — no stream
      * power, and a sill that stands for the life of the world however large the catchment behind
      * it. Only where the walk found no fall the fill did not put there, so an outlet that measured
-     * a real gradient is untouched. See `HydraulicErosion.breach`.
+     * a real gradient is untouched. The step falls to the water's surface, however deep the water
+     * stands. See `HydraulicErosion.breach`.
      *
      * Off is the rule this replaced, kept as the control `OutletIncisionTest` measures against and
      * the renders are drawn against; a guard that has only ever been green proves nothing.

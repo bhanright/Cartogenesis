@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -146,6 +147,16 @@ class NoiseLatticeTest {
             if (now != before) sphereDiffering++
         }
         assertEquals(0, sphereDiffering, "a sphere's octave inside the table moved")
+    }
+
+    @Test
+    fun `a sum on the sphere of no octaves or no wavelength is refused and not answered with NaN`() {
+        val sphere = SphereNoise(SEED)
+        for ((wavelengthKm, octaves) in listOf(500.0 to 0, 500.0 to -1, 0.0 to 3, -500.0 to 3, Double.NaN to 3)) {
+            assertFailsWith<IllegalArgumentException>("$octaves octaves at $wavelengthKm km") {
+                sphere.fbmOnSphere(0.0, 0.6, 0.8, 6371.0, wavelengthKm, octaves)
+            }
+        }
     }
 
     @Test

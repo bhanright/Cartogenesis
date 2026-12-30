@@ -1,7 +1,9 @@
 package com.cartogenesis.worldgen
 
-import com.cartogenesis.worldgen.pipeline.ErosionTectonics
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.pipeline.DrownedValleys
+import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.pipeline.LittoralGrading
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.SeaLevelResult
@@ -33,6 +35,27 @@ class LittoralCoastTest {
 
     private val seeds = listOf(7L, 42L, 1234L, 99L, 298405L)
 
+    @Test
+    fun `drowned valleys read the ground left by the outlet cuts`() {
+        val cut = cutsAt(STANDARD_ROWS).getValue(7L)
+        // The grading and the shelf come after the valleys and are not what this asks about.
+        val config = cut.config.copy(sea = cut.config.sea.copy(littoralGrading = false, shelfWidthKm = 0.0))
+        val height = cut.erodedHeight
+        val original = height.data.copyOf()
+        val drained = SeaLevelStage.cutBeforeValleys(height, config)
+        val expected = DrownedValleys.apply(drained.cut, drained.height, config)
+        val stale = DrownedValleys.apply(drained.cut, height, config)
+        assertTrue(!expected.isLand.contentEquals(stale.isLand), "the outlet cuts must move the filled coast")
+
+        val actual = SeaLevelStage.apply(height, config)
+        assertTrue(expected.isLand.contentEquals(actual.isLand), "the sea stage's coast is not the one filled on the ground the outlets left")
+        assertTrue(
+            expected.relativeElevation.data.contentEquals(actual.relativeElevation.data),
+            "the sea stage's heights are not the ones filled on the ground the outlets left"
+        )
+        assertTrue(original.contentEquals(height.data), "the erosion stage still owns its height field")
+    }
+
     /**
      * Earth's own share of depositional shoreline, read off the setting that spends it rather than
      * repeated here: Luijendijk et al. (2018) find 31% of the ice-free shoreline sandy. See
@@ -44,12 +67,17 @@ class LittoralCoastTest {
         val graded: SeaLevelResult,
         val control: SeaLevelResult,
         val everyNotchFilled: SeaLevelResult,
+        /** The coast the grading is handed: the valleys filled, and nothing graded yet. */
+        val beforeGrading: SeaLevelResult,
+        /** The erosion's own height field, which every cut here was made from. */
+        val erodedHeight: FloatField,
         val config: WorldGenConfig
     )
 
     /**
      * The world with both coast passes, the world with neither, and the world with every drowned
-     * notch filled whatever it drains.
+     * notch filled whatever it drains; and beside them the coast between the two passes and the
+     * ground all of them were cut from.
      *
      * The control is release 2.0.2's coast: `littoralGrading` and `drownedValleyFill` both off. The
      * third is not a world anybody would ship — it fills the Chesapeake along with the ditches — and
@@ -71,11 +99,14 @@ class LittoralCoastTest {
             sea = config.sea.copy(littoralGrading = false, drownedValleyFill = false)
         )
         val ungraded = SeaLevelStage.apply(eroded.height, control)
+        val drained = SeaLevelStage.cutBeforeValleys(eroded.height, config)
         Cut(
-            SeaLevelStage.apply(eroded.height, config),
-            ungraded,
-            SeaLevelStage.applyWithValleyBar(eroded.height, config, EVERY_NOTCH),
-            config
+            graded = SeaLevelStage.apply(eroded.height, config),
+            control = ungraded,
+            everyNotchFilled = SeaLevelStage.applyWithValleyBar(eroded.height, config, EVERY_NOTCH),
+            beforeGrading = DrownedValleys.apply(drained.cut, drained.height, config),
+            erodedHeight = eroded.height,
+            config = config
         )
     }
 
@@ -250,7 +281,7 @@ class LittoralCoastTest {
                 )
         )
         CoastRoughness.dimensionComplaint("pooled by ruler", pooledRuler)?.let { complaints.add(it) }
-        CoastRoughness.dimensionComplaint("pooled by M1's box count", boxes!!.dimension)
+        CoastRoughness.dimensionComplaint("pooled by M1's box count", boxes.dimension)
             ?.let { complaints.add(it) }
         // Recorded from Fix 3 (by box 1.028 under the cap) through Fix 3b (1.084 by box, 1.182 by
         // ruler), and armed at Q2: on square cells with M1's boxes stated in kilometers the pooled
@@ -287,7 +318,7 @@ class LittoralCoastTest {
         val rows = STANDARD_ROWS
         var pooled = 0.0
         cutsAt(rows).forEach { (seed, cut) ->
-            val share = LittoralGrading.depositionalShareOfShoreline(cut.control, cut.config)
+            val share = LittoralGrading.depositionalShareOfShoreline(cut.beforeGrading, cut.config)
             println("COAST seed $seed: %.3f of the shoreline is depositional".format(share))
             pooled += share / seeds.size
         }
@@ -357,7 +388,7 @@ class LittoralCoastTest {
                     graded!!.smoothShare, control!!.smoothShare,
                     shortGraded!!.smoothShare, shortControl!!.smoothShare,
                     earthDepositionalShare,
-                    graded!!.dimensionStandardDeviation, control!!.dimensionStandardDeviation
+                    graded.dimensionStandardDeviation, control.dimensionStandardDeviation
                 )
         )
         // Recorded from Fix 3 (0.740 graded against 0.596 under the cap, 0.548 against 0.436 on the
@@ -378,7 +409,7 @@ class LittoralCoastTest {
                 throw RecordedViolation(
                     ("the graded coast reads %.3f smooth against the ungraded coast's %.3f, which is not a " +
                         "change worth the pass").format(gradedShare, controlShare),
-                    "%.3f against %.3f".format(gradedShare, controlShare)
+                    String.format(Locale.ROOT, "%.3f against %.3f", gradedShare, controlShare)
                 )
             }
         }

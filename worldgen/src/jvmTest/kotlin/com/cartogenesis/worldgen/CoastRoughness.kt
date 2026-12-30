@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -498,7 +499,7 @@ internal object CoastRoughness {
         ) {
             return null
         }
-        return "$label: the coastline's box-counting dimension is ${"%.3f".format(dimension)}," +
+        return "$label: the coastline's box-counting dimension is ${String.format(Locale.ROOT, "%.3f", dimension)}," +
             " outside $EARTH_COASTLINE_DIMENSION +/- $COASTLINE_DIMENSION_TOLERANCE" +
             " (Mandelbrot 1967: Britain 1.25, Richardson's smoothest coast 1.02)"
     }

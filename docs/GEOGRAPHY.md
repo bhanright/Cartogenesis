@@ -1766,7 +1766,10 @@ non-ice minority included, was then unreachable. `habitable[u]` is now "this uni
 non-ice cell", so the spread reaches every mixed unit; `biome[u]`'s majority vote is untouched for
 everything else it decides (hearth scoring, `climateDistance`). Which cells actually get settled is
 then decided per cell against that cell's *own* biome, not the unit's vote — people live on the
-tundra half of a catchment even when the other half is ice. `CultureStage.profile` also drops a
+tundra half of a catchment even when the other half is ice. The cell a people is said to have begun in
+(`Culture.hearthCell`) is chosen by the same rule since 2026-12-30: it is the first cell of the
+hearth's catchment that the people settled, where before it was the first of any kind and could lie on
+the catchment's ice (`CultureHearthCellTest`). `CultureStage.profile` also drops a
 second, redundant habitability test, `CulturesConfig.minTemperatureC`, that duplicated the
 temperature test `Biome.ICE_SHEET` already is; measured, it never actually excluded a unit on any
 of seeds 7/42/1234, so it was a latent bug rather than a live one.

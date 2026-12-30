@@ -46,16 +46,20 @@ import kotlin.test.assertTrue
  */
 class IncrementalReuseTest {
 
-    // The first of the standard seeds (42, 7, 1234, 99) whose world here has both a basin the water
-    // balance closes and a lake that overflows: the lakes section's settings act on those two, and
-    // a world without one has nothing for some of them to move. Turning the balance off only fills
-    // closed basins, and a lower evaporation only fills them too; a world whose every basin
-    // overflows, as seed 99's came to, moves under neither. Asserted below. On the 12,000 km planet
+    // The first of the standard seeds (42, 7, 1234, 99) whose world here has a basin the water
+    // balance closes, a lake that overflows and ice that cuts the ground. The lakes section's
+    // settings act on the first two, and a world without one has nothing for some of them to move:
+    // turning the balance off only fills closed basins, and a lower evaporation only fills them too;
+    // a world whose every basin overflows, as seed 99's came to, moves under neither. The ice is the
+    // glaciation section's: `GlaciationStage` hands back the sea stage's own ground where it cuts no
+    // glacier, basin or outlet, whatever sheet stands there, as on seed 42's world since BR, so
+    // turning it off moves nothing there. The lakes are asserted below, and the ice by the check that
+    // every setting moves something. On the 12,000 km planet
     // ([CalibrationPlanet]), where 128 rows are cells of 46.9 km: on the Earth-sized planet's 157 km
     // cells the uplift, shelf and littoral settings move no cell of the world, and a setting that
     // moves nothing cannot show its stage's guard working. The reuse chain is the engine's, and
     // the same on a planet of any size.
-    private val base = CalibrationPlanet.of(WorldGenConfig.forRows(42L, REUSE_ROWS))
+    private val base = CalibrationPlanet.of(WorldGenConfig.forRows(7L, REUSE_ROWS))
 
     // The guards' own case keeps seed 99, the world it was written on: with the climate feed off,
     // seed 42's sea does not move under the cooling the sea guard's climate clause is tried with,
@@ -600,7 +604,7 @@ class IncrementalReuseTest {
          * The rows the equality and identity cases are built at: 128, a world 256 by 128 of cells
          * 46.9 km across. Whether two routes agree, and whether a stage is reused, hold or fail on
          * any grid, and every setting the equality case moves still moves this world, which the
-         * case asserts; seed 99 still carries the lakes, rivers, realms and landmarks it checks for.
+         * case asserts; seed 7 carries the lakes, rivers, realms and landmarks it checks for.
          * About eighty generations, so a sixteenth of the cells of 512 rows is most of its cost.
          */
         const val REUSE_ROWS = 128

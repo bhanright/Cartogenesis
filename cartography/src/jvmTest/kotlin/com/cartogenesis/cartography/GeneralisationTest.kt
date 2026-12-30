@@ -264,7 +264,7 @@ class GeneralisationTest : BorrowsSharedWorlds() {
     }
 
     /**
-     * Which rivers the sheet at fit draws: the widest, and the trunks below them (C1), exactly.
+     * Which rivers the sheet at fit draws: the widest, and the trunks below them (RR), exactly.
      * Read off the rivers the drawing chooses ([RiverSelection.drawnOn], the call
      * [MapRasterizer.overlay] makes, tied to the overlay by its count), so a selection that kept
      * the right number of the wrong rivers fails.
@@ -358,7 +358,7 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         // The sheet is drawn at the world's true shape, so a pixel covers the same ground along a
         // meridian as along a parallel and the sheet has one scale: the cartouche quotes one figure,
         // and it is that one. (The squeezed sheet this replaced had two, and quoted both; Audit III,
-        // F-C1.)
+        // F-RR.)
         val line = MapScale.cartoucheLine(geometry)
         println("SCALE the cartouche says: $line")
         assertTrue(

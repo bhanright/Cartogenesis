@@ -152,7 +152,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
 
     /**
      * [map] with each course's old peak, its last vertex included, standing on its first: the
-     * selection then ranks it as it did before C1, on the same lengths, junctions and lattice.
+     * selection then ranks it as it did before RR, on the same lengths, junctions and lattice.
      */
     private fun formerlyRanked(map: WorldMap): WorldMap = map.withRivers { river ->
         val widths = river.widthRatio.copyOf()
@@ -350,7 +350,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
                     "$mark: ${now.count { it }} drawn, +${now.indices.count { now[it] && !then[it] }} " +
                         "-${now.indices.count { then[it] && !now[it] }}"
                 }
-                println("C1 $seed $where, by mark, against the former ranking: $changes")
+                println("RR $seed $where, by mark, against the former ranking: $changes")
             }
         }
     }
@@ -737,7 +737,7 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
                     )
                     // Course for course and not merely count for count: the two are built out of
                     // the same cut on peak discharge, and the only course the top may add is a trunk
-                    // below one the law kept (C1). Where it adds none this is the law's drawing exactly.
+                    // below one the law kept (RR). Where it adds none this is the law's drawing exactly.
                     assertEquals(
                         wanted, top.drawn.indices.filter { top.drawn[it] }.toSet(),
                         "seed $seed at $where: the top of the scale drew different courses"

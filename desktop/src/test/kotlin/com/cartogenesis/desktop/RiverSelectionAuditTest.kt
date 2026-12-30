@@ -203,7 +203,7 @@ class RiverSelectionAuditTest {
                         "draws ${byTheLaw.size} courses, fullest crowding square " +
                         "${fullestSquare(map, byTheLaw.map { it.cells.last() }, chosen.crowdingPitchKm)}"
                 )
-                // The trunks below the law's courses come with them, however little they carry (C1).
+                // The trunks below the law's courses come with them, however little they carry (RR).
                 val top = RiverSelection.select(map, sheet, RiverSelection.EVERY_COURSE_STEP)
                 val rivers = map.rivers.rivers
                 val cut = byTheLaw.minOf(RiverSelection::peakWidthRatio)
@@ -213,7 +213,7 @@ class RiverSelectionAuditTest {
                     while (below != RiverSelection.NO_TRUNK && lawAndTrunks.add(below)) below = top.trunkOf[below]
                 }
                 println(
-                    "C1 AUTHOR $AUTHORS_SEED at $AUTHORS_SIDE, $where: the top mark brings " +
+                    "RR AUTHOR $AUTHORS_SEED at $AUTHORS_SIDE, $where: the top mark brings " +
                         "${lawAndTrunks.size - byTheLaw.size} trunks the radical law alone leaves out"
                 )
                 assertEquals(

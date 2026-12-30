@@ -27,7 +27,7 @@ import kotlin.math.sqrt
  * 2. At the top mark of the density scale only, where the budget is removed, a limit of another
  *    kind: no course below the peak discharge of the [MapSheet.featuresKept]'th largest is drawn
  *    on its own account. That is Töpfer's law on the traced count, as F14 read it, but cutting on
- *    outgoing widths where F14 counted the last vertex too (C1); the trunks below the courses it
+ *    outgoing widths where F14 counted the last vertex too (RR); the trunks below the courses it
  *    keeps are drawn with them. It is not applied below the top, because in a pane smaller than
  *    the whole sheet it would refuse the short courses the second pass fills the last of
  *    Earth's budget with, and Earth's mark would no longer be the selection its guards measure.
@@ -385,7 +385,7 @@ object RiverSelection {
 
     /**
      * The radical law alone, as the control the top of the density scale is measured against: F14's
-     * rule, but on outgoing widths, where F14 counted the last vertex too (C1).
+     * rule, but on outgoing widths, where F14 counted the last vertex too (RR).
      *
      * [rivers] is the traced network in traced order and [sheet] the sheet's scale; the result is
      * the courses kept, in the same order. Nothing in the drawing calls this: [EVERY_COURSE_STEP]

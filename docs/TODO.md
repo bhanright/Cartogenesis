@@ -143,6 +143,8 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 - **Separate pockets of one flood are separate basins (P5C, measured; not fixed).** One can stay
   closed while its sibling overflows, so water leaves a closed basin through the sibling's outlet
   (seed 987811 at 1,024 rows). Joining them changes the design of the lake balance. 2026-12-25.
+  Since LO the upper of two such hollows on seed 1234 at 512 rows keeps a lake at 392 m that touches
+  its full neighbor's at 401 m (`LakeBodyTest`, a known failure). 2026-12-30.
 
 <a id="note-155"></a>
 

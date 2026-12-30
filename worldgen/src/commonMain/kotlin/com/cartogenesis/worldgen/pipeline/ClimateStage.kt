@@ -549,7 +549,7 @@ object ClimateStage {
      * Every field is one entry per cell, row-major, at `config.width` by `config.height`.
      */
     fun generate(config: WorldGenConfig, sea: SeaLevelResult, ocean: OceanResult): ClimateResult =
-        generateWithSeasonalMm(config, sea, ocean).result
+        generateWithSeasonalMm(config, sea, ocean, keepWarmStart = false).result
 
     /**
      * [generate], its moisture march's laps on [moistureAccelerator] when the config's acceleration
@@ -567,7 +567,8 @@ object ClimateStage {
         stopIfAsked: () -> Unit = {}
     ): ClimateResult =
         generateWithSeasonalMm(
-            config, sea, ocean, moistureAccelerator = moistureAccelerator, notices = notices, stopIfAsked = stopIfAsked
+            config, sea, ocean, moistureAccelerator = moistureAccelerator, notices = notices, stopIfAsked = stopIfAsked,
+            keepWarmStart = false
         ).result
 
     /**
@@ -645,7 +646,7 @@ object ClimateStage {
     ): FloatField {
         val fields = seasonalFields(
             config, sea, ocean, globalCoolingC, moistureAccelerator = moistureAccelerator, notices = notices,
-            stopIfAsked = stopIfAsked
+            stopIfAsked = stopIfAsked, keepCoupled = false, keepEndState = false
         )
         return SnowBalance.field(
             sea.isLand,
@@ -669,7 +670,11 @@ object ClimateStage {
         /** Where the march says it stopped at its cap unsettled; see [generate]. */
         notices: StageNotices? = null,
         /** Asked between the march's laps; see [generate]. */
-        stopIfAsked: () -> Unit = {}
+        stopIfAsked: () -> Unit = {},
+        /** Whether to retain the coupled atmosphere in [lastCoupled] for downstream inspection; false for provisional climates. */
+        keepCoupled: Boolean = true,
+        /** Whether to retain the march's end state in [Generated.settled] for a later warm-started climate run. */
+        keepWarmStart: Boolean = true
     ): Generated {
         val cellsAcross = config.width
         val cellsDown = config.height
@@ -677,7 +682,7 @@ object ClimateStage {
 
         val fields = seasonalFields(
             config, sea, ocean, warmStart = warmStart, ledger = ledger, moistureAccelerator = moistureAccelerator, notices = notices,
-            stopIfAsked = stopIfAsked
+            stopIfAsked = stopIfAsked, keepCoupled = keepCoupled, keepEndState = keepWarmStart
         )
         val temperature = fields.temperature
         val summerTemperature = fields.summerTemperature
@@ -815,7 +820,11 @@ object ClimateStage {
         /** Where the march says it stopped at its cap unsettled; see [generate]. */
         notices: StageNotices? = null,
         /** Asked between the march's laps; see [generate]. */
-        stopIfAsked: () -> Unit = {}
+        stopIfAsked: () -> Unit = {},
+        /** Whether to cache the coupled atmosphere in [lastCoupled]; provisional runs pass false so ~1 GB is not pinned across later stages. */
+        keepCoupled: Boolean = true,
+        /** Whether to snapshot the march's end state into [SeasonalFields.settled] for a later warm-started run. */
+        keepEndState: Boolean = false
     ): SeasonalFields {
         val runStarted = TimeSource.Monotonic.markNow()
         val cellsAcross = config.width
@@ -844,19 +853,9 @@ object ClimateStage {
         val temperature = annualTemperature(config, sea, zonal, marineFraction)
         applyMaritimeInfluence(config, sea, ocean, temperature, waterExposure(config, sea))
         carrySeaAnomalyIntoMarineAir(config, sea, ocean, temperature)
-        // Three readings of the same year. The local extreme months are what `classify` gates on,
-        // because Koppen's thresholds are monthly means; the calendar's July and January are what
-        // a map of a season draws; and the calendar's half-years are what the snow balance and the
-        // moisture march integrate across, because a degree-day sum over 182 days wants those 182
-        // days' mean and not the peak of July. See `Season`.
-        val summerTemperature =
-            seasonalTemperature(config, temperature, zonal, marineFraction, Season.SUMMER)
-        val winterTemperature =
-            seasonalTemperature(config, temperature, zonal, marineFraction, Season.WINTER)
-        val julyTemperature =
-            seasonalTemperature(config, temperature, zonal, marineFraction, Season.JULY)
-        val januaryTemperature =
-            seasonalTemperature(config, temperature, zonal, marineFraction, Season.JANUARY)
+        // Only the calendar half-years are read by the moisture march; the monthly extremes,
+        // July/January snapshots and perennial sea-ice mask are computed after the march finishes
+        // so they do not sit on the heap beside the two-layer march at 2,048 rows.
         val julyHalfTemperature =
             seasonalTemperature(config, temperature, zonal, marineFraction, Season.JULY_HALF)
         val januaryHalfTemperature =
@@ -872,20 +871,6 @@ object ClimateStage {
 
         val julyHalfSeaIce = seaIceMask(config, sea, julyHalfSeaSurface)
         val januaryHalfSeaIce = seaIceMask(config, sea, januaryHalfSeaSurface)
-        // The pack an atlas draws is the one that survives the summer: frozen through the water's
-        // own warmest half-year, wherever in the year the lag puts it, as Koppen's months are each
-        // place's own. Not a calendar half, whose mean the lag leaves colder than the water's own
-        // summer, so that it drew 95% of the winter pack as perennial; and not the warmest month,
-        // because the model carries no latent heat to hold a frozen sea at its melting point, and
-        // under the pole's summer sun the frozen column's warmest month passes it and opened the
-        // pole while the sea twenty degrees from it stayed frozen. See docs/DESIGN_LEDGER.md, A1-1.
-        val perennialSeaIce = seaIceMask(
-            config, sea, seaSurfaceTemperature(
-                config, sea, zonal,
-                seasonalTemperature(config, temperature, zonal, marineFraction, Season.WARMEST_HALF),
-                Season.WARMEST_HALF
-            )
-        )
 
         // Each half's zonal-mean circulation: the Hadley cells heated about the season's energy flux
         // equator, and the eddy-driven belts poleward of them (HadleyCirculation). Its wind on each
@@ -894,8 +879,6 @@ object ClimateStage {
         val januaryCirculation = HadleyCirculation.forHalf(config, zonal, Season.JANUARY_HALF)
         val julyHalfRows = HadleyCirculation.windOfRows(julyCirculation, cellsDown)
         val januaryHalfRows = HadleyCirculation.windOfRows(januaryCirculation, cellsDown)
-        val julyHalfBelts = buildWind(config, cellsAcross, julyHalfRows)
-        val januaryHalfBelts = buildWind(config, cellsAcross, januaryHalfRows)
         // The same circulation at each longitude, its rising branch at the longitude's own energy
         // flux equator (LocalCirculation): what the boundary layer's pressure and wind stand on.
         val julyHalfLocal = if (climateConfig.pressureWinds) circulationBelts(config, sea, zonal, julyCirculation, Season.JULY_HALF) else null
@@ -919,11 +902,10 @@ object ClimateStage {
             airC: FloatField,
             waterC: FloatField,
             seaIce: BooleanArray,
-            wind: SeasonWind,
+            totalWind: PressureWind.Vectors,
             inversion: FloatField?,
             freeWind: PressureWind.Vectors?
         ): MoistureMarch.Season {
-            val totalWind = wind.totalMps
             // The water carries the current anomaly already, through the air it is built from.
             val seaSurfaceC = FloatArray(cellsAcross * cellsDown) { cell ->
                 if (sea.isLand[cell]) airC.data[cell] else waterC.data[cell]
@@ -963,9 +945,12 @@ object ClimateStage {
         // Both halves' seasons under a solved atmosphere, or under the belts alone when the
         // pressure term is off: that setting is the control, with no pressure, no solved wind and
         // no vertical motion, rather than a near-miss.
+        fun seasonWindMps(halfRows: PressureWind.Vectors, atmosphereHalf: BoundaryLayer.Half?): PressureWind.Vectors =
+            if (atmosphereHalf == null) beltWindMps(config, buildWind(config, cellsAcross, halfRows))
+            else PressureWind.Vectors(atmosphereHalf.eastwardMps, atmosphereHalf.southwardMps)
         fun seasonsUnder(atmosphere: BoundaryLayer.Atmosphere?): Pair<MoistureMarch.Season, MoistureMarch.Season> {
-            val july = seasonWind(config, julyHalfBelts, atmosphere?.julyHalf)
-            val january = seasonWind(config, januaryHalfBelts, atmosphere?.januaryHalf)
+            val july = seasonWindMps(julyHalfRows, atmosphere?.julyHalf)
+            val january = seasonWindMps(januaryHalfRows, atmosphere?.januaryHalf)
             return marchSeason(
                 true, julyHalfTemperature, julyHalfSeaSurface, julyHalfSeaIce, july, julyHalfInversion,
                 atmosphere?.let { BoundaryLayer.freeTroposphereWindMps(it, it.julyHalf) }
@@ -1012,7 +997,8 @@ object ClimateStage {
             start?.march,
             device,
             notices,
-            stopIfAsked
+            stopIfAsked,
+            keepEndState = keepEndState
         ) { coupling?.firstSeasons() ?: seasonsUnder(null) }
         val device = moistureAccelerator?.takeIf { config.erosion.acceleration == Acceleration.GPU }
         var coupling = startCoupling()
@@ -1030,17 +1016,44 @@ object ClimateStage {
         }
         coupling?.release()
         val atmosphere = coupling?.atmosphere
-        val endStart = marched.endState?.let { march ->
-            val noHeating = DoubleArray(coarseCells)
-            WarmStart(
-                coupling?.julyTargetWPerM2 ?: coupling?.julyLatentWPerM2 ?: noHeating,
-                coupling?.januaryTargetWPerM2 ?: coupling?.januaryLatentWPerM2 ?: noHeating,
-                march
-            )
-        }
-        if (coupling != null) {
+        val endStart = if (keepEndState) {
+            marched.endState?.let { march ->
+                val noHeating = DoubleArray(coarseCells)
+                WarmStart(
+                    coupling?.julyTargetWPerM2 ?: coupling?.julyLatentWPerM2 ?: noHeating,
+                    coupling?.januaryTargetWPerM2 ?: coupling?.januaryLatentWPerM2 ?: noHeating,
+                    march
+                )
+            }
+        } else null
+        if (keepCoupled && coupling != null) {
             lastCoupled = CoupledAtmosphere(config, sea, ocean, globalCoolingC, coupling, marched)
         }
+
+        // The monthly extremes, calendar snapshots and perennial sea-ice mask, computed once the
+        // moisture march and wave solver have released their working sets.
+        val summerTemperature =
+            seasonalTemperature(config, temperature, zonal, marineFraction, Season.SUMMER)
+        val winterTemperature =
+            seasonalTemperature(config, temperature, zonal, marineFraction, Season.WINTER)
+        val julyTemperature =
+            seasonalTemperature(config, temperature, zonal, marineFraction, Season.JULY)
+        val januaryTemperature =
+            seasonalTemperature(config, temperature, zonal, marineFraction, Season.JANUARY)
+        // The pack an atlas draws is the one that survives the summer: frozen through the water's
+        // own warmest half-year, wherever in the year the lag puts it, as Koppen's months are each
+        // place's own. Not a calendar half, whose mean the lag leaves colder than the water's own
+        // summer, so that it drew 95% of the winter pack as perennial; and not the warmest month,
+        // because the model carries no latent heat to hold a frozen sea at its melting point, and
+        // under the pole's summer sun the frozen column's warmest month passes it and opened the
+        // pole while the sea twenty degrees from it stayed frozen. See docs/DESIGN_LEDGER.md, A1-1.
+        val perennialSeaIce = seaIceMask(
+            config, sea, seaSurfaceTemperature(
+                config, sea, zonal,
+                seasonalTemperature(config, temperature, zonal, marineFraction, Season.WARMEST_HALF),
+                Season.WARMEST_HALF
+            )
+        )
 
         // The stored wind is the annual one: what the wind view means by "the prevailing wind".
         // With the atmosphere it is the mean of the two halves' winds the last lap ran on;
@@ -1623,26 +1636,6 @@ object ClimateStage {
         }
         return WindField(zonal, meridional, zonalShareOfRow)
     }
-
-    /**
-     * A half-year's wind from its belts and, when the pressure term is on, the boundary layer's
-     * solved wind for that half ([BoundaryLayer]), whose zonal mean over the open sea is those
-     * belts: the wind in meters a second and the direction-and-slant pair the march reads.
-     *
-     * Passing no [atmosphere] gives the belts alone, which is how `ClimateConfig.pressureWinds =
-     * false` reproduces the belts' wind exactly: the solved wind is not computed at all.
-     */
-    private fun seasonWind(config: WorldGenConfig, belts: WindField, atmosphere: BoundaryLayer.Half?): SeasonWind {
-        if (atmosphere == null) return SeasonWind(belts, beltWindMps(config, belts))
-        val total = PressureWind.Vectors(atmosphere.eastwardMps, atmosphere.southwardMps)
-        return SeasonWind(marchWindOf(config, total, belts.zonalShareOfRow), total)
-    }
-
-    /**
-     * A season's wind: the direction-and-slant pair the stored wind is drawn from, and the wind
-     * itself in meters a second, which the march carries its water on.
-     */
-    private class SeasonWind(val march: WindField, val totalMps: PressureWind.Vectors)
 
     /**
      * The belts' wind in meters a second, per cell: their zonal share of

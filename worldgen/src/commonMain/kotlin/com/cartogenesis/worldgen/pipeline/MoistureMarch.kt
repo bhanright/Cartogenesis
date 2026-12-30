@@ -555,6 +555,11 @@ object MoistureMarch {
          */
         stopIfAsked: () -> Unit = {},
         /**
+         * Whether to snapshot the march's end state into [Result.endState] for a later warm-started
+         * run; false avoids ~210 MB of end-of-run arrays at 2,048 rows when no later run reads it.
+         */
+        keepEndState: Boolean = true,
+        /**
          * The two seasons the first lap reads, April to September about July and October to March
          * about January: built inside the march and held by no frame of it or its caller once the
          * marches are set up, so a coupled run's first seasons are let go after its first lap.
@@ -567,7 +572,11 @@ object MoistureMarch {
         val cellCount = cellsAcross * cellsDown
         val grid = Grid(config)
         val climbElevationM = smoothedElevationM(config, grid, inputs.elevationM, CLIMB_TERRAIN_SIGMA_KM)
-        val seasons = startMarches(inputs, grid, climbElevationM, keepCells = ledger != null, coupling?.sweepWinds(), firstSeasons)
+        val keepSource = ledger != null || (accelerator != null && !config.climate.convergenceRain)
+        val seasons = startMarches(
+            inputs, grid, climbElevationM, keepCells = ledger != null, keepSource = keepSource,
+            sweepWinds = coupling?.sweepWinds(), firstSeasons = firstSeasons
+        )
         val july = seasons[0]
         val january = seasons[1]
         if (start != null) {
@@ -727,13 +736,18 @@ object MoistureMarch {
         // land would have there, because the shoreline moves under the erosion that reads it.
         val potential = FloatField(cellsAcross, cellsDown)
         val openWater = FloatField(cellsAcross, cellsDown)
-        for (cell in 0 until cellCount) {
-            potential.data[cell] = if (inputs.isLand[cell]) {
-                july.returnPotentialMm(cell)
-            } else {
-                (july.potentialMmRowMajor(cell) + january.potentialMmRowMajor(cell)) * 0.5f
+        parallelChunks(0, cellsDown) { startRow, endRow ->
+            for (row in startRow until endRow) {
+                for (column in 0 until cellsAcross) {
+                    val cell = row * cellsAcross + column
+                    potential.data[cell] = if (inputs.isLand[cell]) {
+                        july.returnPotentialMm(cell)
+                    } else {
+                        (july.potentialMmRowMajor(cell) + january.potentialMmRowMajor(cell)) * 0.5f
+                    }
+                    openWater.data[cell] = (july.openWaterMmAt(row, column) + january.openWaterMmAt(row, column)) * 0.5f
+                }
             }
-            openWater.data[cell] = (july.openWaterMmRowMajor(cell) + january.openWaterMmRowMajor(cell)) * 0.5f
         }
 
         if (ledger != null) {
@@ -757,13 +771,15 @@ object MoistureMarch {
             ledger.surfaceResidualMm = residual
             ledger.returnRainMm = returnedRain
         }
-        val endState = StartState(
-            inputs.isLand.copyOf(),
-            FloatArray(cellCount) { july.groundReturnRateRowMajor(it) },
-            FloatArray(cellCount) { january.groundReturnRateRowMajor(it) },
-            july.waterInFlight(),
-            january.waterInFlight()
-        )
+        val endState = if (keepEndState) {
+            StartState(
+                inputs.isLand.copyOf(),
+                FloatArray(cellCount) { july.groundReturnRateRowMajor(it) },
+                FloatArray(cellCount) { january.groundReturnRateRowMajor(it) },
+                july.waterInFlight(),
+                january.waterInFlight()
+            )
+        } else null
         // Said here and not where the laps stop: a device can still fail at the read of its march's
         // end, and the caller marches that run again, so only a run that returns says how it ended.
         if (stoppedUnsettled) notices?.let { reportStoppedAtTheCap(it, landRainChanges.last(), heatingSettledAtTheStop, coupling) }
@@ -1152,13 +1168,20 @@ object MoistureMarch {
         grid: Grid,
         climbElevationM: FloatArray,
         keepCells: Boolean,
+        keepSource: Boolean,
         sweepWinds: Pair<SweepWinds, SweepWinds>?,
         firstSeasons: () -> Pair<Season, Season>
     ): Array<SeasonMarch> {
         val (julyHalf, januaryHalf) = firstSeasons()
         return arrayOf(
-            SeasonMarch(inputs, julyHalf, grid, climbElevationM, keepCells, sweepWinds?.first ?: julyHalf.sweepWinds()),
-            SeasonMarch(inputs, januaryHalf, grid, climbElevationM, keepCells, sweepWinds?.second ?: januaryHalf.sweepWinds())
+            SeasonMarch(
+                inputs, julyHalf, grid, climbElevationM, keepCells, keepSource, keepReturnPotential = true,
+                sweepWinds?.first ?: julyHalf.sweepWinds()
+            ),
+            SeasonMarch(
+                inputs, januaryHalf, grid, climbElevationM, keepCells, keepSource, keepReturnPotential = false,
+                sweepWinds?.second ?: januaryHalf.sweepWinds()
+            )
         )
     }
 
@@ -1173,6 +1196,8 @@ object MoistureMarch {
         /** The ground the climb is read on, meters, row-major ([CLIMB_TERRAIN_SIGMA_KM]). */
         val climbElevationM: FloatArray,
         keepCells: Boolean,
+        keepSource: Boolean,
+        keepReturnPotential: Boolean,
         sweepWinds: SweepWinds
     ) {
         val cellsAcross = grid.cellsAcross
@@ -1198,8 +1223,8 @@ object MoistureMarch {
 
         val surface = ByteArray(cellCount)
 
-        /** The whole saturated column over the ground, millimeters: the ledger's humidity reads it. */
-        val saturatedMm = FloatArray(cellCount)
+        /** The whole saturated column over the ground, millimeters: only kept when the ledger reads it. */
+        val saturatedMm = if (keepCells) FloatArray(cellCount) else FloatArray(0)
 
         /** The ground's pressure, kilopascals, and the boundary layer's depth over it, meters. */
         val groundPressureKpa = FloatArray(cellCount)
@@ -1229,9 +1254,9 @@ object MoistureMarch {
         /** The ground's return this season, millimeters a second, land cells only. */
         val groundReturnRate = FloatArray(cellCount)
 
-        /** The year's rain and potential the ground's return was last set from, row-major. */
-        val returnRain = FloatArray(cellCount)
-        val returnPotential = FloatArray(cellCount)
+        /** The year's rain and potential the ground's return was last set from, row-major; allocated only where read. */
+        val returnRain = if (keepCells) FloatArray(cellCount) else FloatArray(0)
+        val returnPotential = if (keepReturnPotential) FloatArray(cellCount) else FloatArray(0)
 
         // This lap's results, column-major: the boundary layer's and the free troposphere's apart,
         // since the two are marched at once.
@@ -1243,7 +1268,7 @@ object MoistureMarch {
 
         /** The boundary layer's surface air's relative humidity as it leaves each cell: what the potential reads. */
         val humidity = FloatArray(cellCount)
-        val sourceMm = FloatArray(cellCount)
+        val sourceMm = if (keepSource) FloatArray(cellCount) else FloatArray(0)
 
         /**
          * What each layer sent the other at each cell, in the march's units, with its land-origin
@@ -1269,7 +1294,6 @@ object MoistureMarch {
         // Potential evaporation from the last lap's air, row-major, and its terms in the air's
         // humidity at each land cell, built once.
         val potentialMm = FloatArray(cellCount)
-        val openWaterMm = FloatArray(cellCount)
         val potentialConstant = FloatArray(cellCount)
         val potentialPerRootHumidity = FloatArray(cellCount)
         val potentialPerHumidity = FloatArray(cellCount)
@@ -1553,7 +1577,7 @@ object MoistureMarch {
                         val groundPressure = groundPressureOf(season.airTemperatureC, cell)
                         groundPressureKpa[here] = groundPressure.toFloat()
                         layerDepthM[here] = ColumnWater.boundaryLayerDepthM(airC, groundPressure).toFloat()
-                        saturatedMm[here] = ColumnWater.saturatedColumnMm(airC, groundPressure).toFloat()
+                        if (saturatedMm.isNotEmpty()) saturatedMm[here] = ColumnWater.saturatedColumnMm(airC, groundPressure).toFloat()
                         val surfaceSaturation = ColumnWater.saturationSpecificHumidity(airC, groundPressure)
                         boundaryCapMm[here] = (surfaceSaturation * ColumnWater.BOUNDARY_LAYER_MASS_KG_PER_M2).toFloat()
                         seaSurfaceHumidity[here] = if (surface[here] == OPEN_SEA) {
@@ -1634,8 +1658,8 @@ object MoistureMarch {
          */
         fun setGroundReturn(cell: Int, returnMm: Double, annualRainMm: Float, annualPotentialMm: Float) {
             groundReturnRate[index(cell / cellsAcross, cell % cellsAcross)] = (returnMm / SECONDS_PER_YEAR).toFloat()
-            returnRain[cell] = annualRainMm
-            returnPotential[cell] = annualPotentialMm
+            if (returnRain.isNotEmpty()) returnRain[cell] = annualRainMm
+            if (returnPotential.isNotEmpty()) returnPotential[cell] = annualPotentialMm
         }
 
         /**
@@ -1767,8 +1791,9 @@ object MoistureMarch {
         }
 
         /**
-         * Both potential rates at every sea cell, and the open water's everywhere, from the last
-         * lap's air: the fields the climate hands on beside the land's.
+         * Reference potential evaporation at every sea cell from the last lap's air: the fields
+         * the climate hands on beside the land's. Open-water evaporation is computed on demand in
+         * [openWaterMmAt] so neither season holds an extra full-grid buffer through the laps.
          */
         fun finishPotentials() {
             parallelChunks(0, cellsDown) { startRow, endRow ->
@@ -1776,18 +1801,25 @@ object MoistureMarch {
                     val sun = extraterrestrialOfRow[row]
                     for (column in 0 until cellsAcross) {
                         val cell = row * cellsAcross + column
+                        if (inputs.isLand[cell]) continue
                         val airC = airTemperatureC[cell].toDouble()
                         val elevation = inputs.elevationM[cell].toDouble()
                         val humidity = humidity[index(row, column)].toDouble().coerceIn(0.0, 1.0)
-                        if (!inputs.isLand[cell]) {
-                            potentialMm[cell] = (SurfaceEvaporation.referenceTerms(airC, sun, elevation, windAt2m(cell))
-                                .mmPerDay(humidity) * SurfaceEvaporation.DAYS_PER_YEAR_DOUBLE).toFloat()
-                        }
-                        openWaterMm[cell] = (SurfaceEvaporation.openWaterTerms(airC, sun, elevation, windAt2m(cell))
+                        potentialMm[cell] = (SurfaceEvaporation.referenceTerms(airC, sun, elevation, windAt2m(cell))
                             .mmPerDay(humidity) * SurfaceEvaporation.DAYS_PER_YEAR_DOUBLE).toFloat()
                     }
                 }
             }
+        }
+
+        /** This season's open-water evaporation at ([row], [column]) from the last lap's air, millimeters a year. */
+        fun openWaterMmAt(row: Int, column: Int): Float {
+            val cell = row * cellsAcross + column
+            val humidity = humidity[index(row, column)].toDouble().coerceIn(0.0, 1.0)
+            return (SurfaceEvaporation.openWaterTerms(
+                airTemperatureC[cell].toDouble(), extraterrestrialOfRow[row],
+                inputs.elevationM[cell].toDouble(), windAt2m(cell)
+            ).mmPerDay(humidity) * SurfaceEvaporation.DAYS_PER_YEAR_DOUBLE).toFloat()
         }
 
         fun rainMmRowMajor(cell: Int): Float {
@@ -1810,7 +1842,6 @@ object MoistureMarch {
         fun groundReturnMmRowMajor(cell: Int): Float =
             if (surface[index(cell / cellsAcross, cell % cellsAcross)] == LAND) sourceMmRowMajor(cell) else 0f
         fun potentialMmRowMajor(cell: Int): Float = potentialMm[cell]
-        fun openWaterMmRowMajor(cell: Int): Float = openWaterMm[cell]
         fun returnPotentialMm(cell: Int): Float = returnPotential[cell]
         fun returnRainMm(cell: Int): Float = returnRain[cell]
 
@@ -1862,7 +1893,7 @@ object MoistureMarch {
              * hundredths of the map's: banks for every cell would hold 67 MB a half-year at 1,024
              * rows, most of it zero. The free troposphere carries no condensate and banks none.
              */
-            val turnSlot = IntArray(cellCount) { -1 }
+            val turnSlot = if (isBoundary) IntArray(cellCount) { -1 } else IntArray(0)
             val turnCells: Int = run {
                 var count = 0
                 if (isBoundary) {
@@ -2123,7 +2154,7 @@ object MoistureMarch {
             /** The bank at every cell, row-major, its banked condensate and [extra] (column-major) with it. */
             fun bankRowMajor(extra: DoubleArray?): FloatArray = FloatArray(cellCount) {
                 val here = index(it / cellsAcross, it % cellsAcross)
-                val slot = turnSlot[here]
+                val slot = if (turnSlot.isNotEmpty()) turnSlot[here] else -1
                 (bank[here] + (extra?.get(here) ?: 0.0) + if (slot >= 0) bankCloud[slot] + bankFalling[slot] else 0.0).toFloat()
             }
 
@@ -2269,7 +2300,7 @@ object MoistureMarch {
                     val here = base + row
                     marched[row] = direction[here].toInt() == sweep
                     if (marched[row]) {
-                        val slot = turnSlot[here]
+                        val slot = if (turnSlot.isNotEmpty()) turnSlot[here] else -1
                         if (slot >= 0) {
                             parcel.cloud[row] += bankCloud[slot]
                             parcel.cloudLand[row] += bankCloudLand[slot]
@@ -2496,7 +2527,7 @@ object MoistureMarch {
                 condensationMm[here] = ((grown - budget.cloudEvaporated) * rate).toFloat()
                 val cap = boundaryCapMm[here].toDouble()
                 humidity[here] = if (cap > 0.0) (vapor / cap).toFloat() else 1f
-                sourceMm[here] = (added * rate).toFloat()
+                if (sourceMm.isNotEmpty()) sourceMm[here] = (added * rate).toFloat()
                 cells?.let { record ->
                     record.boundaryLayerWater.data[cell] = vapor.toFloat()
                     record.boundaryLayerHumidity.data[cell] = humidity[here]

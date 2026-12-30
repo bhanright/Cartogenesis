@@ -340,9 +340,12 @@ class WorldLender(
         }
         val testClass = activeClass!!
         if (config.width.toLong() * config.height > largestRetainedCells) {
-            // The generation about to run is the largest thing a worker does, so the variants make
-            // way for it first; the plain worlds stay for the classes that come after.
-            loans.values.filter { !it.plain }.forEach { dropToMakeRoom(it, borrower) }
+            // The generation about to run is the largest thing a worker does, so clear the heap
+            // before it starts. With a disk cache, plain worlds can be read back from disk in
+            // seconds, so drop every retained world rather than holding up to RETAINED_ARRAY_BYTES
+            // beside a 2,048-row generation; without one, keep plain worlds and drop variants only.
+            val toDrop = if (diskCache != null) loans.values.toList() else loans.values.filter { !it.plain }
+            toDrop.forEach { dropToMakeRoom(it, borrower) }
             val (world, how) = make(config)
             report("$how, too large to keep", config, borrower, started)
             return world

@@ -58,29 +58,31 @@ class ClimateFedErosionMeasurementTest {
         val uplift = plates.height
 
         // The terrain the first round is handed: the uplift with the opening thermal budget spent
-        // on it, which is what `HydraulicErosion.apply` receives.
-        val weathered = thermalSweepBlocking(config, uplift, skipSettled = true).height
+        // on it, which is what `HydraulicErosion.apply` receives. Computed once and shared across
+        // both the fed and flat loops so the 2,048-row opening provisional climate does not run twice.
+        val (atTheTop, topLand) = run {
+            val weathered = thermalSweepBlocking(config, uplift, skipSettled = true).height
+            weightsAndLandOver(config, weathered)
+        }
         val flatRain = config.copy(erosion = config.erosion.copy(climateFeed = false))
 
         for ((label, rounds) in listOf("fed" to config, "flat" to flatRain)) {
-            val carved = erodeBlocking(rounds, uplift, tectonics = ErosionTectonics.of(plates)).height
+            // Measure and release each eroded terrain before running the next so two eroded fields
+            // are not held beside a 2,048-row provisional climate.
+            val (atTheEnd, endLand) = weightsAndLandOver(
+                config, erodeBlocking(rounds, uplift, tectonics = ErosionTectonics.of(plates)).height
+            )
             // The ground halfway down, which is what the second march is taken on. Six of the
             // twelve rather than the twelfth round's own terrain: the lowstand schedule is written
             // against the configured round count, so a six-round world's sea stands a little
             // differently, and this is the midpoint to within that.
-            val halfway = erodeBlocking(
-                rounds.copy(erosion = rounds.erosion.copy(hydraulicRounds = 6)), uplift,
-                tectonics = ErosionTectonics.of(plates)
-            ).height
-
-            val atTheTop = weightsOver(config, weathered)
-            val atTheMiddle = weightsOver(config, halfway)
-            val atTheEnd = weightsOver(config, carved)
-            val topLand =
-                SeaLevelStage.percentileCut(weathered, config.seaLevel, config.scale).isLand
-            val middleLand =
-                SeaLevelStage.percentileCut(halfway, config.seaLevel, config.scale).isLand
-            val endLand = SeaLevelStage.percentileCut(carved, config.seaLevel, config.scale).isLand
+            val (atTheMiddle, middleLand) = weightsAndLandOver(
+                config,
+                erodeBlocking(
+                    rounds.copy(erosion = rounds.erosion.copy(hydraulicRounds = 6)), uplift,
+                    tectonics = ErosionTectonics.of(plates)
+                ).height
+            )
             val shared = BooleanArray(topLand.size) {
                 topLand[it] && middleLand[it] && endLand[it]
             }
@@ -96,15 +98,15 @@ class ClimateFedErosionMeasurementTest {
         }
     }
 
-    /** The weights a round over [terrain] would route with: rainfall over its own land mean. */
-    private fun weightsOver(config: WorldGenConfig, terrain: FloatField): FloatArray {
+    /** The weights a round over [terrain] would route with (rainfall over its own land mean) and its land mask. */
+    private fun weightsAndLandOver(config: WorldGenConfig, terrain: FloatField): Pair<FloatArray, BooleanArray> {
         val cut = SeaLevelStage.percentileCut(terrain, config.seaLevel, config.scale)
         val rainfall =
-            HydraulicErosion.provisionalWeather(config, terrain, config.seaLevel).rainfallMm
+            HydraulicErosion.provisionalWeather(config, terrain, config.seaLevel, keepClimateStart = false).rainfallMm
         var summed = 0.0
         for (cell in rainfall.indices) if (cut.isLand[cell]) summed += rainfall[cell].toDouble()
         val mean = (summed / cut.landCellCount).toFloat()
-        return FloatArray(rainfall.size) { rainfall[it] / mean }
+        return FloatArray(rainfall.size) { rainfall[it] / mean } to cut.isLand
     }
 
     /** Root-mean-square difference between two flow-weight fields over the cells both call land. */

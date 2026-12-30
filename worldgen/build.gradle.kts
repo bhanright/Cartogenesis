@@ -48,10 +48,13 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-// Erosion and the FFT both hold several grid-sized float buffers at once, and the profiling and
-// audit tests run the pipeline at export resolutions. The default test heap cannot take 2048.
+// Erosion, the FFT and the two-layer climate march all hold grid-sized buffers at once, and the
+// audit tier runs the pipeline at 2,048 rows (4,096 x 2,048). 8 GB ran out of heap on 2,048-row
+// cases once W2e/W2h added the two-layer march and second atmosphere solve; 10 GB matches
+// `:desktop:audit` and stays inside the 16 GB nightly runner beside the 4 GB Gradle daemon.
+// (`jvmTest` and `deepTest` override this below with their own budgets.)
 tasks.withType<Test>().configureEach {
-    maxHeapSize = "8g"
+    maxHeapSize = "10g"
 }
 
 /*

@@ -78,11 +78,11 @@ extra["lightTestProcessors"] = if (machineIsShared) (hardwareThreads / 16).coerc
 /*
  * The audit tier's share: one audit task at a time, each with the machine to itself.
  *
- * Its heaps were sized for 2048 and 4096 worlds — `:worldgen` 8 GB, `:cartography` 8 GB, `:desktop`
- * 10 GB — and with `org.gradle.parallel` the three tasks would otherwise run together: 26 GB of
+ * Its heaps were sized for 2048 and 4096 worlds — `:worldgen` 10 GB, `:cartography` 8 GB, `:desktop`
+ * 10 GB — and with `org.gradle.parallel` the three tasks would otherwise run together: 28 GB of
  * heap ceilings with the 4 GB daemon's beside them, on a 32 GB machine, and the 16 GB runner the
  * nightly uses has been taken down twice by two of them together. In this order, one after
- * another, the most held at once is `:desktop`'s 10 GB and the daemon's. Each task's pool is set to
+ * another, the most held at once is 10 GB (`:worldgen` or `:desktop`) and the daemon's. Each task's pool is set to
  * the machine less the one thread the daemon and the operating system need, which is what a lone
  * JVM would choose for itself, stated here so that it is a decision rather than a default.
  */

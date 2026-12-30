@@ -57,10 +57,10 @@ then runs a provisional copy of that later stage, and nothing outside the stage 
   atmosphere, whose wind and vertical motion the next lap reads (`AtmosphereCoupling`), until both the
   heating and the land's rain settle. Every climate run in a generation, the provisional ones
   included, couples; the provisional ones run over a still ocean, with no anomaly.
-- **The erosion's halfway weather starts where its opening weather settled.** Its coupled loop
-  starts from the opening run's settled heating and the march's ground return and water in flight
-  (`ClimateStage.WarmStart`), inside the erosion stage, which always runs both; the loop's own test
-  still decides when it stops. The ice's provisional climate and the finished one start cold, so a
+- **Each of the erosion's weathers after the first starts where the one before it settled.** Its
+  coupled loop starts from that run's settled heating and the march's ground return and water in
+  flight (`ClimateStage.WarmStart`), all inside the erosion stage, which makes every one of them
+  afresh whenever it runs; the loop's own test still decides when it stops. The ice's provisional climate and the finished one start cold, so a
   stage rerun on a world read from a file makes the same world as a fresh generation (docs/TODO.md).
 - **Both provisional climates have the currents off.** The real ocean exists only from stage 5 on;
   erosion and glaciation never see it.

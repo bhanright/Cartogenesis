@@ -443,7 +443,7 @@ object MoistureMarch {
      *
      * The return is the march's slow part: the first lap leaves a year's rain for the second's
      * ground to give back, and each later lap carries it a lap further toward the year it belongs
-     * to. The worlds a generation marches in turn (the erosion's two provisional climates, the ice's
+     * to. The worlds a generation marches in turn (the erosion's provisional climates, the ice's
      * and the finished one) differ in their ground and their coast by a little, so a return set
      * over the last one's land is near the next one's year where the two are land, and the march
      * still settles on its own year: only where it starts moves ([AtmosphereCoupling]'s warm start).

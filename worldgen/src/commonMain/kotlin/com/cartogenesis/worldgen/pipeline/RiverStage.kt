@@ -1178,7 +1178,9 @@ object RiverStage {
      * *Open* water, not every lake cell, and [LakeResult.openWater] says why: a lake at its spill
      * level covers the channel that feeds it as well as its own bed, and where that strip is one
      * cell wide it is the river, has no room for the parallel scan lines above, and has to be drawn
-     * as the river or it appears as a thread joining two thick channels (F15).
+     * as the river or it appears as a thread joining two thick channels (F15). In a lake with no
+     * outlet the routing ends at the first wet cell, so down such a strip the course is carried on to
+     * the lake ([LakeArms]); a lake with no open water at all ends its rivers where they meet it.
      *
      * The sea is held to the same test, against the coast's pen rather than two cells: a drowned
      * valley too narrow for the map to draw as sea is the river's own lower reach, and the course
@@ -1237,15 +1239,21 @@ object RiverStage {
         fun isTheWater(cell: Int): Boolean =
             (!sea.isLand[cell] && !passage[cell]) || lakes.isOpenWater(cell)
 
+        // Where each course runs on to over the land: the routing, and down a closed lake's arm, whose
+        // cells the routing ends at, the way on to the lake ([LakeArms]).
+        val arms = LakeArms.of(lakes)
+        val lakewardRoutes = LakeArms.lakewardSteps(config, lakes, arms)
+        val runsOnTo = IntArray(cellCount) { cell -> if (arms[cell]) lakewardRoutes.nextCell[cell] else flowTarget[cell] }
+
         val hasUpstream = BooleanArray(cellCount)
         for (cell in 0 until cellCount) {
             if (!isChannel[cell]) continue
-            val target = flowTarget[cell]
+            val target = runsOnTo[cell]
             if (target >= 0 && isChannel[target]) hasUpstream[target] = true
         }
 
         val courseBelowKm = kilometresToTheWater(
-            cellCount, cellsAcross, isChannel, flowTarget, cellWidthKm, cellHeightKm, diagonalKm
+            cellCount, cellsAcross, isChannel, runsOnTo, cellWidthKm, cellHeightKm, diagonalKm
         )
 
         // Headwaters, the farthest from the water first, so a river claims its own longest
@@ -1285,7 +1293,7 @@ object RiverStage {
                 claimed[current] = true
                 claimedByThisRiver++
 
-                val next = if (sea.isLand[current]) flowTarget[current] else seaward[current]
+                val next = if (sea.isLand[current]) runsOnTo[current] else seaward[current]
                 if (next < 0) break
                 if (isTheWater(next)) {
                     path.add(next) // the river mouth, on the open sea or on a lake shore
@@ -1327,10 +1335,11 @@ object RiverStage {
 
         // Sized last, because the scale a channel is measured against is the whole network's: what
         // makes a trunk a trunk is that it carries more than anything else on this map. Down a
-        // drowned valley a channel carries what reaches it, so two courses meeting there run on as
-        // one carrying both.
+        // drowned valley or a closed lake's arm a channel carries what reaches it, so two courses
+        // meeting there run on as one carrying both.
         val discharge = SeaChannels.dischargeCarriedDown(
-            sea.isLand, passage, seawardRoutes, flowTarget, accumulation.data
+            sea.isLand, passage, seawardRoutes, flowTarget,
+            LakeArms.dischargeCarriedOn(arms, lakewardRoutes, accumulation.data)
         )
         return RiverWidth.sizedByFlow(rivers, discharge)
     }
@@ -1349,8 +1358,8 @@ object RiverStage {
      * asks for, releasing its claim to a five-cell head of 117 km. Measured on the ground there is
      * no such case, because the two rules are then asking the same question.
      *
-     * The flow targets are a forest — every cell has one receiver, strictly lower on the filled
-     * surface — so the answer for a cell is its own step plus the answer for its receiver, and the
+     * The flow targets, and the ways down a closed lake's arms, are a forest — every cell has one
+     * receiver, strictly lower on the filled surface or nearer the lake — so the answer for a cell is its own step plus the answer for its receiver, and the
      * whole field falls out of one memoised walk per unvisited cell. The walk is bounded by the
      * grid for the same reason the trace above is: a routing bug that made a ring would otherwise
      * hang the generator rather than draw something odd.

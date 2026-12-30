@@ -229,7 +229,20 @@ object SeaChannels {
      * strictly falls along every step, so the walk cannot loop. Ties fall to the lower cell index,
      * through the same packing every ordering in this pipeline uses.
      */
-    fun seawardSteps(config: WorldGenConfig, isLand: BooleanArray, passage: BooleanArray): SeawardRoutes {
+    fun seawardSteps(config: WorldGenConfig, isLand: BooleanArray, passage: BooleanArray): SeawardRoutes =
+        stepsToOpenWater(config, passage, opensOnto = { _, to -> !isLand[to] && !passage[to] }, runsInto = { _, _ -> true })
+
+    /**
+     * [seawardSteps]' walk over any water too narrow to draw: the shortest way on the ground through
+     * [passage] to a cell its water [opensOnto], stepping only between cells it [runsInto], each asked
+     * of a cell of passage and a neighbor of it.
+     */
+    internal fun stepsToOpenWater(
+        config: WorldGenConfig,
+        passage: BooleanArray,
+        opensOnto: (Int, Int) -> Boolean,
+        runsInto: (Int, Int) -> Boolean
+    ): SeawardRoutes {
         val cellsAcross = config.width
         val cellsDown = config.height
         val cellCount = cellsAcross * cellsDown
@@ -237,14 +250,13 @@ object SeaChannels {
         val toOpenSea = FloatArray(cellCount) { Float.POSITIVE_INFINITY }
         val seaward = IntArray(cellCount) { -1 }
         val frontier = LongMinHeap()
-        fun isOpenSea(cell: Int) = !isLand[cell] && !passage[cell]
 
         for (cell in 0 until cellCount) {
             if (!passage[cell]) continue
             FlowRouting.forEachNeighbourWithDistance(
                 cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross, steps
             ) { neighbor, length ->
-                if (isOpenSea(neighbor) && length < toOpenSea[cell]) toOpenSea[cell] = length
+                if (opensOnto(cell, neighbor) && length < toOpenSea[cell]) toOpenSea[cell] = length
             }
             if (toOpenSea[cell] < Float.POSITIVE_INFINITY) frontier.push(FlowRouting.encode(toOpenSea[cell], cell))
         }
@@ -255,7 +267,7 @@ object SeaChannels {
             FlowRouting.forEachNeighbourWithDistance(
                 cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross, steps
             ) { neighbor, length ->
-                if (!passage[neighbor]) return@forEachNeighbourWithDistance
+                if (!passage[neighbor] || !runsInto(cell, neighbor)) return@forEachNeighbourWithDistance
                 val through = toOpenSea[cell] + length
                 if (through < toOpenSea[neighbor]) {
                     toOpenSea[neighbor] = through
@@ -271,8 +283,8 @@ object SeaChannels {
                 cellsAcross, cellsDown, cell % cellsAcross, cell / cellsAcross, steps
             ) { neighbor, length ->
                 val beyond = when {
-                    isOpenSea(neighbor) -> 0f
-                    passage[neighbor] -> toOpenSea[neighbor]
+                    opensOnto(cell, neighbor) -> 0f
+                    passage[neighbor] && runsInto(cell, neighbor) -> toOpenSea[neighbor]
                     else -> Float.POSITIVE_INFINITY
                 }
                 val through = beyond + length
@@ -308,7 +320,16 @@ object SeaChannels {
             val below = flowTarget[cell]
             if (below >= 0 && passage[below]) carried[below] += landDischarge[cell]
         }
-        // Farthest from the sea first, packed so that one ascending sort gives that order: a
+        carryDown(carried, passage, routes, ontoOpenWater = false)
+        return carried
+    }
+
+    /**
+     * Carries what each cell of [passage] holds in [carried] on down [routes], in place, and onto the
+     * open water at the end of the way where [ontoOpenWater].
+     */
+    internal fun carryDown(carried: FloatArray, passage: BooleanArray, routes: SeawardRoutes, ontoOpenWater: Boolean) {
+        // Farthest from the open water first, packed so that one ascending sort gives that order: a
         // positive float's bits sort as the float does, so their complement sorts the other way,
         // and ties fall to the lower cell index.
         val upstreamFirst = ArrayList<Long>()
@@ -323,8 +344,7 @@ object SeaChannels {
         for (packed in order) {
             val cell = (packed and 0xFFFFFFFFL).toInt()
             val below = routes.nextCell[cell]
-            if (passage[below]) carried[below] += carried[cell]
+            if (ontoOpenWater || passage[below]) carried[below] += carried[cell]
         }
-        return carried
     }
 }

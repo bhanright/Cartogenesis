@@ -15,6 +15,7 @@ import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.generateBlocking
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.LakeArms
 import com.cartogenesis.worldgen.pipeline.River
 import com.cartogenesis.worldgen.pipeline.SeaChannels
 import kotlin.math.abs
@@ -87,13 +88,19 @@ class RiverWidthTest {
     private class Network(val world: WorldMap) {
         /**
          * What each cell carries: the routing's accumulation on land, and down a drowned valley too
-         * narrow to draw as sea, what the land sends into it, which is what the tracer sizes a
-         * course's reach there by (`SeaChannels.dischargeCarriedDown`).
+         * narrow to draw as sea or a closed lake's arm too narrow to draw as water, what is sent
+         * into it, which is what the tracer sizes a course's reach there by
+         * (`SeaChannels.dischargeCarriedDown`, `LakeArms.dischargeCarriedOn`).
          */
         val discharge: FloatArray = passageOf(world).let { passage ->
             SeaChannels.dischargeCarriedDown(
                 world.sea.isLand, passage, SeaChannels.seawardSteps(world.config, world.sea.isLand, passage),
-                world.rivers.flowTarget, world.rivers.flowAccumulation.data
+                world.rivers.flowTarget,
+                LakeArms.of(world.rivers.lakes).let { arms ->
+                    LakeArms.dischargeCarriedOn(
+                        arms, LakeArms.lakewardSteps(world.config, world.rivers.lakes, arms), world.rivers.flowAccumulation.data
+                    )
+                }
             )
         }
 

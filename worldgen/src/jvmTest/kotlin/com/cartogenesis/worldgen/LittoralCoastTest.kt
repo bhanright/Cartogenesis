@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.pipeline.DrownedValleys
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.LittoralGrading
@@ -32,6 +33,24 @@ import kotlin.test.assertTrue
 class LittoralCoastTest {
 
     private val seeds = listOf(7L, 42L, 1234L, 99L, 298405L)
+
+    @Test
+    fun `drowned valleys read the ground left by the outlet cuts`() {
+        val world = WorldGenConfig.forRows(7L, 512)
+        val config = world.copy(sea = world.sea.copy(littoralGrading = false, shelfWidthKm = 0.0))
+        val plates = PlateStage.generate(config, TerrainStage.generate(config))
+        val height = erodeBlocking(config, plates.height, tectonics = ErosionTectonics.of(plates)).height
+        val original = height.data.copyOf()
+        val drained = SeaLevelStage.cutBeforeValleys(height, config)
+        val expected = DrownedValleys.apply(drained.cut, drained.height, config)
+        val stale = DrownedValleys.apply(drained.cut, height, config)
+        assertTrue(!expected.isLand.contentEquals(stale.isLand), "the outlet cuts must move the filled coast")
+
+        val actual = SeaLevelStage.apply(height, config)
+        assertTrue(expected.isLand.contentEquals(actual.isLand))
+        assertTrue(expected.relativeElevation.data.contentEquals(actual.relativeElevation.data))
+        assertTrue(original.contentEquals(height.data), "the erosion stage still owns its height field")
+    }
 
     /**
      * Earth's own share of depositional shoreline, read off the setting that spends it rather than

@@ -131,11 +131,8 @@ class CoastVarietyAuditTest {
         val terrain = TerrainStage.generate(config)
         val plates = PlateStage.generate(config, terrain)
         val eroded = erodeBlocking(config, plates.height, tectonics = ErosionTectonics.of(plates))
-        val drained = SeaLevelStage.apply(
-            eroded.height,
-            config.copy(sea = config.sea.copy(drownedValleyFill = false, littoralGrading = false, shelfWidthKm = 0.0))
-        )
-        val resolved = DrownedValleys.apply(drained, eroded.height, config)
+        val drained = SeaLevelStage.cutBeforeValleys(eroded.height, config)
+        val resolved = DrownedValleys.apply(drained.cut, drained.height, config)
         val graded = LittoralGrading.apply(resolved, config)
         val stage = SeaLevelStage.apply(eroded.height, config.copy(sea = config.sea.copy(shelfWidthKm = 0.0)))
         assertTrue(
@@ -145,7 +142,7 @@ class CoastVarietyAuditTest {
         )
 
         repeat(2) {
-            DrownedValleys.apply(drained, eroded.height, config)
+            DrownedValleys.apply(drained.cut, drained.height, config)
             LittoralGrading.apply(resolved, config)
         }
         var valleys = Long.MAX_VALUE
@@ -153,7 +150,7 @@ class CoastVarietyAuditTest {
         repeat(5) {
             valleys = minOf(
                 valleys,
-                measureTime { DrownedValleys.apply(drained, eroded.height, config) }
+                measureTime { DrownedValleys.apply(drained.cut, drained.height, config) }
                     .inWholeMilliseconds
             )
             littoral = minOf(

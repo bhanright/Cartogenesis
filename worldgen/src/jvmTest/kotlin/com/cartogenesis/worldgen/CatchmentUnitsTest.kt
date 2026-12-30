@@ -33,6 +33,44 @@ class CatchmentUnitsTest : BorrowsSharedWorlds() {
             if (x in columns && y in rows) 0.1f else -0.1f
         }
 
+    /**
+     * A trunk that crosses a lake is split along its whole length, down to its mouth.
+     *
+     * One catchment, a comb of columns draining to a trunk that runs east to the sea, with a lake
+     * near its lower end that evaporates most of what reaches it. The trunk therefore carries more
+     * above the lake than at its mouth, and the outlet read as the cell carrying most was the one
+     * above the lake: the ground below it had no trunk to take a bank from, and the southern bank
+     * below the lake went to the northern unit.
+     */
+    @Test
+    fun `a trunk is split down to its mouth past a lake that takes most of its water`() {
+        val config = HandMadeWorlds.config()
+        val columns = 4..60
+        val trunkRow = 30
+        val lakeColumn = 50
+        val sea = block(config, columns, 20..40)
+        val upstreamOfTheLake = (lakeColumn - columns.first + 1) * 21f
+        val lakeCell = HandMadeWorlds.cellAt(config, lakeColumn, trunkRow)
+        val rivers = HandMadeWorlds.rivers(config, sea, { x, y ->
+            when {
+                y < trunkRow -> HandMadeWorlds.cellAt(config, x, y + 1)
+                y > trunkRow -> HandMadeWorlds.cellAt(config, x, y - 1)
+                else -> HandMadeWorlds.cellAt(config, x + 1, y)
+            }
+        }, flowOf = { cell -> if (cell == lakeCell) 1f - 0.9f * upstreamOfTheLake else 1f })
+        val mouthFlow = rivers.flowAccumulation.data[HandMadeWorlds.cellAt(config, columns.last, trunkRow)]
+        assertTrue(mouthFlow > 0f && mouthFlow < rivers.flowAccumulation.data.max() / 2, "the trunk does not shrink across the lake")
+
+        val catchment = BasinPartition.compute(config, sea, rivers, sea.landCellCount * config.squareKilometresPerCell)
+        assertEquals(1, catchment.unitCount, "the comb is one catchment")
+        val banks = BasinPartition.splitAlongTrunks(config, sea, rivers, catchment, mouthFlow / 2)
+        fun bank(x: Int, y: Int) = banks.unitOf[HandMadeWorlds.cellAt(config, x, y)]
+        println("UNITS a trunk across a lake: north %d and %d, south %d and %d above and below it".format(bank(20, 25), bank(58, 25), bank(20, 35), bank(58, 35)))
+        assertEquals(bank(20, 25), bank(58, 25), "the northern bank is one unit past the lake")
+        assertEquals(bank(20, 35), bank(58, 35), "the southern bank is one unit past the lake")
+        assertTrue(bank(58, 25) != bank(58, 35), "the trunk below the lake divides nothing")
+    }
+
     private fun unitsHolding(units: BasinUnits, cells: Collection<Int>): Set<Int> =
         cells.map { units.unitOf[it] }.toSet()
 

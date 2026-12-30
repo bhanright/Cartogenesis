@@ -23,9 +23,9 @@ import com.cartogenesis.worldgen.model.LakesConfig
  * basin is endorheic: nothing leaves it, rivers end in it, and if even the first cell of water
  * cannot be sustained there is no lake at all, only a playa.
  *
- * Above the spill there is nothing to solve. The lake overflows, the surplus runs to the sea, and
- * the surface is the spill level exactly as before this existed — which is why wet country comes
- * out of this file bit for bit unchanged.
+ * Above the spill there is no level to solve. The lake stands at the spill, and what runs on is its
+ * surplus: the inflow less the loss off the whole of its surface, which is what the lake below it is
+ * given and what the river below it carries (`RiverStage.findLakes`).
  *
  * A closed basin's floor is several hollows, and each is balanced on its own catchment and its own
  * water, spilling into the next and joining it only at their saddle: [LakePockets] holds the

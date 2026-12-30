@@ -1698,6 +1698,14 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 ## Map design and settlement
 
+- **Where realms start hangs on a few river cells (LO, measured).** `NationStage.habitability` gives a
+  cell its river bonus at one discharge and nothing under it, and the realms' starting places are
+  picked from the result, so a small change of flow moves whole realms. Over eight worlds at 256 rows
+  the lakes' evaporation took the bonus from 9 to 49 cells (counted on four), 5 to 11 of some 17
+  realms started elsewhere, and 69 to 100% of the claimed land kept its realm. Lowering every cell's
+  flow at random by up to 10% does the same (66 to 100%). What would show whether it matters: the same
+  figures with the bonus rising over a range of discharge in place of a step. 2026-12-30, LO.
+
 <a id="note-820"></a>
 
 - **Rivers' green corridors and wadi floors are mostly narrower than a cell (S1 Satellite look,

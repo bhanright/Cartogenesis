@@ -77,6 +77,13 @@ internal class LakePockets private constructor(
 
     fun groundOfLaidOut(index: Int): Float = groundAt[index]
 
+    /**
+     * What a lake over the whole of [pocket]'s region evaporates beyond the rain it takes in place of
+     * its ground's runoff, in millimeter-cells: a pocket standing full passes on its supply less this.
+     * Negative where the water gains more from the rain than the ground under it would have shed.
+     */
+    fun lossWhenFullMm(pocket: Int): Double = netPrefix[regionStart[pocket]] - netPrefix[regionEnd[pocket]]
+
     /** Where the water stands once [solve] has run: per pocket, and what it left in each. */
     class Water(
         /** Whether each pocket stands at its top level and passes a surplus on. */

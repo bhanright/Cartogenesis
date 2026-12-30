@@ -615,8 +615,8 @@ class OutletIncisionTest : BorrowsSharedWorlds() {
      * carries it: 0.1444 against 0.1437, 0.0609 against nothing at all, 0.1051 against 0.0551,
      * 0.0519 against 0.0400 and 0.0895 against 0.0269 per cent of land, pooled **0.0904% against
      * 0.0531%**. What is asserted is the pooled pair, and each seed is printed so a seed that goes
-     * the other way stays visible. `TODO.md` still asks for the thing that would settle this
-     * properly, which is a synthetic sill rather than more worlds.
+     * the other way stays visible. What a level sill is cut by is held on a drawn one, in
+     * [OutletFallTest]; this is what the rule comes to on generated ground.
      */
     @Test
     fun `a sill level to the water is what the notch could not cut`() {

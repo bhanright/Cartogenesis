@@ -471,6 +471,24 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 ## Closures and reopened cases
 
+<a id="note-3125"></a>
+
+- **`outletFallToTheWater` has one seed's worth of guard left, and it wants a synthetic sill.**
+  The rule is that the outlet notch measures its channel's fall to the water it empties into rather
+  than to the last cell of land, so a sill lying level to the shore is not read as having no
+  gradient at all. `OutletIncisionTest` shows it by generating two worlds per seed and comparing
+  their largest drowned basin, and S2b's depression fill has taken most of that difference away:
+  the flood now raises land standing below the water beside it, which is the ground such a sill is
+  made of, so the fill does part of what the outlet walk used to be left to do. Over the case's six
+  seeds, without the step against with it, 718106 reads 0.1397% of land against 0.1319% and is the
+  only one that still shrinks; 99 reads 0.1093% against 0.1095%, 7 nothing against nothing, and 42,
+  1234 and 43 read *larger* with the step because cutting a level sill lets a neighbouring hollow
+  join the sea and a different body becomes the largest drowned one. A guard resting on one seed's
+  6% is a guard waiting to go green for the wrong reason. What it wants is a synthetic basin with a
+  sill level to the water, the way S2b's other three guards are built. 2026-09-14, S2b.
+  **Closed 2026-12-30, OF:** `OutletFallTest` draws the sill, and showed the rule reading its fall to
+  the sea floor (docs/DESIGN_LEDGER.md, OF).
+
 <a id="note-696"></a>
 
 - ~~**The history's continents' speeds and the cratonic plates' 28 mm a year (TH1-1, measured).**~~

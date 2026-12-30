@@ -358,7 +358,7 @@ class GeneralisationTest : BorrowsSharedWorlds() {
         // The sheet is drawn at the world's true shape, so a pixel covers the same ground along a
         // meridian as along a parallel and the sheet has one scale: the cartouche quotes one figure,
         // and it is that one. (The squeezed sheet this replaced had two, and quoted both; Audit III,
-        // F-RR.)
+        // F-C1.)
         val line = MapScale.cartoucheLine(geometry)
         println("SCALE the cartouche says: $line")
         assertTrue(

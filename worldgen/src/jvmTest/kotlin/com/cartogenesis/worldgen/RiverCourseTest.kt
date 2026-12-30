@@ -94,9 +94,11 @@ class RiverCourseTest : BorrowsSharedWorlds() {
             val lakes = world.rivers.lakes
             isChannel = ChannelInitiation.channelMaskOf(world)
 
-            // Downstream order: a cell's answer needs its donors' answers, and every donor carries
-            // less water than it does, so rising discharge is the order to walk in.
-            val order = (0 until cells).filter { isChannel[it] }.sortedBy { flow[it] }
+            // Downstream order: a cell's answer needs its donors' answers. Read off the routing and
+            // not off the discharge, which falls where a lake has evaporated part of it.
+            val order = FlowRouting
+                .drainageOrder(w, world.height, world.sea.isLand, target, world.sea.landCellCount)
+                .filter { isChannel[it] }
             val scale = world.config.scale
             val cellWidthKm = scale.cellWidthKm(w)
             val cellHeightKm = scale.cellHeightKm(world.height)

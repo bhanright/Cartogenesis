@@ -9,8 +9,10 @@ import kotlin.math.sqrt
  * found that a channel's width goes as the square root of its discharge, its depth as the 0.4 power
  * and its velocity as the 0.1: nearly all of the growth of a river is width and depth, and width is
  * the half of that a map can show. The flow here is [RiverResult.flowAccumulation], the runoff of
- * every cell upstream, so a channel widens where tributaries join it and where the rain that feeds
- * it is heavier, which is what a reader expects to see and what makes a trunk read as a trunk.
+ * every cell upstream less what the lakes on the way evaporate, so a channel widens where
+ * tributaries join it and where the rain that feeds it is heavier, which is what a reader expects to
+ * see and what makes a trunk read as a trunk, and it leaves a dry country's lake narrower than it
+ * came.
  *
  * The number this produces is a ratio and not a length. A length would have to be a length of
  * something — cells, which change size with the resolution, or pixels, which change with the export

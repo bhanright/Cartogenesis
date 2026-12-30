@@ -424,11 +424,15 @@ internal object BasinPartition {
         val flowTarget = rivers.flowTarget
         val accumulation = rivers.flowAccumulation.data
 
-        // The outlet of each unit: the cell it all drains through, which is the one carrying most.
+        // The outlet of each unit: the cell it all drains through, which is the one carrying most of
+        // those whose water leaves the unit or goes no further. Of those and not of all its cells,
+        // because a lake on the way evaporates, and the trunk can carry more above it than at its end.
         val outlet = IntArray(units.unitCount) { -1 }
         for (cell in units.unitOf.indices) {
             val unit = units.unitOf[cell]
             if (unit == BasinUnits.NONE) continue
+            val downstream = flowTarget[cell]
+            if (downstream >= 0 && units.unitOf[downstream] == unit) continue
             val best = outlet[unit]
             if (best < 0 || accumulation[cell] > accumulation[best]) outlet[unit] = cell
         }

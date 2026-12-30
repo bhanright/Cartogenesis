@@ -157,7 +157,9 @@ data class RiverResult(
     val filledElevation: FloatField,
     /**
      * The discharge each cell carries, in millimeter-cells: every upstream cell's runoff in
-     * millimeters a year, [Runoff.annualRunoffMm], summed down the routing.
+     * millimeters a year, [Runoff.annualRunoffMm], summed down the routing, less what the lakes it
+     * ran through evaporated. So it can fall from one cell to the next, where a lake lets its water
+     * out, and the most a course carries need not be at its end.
      */
     val flowAccumulation: FloatField,
     /**
@@ -187,7 +189,7 @@ object RiverStage {
      * millimetres a year, which both the discharge and the lake water balance are weighted by.
      * Every per-cell array is row-major at `config.width` by `config.height`, and
      * [RiverResult.flowAccumulation] is in millimetre-cells: [Runoff.annualRunoffMm] summed over
-     * every cell upstream.
+     * every cell upstream, less what the lakes on the way evaporate.
      */
     fun generate(
         config: WorldGenConfig,
@@ -203,7 +205,7 @@ object RiverStage {
         val routed = routeAndSizeLakes(config, sea, climate, solved = null, notices = notices)
         stopIfAsked()
         val flow = accumulateFlow(
-            config.width, config.height, sea, climate, routed.filled, routed.flowTarget
+            config.width, config.height, sea, climate, routed.filled, routed.flowTarget, routed.lakeLossMm
         )
         stopIfAsked()
         val isChannel = ChannelInitiation.channelMask(
@@ -216,7 +218,13 @@ object RiverStage {
         return RiverResult(routed.filled, flow, routed.flowTarget, rivers, routed.lakes)
     }
 
-    private class Routed(val filled: FloatField, val flowTarget: IntArray, val lakes: LakeResult)
+    /** [lakeLossMm] is what the lakes that overflow evaporate, at the cells their water leaves by. */
+    private class Routed(
+        val filled: FloatField,
+        val flowTarget: IntArray,
+        val lakes: LakeResult,
+        val lakeLossMm: FloatArray
+    )
 
     /**
      * The filled surface, the routing over it, and the lakes it implies, with the routing inside
@@ -252,9 +260,11 @@ object RiverStage {
             ) { cell -> water.runoffMm[cell] }
         }
         solved?.runoffMm = shedding?.runoffMm ?: FloatArray(0)
-        val lakes = findLakes(config, sea, climate, filled, flowTarget, catchmentRunoffMm, shedding, solved)
+        val lakeLossMm = FloatArray(cellsAcross * cellsDown)
+        val lakes = findLakes(config, sea, climate, filled, flowTarget, catchmentRunoffMm, shedding, lakeLossMm, solved)
         solved?.routingAfterClosing = flowTarget
-        return Routed(filled, flowTarget, lakes)
+        solved?.lakeLossMm = lakeLossMm
+        return Routed(filled, flowTarget, lakes, lakeLossMm)
     }
 
     /**
@@ -288,6 +298,11 @@ object RiverStage {
         var routingAfterClosing = IntArray(0)
         /** Each cell's runoff, in millimeters a year, as the balance weighed it. */
         var runoffMm = FloatArray(0)
+        /**
+         * What the lakes that overflow evaporate, in millimeter-cells, at the cells their water leaves
+         * them by: what the discharge below each is short of its catchment's runoff.
+         */
+        var lakeLossMm = FloatArray(0)
     }
 
     /** [SolvedBasins] for the world [sea] and [climate] describe, routed as [generate] routes it. */
@@ -320,7 +335,8 @@ object RiverStage {
         ) { cell -> shedding.runoffMm[cell] }
         val solved = SolvedBasins()
         solved.runoffMm = shedding.runoffMm
-        findLakes(config, sea, climate, filled, routing, catchmentRunoffMm, shedding, solved)
+        solved.lakeLossMm = FloatArray(routing.size)
+        findLakes(config, sea, climate, filled, routing, catchmentRunoffMm, shedding, solved.lakeLossMm, solved)
         solved.routingAfterClosing = routing
         return solved
     }
@@ -354,6 +370,12 @@ object RiverStage {
      * [basinGroupsUpstreamFirst]. Solved in cell-index order with the field left
      * as it was, a playa upstream of a lake fed the lake rain it had already evaporated.
      *
+     * **And one that overflows sends on only its surplus.** A lake standing at its brim has
+     * evaporated too, so what it loses is taken off the water leaving it and off every cell below,
+     * in the same order; and a full pocket inside a closed basin likewise, once the basin's routing
+     * is settled. [lakeLossMm], all zero on entry, is left holding those losses at the cells each
+     * lake's water leaves by, which is where the discharge the rivers are drawn with takes them.
+     *
      * [solved], where given, receives each basin as the balance was handed it; see [solvedBasins].
      */
     private fun findLakes(
@@ -364,6 +386,7 @@ object RiverStage {
         flowTarget: IntArray,
         catchmentRunoffMm: FloatField?,
         shedding: LakeWaterBalance.Shedding?,
+        lakeLossMm: FloatArray,
         solved: SolvedBasins?
     ): LakeResult {
         val cellsAcross = config.width
@@ -579,6 +602,32 @@ object RiverStage {
             return catchmentMm
         }
 
+        // Books what a full lake loses at the cells its water leaves by, each its share of what
+        // [field] has leaving there, and never more than is leaving: a basin open to the sea stands
+        // full whatever its catchment, on the sea's water and not on its rivers'.
+        fun bookLoss(exits: IntArray, lossMm: Double, field: FloatArray) {
+            var leavingMm = 0.0
+            for (exit in exits) leavingMm += field[exit]
+            if (leavingMm <= 0.0) return
+            val lostShare = (lossMm / leavingMm).coerceAtMost(1.0)
+            for (exit in exits) lakeLossMm[exit] += (field[exit] * lostShare).toFloat()
+        }
+        // Takes [amountMm] off the water at [start] and at every cell below it, along the path it
+        // left by, which is the routing before any basin was closed: a closed basin below has
+        // re-pointed its own cells at its water, and the water being taken out was counted along the
+        // way the fill sent it.
+        fun takeOutBelow(start: Int, amountMm: Float) {
+            var cell = start
+            var steps = 0
+            while (cell >= 0 && sea.isLand[cell] && steps++ < cellCount) {
+                catchmentRunoffMm.data[cell] = (catchmentRunoffMm.data[cell] - amountMm).coerceAtLeast(0f)
+                cell = routingBeforeClosing[cell]
+            }
+        }
+        // The full pockets of closed basins, each a lake spilling into the next, by region and loss.
+        val spillingCells = ArrayList<IntArray>()
+        val spillingLossMm = ArrayList<Double>()
+
         // Endorheic: the brim is not reached. Take each pocket's water to its own level, hand the rest
         // of the basin floor back to the land, and make the basin's terminal lakes and playas sinks:
         // no outlet river, and the rivers that used to run below it were carrying water that never
@@ -652,6 +701,8 @@ object RiverStage {
                 } else if (water.full[pocket] && above >= 0 && !water.merged[above]) {
                     // Full to its saddle and spilling into the pocket across it: a lake with an
                     // outlet, whose water the routing carries on over the saddle.
+                    spillingCells += pockets.layout.copyOfRange(start, pockets.regionEnd[pocket])
+                    spillingLossMm += pockets.lossWhenFullMm(pocket)
                     for (piece in piecesOf(pockets, pocket)) {
                         val pieceStart = pockets.regionStart[piece]
                         if (pockets.regionEnd[piece] - pieceStart < minLakeCells) continue
@@ -672,10 +723,12 @@ object RiverStage {
             )
         }
 
-        // The runoff reaching every cell on the routing the fill left, with every basin in
-        // [absorbing] keeping what reaches it: the exact field a sequence of single closures
-        // arrives at, and what a group of basins feeding each other is measured with.
-        fun runoffWithSinks(absorbing: (Int) -> Boolean): FloatArray {
+        // The runoff reaching every cell on the routing the fill left, less the losses booked so far,
+        // with every basin in [absorbing] keeping what reaches it: the exact field a sequence of
+        // single solutions arrives at, and what a group of basins feeding each other is measured
+        // with. [ownLossUncounted]'s own lake is left out, for a basin's inflow is asked before it
+        // evaporates.
+        fun runoffWithSinks(ownLossUncounted: Int, absorbing: (Int) -> Boolean): FloatArray {
             val routing = routingBeforeClosing.copyOf()
             for (cell in 0 until cellCount) {
                 val basin = inBasin[cell]
@@ -683,7 +736,10 @@ object RiverStage {
             }
             return FlowRouting.accumulate(
                 cellsAcross, cellsDown, sea.isLand, filled, routing, sea.landCellCount
-            ) { cell -> runoffMm[cell] }.data
+            ) { cell ->
+                if (inBasin[cell] >= 0 && inBasin[cell] == ownLossUncounted) runoffMm[cell]
+                else runoffMm[cell] - lakeLossMm[cell]
+            }.data
         }
 
         for (group in groupsUpstreamFirst) {
@@ -692,7 +748,7 @@ object RiverStage {
                 val pockets = pocketsOf(basin)
                 // Every cell of the basin drains out through its exits, so the accumulation there
                 // is the whole catchment — the basin plus every slope that feeds it, less every
-                // closed basin above it.
+                // closed basin above it and what the lakes above it evaporated.
                 val catchmentMm = inflowOf(basin, catchmentRunoffMm.data)
                 val supplies = leafSuppliesOf(basin, pockets, catchmentRunoffMm.data) { closed[it] }
                 val water = pockets.solve(supplies)
@@ -702,20 +758,14 @@ object RiverStage {
                         pocketRunoffMm = supplies.sum()
                     )
                 )
-                if (staysFull(basin, water)) continue
-                // The catchment stops at this basin, so nothing below its old spill receives it —
-                // taken out along the path the water used to leave by, which is the routing before
-                // any basin was closed: a closed basin below has re-pointed its own cells at its
-                // water, and the rain being taken out was counted along the way the fill sent it.
+                if (staysFull(basin, water)) {
+                    bookLoss(exitsOf[basin], pockets.lossWhenFullMm(pockets.root), catchmentRunoffMm.data)
+                    for (exit in exitsOf[basin]) takeOutBelow(exit, lakeLossMm[exit])
+                    continue
+                }
+                // The catchment stops at this basin, so nothing below its old spill receives it.
                 for (exit in exitsOf[basin]) {
-                    val leaving = catchmentRunoffMm.data[exit]
-                    var below = routingBeforeClosing[exit]
-                    var steps = 0
-                    while (below >= 0 && sea.isLand[below] && steps++ < cellCount) {
-                        catchmentRunoffMm.data[below] =
-                            (catchmentRunoffMm.data[below] - leaving).coerceAtLeast(0f)
-                        below = routingBeforeClosing[below]
-                    }
+                    takeOutBelow(routingBeforeClosing[exit], catchmentRunoffMm.data[exit])
                 }
                 close(basin, pockets, water)
                 continue
@@ -729,21 +779,30 @@ object RiverStage {
             // closed set. A closure only takes water away, so every inflow falls as the closed set
             // grows, and a basin the balance closes at one inflow it closes at any smaller one; so
             // the closed set only grows, and settles within as many passes as the group has
-            // members. Each member is then solved on its inflow at the settled set.
+            // members, and one more for the first pass, which has no member's lake to take a loss
+            // for yet: what the members still open evaporate is booked after each. Each member is
+            // then solved on its inflow at the settled set.
             solved?.let { it.groupsSolvedTogether++ }
             var closedInGroup = BooleanArray(group.size)
             fun keepsItsWater(member: Int): (Int) -> Boolean = { basin ->
                 closed[basin] || (basin != group[member] && group.indexOf(basin).let { it >= 0 && closedInGroup[it] })
             }
             var fields: List<FloatArray> = emptyList()
-            for (pass in 0..group.size) {
-                fields = List(group.size) { member -> runoffWithSinks(keepsItsWater(member)) }
+            for (pass in 0..group.size + 1) {
+                fields = List(group.size) { member -> runoffWithSinks(group[member], keepsItsWater(member)) }
                 val next = BooleanArray(group.size) { member ->
                     val pockets = pocketsOf(group[member])
                     !staysFull(group[member], pockets.solve(leafSuppliesOf(group[member], pockets, fields[member], keepsItsWater(member))))
                 }
-                if (next.contentEquals(closedInGroup)) break
+                if (pass > 0 && next.contentEquals(closedInGroup)) break
                 closedInGroup = next
+                for (member in group.indices) {
+                    val exits = exitsOf[group[member]]
+                    for (exit in exits) lakeLossMm[exit] = 0f
+                    if (next[member]) continue
+                    val pockets = pocketsOf(group[member])
+                    bookLoss(exits, pockets.lossWhenFullMm(pockets.root), fields[member])
+                }
             }
             for (member in group.indices) {
                 val basin = group[member]
@@ -760,7 +819,24 @@ object RiverStage {
             }
             // Everything below the group sees its closures: the field re-taken whole, which the
             // single closures' subtractions would have arrived at one by one.
-            runoffWithSinks { closed[it] }.copyInto(catchmentRunoffMm.data)
+            runoffWithSinks(NO_BASIN) { closed[it] }.copyInto(catchmentRunoffMm.data)
+        }
+
+        // The full pockets inside closed basins, now that every basin's routing is settled: each
+        // pocket's loss at the cells its own water leaves it by on that routing.
+        if (spillingCells.isNotEmpty()) {
+            val carriedMm = FlowRouting.accumulate(
+                cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount
+            ) { cell -> runoffMm[cell] - lakeLossMm[cell] }.data
+            val spillOf = IntArray(cellCount) { -1 }
+            for (index in spillingCells.indices) for (cell in spillingCells[index]) spillOf[cell] = index
+            for (index in spillingCells.indices) {
+                val exits = spillingCells[index].filter { cell ->
+                    val target = flowTarget[cell]
+                    target < 0 || spillOf[target] != index
+                }.toIntArray()
+                bookLoss(exits, spillingLossMm[index], carriedMm)
+            }
         }
 
         // Lakes numbered basin by basin in cell-index order, and within a basin by the lowest cell
@@ -1000,7 +1076,9 @@ object RiverStage {
 
     /**
      * The discharge every cell carries, in millimetre-cells: [Runoff.annualRunoffMm] summed over
-     * the cell and everything upstream of it.
+     * the cell and everything upstream of it, less [lakeLossMm], what each lake that overflows has
+     * evaporated of it, at the cells the lake's water leaves by. A lake that keeps its water is the
+     * end of its rivers, and what reaches it is what they carry.
      *
      * The absolute rainfall and not `ClimateResult.precipitation`, the 0..1 copy clamped at
      * `ClimateStage.REFERENCE_MM`, because a trunk draining rainforest at three thousand millimetres
@@ -1015,10 +1093,16 @@ object RiverStage {
         sea: SeaLevelResult,
         climate: ClimateResult,
         filled: FloatField,
-        flowTarget: IntArray
-    ): FloatField = FlowRouting.accumulate(
-        cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount
-    ) { cell -> Runoff.annualRunoffMm(climate, cell) }
+        flowTarget: IntArray,
+        lakeLossMm: FloatArray
+    ): FloatField {
+        val discharge = FlowRouting.accumulate(
+            cellsAcross, cellsDown, sea.isLand, filled, flowTarget, sea.landCellCount
+        ) { cell -> Runoff.annualRunoffMm(climate, cell) - lakeLossMm[cell] }
+        // A lake that evaporates nearly all it is given leaves a rounding's worth, of either sign.
+        for (cell in discharge.data.indices) if (discharge.data[cell] < 0f) discharge.data[cell] = 0f
+        return discharge
+    }
 
     /**
      * Whether a headwater is a lake's outflow rather than a scratch on a hillside: some neighbour
@@ -1306,4 +1390,6 @@ object RiverStage {
         return below
     }
 
+    /** No basin in particular, where one could be named. */
+    private const val NO_BASIN = -1
 }

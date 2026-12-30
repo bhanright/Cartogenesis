@@ -744,12 +744,11 @@ which is the right answer to a routing question and the wrong answer to a hydrol
 Caspian, the Aral, Chad, Eyre and the Great Salt Lake all sit far below the rims of basins many
 times their own size, because a lake with no outlet loses water only by evaporating and settles
 where its catchment's inflow matches evaporation off its surface. `RiverStage` now solves that
-balance for every basin before it calls one a lake. Inflow is a runoff fraction (0.35 by default —
-Earth's rivers deliver about a third of the rain that falls on land) of `precipitationMm` summed
-over the catchment, which is the flow accumulation at the basin's pour point; the loss is
-Thornthwaite (1948) potential evaporation read off the warm- and cold-season temperature fields,
-which puts a hot desert at 2270 mm a year and cool temperate country at 554 mm with none of its
-published constants touched. The area at a given level is the hollow's own hypsometry, and the level
+balance for every basin before it calls one a lake. Inflow is each catchment cell's rain less what
+its own ground gives back to the air, by Budyko's curve against its dryness
+(`LakeWaterBalance.runoffShareOfRain`; it was a fixed 0.35 of the rain), which is the flow
+accumulation at the basin's pour point; the loss is Penman's open-water evaporation off the lake's
+surface, the climate's own (`SurfaceEvaporation`; it was Thornthwaite's until C1b). The area at a given level is the hollow's own hypsometry, and the level
 is where a lake filling from empty first stops paying for itself, which on ground whose evaporation
 varies need not be the last such level (see the next paragraph). A basin whose
 balance reaches the brim overflows exactly as before — wet country is untouched, cell for cell —
@@ -796,6 +795,18 @@ gave it 700. Over seeds 7/42/1234/99
 at 512 and 969495 at 2048 the lakes went from 19/24/4/16/32 to 19/24/4/17/32, the closed ones from
 6/2/1/4/5 to 5/1/0/5/2, the playa cells from 8/34/10/23/902 to 11/34/15/7/1,133 and the share of land
 under lakes from 1.028/1.887/0.129/1.966/2.681% to 1.010/1.893/0.148/1.994/2.727%.
+
+**A lake that overflows sends on what it has not evaporated.** The balance decided whether a lake
+fills to its brim and then, where it did, let the whole of its catchment's runoff through: a lake
+that evaporates nine tenths of what reaches it passed on ten. The lake below was sized on that water,
+and the river below carried it to the sea. Victoria is the example: about four fifths of the water it
+receives leaves as vapor, and the Nile gets the rest. Since LO what a full lake loses is taken off
+the water at the cells it leaves by, shared among them by what each carries, and off everything
+below, with the basins solved upstream first as they already were; a full hollow spilling inside a
+closed basin is charged the same way. A river's discharge can therefore fall along its course, at a
+lake, and nothing may find a course's end by looking for its largest flow. `LakeOutflowTest` draws
+each case and holds a generated world's rivers to their books: what runs off, less what the lakes on
+the way evaporate, is what arrives.
 
 **The ground carries a cover, and it is a field rather than a name.** Koppen's classifier gives a
 cell one of sixteen names, and a name is a step: two cells either side of the 500 mm steppe line

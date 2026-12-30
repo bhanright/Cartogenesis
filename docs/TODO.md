@@ -11,6 +11,7 @@ Start with the tasks below. The order reflects downstream impact and which check
 | 4 | [Separate historical carving from present ice](#note-182) | Compare present sheet area and thickness on the recorded seeds while retaining historical troughs. |
 | 5 | [Correct sediment transport across grids](#note-190) | Compare trunk load, capacity and deposition on seeds 42 and 7 at 256, 512 and 1,024 rows. |
 | 6 | [Stabilize ice dome iteration](#note-77) | Check cold bodies against a converged reference and detect alternating heights. |
+| 7 | [Draw more of a big river's branches](#note-rr) | Count drawn tributaries against a published map at the same scale, and compare pictures of seeds 42 and 7. |
 
 For new work, record the observed problem, the next action and a check that would settle it. Link measurements and closed decisions to the companion documents.
 
@@ -256,6 +257,22 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
   geometry guard (spacing by bearing, the nearest-neighbour distances of drawn mouths against the
   same count drawn from the traced set at random), and if the lattice shows, replace it with an
   isotropic spacing rule such as a minimum ground distance between drawn mouths. 2026-09-23, X1c.
+
+<a id="note-rr"></a>
+
+- **A river system is drawn with few of its branches since RR, and a rule for branching is wanted
+  (asked for by the author on 2026-12-30).** RR ranks a river by the flow along the strokes it draws,
+  so a tributary no longer passes on the flow of the river it joins, and the ink goes to rivers that
+  carry more of their own. On exports of seeds 7, 42, 1234 and 99 at 512 rows the drawn courses that
+  join another fell from 96, 105, 107 and 103 to 44, 46, 56 and 52, and in places a whole plain lost
+  its rivers: seed 42's yellow plain east of its western inland sea had a branching system and has none.
+  The author took RR as it is and asked for this as later work. Next: give a share of the ink budget to
+  tributaries of rivers already drawn, chosen by their own flow or length, so that a brook does not get
+  its trunk's rank back. The share needs a reference and not a taste: Natural Earth's 1:50M and 1:10M
+  tiers, which already set the budget, can be read for how many drawn courses join another. What would
+  settle it: that share measured on both tiers, the generated maps brought to it at the same budget,
+  RR's tests still passing (a course's last width decides nothing), and before-and-after pictures of
+  seeds 42 and 7 for the author. 2026-12-30, RR.
 
 <a id="note-2696"></a>
 

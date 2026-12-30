@@ -57,18 +57,18 @@ class GlaciationAuditTest {
     fun `the author's 2048 world has no narrow straight water`() {
         val config = authorConfig(2048)
         // Both worlds through the world cache: the next case reads them again, and the author's
-        // world itself is read by six more classes of this tier.
-        val world = SharedWorlds.world(config)
-        reportBudget(config, world)
-        val shape = lakeShape(world)
-        val land = world.sea.landCellCount
+        // world itself is read by six more classes of this tier. Measured one at a time so the
+        // first 2,048-row world can be collected before the second is generated or read back.
+        val iced = measureAuthor(config, report = true)
+        val shape = iced.shape
+        val land = iced.land
         println(
             "AUTHOR 2048 seed 718106 sea 0.62: lakes=${shape.lakes} cells=${shape.cells}" +
                 " shareOfLand=${"%.4f".format(shape.cells.toFloat() / land)}" +
                 " largest=${shape.largest} (${"%.6f".format(shape.largestShareOfMap)} of map)" +
                 " bars=${shape.bars} barCells=${shape.barCells}" +
-                " filaments=${countFilaments(world)}" +
-                " parallelBarShare=${"%.4f".format(combShare(world))}"
+                " filaments=${iced.filaments}" +
+                " parallelBarShare=${"%.4f".format(iced.parallelBarShare)}"
         )
         assertTrue("no water to measure", shape.cells > 1000)
 
@@ -77,9 +77,9 @@ class GlaciationAuditTest {
         // 0.035 when B4 set it. With H1's tectonic history it reads 0.0052, seven times inside
         // the bar and better than the same world with the ice switched off.
         assertTrue(
-            "seed 718106 at 2048 has ${"%.1f".format(combShare(world) * 100)}% of its standing" +
+            "seed 718106 at 2048 has ${"%.1f".format(iced.parallelBarShare * 100)}% of its standing" +
                 " water in thin grid-bearing bars with a parallel twin within ten cells",
-            combShare(world) < 0.035f
+            iced.parallelBarShare < 0.035f
         )
 
         // The bar count was the belt-and-braces beside it, and it was absolute — zero — on a
@@ -95,12 +95,12 @@ class GlaciationAuditTest {
         // bounded here at a fiftieth of the world's standing water, which is two orders of
         // magnitude inside the regression, and measured against the un-glaciated world so that
         // the clause still says something about the ice and not about the terrain under it.
-        val bare = SharedWorlds.world(config.copy(glaciation = config.glaciation.copy(enabled = false)))
-        val bareShape = lakeShape(bare)
+        val bare = measureAuthor(config.copy(glaciation = config.glaciation.copy(enabled = false)), report = false)
+        val bareShape = bare.shape
         println(
             "AUTHOR 2048 seed 718106 glaciation off: lakes=${bareShape.lakes}" +
                 " cells=${bareShape.cells} bars=${bareShape.bars} barCells=${bareShape.barCells}" +
-                " parallelBarShare=${"%.4f".format(combShare(bare))}"
+                " parallelBarShare=${"%.4f".format(bare.parallelBarShare)}"
         )
         val iceBarCells = (shape.barCells - bareShape.barCells).coerceAtLeast(0)
         assertTrue(
@@ -138,13 +138,13 @@ class GlaciationAuditTest {
     fun `the lake country is the same at 512, 1024 and 2048`() {
         val rows = LinkedHashMap<Int, Pair<Float, Float>>()
         listOf(512, 1024, 2048).forEach { size ->
-            val iced = SharedWorlds.world(authorConfig(size))
-            val bare = SharedWorlds.world(
+            // Measured one world at a time so the iced 2,048-row world is released before the
+            // un-glaciated one is generated or read from the cache.
+            val (icedShape, landCells) = measureLakeShare(authorConfig(size))
+            val (bareShape, _) = measureLakeShare(
                 authorConfig(size).let { it.copy(glaciation = it.glaciation.copy(enabled = false)) }
             )
-            val icedShape = lakeShape(iced)
-            val bareShape = lakeShape(bare)
-            val land = iced.sea.landCellCount.toFloat()
+            val land = landCells.toFloat()
             val icedShare = icedShape.cells / land
             val bareShare = bareShape.cells / land
             rows[size] = icedShare to bareShare
@@ -186,6 +186,24 @@ class GlaciationAuditTest {
             tectonics = base.tectonics.withPlateCount(14, base.scale),
             nations = base.nations.copy(nationCount = 12)
         ).atResolution(2 * size, size)
+    }
+
+    private class AuthorReading(
+        val shape: LakeShape,
+        val land: Int,
+        val filaments: Int,
+        val parallelBarShare: Float
+    )
+
+    private fun measureAuthor(config: WorldGenConfig, report: Boolean): AuthorReading {
+        val world = SharedWorlds.world(config)
+        if (report) reportBudget(config, world)
+        return AuthorReading(lakeShape(world), world.sea.landCellCount, countFilaments(world), combShare(world))
+    }
+
+    private fun measureLakeShare(config: WorldGenConfig): Pair<LakeShape, Int> {
+        val world = SharedWorlds.world(config)
+        return lakeShape(world) to world.sea.landCellCount
     }
 
     private class LakeShape(

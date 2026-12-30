@@ -5,6 +5,11 @@ import com.cartogenesis.worldgen.model.WorldMap
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.round
 
 /**
  * A capped iteration that stopped at its cap before it settled, in one generation.
@@ -33,10 +38,23 @@ class UnsettledLoop(
     /** What else the loop has to say about where it stopped, as a sentence without its period; empty when nothing. */
     val also: String = ""
 ) {
-    /** The notice as one line of a log, the stage's short label first. */
+    /**
+     * The notice as one line, the stage's short label first, for the log and for a reader of the
+     * application: the figure to three digits, which is more than it is good for.
+     */
     override fun toString(): String =
-        "${stage.shortLabel}: $loop stopped at its cap of $cap $capUnit unsettled; $measure: $reached, " +
+        "${stage.shortLabel}: $loop stopped at its cap of $cap $capUnit unsettled; $measure: ${toThreeDigits(reached)}, " +
             "where under $settledBelow is settled" + (if (also.isEmpty()) "" else "; $also") + "."
+
+    /** [value] rounded to three significant digits; zero, and what is not a finite number, as it stands. */
+    private fun toThreeDigits(value: Double): Double {
+        if (value == 0.0 || !value.isFinite()) return value
+        val placesKept = 2 - floor(log10(abs(value))).toInt()
+        // Divided by a whole power of ten where there are decimals to keep: multiplying by a tenth's,
+        // which no double holds exactly, would bring back the long tail this takes off.
+        val scale = 10.0.pow(abs(placesKept))
+        return if (placesKept >= 0) round(value * scale) / scale else round(value / scale) * scale
+    }
 }
 
 /**

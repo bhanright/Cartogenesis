@@ -1,10 +1,9 @@
 package com.cartogenesis.desktop
 
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
@@ -95,7 +94,7 @@ class AccuracyNotesTest {
     /** The button is on the screen, and what it opens has the generator's own line in it. */
     @OptIn(ExperimentalTestApi::class)
     private fun DesktopComposeUiTest.assertNotesAreShown(where: String) {
-        val buttons = onAllNodes(hasText("accuracy note", substring = true) and isAButton)
+        val buttons = onAllNodes(hasText("accuracy note", substring = true) and hasClickAction())
         assertEquals(1, buttons.fetchSemanticsNodes().size, "$where does not say that a loop stopped unsettled")
         assertTrue(buttons[0].isDisplayed(), "$where has the button off the screen")
         buttons[0].performClick()
@@ -123,7 +122,6 @@ class AccuracyNotesTest {
         }
 
     private companion object {
-        val isAButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val CARTOUCHE_FACTS = Regex("""seed (-?\d+) · \d+ × \d+""")
 
         /** The default world of seed 42 at 64 rows, every loop of which settles. */

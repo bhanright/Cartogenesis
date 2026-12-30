@@ -486,9 +486,7 @@ internal fun ChartLegend(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (cartouche.accuracyNotes.isNotEmpty()) {
-                            Box(Modifier.padding(top = 4.dp)) {
-                                LegendButton(cartouche.accuracyNotes, onAccuracyNotes)
-                            }
+                            LegendButton(cartouche.accuracyNotes, onAccuracyNotes)
                         }
                     }
                 }

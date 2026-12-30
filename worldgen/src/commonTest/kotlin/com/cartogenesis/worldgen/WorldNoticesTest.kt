@@ -68,6 +68,21 @@ class WorldNoticesTest {
         )
     }
 
+    /** The line is read in the application, where a double's seventeen digits said nothing more than three. */
+    @Test
+    fun `a notice gives its figure to three digits`() {
+        fun lineOf(reached: Double) =
+            UnsettledLoop(GenerationStage.CLIMATE, "the moisture march", 40, "laps", "the change", reached, 0.01).toString()
+        mapOf(
+            0.11388038553843816 to "0.114", 0.02406436281963343 to "0.0241", 12.3456 to "12.3", 0.0 to "0.0", Double.NaN to "NaN"
+        ).forEach { (reached, words) ->
+            assertEquals(
+                "climate: the moisture march stopped at its cap of 40 laps unsettled; the change: $words, where under 0.01 is settled.",
+                lineOf(reached)
+            )
+        }
+    }
+
     private suspend fun generatedAfter(last: WorldMap, config: WorldGenConfig): WorldMap =
         WorldGenerationEngine.generate(config, previous = last, notices = GenerationNotices())
 }

@@ -1,5 +1,6 @@
 package com.cartogenesis.cartography
 
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.MapLabel
 import kotlinx.serialization.Serializable
 import com.cartogenesis.worldgen.model.WorldGenConfig
@@ -138,7 +139,14 @@ data class WorldDocument(
     val config: WorldGenConfig,
     val overrides: WorldOverrides = WorldOverrides(),
     val labels: List<MapLabel> = emptyList(),
-    val savedAt: Long
+    val savedAt: Long,
+    /**
+     * What the generation that made the world had to say about it, for the application to show again
+     * when the save is opened: the world alone cannot tell, since a loop that stopped unsettled left
+     * its last answer in the same arrays. Empty says that nothing was recorded, which is also all a
+     * save written before this was kept can say, and not that every loop settled.
+     */
+    val notices: List<WorldNotice> = emptyList()
 ) {
     companion object {
         /**

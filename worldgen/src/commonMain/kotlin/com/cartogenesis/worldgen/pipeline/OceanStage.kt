@@ -189,7 +189,8 @@ object OceanStage {
             try {
                 return generateOcean(config, sea, notices) { zonal, base, anomaly, start -> deviceRound(config, sea, zonal, base, anomaly, start, device) }
             } catch (failure: OceanCirculation.OceanSolveFailure) {
-                // Falls through to the processor's solve below.
+                // Falls through to the processor's solve below, saying so as the climate's march does.
+                println("The ocean's solve on the graphics card failed its check, solving on the processor: ${failure.message}")
             }
         }
         return generateOcean(config, sea, notices) { zonal, base, anomaly, start -> cancellableRound(config, sea, zonal, base, anomaly, start) }

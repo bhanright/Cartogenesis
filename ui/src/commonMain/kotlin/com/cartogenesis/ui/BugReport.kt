@@ -1,6 +1,7 @@
 package com.cartogenesis.ui
 
 import com.cartogenesis.cartography.RenderOptions
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import kotlin.math.roundToInt
 
@@ -71,6 +72,8 @@ internal object BugReport {
      * [changedSettings] is one entry per knob that is not at its default, already written as the
      * reader sees it ("Plates 18"), in the panel's own order. [acceleration] is a sentence rather
      * than a flag because the device matters as much as the switch does — see [accelerationLine].
+     * [accuracyNotes] are the calculations that stopped before they settled in this world, which no
+     * setting tells and which another machine making the world again may not repeat.
      */
     class Report(
         val version: String,
@@ -81,7 +84,8 @@ internal object BugReport {
         val cellsDown: Int,
         val oceanShareOfWorld: Float,
         val acceleration: String,
-        val changedSettings: List<String>
+        val changedSettings: List<String>,
+        val accuracyNotes: List<String> = emptyList()
     ) {
 
         /** The grid the world was generated at, as the cartouche writes it. */
@@ -92,6 +96,9 @@ internal object BugReport {
 
         /**
          * The whole report, which is what goes on the clipboard.
+         *
+         * The accuracy notes are here and not in [url]: the form has no field for them, and GitHub
+         * drops a parameter that names none.
          *
          * The last two lines are empty prompts on purpose. This text is what a reader without a
          * GitHub account pastes into a mail, and a mail carrying only the machine's half of the
@@ -107,6 +114,10 @@ internal object BugReport {
                 appendLine("Ocean coverage: $ocean")
                 appendLine("Graphics acceleration: $acceleration")
                 appendLine("Settings changed from their defaults: ${settingsLine(changedSettings)}")
+                if (accuracyNotes.isNotEmpty()) {
+                    appendLine("Accuracy notes:")
+                    accuracyNotes.forEach { appendLine("- $it") }
+                }
                 appendLine()
                 appendLine("What I expected:")
                 appendLine("What happened:")
@@ -172,7 +183,8 @@ internal object BugReport {
         world: String,
         config: WorldGenConfig,
         options: RenderOptions,
-        acceleration: String
+        acceleration: String,
+        notices: List<WorldNotice> = emptyList()
     ): Report = Report(
         version = version,
         host = host,
@@ -182,7 +194,8 @@ internal object BugReport {
         cellsDown = config.height,
         oceanShareOfWorld = config.seaLevel,
         acceleration = acceleration,
-        changedSettings = changedFromDefaults(config, options)
+        changedSettings = changedFromDefaults(config, options),
+        accuracyNotes = notices.map { it.line }
     )
 
     /**

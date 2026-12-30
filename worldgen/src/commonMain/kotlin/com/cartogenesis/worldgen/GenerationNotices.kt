@@ -1,7 +1,15 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.PartialWorld
+import com.cartogenesis.worldgen.model.WorldMap
+import kotlinx.serialization.Serializable
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.round
 
 /**
  * A capped iteration that stopped at its cap before it settled, in one generation.
@@ -30,11 +38,34 @@ class UnsettledLoop(
     /** What else the loop has to say about where it stopped, as a sentence without its period; empty when nothing. */
     val also: String = ""
 ) {
-    /** The notice as one line of a log, the stage's short label first. */
+    /**
+     * The notice as one line, the stage's short label first, for the log and for a reader of the
+     * application: the figure to three digits, which is more than it is good for.
+     */
     override fun toString(): String =
-        "${stage.shortLabel}: $loop stopped at its cap of $cap $capUnit unsettled; $measure: $reached, " +
+        "${stage.shortLabel}: $loop stopped at its cap of $cap $capUnit unsettled; $measure: ${toThreeDigits(reached)}, " +
             "where under $settledBelow is settled" + (if (also.isEmpty()) "" else "; $also") + "."
+
+    /** [value] rounded to three significant digits; zero, and what is not a finite number, as it stands. */
+    private fun toThreeDigits(value: Double): Double {
+        if (value == 0.0 || !value.isFinite()) return value
+        val placesKept = 2 - floor(log10(abs(value))).toInt()
+        // Divided by a whole power of ten where there are decimals to keep: multiplying by a tenth's,
+        // which no double holds exactly, would bring back the long tail this takes off.
+        val scale = 10.0.pow(abs(placesKept))
+        return if (placesKept >= 0) round(value * scale) / scale else round(value / scale) * scale
+    }
 }
+
+/**
+ * One notice about a world, kept with the world: the [line] a log would print for it, under the
+ * [stage] whose result it is about.
+ *
+ * The words and not the figures, because a figure here can be not a number ([UnsettledLoop.reached]),
+ * which JSON has no way to write.
+ */
+@Serializable
+data class WorldNotice(val stage: GenerationStage, val line: String)
 
 /**
  * The notices of one generation: every capped iteration that stopped unsettled ([UnsettledLoop]).
@@ -44,7 +75,7 @@ class UnsettledLoop(
  * and the caller reads [unsettledLoops] and [routingFallbacks] when the generation returns. It belongs to that one
  * generation and to nothing else: no stage keeps one, so nothing a generation reported is there
  * for the next. A stage reused from `previous` rather than run reports nothing, so the notices
- * are whole only for a fresh generation.
+ * are whole only for a fresh generation; [about] is what puts a reused stage's own back.
  *
  * Filled from whatever threads the stages work on: a notice is added by replacing the list
  * whole, so every reader sees a list that is complete as far as it goes.
@@ -77,9 +108,44 @@ class GenerationNotices {
     private val flats = AtomicReference<Map<GenerationStage, FlatSummary>>(emptyMap())
 
     /** Stages with only numerical or placement failures. Mixed failures share the cap notice. */
-    val routingFallbacks: List<String> get() = flats.load().mapNotNull { (stage, summary) ->
+    val routingFallbacks: List<String> get() = fallbackNotices.map { it.line }
+
+    private val fallbackNotices: List<WorldNotice> get() = flats.load().mapNotNull { (stage, summary) ->
         if (summary.capped > 0) null
-        else "${stage.shortLabel}: ${summary.other} flat fallbacks across routing passes. ${summary.example}"
+        else WorldNotice(
+            stage, "${stage.shortLabel}: ${summary.other} flat fallbacks across routing passes. ${summary.example}"
+        )
+    }
+
+    /** Everything this generation's own stages reported, in the order the engine prints it. */
+    val reported: List<WorldNotice>
+        get() = unsettledLoops.map { WorldNotice(it.stage, it.toString()) } + fallbackNotices
+
+    /**
+     * Every notice about [made], the world this generation made, in stage order: what its stages
+     * [reported], and for each stage reused from [previous], what was [known] of that world.
+     *
+     * A reused stage's result is the last world's own, unsettled where that one was, and says
+     * nothing on being handed over; without this a change of the realm count would take the
+     * climate's notice off a climate that had not changed. A stage was reused when the two worlds
+     * hold the same object, which is what the engine's reuse is.
+     */
+    fun about(made: WorldMap, previous: PartialWorld?, known: List<WorldNotice>): List<WorldNotice> {
+        val carried = if (previous == null) emptyList() else known.filter { made.resultOf(it.stage) === previous.resultOf(it.stage) }
+        return (carried + reported).sortedBy { it.stage.ordinal }
+    }
+
+    private fun PartialWorld.resultOf(stage: GenerationStage): Any? = when (stage) {
+        GenerationStage.TERRAIN -> terrain
+        GenerationStage.TECTONICS -> plates
+        GenerationStage.EROSION -> erosion
+        GenerationStage.SEA_LEVEL -> sea
+        GenerationStage.OCEAN -> ocean
+        GenerationStage.CLIMATE -> climate
+        GenerationStage.RIVERS -> rivers
+        GenerationStage.NATIONS -> nations
+        GenerationStage.CULTURES -> cultures
+        GenerationStage.LANDMARKS -> landmarks
     }
 
     private inline fun updateFlats(stage: GenerationStage, change: (FlatSummary) -> FlatSummary) {

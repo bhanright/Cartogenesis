@@ -653,7 +653,7 @@ object PlateStage {
                         detailLattice.y(row),
                         4,
                         detailLattice.period,
-                        detailLattice.period
+                        detailLattice.periodDown
                     )
                     // The base noise is a standard score, so multiplying by a deviation in metres
                     // is all there is to it, and its mean of zero is what keeps it from moving the
@@ -1329,7 +1329,7 @@ object PlateStage {
                                 widthSwellLattice.y(row),
                                 3,
                                 widthSwellLattice.period,
-                                widthSwellLattice.period
+                                widthSwellLattice.periodDown
                             ))
                         val narrow = sharpFalloff(
                             distanceFromBoundary,
@@ -1342,7 +1342,7 @@ object PlateStage {
                             roughnessLattice.y(row),
                             4,
                             roughnessLattice.period,
-                            roughnessLattice.period
+                            roughnessLattice.periodDown
                         )
 
                         // Slow variation along the length of a belt. Without it, every convergent
@@ -1355,7 +1355,7 @@ object PlateStage {
                             rangeLattice.y(row),
                             3,
                             rangeLattice.period,
-                            rangeLattice.period
+                            rangeLattice.periodDown
                         )
                         // Raised to a power so the belt spends more of its length low and rises
                         // into discrete massifs, rather than undulating gently about its mean. A
@@ -1425,7 +1425,7 @@ object PlateStage {
                                 edgeJitterLattice.y(row),
                                 3,
                                 edgeJitterLattice.period,
-                                edgeJitterLattice.period
+                                edgeJitterLattice.periodDown
                             )).coerceIn(0f, 1f)
 
                         upliftHere = when (interaction.pairClass) {
@@ -1521,7 +1521,7 @@ object PlateStage {
                                             onLowIdPlate, distanceFromBoundary * config.cellWidthKm,
                                             noise.relay.fbm(
                                                 relayLattice.x(column), relayLattice.y(row), RELAY_CREST_OCTAVES,
-                                                relayLattice.period, relayLattice.period
+                                                relayLattice.period, relayLattice.periodDown
                                             )
                                         )
                                         val footwall = onLowIdPlate == segment.footwallOnLow
@@ -1819,7 +1819,7 @@ object PlateStage {
                 val ventY = originY + (carriedSouth - plumeShiftSouth) * rowsPerCellWidth
                 val ageAlongChain = travelledCells / cellWidths.hotspotChainLengthCells
                 val sizeJitter = 0.6f + 0.8f * (0.5f + 0.5f * sizeNoise.fbm(
-                    sizeLattice.x(ventX), sizeLattice.y(ventY), 2, sizeLattice.period, sizeLattice.period
+                    sizeLattice.x(ventX), sizeLattice.y(ventY), 2, sizeLattice.period, sizeLattice.periodDown
                 )).coerceIn(0f, 1f)
                 val volcanoSize = volcanoSizeShare(config.seed, ventIndex) * plumeSize
                 vents.add(
@@ -3256,7 +3256,7 @@ object PlateStage {
             lattice.y(row),
             2,
             lattice.period,
-            lattice.period
+            lattice.periodDown
         )
         return alongStrike.coerceIn(0f, 1f).pow(ARC_CHAIN_EXPONENT) * ARC_CHAIN_PEAK
     }

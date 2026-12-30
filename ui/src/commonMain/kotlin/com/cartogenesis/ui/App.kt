@@ -88,6 +88,8 @@ import com.cartogenesis.cartography.SheetGeometry
 import com.cartogenesis.cartography.WorldOverrides
 import com.cartogenesis.cartography.resolve
 import com.cartogenesis.worldgen.model.WorldGenConfig
+import com.cartogenesis.worldgen.GenerationNotices
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.WorldMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
@@ -251,6 +253,8 @@ private fun Application(
         if (remembered != settings) onSettings(remembered)
     }
     var world by remember { mutableStateOf<WorldMap?>(null) }
+    /** What is known of [world]'s accuracy, from its generation or its save. Written only where [world] is. */
+    var worldNotices by remember { mutableStateOf<List<WorldNotice>>(emptyList()) }
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     /**
      * The ground under the overlay, kept so that a change of zoom redraws the ink and not the world.
@@ -310,6 +314,7 @@ private fun Application(
     var bugReport by remember { mutableStateOf<BugReport.Report?>(null) }
     /** Whether the clipboard actually took it, which is what the dialog is allowed to claim. */
     var bugReportCopied by remember { mutableStateOf(false) }
+    var showAccuracyNotes by remember { mutableStateOf(false) }
     var saveAs by remember { mutableStateOf(false) }
     /** The toolbar over the map, which View can put away for an uncluttered picture. */
     var toolbarVisible by remember { mutableStateOf(true) }
@@ -392,6 +397,7 @@ private fun Application(
         naming.opened(opened.config.seed, opened.title)
         edits.opened(opened.labels, opened.overrides)
         world = save.world
+        worldNotices = opened.notices
         config = opened.config
         // Nothing was generated, so there is no time to quote: the footnote stays off until this
         // world is next made rather than read.
@@ -402,7 +408,7 @@ private fun Application(
 
     /** The document [shown] is filed under, which is what Save and Download hand on. */
     fun documentOf(shown: WorldMap): WorldDocument =
-        documentFor(shown, document.identity, naming.title, edits.overrides, edits.labels, epochMillis())
+        documentFor(shown, document.identity, naming.title, edits.overrides, edits.labels, epochMillis(), worldNotices)
 
     /**
      * A line saying [what] failed and why, and what became of the library if the failure was the
@@ -695,7 +701,8 @@ private fun Application(
                     acceleration = BugReport.accelerationLine(
                         on = SettingsEffects.usesGraphicsAcceleration(reported),
                         device = accelerator?.name
-                    )
+                    ),
+                    notices = worldNotices
                 )
                 bugReportCopied = platform.canCopyToClipboard
                 if (platform.canCopyToClipboard) platform.copyToClipboard(report.text)
@@ -757,6 +764,8 @@ private fun Application(
                 // engine drops it entirely if the seed or resolution moved, so there is nothing to
                 // guard here.
                 val reusable = world
+                val knownOfReusable = worldNotices
+                val notices = GenerationNotices()
                 val generated = withContext(Dispatchers.Default) {
                     // Through [Generation] rather than straight to the engine: in a browser the
                     // generator and the interface share one thread, so a stage name written here is
@@ -764,7 +773,8 @@ private fun Application(
                     // object for the whole of it.
                     Generation.run(
                         config, reusable, accelerator, platform.oceanAccelerator,
-                        platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator
+                        platform.iceAccelerator, platform.moistureAccelerator, platform.crustAccelerator,
+                        notices
                     ) { reached(it) }
                 }
                 drawing()
@@ -776,6 +786,7 @@ private fun Application(
                         MapImage.render(generated, drawnOptions, pixels, sheet)
                 }
                 world = generated
+                worldNotices = notices.about(generated, reusable, knownOfReusable)
                 raster = drawnRaster
                 image = drawnImage
                 imageShows = DrawnSheet(generated, drawnOptions, sheet)
@@ -877,6 +888,8 @@ private fun Application(
     bugReport?.let { report ->
         BugReportDialog(report, bugReportCopied, platform) { bugReport = null }
     }
+
+    if (showAccuracyNotes) AccuracyNotesDialog(worldNotices) { showAccuracyNotes = false }
 
     if (saveAs) {
         SaveAsDialog(
@@ -1175,14 +1188,15 @@ private fun Application(
             // No world, no cartouche: an empty sheet is named by nothing, so the legend carries
             // the blank canvas's one line of instruction instead.
             cartouche = world?.let {
-                Cartouches.of(it, naming.title, generationMillis)
+                Cartouches.of(it, naming.title, generationMillis, worldNotices)
             },
             prompt = "Keep the settings or change them, then press Generate.",
             // Compact only: with the sheet up, the banner along the map's top edge is a long way
             // from where the reader just pressed Generate. The same sentence, at the foot.
             progress = if (compact && underWay != null) "$underWay…" else null,
             camera = camera,
-            parts = reachable.legend
+            parts = reachable.legend,
+            onAccuracyNotes = { showAccuracyNotes = true }
         )
     }
 

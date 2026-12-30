@@ -1,5 +1,6 @@
 package com.cartogenesis.ui
 
+import com.cartogenesis.worldgen.GenerationNotices
 import com.cartogenesis.worldgen.GenerationStage
 import com.cartogenesis.worldgen.WorldGenerationEngine
 import com.cartogenesis.worldgen.model.PartialWorld
@@ -57,6 +58,11 @@ internal object Generation {
      * [iceAccelerator] the same device once more, for the ice sheet's profile and its flow,
      * [moistureAccelerator] the same again for the climate's rain, and [crustAccelerator] for
      * reading the tectonic history's crust onto the map.
+     *
+     * [notices] is filled in with what the generation has to say about the world it makes, for the
+     * interface to show and a save to keep. The lines go to the process's output either way: the
+     * engine prints them itself when it is handed no collector, and leaves them to its caller when
+     * it is.
      */
     suspend fun run(
         config: WorldGenConfig,
@@ -66,15 +72,17 @@ internal object Generation {
         iceAccelerator: IceSheetAccelerator? = null,
         moistureAccelerator: MoistureAccelerator? = null,
         crustAccelerator: CrustMapAccelerator? = null,
+        notices: GenerationNotices? = null,
         onStage: (GenerationStage) -> Unit
     ): WorldMap {
         letTheInterfaceDraw()
         return WorldGenerationEngine.generate(
-            config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator
+            config, previous, accelerator, oceanAccelerator, iceAccelerator, moistureAccelerator, crustAccelerator,
+            notices = notices
         ) { stage, _, _ ->
             onStage(stage)
             letTheInterfaceDraw()
-        }
+        }.also { notices?.reported?.forEach { println(it.line) } }
     }
 
     private suspend fun letTheInterfaceDraw() = delay(ONE_FRAME_MILLIS)

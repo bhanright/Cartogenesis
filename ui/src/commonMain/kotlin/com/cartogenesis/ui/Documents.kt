@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.cartogenesis.cartography.WorldDocument
 import com.cartogenesis.cartography.WorldLibrary
 import com.cartogenesis.cartography.WorldOverrides
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.MapLabel
 import com.cartogenesis.worldgen.model.WorldMap
 
@@ -134,6 +135,8 @@ internal class SaveTicket(val session: Long, val identity: DocumentIdentity)
  * running, the panel holds settings no world on screen was made with, and a save that filed them
  * with this world would reopen as a world nobody made — or, after a change of resolution, not open
  * at all. The codec refuses such a pair, and this is what keeps the application from offering one.
+ *
+ * [notices] are what is known of [world], so that opening the save says again what making it said.
  */
 internal fun documentFor(
     world: WorldMap,
@@ -141,12 +144,14 @@ internal fun documentFor(
     title: String,
     overrides: WorldOverrides,
     labels: List<MapLabel>,
-    savedAt: Long
+    savedAt: Long,
+    notices: List<WorldNotice> = emptyList()
 ): WorldDocument = WorldDocument(
     id = identity.id,
     title = title,
     config = world.config,
     overrides = overrides,
     labels = labels,
-    savedAt = savedAt
+    savedAt = savedAt,
+    notices = notices
 )

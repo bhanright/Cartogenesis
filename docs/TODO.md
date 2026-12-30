@@ -2,13 +2,12 @@
 
 **TODO** | [KNOWN_FAILURES](KNOWN_FAILURES.md) | [RESEARCH](RESEARCH.md) | [CHANGE_HISTORY](CHANGE_HISTORY.md)
 
-Start with the six tasks below. The order reflects downstream impact and which checks can catch regressions. The full notes follow the checklist.
+Start with the tasks below. The order reflects downstream impact and which checks can catch regressions. The full notes follow the checklist.
 
 | Priority | Task | How to verify |
 | --- | --- | --- |
 | 1 | [Restore nightly audit coverage](#note-19) | Measure peak heap and free disk, then complete a 2,048-row run within the job limits. |
 | 2 | [Refresh the geometry baseline](#note-45) | Inspect the recorded differences by layer before accepting new expectations. |
-| 3 | [Restore the effective exposure window on load](#note-65) | Round-trip seed 99 with a 20 Myr history and a 40 Myr window. Compare an erosion edit against fresh generation. |
 | 4 | [Separate historical carving from present ice](#note-182) | Compare present sheet area and thickness on the recorded seeds while retaining historical troughs. |
 | 5 | [Correct sediment transport across grids](#note-190) | Compare trunk load, capacity and deposition on seeds 42 and 7 at 256, 512 and 1,024 rows. |
 | 6 | [Stabilize ice dome iteration](#note-77) | Check cold bodies against a converged reference and detect alternating heights. |
@@ -54,6 +53,9 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
   three were cancelled at the 60 min it then had, so its length is not known; the other eight
   finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
   to be enough. 2026-12-18.
+  **Since 2026-12-30** a generation at 2,048 rows lets go of what it no longer reads before its peaks and
+  the generator's audit has a 10 GB heap (ledger, PH). Neither has been run at 2,048 rows, so the peak is
+  still to be measured, the job's length and the runner's disk with it.
 
 <a id="note-45"></a>
 
@@ -65,21 +67,6 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
   -Precord --no-daemon`, then `./gradlew :worldgen:applyPinRecords --no-daemon`, and read the
   diff of `GeometryExpectations.at2048` by hand: record mode writes a new violation only where its
   layer and detector name a finding. 2026-12-18, P1d.
-
-<a id="note-65"></a>
-
-- **An opened save restores the belts' exposure window without the clamp generation applies (P1e,
-  recorded; not fixed).** The tectonic history holds the window to its own length,
-  `tectonics.exposureWindowMyr.coerceIn(0.0, historyLengthMyr)`, and that is what
-  `PlateResult.exposureWindowMyr` carries; `WorldSections.assemble` rebuilds the field from the
-  settings as they stand, with no clamp, since the save writes no such field. The two agree wherever
-  the window lies inside the history, which is every world the interface can make (40 against 200,
-  neither a control), so no save in use is wrong. They part on settings made in code: seed 99 at 128
-  rows with a history of 20 Myr generates a window of 20 and opens with 40, which
-  `SaveCarriesEveryFieldTest` reports as `world.plates.exposureWindowMyr` when it is pointed at that
-  world, and erosion re-run from the opened plates would replay the belts over a window the history
-  never booked. What settles it is one function both sides call for the clamp, which changes no
-  byte of the format, or the field written with the lists, which bumps it. 2026-12-18, P1e.
 
 <a id="note-182"></a>
 

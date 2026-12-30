@@ -427,7 +427,9 @@ internal object HydraulicErosion {
         /** Where the march says it stopped at its cap unsettled ([ClimateStage.generate]). */
         notices: StageNotices? = null,
         /** Asked between the march's laps; throws once the generation has been stopped ([ClimateStage.generate]). */
-        stopIfAsked: () -> Unit = {}
+        stopIfAsked: () -> Unit = {},
+        /** Whether to keep the march's end state in [Weather.climateStart] for a midpoint refresh. */
+        keepClimateStart: Boolean = true
     ): Weather {
         val cellCount = config.width * config.height
         val cut = SeaLevelStage.percentileCut(
@@ -438,7 +440,7 @@ internal object HydraulicErosion {
 
         val generated = ClimateStage.generateWithSeasonalMm(
             config, cut, OceanStage.withoutCurrents(config, cut), climateStart, moistureAccelerator = moistureAccelerator,
-            notices = notices, stopIfAsked = stopIfAsked
+            notices = notices, stopIfAsked = stopIfAsked, keepCoupled = false, keepWarmStart = keepClimateStart
         )
         val climate = generated.result
         val annualMm = climate.precipitationMm.data
@@ -673,19 +675,23 @@ internal object HydraulicErosion {
         // The two marches are whole climate runs inside this stage, and the round boundary below
         // is the only other place it asks whether the generation is still wanted.
         val stopIfAsked = stopCheck()
-        val opening =
-            if (erosion.climateFeed) {
-                provisionalWeather(
-                    config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator, notices = notices,
-                    stopIfAsked = stopIfAsked
-                )
-            } else {
-                Weather(FloatArray(cellsAcross * cellsDown) { 1f }, FloatArray(cellsAcross * cellsDown))
-            }
-        // Held as the arrays rather than as the pair, because the accumulation reads one of them
-        // once per land cell per round and a field load there is not free.
-        var rainfallMm = opening.rainfallMm
-        var vegetationDensity = opening.vegetationDensity
+        // Held as the arrays rather than inside an opening Weather wrapper so the opening weather
+        // and its warm-start snapshot can be released before the midpoint provisional climate runs.
+        var openingClimateStart: ClimateStage.WarmStart? = null
+        var rainfallMm: FloatArray
+        var vegetationDensity: FloatArray
+        if (erosion.climateFeed) {
+            val opening = provisionalWeather(
+                config, working, provisionalSeaLevel, moistureAccelerator = moistureAccelerator, notices = notices,
+                stopIfAsked = stopIfAsked, keepClimateStart = refreshAtRound >= 0
+            )
+            rainfallMm = opening.rainfallMm
+            vegetationDensity = opening.vegetationDensity
+            openingClimateStart = opening.climateStart
+        } else {
+            rainfallMm = FloatArray(cellsAcross * cellsDown) { 1f }
+            vegetationDensity = FloatArray(cellsAcross * cellsDown)
+        }
         // Filled at the top of every round by [normaliseOverLand] and [shieldingOverLand], once
         // that round's shoreline is known. Allocated here so the rounds share them.
         val runoff = FloatArray(cellsAcross * cellsDown)
@@ -709,9 +715,6 @@ internal object HydraulicErosion {
             )
             onReplay?.invoke(replay)
         }
-        // The closing breach and the post-cut outlet pass route over surfaces the rounds never
-        // routed over, each with its own shoreline, so each takes its own normalisation.
-        val spoilRunoff = FloatArray(cellsAcross * cellsDown)
 
         // The solid earth's two answers to what the water is doing, both of them off by default
         // and both switched by their own setting so a guard can measure the world without them.
@@ -830,8 +833,16 @@ internal object HydraulicErosion {
             // it and the sea as this round will take it, which is the same pair the march at the
             // top was given.
             if (round == refreshAtRound) {
+                // Release the opening weather arrays and the flexure's padded FFT buffers before
+                // the second provisional climate allocates its two-layer march beside the rounds.
+                rainfallMm = FloatArray(0)
+                vegetationDensity = FloatArray(0)
+                flexure?.releaseWorkBuffers()
+                val start = openingClimateStart
+                openingClimateStart = null
                 val refreshed = provisionalWeather(
-                    config, working, provisionalSeaLevel, round, opening.climateStart, moistureAccelerator, notices, stopIfAsked
+                    config, working, provisionalSeaLevel, round, start, moistureAccelerator, notices, stopIfAsked,
+                    keepClimateStart = false
                 )
                 rainfallMm = refreshed.rainfallMm
                 vegetationDensity = refreshed.vegetationDensity
@@ -1428,6 +1439,8 @@ internal object HydraulicErosion {
             // which is the assertion that says the deposition machinery is a layer on top of the
             // erosion rather than part of it. It caught this.
             if (closing && erosion.outletIncision) {
+                // Allocated only for the closing breach rather than held across all twelve rounds.
+                val spoilRunoff = FloatArray(cellsAcross * cellsDown)
                 repeat(CLOSING_BREACHES) {
                     val after = SeaLevelStage.percentileCut(working, provisionalSeaLevel, config.scale)
                     if (after.landCellCount == 0) return@repeat

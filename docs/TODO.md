@@ -2,17 +2,15 @@
 
 **TODO** | [KNOWN_FAILURES](KNOWN_FAILURES.md) | [RESEARCH](RESEARCH.md) | [CHANGE_HISTORY](CHANGE_HISTORY.md)
 
-Start with the seven tasks below. The order reflects downstream impact and which checks can catch regressions. The full notes follow the checklist.
+Start with the tasks below. The order reflects downstream impact and which checks can catch regressions. The full notes follow the checklist.
 
 | Priority | Task | How to verify |
 | --- | --- | --- |
 | 1 | [Restore nightly audit coverage](#note-19) | Measure peak heap and free disk, then complete a 2,048-row run within the job limits. |
 | 2 | [Refresh the geometry baseline](#note-45) | Inspect the recorded differences by layer before accepting new expectations. |
-| 3 | [Restore the effective exposure window on load](#note-65) | Round-trip seed 99 with a 20 Myr history and a 40 Myr window. Compare an erosion edit against fresh generation. |
 | 4 | [Separate historical carving from present ice](#note-182) | Compare present sheet area and thickness on the recorded seeds while retaining historical troughs. |
 | 5 | [Correct sediment transport across grids](#note-190) | Compare trunk load, capacity and deposition on seeds 42 and 7 at 256, 512 and 1,024 rows. |
 | 6 | [Stabilize ice dome iteration](#note-77) | Check cold bodies against a converged reference and detect alternating heights. |
-| 7 | [Surface convergence notices](#note-87) | Force an unsettled run and check what the desktop shows before and after reopening. |
 
 For new work, record the observed problem, the next action and a check that would settle it. Link measurements and closed decisions to the companion documents.
 
@@ -55,6 +53,9 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
   three were cancelled at the 60 min it then had, so its length is not known; the other eight
   finished, failing, in 45 to 58 min. It now has 120, twice the longest that finished, not shown
   to be enough. 2026-12-18.
+  **Since 2026-12-30** a generation at 2,048 rows lets go of what it no longer reads before its peaks and
+  the generator's audit has a 10 GB heap (ledger, PH). Neither has been run at 2,048 rows, so the peak is
+  still to be measured, the job's length and the runner's disk with it.
 
 <a id="note-45"></a>
 
@@ -66,21 +67,6 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
   -Precord --no-daemon`, then `./gradlew :worldgen:applyPinRecords --no-daemon`, and read the
   diff of `GeometryExpectations.at2048` by hand: record mode writes a new violation only where its
   layer and detector name a finding. 2026-12-18, P1d.
-
-<a id="note-65"></a>
-
-- **An opened save restores the belts' exposure window without the clamp generation applies (P1e,
-  recorded; not fixed).** The tectonic history holds the window to its own length,
-  `tectonics.exposureWindowMyr.coerceIn(0.0, historyLengthMyr)`, and that is what
-  `PlateResult.exposureWindowMyr` carries; `WorldSections.assemble` rebuilds the field from the
-  settings as they stand, with no clamp, since the save writes no such field. The two agree wherever
-  the window lies inside the history, which is every world the interface can make (40 against 200,
-  neither a control), so no save in use is wrong. They part on settings made in code: seed 99 at 128
-  rows with a history of 20 Myr generates a window of 20 and opens with 40, which
-  `SaveCarriesEveryFieldTest` reports as `world.plates.exposureWindowMyr` when it is pointed at that
-  world, and erosion re-run from the opened plates would replay the belts over a window the history
-  never booked. What settles it is one function both sides call for the clamp, which changes no
-  byte of the format, or the field written with the lists, which bumps it. 2026-12-18, P1e.
 
 <a id="note-182"></a>
 
@@ -109,23 +95,19 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 
 - **The ice dome's height is six passes of an iteration that does not always settle in six (P1f, reported
   now; fixing it moves worlds).** `IceSheet.dome` runs `DOME_PASSES` passes with no test, and since P1f
-  the stage says when a dome's last pass still moved it by 2% or more. No standard world's does: the
-  farthest read is 1.76%, on seed 42 at 128 rows. But the last pass understates what is left, the
+  the stage says when a dome's last pass still moved it by 2% or more. No standard world's did then: the
+  farthest read was 1.76%, on seed 42 at 128 rows. On today's worlds some do, read on 2026-12-30 over
+  seeds 42, 7, 99, 1234 and 718106 at 32 to 1,024 rows: by default seed 7 at 1,024, the application's
+  grid (6.0%, 2 of 363 bodies), at 128 (7.0%) and at 32 (3.2%), and 1234 at 32 (6.0%), none of the five
+  at 64 or 512; and with the ocean at the panel's least, 5%, all five at 32, 64 and 128 (2.6 to 11.4%)
+  and 42 at 1,024 (2.4%), the only one read there. The application says so on the map since N7, so
+  a reader sees it on one default world of those five. The last pass understates what is left, the
   iteration alone leaves a large cold body 9 to 40% short of the height 400 passes give it while its
   sixth pass moves it by 3 to 5%, and at surfaces near -70 C it alternates between two heights and
   never settles (the figures are in `docs/DESIGN_LEDGER.md`, P1f). What would settle it is a test in
   place of the count, and a damped or bracketed step where the plain one cycles; either changes the
   ice of any world whose domes are not yet at their fixed point, so it belongs to a chunk that
   re-records the pins. 2026-12-18, P1f.
-
-<a id="note-87"></a>
-
-- **A generation's notices reach the process's output and nothing else (P1f).** The interface hands
-  the engine no `GenerationNotices`, so an unsettled loop is a printed line a reader of the application
-  never sees; and a save does not carry them, so a world opened again says nothing. Separately, a
-  device's ocean solve that fails the processor's check is solved again on the processor with no
-  line at all (`OceanStage.generate`), where the moisture march's same fallback prints one
-  (`ClimateStage`). 2026-12-18, P1f.
 
 ## Generation and geography
 

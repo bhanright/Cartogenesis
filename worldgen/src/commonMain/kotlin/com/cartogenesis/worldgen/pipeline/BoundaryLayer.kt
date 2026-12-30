@@ -480,7 +480,8 @@ internal object BoundaryLayer {
     /**
      * How many waves' factors a world's coupled loop keeps between its laps: every wave when all of
      * them take no more than [FACTORS_SHARE_OF_HEAP] of the most heap the platform gives
-     * ([com.cartogenesis.worldgen.concurrent.maximumHeapBytes]), and none otherwise. A kept wave
+     * ([com.cartogenesis.worldgen.concurrent.maximumHeapBytes]) and still fit beside the map grid's
+     * own live working set within three quarters of that heap, and none otherwise. A kept wave
      * back-substitutes each lap; any other factors afresh. The two compute the same numbers in the
      * same order ([StationaryWaveModel.Factored]), so the count moves the cost of a world and never
      * the world (`StationaryWaveModelTest`).
@@ -488,9 +489,11 @@ internal object BoundaryLayer {
      * All or none, not as many as the share holds: the share is of the heap's ceiling, not of what
      * the world beside the loop leaves free, and keeping the 64 waves an eighth of a test worker's
      * 3.5 GB holds (448 MB) ran the deep tier's worlds of 1,024 rows out of heap in fourteen tests,
-     * against four with none kept. The count is for both of the [Solver]'s models, the [LEVEL_COUNT]
-     * levels' and the half as many its answer is extrapolated from, whose factors together must fit
-     * the share: about 850 MB on Earth's planet.
+     * against four with none kept. At 2,048 rows (8.4 million cells) the world and its two-layer
+     * moisture march take roughly [ESTIMATED_GRID_WORKING_BYTES_PER_CELL] bytes a cell, so an 8 GB
+     * heap has no room for the factors' ~850 MB beside them either, while a 10 GB heap does. The
+     * count is for both of the [Solver]'s models, the [LEVEL_COUNT] levels' and the half as many
+     * its answer is extrapolated from, whose factors together must fit both bounds.
      */
     fun wavesToKeep(config: WorldGenConfig): Int {
         val coarse = SphericalGrid.forAtmosphere(config.scale)
@@ -500,8 +503,13 @@ internal object BoundaryLayer {
             val blockSize = 4L * levelCount - 1
             bytesPerWave += coarse.rows.toLong() * FACTOR_BLOCKS_PER_ROW * blockSize * blockSize * COMPLEX_BYTES
         }
-        val budget = com.cartogenesis.worldgen.concurrent.maximumHeapBytes() / FACTORS_SHARE_OF_HEAP
-        return if (waves * bytesPerWave <= budget) waves else 0
+        val factorBytes = waves * bytesPerWave
+        val maxHeap = com.cartogenesis.worldgen.concurrent.maximumHeapBytes()
+        val budget = maxHeap / FACTORS_SHARE_OF_HEAP
+        val estimatedGridBytes = config.width.toLong() * config.height * ESTIMATED_GRID_WORKING_BYTES_PER_CELL
+        val fitsBesideGrid =
+            factorBytes + estimatedGridBytes <= maxHeap * KEPT_FACTORS_MAX_HEAP_NUMERATOR / KEPT_FACTORS_MAX_HEAP_DENOMINATOR
+        return if (factorBytes <= budget && fitsBesideGrid) waves else 0
     }
 
     /**
@@ -512,6 +520,18 @@ internal object BoundaryLayer {
      * out of heap with every wave kept at a quarter.
      */
     const val FACTORS_SHARE_OF_HEAP = 8L
+
+    /**
+     * Approximate live working set per map cell held beside the wave solver during a coupled climate
+     * run (the two-layer moisture march's two seasons plus the climate, erosion and plate fields
+     * live on the stack at once), in bytes. At 1,024 rows that is ~1.5 GB (factors stay kept in
+     * 8 GB); at 2,048 rows it is ~5.9 GB (factors are dropped in 8 GB and kept in 10 GB+).
+     */
+    private const val ESTIMATED_GRID_WORKING_BYTES_PER_CELL = 700L
+
+    /** Most of the heap the kept factors and the grid's live working set together may occupy (3/4). */
+    private const val KEPT_FACTORS_MAX_HEAP_NUMERATOR = 3L
+    private const val KEPT_FACTORS_MAX_HEAP_DENOMINATOR = 4L
 
     /** The block-tridiagonal factors' blocks per row (below, on and above the diagonal) and a complex double's bytes. */
     private const val FACTOR_BLOCKS_PER_ROW = 3L

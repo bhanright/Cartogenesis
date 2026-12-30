@@ -1,5 +1,6 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.noise.GroundLattice
 import com.cartogenesis.worldgen.noise.PerlinNoise
 import com.cartogenesis.worldgen.noise.SphereNoise
 import kotlin.math.floor
@@ -157,6 +158,39 @@ class NoiseLatticeTest {
                 sphere.fbmOnSphere(0.0, 0.6, 0.8, 6371.0, wavelengthKm, octaves)
             }
         }
+    }
+
+    @Test
+    fun `a lattice of no wavelength is refused and not given a count of cycles`() {
+        for (wavelengthKm in listOf(0.0, -500.0, Double.NaN)) {
+            assertFailsWith<IllegalArgumentException>("$wavelengthKm km") { GroundLattice.wholeCycles(40_075.0, wavelengthKm) }
+        }
+        assertEquals(80, GroundLattice.wholeCycles(40_075.0, 500.0))
+        assertEquals(1, GroundLattice.wholeCycles(40_075.0, 100_000.0), "a planet smaller than one wavelength")
+    }
+
+    /**
+     * Every map is half as tall as it is wide now, so none reaches its lattice's period going down.
+     * One taller than it is wide would, and read the same field twice in one column.
+     */
+    @Test
+    fun `a map of any proportions does not repeat a lattice down a column`() {
+        val period = 13
+        for (heightInWidths in listOf(0.5, 0.75, 0.97, 1.0, 1.5, 2.0, 3.2)) {
+            val cyclesDown = period * heightInWidths
+            val periodDown = GroundLattice.periodPast(period, cyclesDown)
+            if (heightInWidths == 0.5) assertEquals(period, periodDown, "a map half as tall as it is wide")
+            val corners = (0..floor(cyclesDown - 1e-6).toInt() + 1).map { it % periodDown }
+            assertEquals(corners.size, corners.toSet().size, "$cyclesDown cycles down read a corner twice at a period of $periodDown")
+        }
+        // And the field itself, on a map twice as tall as it is wide.
+        val noise = PerlinNoise(SEED)
+        val periodDown = GroundLattice.periodPast(period, period * 2.0)
+        val differs = (0 until 200).count { step ->
+            val y = step * period / 200f
+            noise.noise(3.4f, y, period, periodDown) != noise.noise(3.4f, y + period, period, periodDown)
+        }
+        assertTrue(differs > 180, "the column's second half is its first again at ${200 - differs} of 200 points")
     }
 
     @Test

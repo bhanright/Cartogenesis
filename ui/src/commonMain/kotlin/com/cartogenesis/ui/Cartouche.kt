@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cartogenesis.cartography.MapScale
 import com.cartogenesis.cartography.SheetGeometry
+import com.cartogenesis.worldgen.WorldNotice
 import com.cartogenesis.worldgen.model.WorldMap
 import com.cartogenesis.worldgen.pipeline.Culture
 
@@ -32,6 +33,10 @@ import com.cartogenesis.worldgen.pipeline.Culture
  *  - the **footnote**: how long the world took to make, in the muted colour, because it is a fact
  *    about this machine rather than about the world.
  *
+ * And, on the few worlds that have any, the count of their **accuracy notes**: the calculations that
+ * stopped before they settled. It is a fact about the world and not an event, so it stands here for as
+ * long as the world does, and not on the status line, which the next save or export writes over.
+ *
  * Everything here is a pure function of a finished world, so it is all testable without a
  * composition — see `CartoucheTest`. Nothing in this file generates anything or touches Compose.
  */
@@ -51,7 +56,9 @@ internal data class Cartouche(
      */
     val kilometresPerSheetPixel: Double,
     /** Empty until a world has actually been generated in this session (an opened save has not). */
-    val footnote: String
+    val footnote: String,
+    /** `1 accuracy note`, which opens [AccuracyNotesDialog]; empty for a world with none, which is most. */
+    val accuracyNotes: String
 )
 
 internal object Cartouches {
@@ -97,6 +104,13 @@ internal object Cartouches {
         else -> "generated in ${(millis / 100L) / 10.0} s"
     }
 
+    /** `2 accuracy notes`, or nothing where there are none. */
+    fun accuracyNotes(count: Int): String = when (count) {
+        0 -> ""
+        1 -> "1 accuracy note"
+        else -> "$count accuracy notes"
+    }
+
     /**
      * The name this world would be given if nobody renamed it: the language of the people who
      * hold most of its land, and the world's own seed.
@@ -112,14 +126,16 @@ internal object Cartouches {
      * The cartouche for a finished world, under whatever [name] the header's field holds.
      *
      * [millis] is how long the last generation took, or zero for a world that was opened from the
-     * library rather than made here — there is no honest time to quote for those.
+     * library rather than made here — there is no honest time to quote for those. [notices] are
+     * what is known of the world, from its generation or from its save.
      */
-    fun of(world: WorldMap, name: String, millis: Long): Cartouche = Cartouche(
+    fun of(world: WorldMap, name: String, millis: Long, notices: List<WorldNotice>): Cartouche = Cartouche(
         worldName = name,
         facts = facts(world.config.seed, world.config.width, world.config.height),
         scale = MapScale.cartoucheLine(SheetGeometry.of(world)),
         kilometresPerSheetPixel = SheetGeometry.of(world).kilometresPerPixel,
-        footnote = footnote(millis)
+        footnote = footnote(millis),
+        accuracyNotes = accuracyNotes(notices.size)
     )
 }
 

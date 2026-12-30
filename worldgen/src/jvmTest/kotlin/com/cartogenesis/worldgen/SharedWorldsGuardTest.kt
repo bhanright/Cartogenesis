@@ -2,6 +2,7 @@ package com.cartogenesis.worldgen
 
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -192,6 +193,31 @@ class SharedWorldsGuardTest {
         assertTrue(first !== second, "nothing would check a shared world after an unchecked caller")
         assertEquals(emptyList(), lender.retainedConfigs())
         assertEquals(2, lender.generated)
+    }
+
+    @Test
+    fun `with a disk cache, requesting a world too large to retain drops retained plain worlds first`() {
+        val directory = Files.createTempDirectory("shared-worlds-lender-test").toFile()
+        try {
+            val cache = WorldDiskCache(directory, Long.MAX_VALUE, WorldDiskCache.MILLIS_PER_DAY) { "test-fp" }
+            val smallCells = config.width * config.height
+            val lender = WorldLender({ ReachableState.deepCopy(original) }, Long.MAX_VALUE, smallCells, cache)
+            borrow(lender, "First", config)
+            assertEquals(listOf(config), lender.retainedConfigs())
+
+            val oversized = config.atResolution(config.width * 2, config.height * 2)
+            lender.beginTest("Second", "Second.readsLarge")
+            lender.world(oversized)
+            lender.endTest("Second", "Second.readsLarge")
+
+            assertEquals(
+                emptyList(),
+                lender.retainedConfigs(),
+                "retained plain worlds should be dropped before an oversized generation when backed by a disk cache"
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     private fun borrow(lender: WorldLender, testClass: String, vararg configs: WorldGenConfig) {

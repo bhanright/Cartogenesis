@@ -1277,6 +1277,9 @@ data class TectonicsConfig(
      */
     val exposureWindowMyr: Double = 40.0
 ) {
+    /** The span in Myr the belts can replay, bounded by the history available even after a save is opened. */
+    fun effectiveExposureWindowMyr(): Double = exposureWindowMyr.coerceIn(0.0, historyLengthMyr)
+
     /**
      * How many plates a planet of [scale]'s size is cut into: its sphere over [meanPlateAreaKm2],
      * rounded, never fewer than two. Fifteen on Earth's.

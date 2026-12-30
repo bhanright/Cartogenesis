@@ -84,7 +84,7 @@ internal object SyntheticWorlds {
                 windowTectonicKm = field(),
                 windowWearKm = field(),
                 windowOnsetMyrAgo = field(),
-                exposureWindowMyr = config.tectonics.exposureWindowMyr
+                exposureWindowMyr = config.tectonics.effectiveExposureWindowMyr()
             ),
             erosion = ErosionResult(field()),
             sea = SeaLevelResult(

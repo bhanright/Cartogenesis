@@ -303,8 +303,18 @@ internal object Isostasy {
             get() = kotlin.math.sqrt(kotlin.math.sqrt(4.0 * rigidity / restoringPerMetre))
 
         private val transform = Fft2D(cellsAcross, paddedRows)
-        private val real = DoubleArray(cellsAcross * paddedRows)
-        private val imaginary = DoubleArray(cellsAcross * paddedRows)
+        private var real: DoubleArray? = null
+        private var imaginary: DoubleArray? = null
+
+        /**
+         * Releases the padded FFT scratch buffers so another memory-heavy stage (such as erosion's
+         * midpoint provisional climate at 2,048 rows) does not share the heap with them; the next
+         * [deflectionMetres] call allocates them again.
+         */
+        fun releaseWorkBuffers() {
+            real = null
+            imaginary = null
+        }
 
         // Angular wavenumbers, in radians per metre, per cycle across the transformed grid. The two
         // axes have their own cell size — an equirectangular map is twice as wide as it is tall and
@@ -335,13 +345,15 @@ internal object Isostasy {
          * over the padded grid removes it over the map.
          */
         fun deflectionMetres(loadPascals: FloatArray, deflection: FloatArray) {
+            val realBuffer = real ?: DoubleArray(cellsAcross * paddedRows).also { real = it }
+            val imaginaryBuffer = imaginary ?: DoubleArray(cellsAcross * paddedRows).also { imaginary = it }
             val cellCount = cellsAcross * cellsDown
             var loadSum = 0.0
             for (cell in 0 until cellCount) loadSum += loadPascals[cell].toDouble()
             val meanLoad = loadSum / cellCount
-            mirrorPadded(loadPascals, meanLoad)
+            mirrorPadded(loadPascals, meanLoad, realBuffer, imaginaryBuffer)
 
-            transform.forward(real, imaginary)
+            transform.forward(realBuffer, imaginaryBuffer)
 
             parallelChunks(0, paddedRows) { startRow, endRow ->
                 for (row in startRow until endRow) {
@@ -355,21 +367,21 @@ internal object Isostasy {
                         val squared =
                             wavenumberAcross * wavenumberAcross + wavenumberDown * wavenumberDown
                         if (squared == 0.0) {
-                            real[cell] = 0.0
-                            imaginary[cell] = 0.0
+                            realBuffer[cell] = 0.0
+                            imaginaryBuffer[cell] = 0.0
                             continue
                         }
                         val response = 1.0 / (restoringPerMetre + rigidity * squared * squared)
-                        real[cell] *= response
-                        imaginary[cell] *= response
+                        realBuffer[cell] *= response
+                        imaginaryBuffer[cell] *= response
                     }
                 }
             }
 
-            transform.inverse(real, imaginary)
+            transform.inverse(realBuffer, imaginaryBuffer)
             // Only the map's own half is read back; the mirrored half was scaffolding for the
             // transform's periodicity and says nothing the map's half does not.
-            for (cell in 0 until cellCount) deflection[cell] = real[cell].toFloat()
+            for (cell in 0 until cellCount) deflection[cell] = realBuffer[cell].toFloat()
         }
 
         /**
@@ -396,17 +408,22 @@ internal object Isostasy {
          * the map in x. That refinement is in `TODO.md`; it is invisible to a zonal load and this
          * solver treats the grid as a plane with a constant cell width anyway.
          */
-        private fun mirrorPadded(loadPascals: FloatArray, meanLoad: Double) {
+        private fun mirrorPadded(
+            loadPascals: FloatArray,
+            meanLoad: Double,
+            realBuffer: DoubleArray,
+            imaginaryBuffer: DoubleArray
+        ) {
             parallelChunks(0, cellsDown) { startRow, endRow ->
                 for (row in startRow until endRow) {
                     val mapRowStart = row * cellsAcross
                     val mirrorRowStart = (paddedRows - 1 - row) * cellsAcross
                     for (column in 0 until cellsAcross) {
                         val load = loadPascals[mapRowStart + column].toDouble() - meanLoad
-                        real[mapRowStart + column] = load
-                        real[mirrorRowStart + column] = load
-                        imaginary[mapRowStart + column] = 0.0
-                        imaginary[mirrorRowStart + column] = 0.0
+                        realBuffer[mapRowStart + column] = load
+                        realBuffer[mirrorRowStart + column] = load
+                        imaginaryBuffer[mapRowStart + column] = 0.0
+                        imaginaryBuffer[mirrorRowStart + column] = 0.0
                     }
                 }
             }

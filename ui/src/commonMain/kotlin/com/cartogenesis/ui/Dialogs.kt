@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.cartogenesis.worldgen.WorldNotice
 
 /**
  * The three dialogs: Settings, About, and the answer to "check for updates".
@@ -202,6 +203,51 @@ internal fun SettingsDialog(
         dismissButton = {
             TextButton(onClick = { onSettings(AppSettings()) }) { Text("Reset to defaults") }
         }
+    )
+}
+
+/**
+ * What the button in the map's legend opens: the calculations that stopped before they settled in
+ * the world on screen, a line each, as the generator words them.
+ *
+ * The paragraph over them is for a reader who has never heard of an iteration: what happened, and
+ * what it means for the map in front of them. It does not say how far out the world is, because
+ * how far a loop stopped from its answer is the one thing the loop cannot know.
+ */
+@Composable
+internal fun AccuracyNotesDialog(notices: List<WorldNotice>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Accuracy notes", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                Modifier.widthIn(max = 520.dp).heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    "Parts of a world are worked out by repeating a calculation until its answer " +
+                        "stops changing. The ones below did not get that far for this world, so it " +
+                        "uses the last answer they reached, or a simpler one. The world is complete, " +
+                        "but what these parts decide is less certain than usual.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                notices.forEach { notice ->
+                    Text(
+                        notice.line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+                Text(
+                    "A save of this world keeps these notes, and a bug report includes them.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 14.dp)
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
 

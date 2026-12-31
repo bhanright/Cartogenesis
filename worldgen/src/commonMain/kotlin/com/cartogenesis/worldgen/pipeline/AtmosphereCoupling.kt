@@ -45,9 +45,9 @@ internal class AtmosphereCoupling(
     val depth: Int = ACCELERATION_DEPTH,
     /**
      * The heating the first lap runs under, each half's on the atmosphere's grid in watts per square
-     * meter; none, the dry atmosphere, by default. The erosion's halfway weather hands in where its
-     * opening weather settled (`ClimateStage.WarmStart`), and the test of the loop's sensitivity to
-     * its start twice the settled heating.
+     * meter; none, the dry atmosphere, by default. Each of the erosion's weathers after its first
+     * hands in where the one before it settled (`ClimateStage.WarmStart`), and the test of the
+     * loop's sensitivity to its start twice the settled heating.
      */
     initialLatentWPerM2: Pair<DoubleArray, DoubleArray>? = null
 ) : MoistureMarch.Coupling {

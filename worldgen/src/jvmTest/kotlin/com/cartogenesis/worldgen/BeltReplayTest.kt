@@ -1,24 +1,32 @@
 package com.cartogenesis.worldgen
 
+import com.cartogenesis.worldgen.model.FloatField
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.pipeline.BeltErosion
 import com.cartogenesis.worldgen.pipeline.BeltReplay
 import com.cartogenesis.worldgen.pipeline.ErosionTectonics
+import com.cartogenesis.worldgen.pipeline.HydraulicErosion
 import com.cartogenesis.worldgen.pipeline.Isostasy
 import com.cartogenesis.worldgen.pipeline.PlateResult
 import com.cartogenesis.worldgen.pipeline.PlateStage
+import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
+import com.cartogenesis.worldgen.pipeline.erodeBlockingWatchingWeather
+import com.cartogenesis.worldgen.pipeline.thermalSweepBlocking
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlin.test.Test
 import org.junit.Assert.assertTrue
 
 /**
  * The belts' replay of their uplift and wear over the exposure window (`BeltErosion`,
- * docs/DESIGN_LEDGER.md, TH1-2): its sediment books close, and what it cuts does not depend on the
- * length of its step.
+ * docs/DESIGN_LEDGER.md, TH1-2): its sediment books close, what it cuts does not depend on the length
+ * of its step, a margin that rises out of the sea is cut as the rest of the belt is, and the rounds
+ * after it cut with the rain of the ground it leaves (the same ledger, BR).
  *
- * Both read the replay alone, on seed [SEED]'s plate stage at [ROWS] rows under an even rain of
+ * All but the last read the replay alone, on seed [SEED]'s plate stage at [ROWS] rows under an even rain of
  * [RAIN_MM] and no cover, so the figures are the replay's and nothing else's: the rounds after it,
  * the climate and the cover are held by their own guards.
  */
@@ -135,13 +143,109 @@ class BeltReplayTest {
         )
     }
 
+    /**
+     * A margin that opens the window under the sea is land from the round it rises out of it, and its
+     * rivers cut it as they cut the belts that were never under water. Read over the belt cells that
+     * end the replay at least [RISEN_METERS] above the shoreline: the share the rivers took nothing
+     * from, for those that opened under the sea against those that opened dry. A cell is left uncut on
+     * both where it stands on a pond's floor or level with its receiver, so the dry belts' share is
+     * what the risen ones' is held to, [UNCUT_ALLOWANCE] over it.
+     *
+     * The replay that took its land once, as the window opened, left every risen cell an outlet at sea
+     * level however high it stood: all of them uncut, and their neighbors graded to the sea beside
+     * them. It fails this.
+     */
+    @Test
+    fun `a margin that rises out of the sea is cut like the rest of the belt`() {
+        val config = WorldGenConfig.forRows(SEED, ROWS)
+        val plates = platesOf(config)
+        val scale = config.scale
+        val window = ErosionTectonics.of(plates).window!!
+        val roundsUpliftMetersPerMmPerYear = config.erosion.hydraulicRounds * scale.yearsPerHydraulicRound / 1_000.0
+        val opened = plates.height.data.copyOf()
+        val belt = opened.indices.filter { window.onsetMyrAgo.data[it] >= 0f }
+        for (cell in belt) {
+            val opening = BeltErosion.windowOpening(
+                config.isostasy, scale.altitudeAtField(opened[cell]).toDouble(), window.continentalShare.data[cell].toDouble(),
+                window.tectonicKm.data[cell].toDouble(), window.wearKm.data[cell].toDouble(),
+                plates.upliftRateMmPerYear.data[cell] * roundsUpliftMetersPerMmPerYear
+            )
+            opened[cell] = scale.fieldAtAltitude(opening.startMeters.toFloat())
+        }
+        val shoreline = SeaLevelStage.percentileCut(FloatField(config.width, config.height, opened), config.seaLevel, scale).shorelineHeight
+        val surface = plates.height.data.copyOf()
+        val replay = replayOf(config, plates, surface)
+        val standing = belt.filter { (surface[it] - shoreline) * scale.reliefSpanMetres >= RISEN_METERS }
+        val (risen, dry) = standing.partition { opened[it] <= shoreline }
+        fun uncutShare(cells: List<Int>): Double = cells.count { replay.erodedMeters[it] == 0f } / cells.size.toDouble()
+        println(
+            ("REPLAY seed %d at %d rows: of the belt cells ending over %.0f m, %d opened under the sea and %.1f%% of them are uncut," +
+                " %d opened dry and %.1f%% are uncut; the risen ones lost %.0f m on average, the dry ones %.0f")
+                .format(
+                    Locale.ROOT, SEED, ROWS, RISEN_METERS, risen.size, 100 * uncutShare(risen), dry.size, 100 * uncutShare(dry),
+                    risen.map { replay.erodedMeters[it] }.average(), dry.map { replay.erodedMeters[it] }.average()
+                )
+        )
+        assertTrue("only ${risen.size} belt cells rose out of the sea on seed $SEED, too few to read", risen.size >= LEAST_RISEN_CELLS)
+        assertTrue(
+            "the rivers cut nothing from ${uncutShare(risen)} of the margin that rose out of the sea, against ${uncutShare(dry)} of the belts that opened dry",
+            uncutShare(risen) <= uncutShare(dry) + UNCUT_ALLOWANCE
+        )
+    }
+
+    /**
+     * The rain the rounds cut with is the rain of the ground they open on, at the first round, which
+     * opens on what the replay left, and at the refresh halfway. Each is held to the rain a cold run
+     * of the same weather gives that ground, both over their own land's mean as the rounds weigh them:
+     * the root mean square between them stays under [RAIN_DRIFT_BAR].
+     *
+     * The control is the rain solved before the replay, which the first rounds used to cut with: read
+     * against the ground the replay left it stands past the bar, so the bar can tell the two apart.
+     */
+    @Test
+    fun `the rounds cut with the rain of the ground they open on`() {
+        val config = WorldGenConfig.forRows(SEED, ROWS)
+        val plates = platesOf(config)
+        val opened = LinkedHashMap<Int, Pair<FloatField, FloatArray>>()
+        erodeBlockingWatchingWeather(config, plates.height, ErosionTectonics.of(plates)) { round, ground, rainMm ->
+            opened[round] = ground.copy() to rainMm.copyOf()
+        }
+        assertTrue("the rounds took weather at ${opened.keys}, not at the first round and halfway", opened.size == 2)
+        val drift = opened.map { (round, opening) -> round to rainDrift(config, opening.first, round, opening.second) }
+        val weathered = thermalSweepBlocking(config, plates.height, skipSettled = true).height
+        val beforeTheReplay = HydraulicErosion.provisionalWeather(config, weathered, config.seaLevel).rainfallMm
+        val control = rainDrift(config, opened.getValue(0).first, 0, beforeTheReplay)
+        println(
+            "REPLAY RAIN seed %d at %d rows: %s of the land's mean from its own ground's rain; the rain solved before the replay, %.1f%%"
+                .format(Locale.ROOT, SEED, ROWS, drift.joinToString { (round, share) -> "round %d's %.1f%%".format(Locale.ROOT, round, 100 * share) }, 100 * control)
+        )
+        for ((round, share) in drift) {
+            assertTrue("round $round cuts with rain $share of the land's mean from its own ground's, over $RAIN_DRIFT_BAR", share < RAIN_DRIFT_BAR)
+        }
+        assertTrue("the rain solved before the replay stands $control from the replayed ground's, inside the bar that should refuse it", control > RAIN_DRIFT_BAR)
+    }
+
+    /**
+     * How far [rainMm] stands from the rain a cold run gives [ground] as [round] sees it, as the root
+     * mean square over today's land of the two, each over its own mean there.
+     */
+    private fun rainDrift(config: WorldGenConfig, ground: FloatField, round: Int, rainMm: FloatArray): Double {
+        val own = HydraulicErosion.provisionalWeather(config, ground, config.seaLevel, round).rainfallMm
+        val isLand = SeaLevelStage.percentileCut(ground, config.seaLevel, config.scale).isLand
+        val land = isLand.indices.filter { isLand[it] }
+        val rainMean = land.sumOf { rainMm[it].toDouble() } / land.size
+        val ownMean = land.sumOf { own[it].toDouble() } / land.size
+        return sqrt(land.sumOf { (rainMm[it] / rainMean - own[it] / ownMean).pow(2) } / land.size)
+    }
+
     private fun platesOf(config: WorldGenConfig): PlateResult = PlateStage.generate(config, TerrainStage.generate(config))
 
-    private fun replayOf(config: WorldGenConfig, plates: PlateResult): BeltReplay {
+    /** The replay over [surface], the plate stage's ground unless given, which it leaves as the replay ends. */
+    private fun replayOf(config: WorldGenConfig, plates: PlateResult, surface: FloatArray = plates.height.data.copyOf()): BeltReplay {
         val cells = config.width * config.height
         val tectonics = ErosionTectonics.of(plates)
         return BeltErosion.replay(
-            config, plates.height.data.copyOf(), tectonics.window!!, plates.upliftRateMmPerYear.data, FloatArray(cells) { RAIN_MM },
+            config, surface, tectonics.window!!, plates.upliftRateMmPerYear.data, FloatArray(cells) { RAIN_MM },
             FloatArray(cells), plates.rockErodibility.data, config.seaLevel, shieldCut = false
         )
     }
@@ -173,6 +277,21 @@ class BeltReplayTest {
          * a meter leaves room for the few roundings of each reading.
          */
         const val COLUMN_ROUNDING_METERS = 0.1
+
+        /** High enough over the shoreline that rivers have ground to cut, and far over the ponds' 24 m floor depth. */
+        const val RISEN_METERS = 100.0
+
+        /** How much more of the risen margin than of the dry belts may stand uncut. */
+        const val UNCUT_ALLOWANCE = 0.05
+
+        /** The fewest risen cells a share of them is read from. */
+        const val LEAST_RISEN_CELLS = 100
+
+        /**
+         * A tenth of the land's mean: the drift of the rain past which the rounds owe their ground a
+         * new march (docs/DESIGN_LEDGER.md, S3).
+         */
+        const val RAIN_DRIFT_BAR = 0.1
 
         /** A thin belt and a stamped feature's uplift over the rounds: 141 m of freeboard against 4 km. */
         const val THIN_BELT_KM = 1.0

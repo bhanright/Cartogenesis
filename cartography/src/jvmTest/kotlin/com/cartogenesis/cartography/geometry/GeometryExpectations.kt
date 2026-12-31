@@ -287,6 +287,8 @@ internal object GeometryExpectations {
         // PF's: the lakes at the northern ice's margin, and a level line round a bay in the ice at 75 north.
         known("99/lakes' open water/ISOTROPY", "1@(0,-1)=1.698")
         known("99/terrain contours/ARCS", "1@(354,43)=122.5")
+        // BR's: a catchment's straight side down smooth polar ice, taken as a border ([GeometryFindings.REALM_BORDERS_STRAIGHT]).
+        known("99/realm borders/ALIGNED_SIDE", "1@(47,19)=37.00")
         insufficient("coast", Detector.ISOTROPY, 1234L, 99L)
         insufficient("coast", Detector.ORIENTATION, 7L, 42L, 1234L, 99L)
         insufficient("coast as drawn", Detector.ISOTROPY, 7L, 1234L, 99L)

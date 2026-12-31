@@ -12,8 +12,8 @@ import com.cartogenesis.worldgen.pipeline.OceanStage
 import com.cartogenesis.worldgen.pipeline.PlateStage
 import com.cartogenesis.worldgen.pipeline.SeaLevelStage
 import com.cartogenesis.worldgen.pipeline.TerrainStage
-import com.cartogenesis.worldgen.pipeline.erodeBlocking
 import com.cartogenesis.worldgen.pipeline.erodeBlockingObservingCover
+import com.cartogenesis.worldgen.pipeline.erodeBlockingWatchingWeather
 import com.cartogenesis.worldgen.pipeline.thermalSweepBlocking
 import java.util.Locale
 import kotlin.math.abs
@@ -65,7 +65,10 @@ class ClimateFedErosionTest {
         val weathered = thermalSweepBlocking(config, plates.height, skipSettled = true).height
         val cut = SeaLevelStage.percentileCut(weathered, config.seaLevel, config.scale)
 
-        /** The march the rounds themselves run, re-taken here so the guard reads the same rain. */
+        /**
+         * The march the belts' replay cuts with, re-taken here on the ground it opens on. The rounds
+         * cut with the rain of the ground the replay leaves ([roundsRainMm]).
+         */
         val climate =
             ClimateStage.generateWithSeasonalMm(
                 config, cut, OceanStage.withoutCurrents(config, cut)
@@ -74,8 +77,8 @@ class ClimateFedErosionTest {
         private val weather = HydraulicErosion.provisionalWeather(config, weathered, config.seaLevel)
 
         /**
-         * The weights the first round routes with: the march's rainfall over its own mean across
-         * the land that round sees, which is what `normaliseOverLand` does inside the stage.
+         * That march's rainfall over its own mean across the land of the ground it opens on:
+         * the weighing `normaliseOverLand` does inside the stage, on the weather before the replay.
          */
         val runoff = FloatArray(weather.rainfallMm.size).also { weights ->
             var summed = 0.0
@@ -221,11 +224,25 @@ class ClimateFedErosionTest {
 
         /** Memoised: four guards ask the same two worlds, and each is twelve hydraulic rounds. */
         fun eroded(climateFeed: Boolean): FloatField = carved.getOrPut(climateFeed) {
-            erodeBlocking(
+            val taken = ArrayList<FloatArray>()
+            val height = erodeBlockingWatchingWeather(
                 config.copy(erosion = config.erosion.copy(climateFeed = climateFeed)),
                 plates.height,
-                tectonics = ErosionTectonics.of(plates)
-            ).height
+                ErosionTectonics.of(plates)
+            ) { _, _, rainMm -> taken += rainMm.copyOf() }.height
+            if (climateFeed) roundsRain = FloatArray(height.data.size) { cell -> taken.map { it[cell] }.average().toFloat() }
+            height
+        }
+
+        private var roundsRain: FloatArray? = null
+
+        /**
+         * The rain the fed run's twelve rounds cut with, millimeters a year: the mean of the weather
+         * the first half took and the one the refresh gave the second.
+         */
+        fun roundsRainMm(): FloatArray {
+            eroded(true)
+            return checkNotNull(roundsRain)
         }
 
         /** How far each cell fell over the whole run, in metres of the world's own ruler. */
@@ -380,7 +397,8 @@ class ClimateFedErosionTest {
 
             // And how far the weights themselves moved on the two flanks over the same twelve
             // rounds, which is the refresh question asked where the chunk's claim lives rather
-            // than over the whole land. See `ClimateFedErosionMeasurementTest`.
+            // than over the whole land. The opening is the weather before the belts' replay. See
+            // `ClimateFedErosionMeasurementTest`.
             val opening = ground.runoff
             val closing = ground.weightsOver(fedTerrain)
             println(
@@ -413,6 +431,9 @@ class ClimateFedErosionTest {
      *
      * Rank rather than linear because neither quantity is normally distributed and the claim is
      * about order, not about a slope.
+     *
+     * Judged against the rain the belts' replay cut with; the correlation with the rain the rounds
+     * cut with after it is printed beside it, since what a cell lost is the work of both.
      */
     @Test
     fun `dissection follows the rainfall`() {
@@ -426,7 +447,14 @@ class ClimateFedErosionTest {
             val rainfall = ground.climate.precipitationMm.data
             val fed = spearman(rainfall, ground.lowering(ground.eroded(true)), land)
             val flat = spearman(rainfall, ground.lowering(ground.eroded(false)), land)
-            println("S3 DISSECTION seed=%d  fed %+.3f, flat %+.3f".format(seed, fed, flat))
+            val roundsRain = ground.roundsRainMm()
+            println(
+                ("S3 DISSECTION seed=%d  fed %+.3f, flat %+.3f; against the rain of the rounds after the replay, " +
+                    "fed %+.3f, flat %+.3f").format(
+                    seed, fed, flat, spearman(roundsRain, ground.lowering(ground.eroded(true)), land),
+                    spearman(roundsRain, ground.lowering(ground.eroded(false)), land)
+                )
+            )
             if (fed < DISSECTION_CORRELATION) underThePin += seed to fed
             // Against a control that correlates at all: a negative control would make the bar
             // below pass on any positive figure, so a seed whose control does not correlate is

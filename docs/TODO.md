@@ -263,9 +263,10 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 - **A river system is drawn with few of its branches since RR, and a rule for branching is wanted
   (asked for by the author on 2026-12-30).** RR ranks a river by the flow along the strokes it draws,
   so a tributary no longer passes on the flow of the river it joins, and the ink goes to rivers that
-  carry more of their own. On exports of seeds 7, 42, 1234 and 99 at 512 rows the drawn courses that
-  join another fell from 96, 105, 107 and 103 to 44, 46, 56 and 52, and in places a whole plain lost
-  its rivers: seed 42's yellow plain east of its western inland sea had a branching system and has none.
+  carry more of their own. On exports of seeds 7, 42, 1234 and 99 at 512 rows, on the worlds before H8,
+  the drawn courses that join another fell from 96, 105, 107 and 103 to 44, 46, 56 and 52, and in places
+  a whole plain lost its rivers: seed 42's yellow plain east of its western inland sea had a branching
+  system and has none. H8's worlds draw 46, 49, 50 and 53.
   The author took RR as it is and asked for this as later work. Next: give a share of the ink budget to
   tributaries of rivers already drawn, chosen by their own flow or length, so that a brook does not get
   its trunk's rank back. The share needs a reference and not a taste: Natural Earth's 1:50M and 1:10M

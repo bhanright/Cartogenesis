@@ -67,7 +67,7 @@ class RiverSelectionAuditTest {
          * The three marks of the density scale the pictures are drawn at, sparsest first.
          *
          * The two ends and the default: a quarter of Earth's ink, Earth's ink, and every course
-         * the sheet's scale allows, which is what F14 drew.
+         * the sheet's scale allows, by the radical law on outgoing widths.
          */
         val MARKS = listOf(
             "sparsest" to RiverSelection.INK_STEPS.first,
@@ -131,8 +131,8 @@ class RiverSelectionAuditTest {
                     " km/km2, a spread of ${(spread * 100).oneDecimal()}%"
             )
             if (mark == RiverSelection.EVERY_COURSE_STEP) {
-                // The control, and the reason this chunk exists: the top of the scale is F14's
-                // rule, and F14's rule is a share of whatever was traced.
+                // The control, and the reason this chunk exists: the top of the scale is the radical
+                // law's cut, and that law is a share of whatever was traced.
                 assertTrue(
                     spread > ACROSS_RESOLUTIONS_BAND,
                     "the top of the scale agreed across grids to ${(spread * 100).oneDecimal()}%, " +
@@ -196,18 +196,29 @@ class RiverSelectionAuditTest {
                             "on the same lattice half a pitch over"
                     )
                 }
-                // The top mark against F14's own arithmetic, which is what it is meant to be.
+                // The top mark against the radical law's own arithmetic.
                 val byTheLaw = RiverSelection.drawnByTheRadicalLaw(map.rivers.rivers, sheet)
                 println(
                     "X1C AUTHOR $AUTHORS_SEED at $AUTHORS_SIDE, $where: the radical law on its own " +
                         "draws ${byTheLaw.size} courses, fullest crowding square " +
                         "${fullestSquare(map, byTheLaw.map { it.cells.last() }, chosen.crowdingPitchKm)}"
                 )
-                val top = RiverSelection.drawnOn(map, sheet, RiverSelection.EVERY_COURSE_STEP)
+                // The trunks below the law's courses come with them, however little they carry (RR).
+                val top = RiverSelection.select(map, sheet, RiverSelection.EVERY_COURSE_STEP)
+                val rivers = map.rivers.rivers
+                val cut = byTheLaw.minOf(RiverSelection::peakWidthRatio)
+                val lawAndTrunks = HashSet<Int>()
+                rivers.indices.filter { RiverSelection.peakWidthRatio(rivers[it]) >= cut }.forEach { course ->
+                    var below = course
+                    while (below != RiverSelection.NO_TRUNK && lawAndTrunks.add(below)) below = top.trunkOf[below]
+                }
+                println(
+                    "RR AUTHOR $AUTHORS_SEED at $AUTHORS_SIDE, $where: the top mark brings " +
+                        "${lawAndTrunks.size - byTheLaw.size} trunks the radical law alone leaves out"
+                )
                 assertEquals(
-                    byTheLaw.map { it.cells.first() }.toSet(),
-                    top.map { it.cells.first() }.toSet(),
-                    "the top of the scale on the author's $where is not the radical law's drawing"
+                    lawAndTrunks, top.drawn.indices.filter { top.drawn[it] }.toSet(),
+                    "the top of the scale on the author's $where is not the radical law's drawing and its trunks"
                 )
                 // The sparsest mark keeps the river carrying the most water, and its chain.
                 val sparsest = RiverSelection.select(map, sheet, RiverSelection.INK_STEPS.first)

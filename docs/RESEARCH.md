@@ -1879,7 +1879,10 @@ Each original note has an anchor based on its first line in `docs/TODO.md` at `a
 - **The top of the river density scale is the coastal comb again, by construction.** The top mark
   was asked to reproduce the old rule's drawing exactly, and the old rule drew the comb; so the
   crowding lattice, which runs at every mark, decides only the order there and the fullest square
-  is the radical law's own (the figures are in the X1c row). Below the top the lattice still takes
+  is the radical law's own (the figures are in the X1c row). Since RR the exact reproduction holds on
+  an export only, where every course is drawn: in a pane the law cuts on outgoing widths, so a brook
+  no longer passes on the flow of the river it joins, and the trunks below the courses it keeps are
+  drawn with them. Below the top the lattice still takes
   one eligible, affordable candidate per square before the extra ink goes anywhere (closure can put
   a candidate's trunks in squares already taken), but its lead shrinks as the mark rises: on
   the four standard seeds the fullest square is 2 against 7-12 without it at Earth's mark and 18-25

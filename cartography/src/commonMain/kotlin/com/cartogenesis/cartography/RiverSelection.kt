@@ -25,10 +25,11 @@ import kotlin.math.sqrt
  *    selection Earth's figure alone would make. Where it binds on the audited worlds is printed by
  *    `RiverSelectionAuditTest` and recorded in the ledger row X1c.
  * 2. At the top mark of the density scale only, where the budget is removed, a limit of another
- *    kind: no course below the peak discharge of the [MapSheet.featuresKept]'th largest is drawn.
- *    That is Töpfer's law read the way F14 read it, on the traced count, and it makes the top
- *    exactly the drawing F14 made. It is not applied below the top, because in a pane smaller
- *    than the whole sheet it would refuse the short courses the second pass fills the last of
+ *    kind: no course below the peak discharge of the [MapSheet.featuresKept]'th largest is drawn
+ *    on its own account. That is Töpfer's law on the traced count, as F14 read it, but cutting on
+ *    outgoing widths where F14 counted the last vertex too (RR); the trunks below the courses it
+ *    keeps are drawn with them. It is not applied below the top, because in a pane smaller than
+ *    the whole sheet it would refuse the short courses the second pass fills the last of
  *    Earth's budget with, and Earth's mark would no longer be the selection its guards measure.
  * 3. Courses ranked by discharge, largest first, on the peak width ratio.
  * 4. A first pass taking at most one *candidate* per square of the [crowdingPitchKilometres]
@@ -37,9 +38,9 @@ import kotlin.math.sqrt
  * 5. Downstream closure: taking a course takes every trunk below it not already taken, charged to
  *    the budget, and a course is taken only if its whole chain fits.
  *
- * Closure is explicit because the crowding pass breaks the argument that would otherwise give it
- * for nothing. Ranking by discharge reaches a trunk before any of its tributaries, since a trunk's
- * peak is never below theirs — but reaching it is not taking it, and the lattice can defer it.
+ * Closure is explicit because nothing else gives it. Ranking by discharge usually reaches a trunk
+ * before its tributaries, but the lattice can defer it, and a trunk that has lost water to a lake's
+ * evaporation can carry less than a river that joins it.
  *
  * What the lattice is and is not: the first pass tests the *candidate's* own square, so a trunk
  * pulled in by closure may land in a square already taken, and the second pass ignores squares
@@ -53,8 +54,8 @@ import kotlin.math.sqrt
  * spends the extra ink, so a larger budget goes to the next-largest river elsewhere on the map
  * before it goes to a second gully on one front - though not strictly one per square, since the
  * trunks a candidate brings with it can land in squares already taken. At the top mark nothing above the law's cut is refused, which is what the top is
- * for - every course the scale has room for, F14's drawing - and there the lattice decides only the
- * order, so the fullest square is the radical law's own.
+ * for - every course the scale has room for - and there the lattice decides only the
+ * order, so the fullest square is the radical law's own, but for a trunk closure brings in.
  *
  * Ties fall to the course the tracer reached first, which is the head with the longest way down to
  * the water; that is not the same as the longest *drawn* course, because a tributary is cut at the
@@ -153,9 +154,10 @@ object RiverSelection {
     /**
      * The mark at the top: no ink budget at all, and the radical law's cut in its place.
      *
-     * Which is to say F14's drawing, to the course: on the whole sheet
-     * [MapSheet.featuresKept] keeps everything, so every traced course is drawn, and on a smaller
-     * sheet it keeps Töpfer's share of the traced count. [drawnByTheRadicalLaw] is that rule
+     * On the whole sheet [MapSheet.featuresKept] keeps everything, so every traced course is drawn.
+     * On a smaller sheet it keeps Töpfer's share of the traced count, and any trunk below one of
+     * those that carries too little to be kept on its own.
+     * [drawnByTheRadicalLaw] is that rule
      * written out on its own, and is what the guards measure this mark against.
      */
     const val EVERY_COURSE_STEP: Int = 9
@@ -332,8 +334,8 @@ object RiverSelection {
                 for (ranked in byDischarge.indices) {
                     val course = decodeCourse(byDischarge[ranked])
                     if (drawn[course]) continue
-                    // The top mark's cut. A trunk's peak is never below its tributaries', so
-                    // nothing refused here can be pulled in by the closure walk below either.
+                    // The top mark's cut. It refuses a course as a candidate only: the closure
+                    // walk below still brings it in where a river above the cut runs into it.
                     if (peakWidthRatio(rivers[course]) < leastDrawablePeak) continue
                     if (spreadByLattice &&
                         takenSquares.contains(latticeSquare(world, rivers[course], pitchKm))
@@ -344,7 +346,7 @@ object RiverSelection {
                     var cost = 0.0
                     for (link in chain) cost += courseKilometres[link]
                     // At the top of the density scale the budget is infinite and no finite chain
-                    // is ever refused, which is what makes that mark F14's drawing exactly.
+                    // is ever refused, which leaves that mark to the law's cut and the trunks.
                     if (spentKilometres + cost > budgetKilometres) continue
                     spentKilometres += cost
                     for (link in chain) {
@@ -367,7 +369,8 @@ object RiverSelection {
     }
 
     /**
-     * The peak width ratio below which the top mark draws no course at this sheet.
+     * The peak width ratio below which the top mark takes no course at this sheet, except as the
+     * trunk of one it takes.
      *
      * Töpfer and Pillewizer's radical law on the traced count, which is the rule F14 selected
      * rivers by: keep [MapSheet.featuresKept] of them, cut at the peak of the last one kept, and
@@ -381,13 +384,15 @@ object RiverSelection {
     }
 
     /**
-     * F14's whole rule, unchanged, as the control the top of the density scale is measured against.
+     * The radical law alone, as the control the top of the density scale is measured against: F14's
+     * rule, but on outgoing widths, where F14 counted the last vertex too (RR).
      *
      * [rivers] is the traced network in traced order and [sheet] the sheet's scale; the result is
      * the courses kept, in the same order. Nothing in the drawing calls this: [EVERY_COURSE_STEP]
      * reaches the same answer by removing the ink budget and putting [radicalLawCut] in its place, and
-     * `RiverSelectionTest` and `RiverSelectionAuditTest` assert that the two agree course for
-     * course. It is kept, and public, so those assertions have something to be against.
+     * adds only the trunks below these courses that the cut left out; `RiverSelectionTest` and
+     * `RiverSelectionAuditTest` assert that, course for course. It is kept, and public, so those
+     * assertions have something to be against.
      */
     fun drawnByTheRadicalLaw(rivers: List<River>, sheet: MapSheet): List<River> {
         val cut = radicalLawCut(rivers, sheet)
@@ -395,7 +400,9 @@ object RiverSelection {
     }
 
     /**
-     * The widest point of a river, which for a course traced source to mouth is its mouth.
+     * The widest outgoing segment of [river], or zero if it has none. The last vertex
+     * closes the line but starts no stroke. At a junction its flow belongs to the trunk,
+     * and at a lake it can include water from other courses.
      *
      * Held inside 0..1, which is what a width ratio is: [rankedByDischarge] packs its raw bits and
      * a value outside that range — or a not-a-number out of a degenerate network — would pack into
@@ -405,8 +412,11 @@ object RiverSelection {
      */
     fun peakWidthRatio(river: River): Float {
         var peak = 0f
-        river.widthRatio.forEach { if (it > peak) peak = it }
-        return if (peak.isNaN()) 0f else peak.coerceIn(0f, 1f)
+        val widths = river.widthRatio
+        for (step in 0 until widths.lastIndex) {
+            if (widths[step] > peak) peak = widths[step]
+        }
+        return peak.coerceAtMost(1f)
     }
 
     /**

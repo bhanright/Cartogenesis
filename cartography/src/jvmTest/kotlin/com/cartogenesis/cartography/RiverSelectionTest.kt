@@ -6,6 +6,8 @@ import com.cartogenesis.worldgen.BorrowsSharedWorlds
 import com.cartogenesis.worldgen.SharedWorlds
 import com.cartogenesis.worldgen.model.WorldGenConfig
 import com.cartogenesis.worldgen.model.WorldMap
+import com.cartogenesis.worldgen.pipeline.LakeResult
+import com.cartogenesis.worldgen.pipeline.River
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,6 +102,9 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
          * about 1,100 km on these worlds, below the length of their largest river.
          */
         const val TINY_SHEET_PIXELS_PER_SHEET_PIXEL = 1f / 128f
+
+        /** Cells across [SyntheticWorlds]' own grid. */
+        const val SYNTHETIC_COLUMNS = 128
     }
 
     /** One seed at [rows] rows of square cells, twice as many across. */
@@ -112,6 +117,243 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
      */
     private fun paneSheet(map: WorldMap): MapSheet =
         MapSheet.onScreen(PANE_PIXELS_ACROSS / SheetGeometry.of(map).widthPixels)
+
+    /** A cell of the synthetic grid, which is [SYNTHETIC_COLUMNS] across. */
+    private fun at(column: Int, row: Int): Int = row * SYNTHETIC_COLUMNS + column
+
+    /**
+     * [courses] on a synthetic world that is all land and has no lake, with ink at Earth's mark on
+     * the whole sheet for [budgetSteps] steps from a cell to the next. The land counted is what sets
+     * the budget, so it is the count that is chosen here and not the mask.
+     */
+    private fun networkOf(courses: List<River>, budgetSteps: Double): WorldMap {
+        val map = SyntheticWorlds.of()
+        assertEquals(SYNTHETIC_COLUMNS, map.width)
+        val cells = map.width * map.height
+        val denominator = MapScale.representativeFractionDenominator(
+            SheetGeometry.of(map), MapSheet.UNGENERALISED.pixelsPerSheetPixel
+        )
+        val inkPerLandCellKm = RiverSelection.drawnRiverKmPerSquareKm(denominator) *
+            map.config.squareKilometresPerCell
+        return map.copy(
+            sea = map.sea.copy(
+                isLand = BooleanArray(cells) { true },
+                landCellCount = (budgetSteps * map.config.cellWidthKm / inkPerLandCellKm).toInt()
+            ),
+            rivers = map.rivers.copy(
+                rivers = courses,
+                lakes = LakeResult(IntArray(cells) { LakeResult.NO_LAKE }, emptyList(), cellsAcross = map.width)
+            )
+        )
+    }
+
+    private fun WorldMap.withRivers(change: (River) -> River): WorldMap =
+        copy(rivers = rivers.copy(rivers = rivers.rivers.map(change)))
+
+    /**
+     * [map] with each course's old peak, its last vertex included, standing on its first: the
+     * selection then ranks it as it did before RR, on the same lengths, junctions and lattice.
+     */
+    private fun formerlyRanked(map: WorldMap): WorldMap = map.withRivers { river ->
+        val widths = river.widthRatio.copyOf()
+        if (widths.size > 1) widths[0] = widths.max()
+        river.copy(widthRatio = widths)
+    }
+
+    /** The lattice square a course ends in, worked out here rather than asked of the selection. */
+    private fun square(map: WorldMap, river: River, pitchKm: Double): Pair<Int, Int> {
+        val end = river.cells.last()
+        return (end % map.width * map.config.cellWidthKm / pitchKm).toInt() to
+            (end / map.width * map.config.cellHeightKm / pitchKm).toInt()
+    }
+
+    /**
+     * What the top mark has to draw: the radical law's rivers, and every trunk below each of them.
+     * Walked link by link from each river to its outlet, not through the selection's own chain.
+     */
+    private fun lawAndItsTrunks(
+        map: WorldMap, chosen: RiverSelection.Selection, sheet: MapSheet
+    ): Set<Int> {
+        val rivers = map.rivers.rivers
+        val cut = RiverSelection.drawnByTheRadicalLaw(rivers, sheet).minOf(RiverSelection::peakWidthRatio)
+        val wanted = HashSet<Int>()
+        rivers.indices.filter { RiverSelection.peakWidthRatio(rivers[it]) >= cut }.forEach { course ->
+            var link = course
+            while (link != RiverSelection.NO_TRUNK && wanted.add(link)) link = chosen.trunkOf[link]
+        }
+        return wanted
+    }
+
+    @Test
+    fun `a tributary cannot borrow discharge from its trunk to displace a larger river`() {
+        val map = SyntheticWorlds.of()
+        val sheet = MapSheet.UNGENERALISED
+        val denominator = MapScale.representativeFractionDenominator(
+            SheetGeometry.of(map), sheet.pixelsPerSheetPixel
+        )
+        // Three and a half steps buy the two-step trunk and either one-step course.
+        val inkPerCellKm = RiverSelection.drawnRiverKmPerSquareKm(denominator) *
+            map.config.squareKilometresPerCell
+        val landCells = (3.5 * map.config.cellWidthKm / inkPerCellKm).toInt()
+        val cells = map.width * map.height
+        val sea = map.sea.copy(isLand = BooleanArray(cells) { it < landCells }, landCellCount = landCells)
+        val lakes = LakeResult(IntArray(cells) { LakeResult.NO_LAKE }, emptyList(), cellsAcross = map.width)
+        val trunk = River(intArrayOf(1, 2, 3), floatArrayOf(0.8f, 1f, 1f))
+        val independent = River(intArrayOf(4, 5), floatArrayOf(0.5f, 0.5f))
+        for (terminal in listOf(0.8f, 0.1f)) {
+            val brook = River(intArrayOf(0, 1), floatArrayOf(0.1f, terminal))
+            val network = map.rivers.copy(rivers = listOf(trunk, brook, independent), lakes = lakes)
+            val chosen = RiverSelection.select(
+                map.copy(sea = sea, rivers = network), sheet, spreadByCrowdingLattice = false
+            )
+            assertEquals(0, chosen.trunkOf[1])
+            assertTrue(chosen.budgetKilometres >= 3 * map.config.cellWidthKm)
+            assertTrue(chosen.budgetKilometres < chosen.tracedKilometres)
+            assertEquals(listOf(true, false, true), chosen.drawn.toList(), "terminal width $terminal")
+        }
+    }
+
+    @Test
+    fun `only outgoing widths count even at an independent mouth`() {
+        val river = River(intArrayOf(0, 1, 2, 3), floatArrayOf(0.6f, 0.2f, 0.4f, 1f))
+        assertEquals(0.6f, RiverSelection.peakWidthRatio(river))
+        val lastReach = river.copy(widthRatio = floatArrayOf(0.1f, 0.2f, 0.7f, 1f))
+        assertEquals(0.7f, RiverSelection.peakWidthRatio(lastReach))
+        assertEquals(0f, RiverSelection.peakWidthRatio(River(intArrayOf(0), floatArrayOf(1f))))
+        assertEquals(0f, RiverSelection.peakWidthRatio(River(intArrayOf())))
+    }
+
+    @Test
+    fun `a peak reads the outgoing widths and nothing else`() {
+        fun peak(vararg widths: Float) =
+            RiverSelection.peakWidthRatio(River(IntArray(widths.size) { it }, widths))
+        assertEquals(0.3f, peak(0.3f, 1f), "two vertices are one stroke, at the first one's width")
+        // What stands on the last vertex is another river's, so not even a broken value there counts.
+        listOf(Float.NaN, Float.POSITIVE_INFINITY, -1f, 7f).forEach { last ->
+            assertEquals(0.3f, peak(0.2f, 0.3f, last), "a last width of $last reached the peak")
+        }
+        // The ranking packs a peak's raw bits, so a peak outside 0..1 would sort the wrong way round.
+        assertEquals(1f, peak(0.2f, 7f, 0.3f))
+        assertEquals(0.2f, peak(Float.NaN, 0.2f, 0.3f))
+        assertEquals(0f, peak(-1f, Float.NaN, 0.3f))
+    }
+
+    @Test
+    fun `a brook into a sink cannot borrow the flow of the river that shares it`() {
+        // Both courses end on one sink, so neither is the other's trunk and the flow standing there
+        // is the big river's.
+        val river = River(intArrayOf(at(1, 1), at(2, 1), at(3, 1)), floatArrayOf(0.8f, 0.9f, 0.9f))
+        val brook = River(intArrayOf(at(3, 3), at(3, 2), at(3, 1)), floatArrayOf(0.1f, 0.1f, 0.9f))
+        val independent = River(intArrayOf(at(1, 9), at(2, 9), at(3, 9)), floatArrayOf(0.5f, 0.5f, 0.5f))
+        val map = networkOf(listOf(river, brook, independent), budgetSteps = 4.5)
+        val chosen = RiverSelection.select(map, MapSheet.UNGENERALISED, spreadByCrowdingLattice = false)
+        assertEquals(List(3) { RiverSelection.NO_TRUNK }, chosen.trunkOf.toList())
+        assertEquals(listOf(true, false, true), chosen.drawn.toList())
+        // The control: under the former ranking the brook is drawn and the independent river is not.
+        val former = RiverSelection.select(
+            formerlyRanked(map), MapSheet.UNGENERALISED, spreadByCrowdingLattice = false
+        )
+        assertEquals(listOf(true, true, false), former.drawn.toList())
+    }
+
+    @Test
+    fun `a trunk the lattice deferred is charged once, and its brook cannot jump the queue`() {
+        // The largest river and the trunk end in one lattice square, so the first pass takes the
+        // largest and defers the trunk. The strong tributary then brings the trunk in with it, from
+        // a square of its own. The brook meets the trunk at the same cell, where the trunk's width
+        // stands on its last vertex.
+        val largest = River(IntArray(4) { at(100 + it, 43) }, FloatArray(4) { 0.9f })
+        val trunk = River(IntArray(41) { at(62 + it, 42) }, FloatArray(41) { 0.6f })
+        val brook = River(IntArray(4) { at(64, 45 - it) }, floatArrayOf(0.1f, 0.1f, 0.1f, 0.6f))
+        val strong = River(IntArray(4) { at(64, 39 + it) }, floatArrayOf(0.5f, 0.5f, 0.5f, 0.6f))
+        val independent = River(IntArray(4) { at(10 + it, 10) }, FloatArray(4) { 0.4f })
+        // 3 + 40 + 3 + 3 steps for the four that belong, and too little left for the brook's 3.
+        val courses = listOf(largest, trunk, brook, strong, independent)
+        val map = networkOf(courses, budgetSteps = 49.5)
+        val sheet = MapSheet.UNGENERALISED
+        val chosen = RiverSelection.select(map, sheet)
+        assertEquals(
+            square(map, largest, chosen.crowdingPitchKm), square(map, trunk, chosen.crowdingPitchKm),
+            "the trunk does not end in the largest river's square, so nothing here defers it"
+        )
+        assertEquals(1, chosen.trunkOf[2])
+        assertEquals(1, chosen.trunkOf[3])
+        assertEquals(listOf(true, true, false, true, true), chosen.drawn.toList())
+        assertTrue(chosen.drawnKilometres <= chosen.budgetKilometres * (1.0 + 1e-9))
+        // Three steps more is the brook's own length and nothing for a trunk already drawn, so all
+        // five fit only if the brook is not charged for the trunk a second time.
+        val roomForAll = RiverSelection.select(networkOf(courses, budgetSteps = 52.5), sheet)
+        assertEquals(List(5) { true }, roomForAll.drawn.toList())
+        assertEquals(52 * map.config.cellWidthKm, roomForAll.drawnKilometres, 1e-6 * map.config.cellWidthKm * 52)
+        // The control: under the former ranking the brook spends the ink one of the others needs.
+        assertTrue(RiverSelection.select(formerlyRanked(map), sheet).drawn[2])
+    }
+
+    @Test
+    fun `at the top mark a river brings every trunk below it, however little they carry`() {
+        // A lake can lose more water than a tributary brings it, so a trunk can carry less than the
+        // river that joins it. Here the third river is above the pane's cut and both links below it
+        // are not.
+        val lower = River(intArrayOf(at(1, 1), at(2, 1), at(3, 1), at(4, 1)), FloatArray(4) { 0.2f })
+        val upper = River(intArrayOf(at(2, 4), at(2, 3), at(2, 2), at(2, 1)), FloatArray(4) { 0.3f })
+        val winner = River(intArrayOf(at(5, 3), at(4, 3), at(3, 3), at(2, 3)), FloatArray(4) { 0.9f })
+        val others = listOf(0.8f, 0.7f, 0.1f).mapIndexed { place, width ->
+            River(IntArray(4) { at(20 + it, 10 + 4 * place) }, FloatArray(4) { width })
+        }
+        val map = networkOf(listOf(lower, upper, winner) + others, budgetSteps = 100.0)
+        val pane = MapSheet.onScreen(0.25f)
+        val top = RiverSelection.select(map, pane, RiverSelection.EVERY_COURSE_STEP)
+        assertEquals(listOf(RiverSelection.NO_TRUNK, 0, 1), top.trunkOf.toList().take(3))
+        assertEquals(
+            listOf(winner, others[0], others[1]),
+            RiverSelection.drawnByTheRadicalLaw(map.rivers.rivers, pane),
+            "the pane's cut does not fall between the winners and the two links"
+        )
+        assertEquals(listOf(true, true, true, true, true, false), top.drawn.toList())
+        assertEquals(lawAndItsTrunks(map, top, pane), top.drawn.indices.filter { top.drawn[it] }.toSet())
+    }
+
+    @Test
+    fun `a course's last width never decides what is drawn`() {
+        SEEDS.forEach { seed ->
+            val map = world(seed)
+            listOf(
+                "export" to MapSheet.UNGENERALISED,
+                "the quarter-scale pane" to MapSheet.onScreen(0.25f)
+            ).forEach { (where, sheet) ->
+                fun drawnAtEveryMark(world: WorldMap) =
+                    RiverSelection.INK_STEPS.map { RiverSelection.select(world, sheet, it).drawn.toList() }
+                val asTraced = drawnAtEveryMark(map)
+                val formerly = drawnAtEveryMark(formerlyRanked(map))
+                listOf(0f, 1f).forEach { last ->
+                    val altered = map.withRivers { river ->
+                        val widths = river.widthRatio.copyOf()
+                        if (widths.isNotEmpty()) widths[widths.lastIndex] = last
+                        river.copy(widthRatio = widths)
+                    }
+                    drawnAtEveryMark(altered).forEachIndexed { mark, drawn ->
+                        assertEquals(
+                            asTraced[mark], drawn,
+                            "seed $seed, $where, mark $mark: a last width of $last changed the rivers drawn"
+                        )
+                    }
+                    // The control: the former ranking read that vertex, so it has to answer to it.
+                    assertTrue(
+                        drawnAtEveryMark(formerlyRanked(altered)) != formerly,
+                        "seed $seed, $where: the former ranking ignored a last width of $last too, " +
+                            "so this clause cannot tell the two apart"
+                    )
+                }
+                val changes = RiverSelection.INK_STEPS.joinToString(", ") { mark ->
+                    val now = asTraced[mark]
+                    val then = formerly[mark]
+                    "$mark: ${now.count { it }} drawn, +${now.indices.count { now[it] && !then[it] }} " +
+                        "-${now.indices.count { then[it] && !now[it] }}"
+                }
+                println("RR $seed $where, by mark, against the former ranking: $changes")
+            }
+        }
+    }
 
     // ---- the Earth figure --------------------------------------------------------------------
 
@@ -467,8 +709,8 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
     }
 
     @Test
-    fun `the top of the scale is F14's drawing, course for course`() {
-        listOf(7L, 42L).forEach { seed ->
+    fun `the top of the scale is the radical law's rivers and the trunks below them`() {
+        SEEDS.forEach { seed ->
             val map = world(seed)
             val traced = map.rivers.rivers
             // An export, where the law keeps everything, and a pane where it does not. A 512
@@ -480,22 +722,24 @@ class RiverSelectionTest : BorrowsSharedWorlds() {
                 "export" to MapSheet.UNGENERALISED,
                 "the quarter-scale pane" to MapSheet.onScreen(0.25f)
             ).forEach { (where, sheet) ->
-                    val top = RiverSelection.drawnOn(map, sheet, RiverSelection.EVERY_COURSE_STEP)
+                    val top = RiverSelection.select(map, sheet, RiverSelection.EVERY_COURSE_STEP)
                     val law = RiverSelection.drawnByTheRadicalLaw(traced, sheet)
+                    val wanted = lawAndItsTrunks(map, top, sheet)
+                    val peaks = traced.map(RiverSelection::peakWidthRatio)
+                    val narrower = traced.indices.count {
+                        val trunk = top.trunkOf[it]
+                        trunk != RiverSelection.NO_TRUNK && peaks[it] > peaks[trunk]
+                    }
                     println(
-                        "X1C $seed $where: the top of the scale draws ${top.size} courses, " +
-                            "the radical law on its own ${law.size}, of ${traced.size} traced"
-                    )
-                    assertEquals(
-                        law.size, top.size,
-                        "seed $seed at $where: the top of the scale drew a different number of " +
-                            "courses than the rule it is meant to be"
+                        "X1C $seed $where: the top of the scale draws ${top.drawnCount} courses, " +
+                            "the radical law on its own ${law.size}, of ${traced.size} traced; " +
+                            "$narrower courses are wider than the trunk they join"
                     )
                     // Course for course and not merely count for count: the two are built out of
-                    // the same cut on peak discharge, so they have no licence to differ at all.
+                    // the same cut on peak discharge, and the only course the top may add is a trunk
+                    // below one the law kept (RR). Where it adds none this is the law's drawing exactly.
                     assertEquals(
-                        law.map { it.cells.first() }.toSet(),
-                        top.map { it.cells.first() }.toSet(),
+                        wanted, top.drawn.indices.filter { top.drawn[it] }.toSet(),
                         "seed $seed at $where: the top of the scale drew different courses"
                     )
                 }
